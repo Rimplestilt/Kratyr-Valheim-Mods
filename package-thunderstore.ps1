@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $projects = [ordered]@{
     KratyrCompanions    = @{ Folder = 'KratyrCompanions'; Guid = 'com.kratyr.companions' }
     KratyrLegendarySkills = @{ Folder = 'KratyrLegendarySkills'; Guid = 'com.kratyr.legendaryskills' }
-    KratyrTweaks        = @{ Folder = 'KratyrTweaks_v0.1.0_Source'; Guid = 'com.kratyr.tweaks' }
+    KratyrTweaks        = @{ Folder = 'KratyrTweaks'; Guid = 'com.kratyr.tweaks' }
 }
 $metadataNames = @('manifest.json', 'README.md', 'CHANGELOG.md', 'icon.png')
 $manifestFields = @('name', 'version_number', 'website_url', 'description', 'dependencies')

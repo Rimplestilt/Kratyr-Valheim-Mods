@@ -89,7 +89,7 @@ dotnet build KratyrCompanions/Tests/RulesTests.csproj -c Release
 .\KratyrCompanions\Tests\bin\Release\net48\RulesTests.exe
 ```
 
-For in-game verification, copy the r2modman profile and use a test world and character. Replace each existing DLL once in the copied profile. The [Companions 0.4.3 DLL](KratyrCompanions/bin/Compatibility/KratyrCompanions.dll) and the [Tweaks 0.2.1 DLL](KratyrTweaks_v0.1.0_Source/bin/Release/net48/KratyrTweaks.dll) are the local compatibility builds. Keep the same Companions DLL on the host and each client.
+For in-game verification, copy the r2modman profile and use a test world and character. Replace each existing DLL once in the copied profile. The [Companions 0.4.3 DLL](KratyrCompanions/bin/Compatibility/KratyrCompanions.dll) and the [Tweaks 0.2.1 DLL](KratyrTweaks/bin/Release/net48/KratyrTweaks.dll) are the local compatibility builds. Keep the same Companions DLL on the host and each client.
 
 1. **Startup.** Confirm active Zephyrfit, StarLevelSystem and Epic Loot health bridges, live birth, egg and growth capture, the selected naming mode, and companion RPC protocol 14. Exit once and check for repeated offspring warnings.
 2. **Names.** Compare wild zero- and higher-star deer, both sexes, boar and a second configured species. Use an SLS modifier and an ECR mutation individually and together. Check custom names on tames, a second language, colors, glyphs, stars, health bars, hover status, and repeated HUD updates. Restart in each of the three modes and once with the feature disabled.

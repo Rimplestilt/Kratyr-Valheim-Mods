@@ -46,10 +46,6 @@
 			<HintPath>$(GameDir)\valheim_Data\Managed\Unity.TextMeshPro.dll</HintPath>
 			<Private>False</Private>
 		</Reference>
-		<Reference Include="Unity.TextMeshPro">
-			<HintPath>$(GameDir)\valheim_Data\Managed\Unity.TextMeshPro.dll</HintPath>
-			<Private>False</Private>
-		</Reference>
 		<!-- The 1.0.21 ZPackage/ZDO networking types depend on Valheim utility vectors. -->
 		<Reference Include="assembly_utils">
 			<HintPath>$(GameDir)\valheim_Data\Managed\assembly_utils.dll</HintPath>

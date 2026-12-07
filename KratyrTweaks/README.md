@@ -1,4 +1,4 @@
-# Kratyr Tweaks v0.2.3
+# Kratyr Tweaks
 
 A BepInEx 5 plugin for Valheim and .NET Framework 4.8. Includes HUD settings, host-controlled tombstone auto-equip, and optional modpack fixes. See the [modpack configuration](thunderstore/README.md#modpack-compatibility) for the send-budget selector and content fixes.
 
@@ -41,7 +41,7 @@ Mode = SexSpecific
 
 The HUD options default to enabled and are local to each player. Use F1 ConfigurationManager, if installed, to toggle them live.
 
-Install 0.2.0 on the host or dedicated server and the players who want tombstone auto-equip. Set `Enabled = true` in the host's config. The host sends its settings to compatible clients on join and when a setting changes. Single-player worlds use the local config. Clients on a host without this feature retain vanilla recovery.
+Install the same release on the host or dedicated server and on each participating client. Set `Enabled = true` in the host's config. The host sends its settings to compatible clients on join and when a setting changes. Single-player worlds use the local config. Clients on a host without this feature retain vanilla recovery.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ The animator visibility mechanism is corroborated by the publicly documented/dec
 
 ## Playtest checklist
 
-- In `BepInEx/LogOutput.log`, confirm `Kratyr Tweaks 0.2.0: 2/2 HUD patches installed.`
+- In `BepInEx/LogOutput.log`, confirm `Kratyr Tweaks <version>: 2/2 HUD patches installed.`
 - With nonzero maximum Eitr, let stamina and Eitr fully recover; both bars should remain visible.
 - Toggle each option off separately using F1; allow the usual vanilla fade time.
 - Hide the HUD using the vanilla shortcut; confirm the overall HUD stays hidden.

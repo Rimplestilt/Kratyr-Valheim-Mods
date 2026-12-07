@@ -13,7 +13,7 @@ function Get-KratyrRelease([string]$Project, [string]$Version) {
     $projects = @{
         KratyrCompanions = @{ Folder = 'KratyrCompanions'; Package = 'Kratyr_Companions' }
         KratyrLegendarySkills = @{ Folder = 'KratyrLegendarySkills'; Package = 'Kratyr_Legendary_Skills' }
-        KratyrTweaks = @{ Folder = 'KratyrTweaks_v0.1.0_Source'; Package = 'Kratyr_Tweaks' }
+        KratyrTweaks = @{ Folder = 'KratyrTweaks'; Package = 'Kratyr_Tweaks' }
     }
     $projectInfo = $projects[$Project]
     if (-not $projectInfo) { throw 'Unknown Kratyr project.' }

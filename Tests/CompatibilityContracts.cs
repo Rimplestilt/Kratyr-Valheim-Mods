@@ -126,7 +126,7 @@ internal static class CompatibilityContracts
 		VerifyRations(companions);
 		VerifyCargoEdits(companions);
 		VerifyCargoSplits(game, companions);
-		VerifyStorageAndRecovery(game, companions, Load(Path.GetFullPath("KratyrTweaks_v0.1.0_Source/bin/Release/net48/KratyrTweaks.dll")));
+		VerifyStorageAndRecovery(game, companions, Load(Path.GetFullPath("KratyrTweaks/bin/Release/net48/KratyrTweaks.dll")));
 		VerifyCargoInventoryPanel(companions);
 		VerifyPlayerResurrection(game, companions);
 		VerifyMountMobility(game, zephyr, companions);
@@ -137,7 +137,7 @@ internal static class CompatibilityContracts
 		foreach (var path in new[]
 		{
 			companionsPath,
-			"KratyrTweaks_v0.1.0_Source/bin/Release/net48/KratyrTweaks.dll",
+			"KratyrTweaks/bin/Release/net48/KratyrTweaks.dll",
 			legendaryPath
 		}) VerifyNativeReferences(Load(Path.GetFullPath(path)), game.GetName().Name);
 		System.Console.WriteLine($"Contracts passed for {game.ManifestModule.ModuleVersionId}, {zephyrPath} and {starPath}.");
@@ -1808,7 +1808,7 @@ internal static class CompatibilityContracts
 
 	private static void VerifyZephyrfitMountRegistry(Assembly zephyr)
 	{
-		var tweaks = Load(Path.GetFullPath("KratyrTweaks_v0.1.0_Source/bin/Release/net48/KratyrTweaks.dll"));
+		var tweaks = Load(Path.GetFullPath("KratyrTweaks/bin/Release/net48/KratyrTweaks.dll"));
 		var compatibility = tweaks.GetType("KratyrTweaks.Features.ZephyrfitMountRegistryCompatibility");
 		if (compatibility == null) return;
 
