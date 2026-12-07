@@ -1,0 +1,97 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Kratyr.Companions
+{
+	internal static class CompanionInspection
+	{
+		private const string Rpc = "KC_InspectNearby_v1";
+		private const float Range = 8f;
+		private static readonly Dictionary<long, (ZDOID Target, float Until)> viewers = new();
+		private static readonly List<long> expired = new();
+		private static Character selected;
+		private static ZDOID sentTarget;
+		private static long sentOwner;
+		private static float renew, cleanup;
+		internal static bool Active => viewers.Count != 0;
+
+		internal static void Register(ZRoutedRpc router) => router.Register<ZDOID, ZDOID>(Rpc, Receive);
+
+		internal static void Reset()
+		{
+			viewers.Clear();
+			selected = null;
+			sentTarget = ZDOID.None;
+			sentOwner = 0;
+			renew = cleanup = 0f;
+		}
+
+		internal static void Inspect(Character target)
+		{
+			if (!target && sentOwner == 0) { selected = null; return; }
+			if (target && target == selected && Time.unscaledTime < renew) return;
+			selected = target;
+			renew = Time.unscaledTime + 1.25f;
+			var player = Player.m_localPlayer;
+			var actor = GameAccess.Data(player);
+			var data = GameAccess.Data(target);
+			long owner = player && !player.IsDead() && !player.IsTeleporting() && Eligible(actor, data) ? data.GetOwner() : 0;
+			var id = owner != 0 ? data.m_uid : ZDOID.None;
+			if (CompanionNetwork.IsReady && actor != null)
+			{
+				if (sentOwner != 0 && (sentOwner != owner || sentTarget != id))
+					ZRoutedRpc.instance.InvokeRoutedRPC(sentOwner, Rpc, actor.m_uid, ZDOID.None);
+				if (owner != 0) ZRoutedRpc.instance.InvokeRoutedRPC(owner, Rpc, actor.m_uid, id);
+			}
+			sentTarget = id;
+			sentOwner = owner;
+		}
+
+		private static bool Eligible(ZDO player, ZDO target)
+		{
+			long actor = GameAccess.PlayerId(player);
+			if (actor == 0 || target == null || player.GetBool(ZDOVars.s_dead, false) || target.GetBool(ZDOVars.s_dead, false)
+				|| (player.GetPosition() - target.GetPosition()).sqrMagnitude > Range * Range) return false;
+			bool construct = Construct.Valid(target);
+			if (!construct && !GameAccess.Tamed(target)) return false;
+			var state = construct ? Construct.State(target) : CompanionState.Read(target);
+			return !state.Lost && (state.Handler == 0 || state.Handler == actor || WardenCargo.CanManage(target, actor));
+		}
+
+		private static void Receive(long peer, ZDOID player, ZDOID target)
+		{
+			if (target == ZDOID.None) { viewers.Remove(peer); return; }
+			var actor = ZDOMan.instance?.GetZDO(player);
+			var data = ZDOMan.instance?.GetZDO(target);
+			if (actor == null || actor.GetOwner() != peer || data?.IsOwner() != true || !Eligible(actor, data)) return;
+			viewers[peer] = (target, Time.unscaledTime + 3f);
+		}
+
+		internal static void Tick()
+		{
+			if (!Active || Time.unscaledTime < cleanup) return;
+			float now = Time.unscaledTime;
+			cleanup = now + 0.5f;
+			expired.Clear();
+			foreach (var pair in viewers)
+				if (pair.Value.Until <= now) expired.Add(pair.Key);
+			foreach (long peer in expired) viewers.Remove(peer);
+		}
+
+		internal static bool StopIfIdle(BaseAI ai, ZDO data)
+		{
+			if (!Active || data == null) return false;
+			foreach (var view in viewers.Values)
+			{
+				if (view.Target != data.m_uid || view.Until <= Time.unscaledTime) continue;
+				if (!data.IsOwner() || ai.IsAlerted() || ai.IsAggravated() || ai is MonsterAI monster && BehaviorPatches.HasCombatTarget(monster)
+					|| GameAccess.Tame(ai)?.HaveRider() == true || CompanionFading.Blocking(data)
+					|| FollowerRetreat.Current(data, Loyalty.Now) != RetreatReason.None
+					|| GameAccess.Tamed(data) && CompanionMood.Current(data) != CreatureMood.Normal) return false;
+				ai.StopMoving();
+				return true;
+			}
+			return false;
+		}
+	}
+}

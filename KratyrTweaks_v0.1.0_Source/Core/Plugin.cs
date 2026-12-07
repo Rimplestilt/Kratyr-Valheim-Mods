@@ -1,0 +1,81 @@
+using System;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
+using KratyrTweaks.Features;
+
+namespace KratyrTweaks.Core
+{
+	[BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+	[BepInDependency(CreatureNames.ZephyrGuid, BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(CreatureNames.StarGuid, BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(CreatureNames.EliteGuid, BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(SendBudgetCompatibility.NetworkGuid, BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(SendBudgetCompatibility.SteadyGuid, BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(FurnitureCompatibility.FurnitureGuid, BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(SkeletonArsenalCompatibility.RandomizerGuid, BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(SkeletonArsenalCompatibility.PackGuid, BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(MagicSupremacyCompatibility.MagicGuid, BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(FlooringCompatibility.FlooringGuid, BepInDependency.DependencyFlags.SoftDependency)]
+	public sealed class Plugin : BaseUnityPlugin
+	{
+		public const string PluginGuid = "com.kratyr.tweaks";
+		public const string PluginName = "Kratyr Tweaks";
+		public const string PluginVersion = "0.2.9";
+
+		internal static ConfigEntry<bool> AlwaysShowStamina { get; private set; }
+		internal static ConfigEntry<bool> AlwaysShowEitr { get; private set; }
+		private Harmony harmony;
+
+		private void Awake()
+		{
+			AlwaysShowStamina = Config.Bind("HUD", "AlwaysShowStamina", true,
+				"Keep the vanilla stamina bar visible, even when full. Disable for normal visibility.");
+			AlwaysShowEitr = Config.Bind("HUD", "AlwaysShowEitr", true,
+				"Keep the vanilla Eitr bar visible when available. Disable for normal visibility.");
+
+			harmony = new Harmony(PluginGuid);
+			int installed = HudVisibility.Install(harmony, Logger);
+			Logger.LogInfo($"{PluginName} {PluginVersion}: {installed}/2 HUD patches installed.");
+			if (TombstoneEquip.Install(harmony, Logger))
+				TombstonePolicy.Install(Config, harmony, Logger);
+			CreatureNames.Install(Config, Logger);
+			InstallCompatibility(SendBudgetCompatibility.Install);
+			InstallCompatibility(FurnitureCompatibility.Install);
+			InstallCompatibility(SkeletonArsenalCompatibility.Install);
+			InstallCompatibility(MagicSupremacyCompatibility.Install);
+			InstallCompatibility(FlooringCompatibility.Install);
+			InstallCompatibility(ZephyrfitMountRegistryCompatibility.Install);
+			InstallCompatibility(PickupEquip.Install);
+			try { PortalPins.Configure(Config, harmony); }
+			catch (Exception ex) { Logger.LogWarning("Portal pins unavailable: " + ex.Message); }
+		}
+
+		private void InstallCompatibility(Action<ConfigFile, Harmony, ManualLogSource> install)
+		{
+			try { install(Config, harmony, Logger); }
+			catch (Exception ex) { Logger.LogWarning($"{install.Method.DeclaringType.Name} unavailable: {ex.GetBaseException().Message}"); }
+		}
+
+		private void Update()
+		{
+			TombstonePolicy.FlushSettingsChange();
+			PickupEquip.Update();
+			PortalPins.Update();
+		}
+
+		private void OnDestroy()
+		{
+			TombstonePolicy.Reset();
+			PickupEquip.Reset();
+			PortalPins.Reset();
+			CreatureNames.Uninstall();
+			if (harmony != null)
+			{
+				harmony.UnpatchSelf();
+				harmony = null;
+			}
+		}
+	}
+}

@@ -1,0 +1,2123 @@
+using System;
+using System.Collections.Generic;
+using BepInEx;
+using BepInEx.Configuration;
+using UnityEngine;
+
+namespace Kratyr.Companions
+{
+	internal static partial class CompanionMenu
+	{
+		private enum Tab { Following, Claimed, Nearby, Summons, Player }
+		private enum Group { Followers, Claimed, Unclaimed, Others }
+		private enum Shortcut { None, Roster, Overview, Inspect, Commands, Follow }
+		private const string RosterTabKey = "Kratyr.LastRosterTab";
+		private enum CreatureTab { Overview, Details, Ability, Attributes, Traits, History, Repair, Modifications }
+		private static readonly GUIContent[] Tabs = { new GUIContent("Following"), new GUIContent("Claimed"), new GUIContent("Nearby"), new GUIContent("Summons"), new GUIContent("Player") };
+		private static readonly string[] Groups = { "Followers", "Claimed & summoned", "Unclaimed", "Others" };
+		private static readonly string[] SummonGroups = { "Following", "Lost", "Not following", "Loaned" };
+		private static readonly string[] CreatureTabs = { "Overview", "Details", "Ability", "Attributes", "Traits/Modifiers", "History", "Repair", "Modifications" };
+		private static readonly CreatureTab[] ConstructTabs = { CreatureTab.Overview, CreatureTab.Details, CreatureTab.Ability, CreatureTab.Repair,
+			CreatureTab.Attributes, CreatureTab.Traits, CreatureTab.History, CreatureTab.Modifications };
+		private static readonly (string Label, Command Command, CombatMode Mode)[] CombatModes =
+		{
+			("Aggressive", Command.Aggressive, CombatMode.Aggressive),
+			("Passive", Command.Passive, CombatMode.Passive),
+			("Defensive", Command.Defensive, CombatMode.Defensive),
+			("Guard", Command.Guard, CombatMode.Guard),
+			("Follow player", Command.FollowPlayerCombat, CombatMode.FollowPlayer)
+		};
+		private static readonly string[] AttributeNames = Enum.GetNames(typeof(CreatureAttribute));
+		private static readonly List<(Character Creature, float Distance, string Label)> commandRows =
+			new List<(Character, float, string)>();
+		private const float ButtonGap = 4f, MajorDividerSize = 3f;
+		private const int MenuPadding = 12, HeaderHeight = 49, CreaturePadding = 10;
+		private static readonly GUILayoutOption CloseWidth = GUILayout.Width(72f);
+		private static readonly GUILayoutOption TrainingSpendWidth = GUILayout.Width(124);
+		private static readonly GUILayoutOption TrainingConfirmWidth = GUILayout.Width(98);
+		private const float RenameWidth = 64f, ModifierWidth = 139f;
+		private const string RenameField = "KratyrCreatureName";
+		private static Character renameCreature;
+		private static string renameText = "";
+		private static bool focusRename;
+		private static int renameClosedFrame = -1;
+		private static readonly GUIContent CloseHeaderLabel = new GUIContent("×", "Close");
+		private static readonly GUILayoutOption AllocationWidth = GUILayout.Width(148), StepWidth = GUILayout.Width(43);
+		private static readonly GUILayoutOption AttributeNameWidth = GUILayout.Width(108f);
+		private static readonly GUILayoutOption Grow = GUILayout.ExpandHeight(true);
+		private static readonly GUILayoutOption SliderWidth = GUILayout.ExpandWidth(true);
+		private static readonly GUILayoutOption DividerWidth = GUILayout.Width(MajorDividerSize);
+		private static readonly GUILayoutOption RelationshipWidth = GUILayout.Width(50f), NameMinWidth = GUILayout.MinWidth(0f);
+		private struct RosterRow
+		{
+			internal Character Creature;
+			internal ZDOID Id;
+			internal string Name, Trust, Bond;
+			internal float Distance;
+			internal Group Group;
+			internal SummonGroup SummonGroup;
+			internal CompanionKind Kind;
+			internal bool Lost, CanRemove, Holding;
+		}
+		// Positive entries are roster indices. A complemented index denotes its group heading.
+		private static readonly List<int> rosterLines = new List<int>();
+		private static readonly List<RosterRow> roster = new List<RosterRow>();
+		private static readonly HashSet<ZDOID> loadedRoster = new HashSet<ZDOID>();
+		private static IReadOnlyList<CompanionNetwork.RosterEntry> worldRoster = Array.Empty<CompanionNetwork.RosterEntry>();
+		private static readonly int[] summonCounts = new int[SummonGroups.Length];
+		private sealed class Inspection
+		{
+			internal CompanionState State;
+			internal CompanionKind Kind;
+			internal Construct Construct;
+			internal long Actor;
+			internal string Name, Species, Stats, Attacks, Distance, Feeding, Ownership, Loan, Movement, Trust, Bond, Reliability, MoodText, Progression;
+			internal string MoodTooltip;
+			internal string Origin, Sex, Training, TrainingStatus, History, Handling;
+			internal float CommandRange;
+			internal readonly string[] Attributes = new string[CreatureTrainingRecord.AttributeCount];
+			internal readonly string[] AttributeEffects = new string[CreatureTrainingRecord.AttributeCount];
+			internal readonly int[] Allocated = new int[CreatureTrainingRecord.AttributeCount];
+			internal int TrainingRevision, Points, PreviewPoints;
+			internal int EssenceBalance = -1, EssenceToSpend;
+			internal bool EssencePending;
+			internal int StarPrice, CurrentLevel;
+			internal bool CanReroll;
+			internal int AddTraitPrice, ReliabilityPrice;
+			internal CreatureMood Mood;
+			internal bool Wild, Allowed, InRange, CanRename, TrainingAllowed, TraitsAllowed, AwaitingAdultTraits;
+			internal CreatureTrait[] Traits;
+			internal byte[] TraitRanks;
+			internal (string[] StarLevel, string[] Elite) Modifiers;
+		}
+		private sealed class CreaturePageStyle
+		{
+			internal GUIStyle Panel, Button, Selected, Tab, ActiveTab, Band, Title;
+		}
+		private static readonly CreaturePageStyle[] creaturePageStyles = new CreaturePageStyle[SpecializationRules.KindCount];
+		private static GUIStyle overviewLeft, overviewCenter, overviewRight;
+		private static Tab tab;
+		private static CreatureTab creatureTab;
+		private static Character attackTarget;
+		private static string attackTargetName;
+		private static bool commanding;
+		private static ZDOID monument;
+		private static int storedCores;
+		private static List<RecallNetwork.Entry> monumentRows;
+		private static readonly HashSet<ZDOID> recallSelection = new HashSet<ZDOID>();
+		private static Character selected;
+		private static bool editingEssence, buyingPoints;
+		private static string essenceAmount = "";
+		private static int essenceBranch = SoulEssence.LeadershipBranch;
+		private static ZDOID selectedRosterId;
+		private static ZDOID abandonConfirmation;
+		private static (long Borrower, long Revision) transferConfirmation;
+		private static readonly int[] trainingDraft = new int[CreatureTrainingRecord.AttributeCount];
+		private static int trainingDraftRow = -1, trainingDraftTotal, trainingRequest, nextTrainingRequest, submittedTrainingRevision;
+		private static int specialDraft = CreatureTraining.AllocatePoints;
+		private static ZDOID trainingTarget;
+		private static float trainingDeadline;
+		private static Inspection details;
+		private static bool targeted, draggingDistance;
+		private static int sliderCm;
+		private static CompanionNetwork.RosterUsage usage;
+		private static bool haveUsage;
+		private static Rect window;
+		private static GUILayoutOption rosterWidth;
+		private static GUILayoutOption[] windowSize;
+		private static float preferredWindowWidth;
+		private static Vector2 rosterScroll, detailScroll;
+		private static float nextRosterRefresh, nextSlotRefresh, nextDetailRefresh;
+		private static Action queuedAction;
+		private static CursorLockMode previousLock;
+		private static bool previousVisible, previousRequested;
+		private static int closedFrame = -1;
+		private static int heldMouseButtons;
+		private static Texture2D panelTexture, buttonTexture, highlightTexture, pressedTexture, dividerTexture;
+		private static readonly List<Texture2D> rosterTextures = new List<Texture2D>();
+		private static GUIStyle windowStyle, headingStyle, titleStyle, labelStyle, buttonStyle, activeButtonStyle, insetStyle, rowStyle, activeRowStyle;
+		private static readonly GUIStyle[,] rosterStyles = new GUIStyle[SpecializationRules.KindCount, 2];
+		private static readonly GUIStyle[,] classButtons = new GUIStyle[SpecializationRules.KindCount, 3];
+		private static GUIStyle navigationTab, activeNavigationTab;
+		private static GUIStyle rosterNameStyle, selectedRosterNameStyle, rosterTimeStyle, rosterLowTimeStyle, rosterFadingStyle, fadingTitleStyle, restingStatusStyle, summonLifetimeStyle;
+		private static readonly GUIContent rosterTimeContent = new GUIContent();
+		private static GUIStyle lostLabelStyle;
+		private static GUIStyle closeHeaderStyle, footerHeadingStyle;
+		private static GUIStyle loyaltyStyle, sectionStyle, attributeStyle, attributeEffectStyle;
+		internal static bool BlockInput => IsOpen || StaffMenuOpen || Time.frameCount == closedFrame || AbilityUi.BlockInput || ConstructWorkbench.BlocksInput;
+		internal static bool CapturesCursor => IsOpen || StaffMenuOpen || AbilityUi.WheelOpen || ConstructWorkbench.IsOpen;
+		internal static bool CapturesRenameInput => IsOpen && renameCreature;
+		internal static bool BlocksRenameKeys => CapturesRenameInput || renameClosedFrame == Time.frameCount;
+		internal static bool BlocksMovement => BlocksRenameKeys || IsOpen && monument != ZDOID.None || ConstructWorkbench.BlocksMovement;
+		internal static bool BlocksMouseButtons => BlockInput || heldMouseButtons != 0 || AbilityUi.BlockMouse;
+		internal static bool ShowsPlayer => IsOpen && !targeted && !commanding && monument == ZDOID.None && tab == Tab.Player;
+		internal static bool ShowsSlots => IsOpen && !targeted && !commanding && (tab == Tab.Following || tab == Tab.Claimed);
+		internal static bool ShowsSummons => IsOpen && !targeted && !commanding && tab == Tab.Summons;
+		internal static CompanionNetwork.RosterView ActiveRosterView => ShowsSummons ? CompanionNetwork.RosterView.Summons
+			: tab == Tab.Claimed ? CompanionNetwork.RosterView.Claimed : CompanionNetwork.RosterView.Following;
+		internal static bool ShowsNearby => IsOpen && !targeted && !commanding && monument == ZDOID.None && tab == Tab.Nearby;
+		internal static ZDOID LifetimeInspection => IsOpen && !commanding && monument == ZDOID.None
+			? GameAccess.Data(selected)?.m_uid ?? selectedRosterId : ZDOID.None;
+		internal static bool RequestsRoster => monument == ZDOID.None && (ShowsSlots || ShowsSummons);
+		internal static bool IsOpen { get; private set; }
+		internal static string Status = "";
+
+		internal static bool NativeUiOpen() =>
+			Chat.instance && Chat.instance.HasFocus() || global::Console.IsVisible() || InventoryGui.IsVisible()
+			|| Menu.IsVisible() || Minimap.IsOpen() || TextInput.IsVisible() || StoreGui.IsVisible() || Hud.InRadial() || Hud.IsPieceSelectionVisible();
+
+		internal static int ShortcutMatch(KeyboardShortcut shortcut)
+		{
+			var input = UnityInput.Current;
+			if (shortcut.MainKey == KeyCode.None || !input.GetKeyDown(shortcut.MainKey)) return -1;
+			int modifiers = 0;
+			foreach (var key in shortcut.Modifiers)
+			{
+				if (!input.GetKey(key)) return -1;
+				modifiers++;
+			}
+			return modifiers;
+		}
+
+		private static Shortcut GetShortcut(bool menuEnabled)
+		{
+			int roster = menuEnabled ? ShortcutMatch(Plugin.Settings.OpenMenu.Value) : -1;
+			int inspect = menuEnabled ? ShortcutMatch(Plugin.Settings.Inspect.Value) : -1;
+			int commands = menuEnabled ? ShortcutMatch(Plugin.Settings.OpenCommands.Value) : -1;
+			int follow = ShortcutMatch(Plugin.Settings.QuickFollow.Value);
+			int best = Math.Max(Math.Max(roster, inspect), Math.Max(commands, follow));
+			if (best < 0) return Shortcut.None;
+			if (roster == best && (UnityInput.Current.GetKey(KeyCode.LeftShift) || UnityInput.Current.GetKey(KeyCode.RightShift)))
+				return Shortcut.Overview;
+			return roster == best ? Shortcut.Roster : inspect == best ? Shortcut.Inspect : commands == best ? Shortcut.Commands : Shortcut.Follow;
+		}
+
+		internal static bool CanInspectTarget(Character creature) => creature && !creature.IsPlayer() && !creature.IsDead();
+
+		internal static string CreatureShortcutHints()
+		{
+			var key = Plugin.Settings.OpenMenu.Value;
+			return !Plugin.Settings.Menu.Value || key.MainKey == KeyCode.None ? ""
+				: $"\n[<color=yellow>{key}</color>] Ability\n[<color=yellow>Shift + {key}</color>] Overview";
+		}
+
+		internal static bool HandlesSharedInspectKey(Player player, KeyCode key)
+		{
+			if (!Plugin.Active || !player || player != Player.m_localPlayer || !Plugin.Settings.Menu.Value) return false;
+			var inspect = Plugin.Settings.Inspect.Value;
+			if (key != inspect.MainKey || ShortcutMatch(inspect) < 0) return false;
+			if (IsOpen || Time.frameCount == closedFrame) return true;
+			return GetShortcut(true) == Shortcut.Inspect && !NativeUiOpen() && CanInspectTarget(GameAccess.Target(player));
+		}
+
+		internal static void Update()
+		{
+			if (heldMouseButtons != 0)
+				for (int i = 0; i < 7; i++)
+					if ((heldMouseButtons & (1 << i)) != 0 && !UnityInput.Current.GetKey(KeyCode.Mouse0 + i))
+					{
+						heldMouseButtons &= ~(1 << i);
+						closedFrame = Time.frameCount; // Consume the release as well as the click.
+					}
+			var player = Player.m_localPlayer;
+			if (ConstructWorkbench.BlocksInput) return;
+			if (!player || PlayerResurrection.Downed(player)) { Close(); if (StaffMenuOpen) CloseStaffMenu(); return; }
+			bool menuEnabled = Plugin.Settings.Menu.Value;
+			var rosterShortcut = Plugin.Settings.OpenMenu.Value;
+			if (IsOpen)
+			{
+				CompanionInspection.Inspect(!commanding && monument == ZDOID.None && (targeted || !ShowsPlayer) ? selected : null);
+				if (CapturesRenameInput)
+				{
+					var renameAction = queuedAction;
+					queuedAction = null;
+					renameAction?.Invoke();
+					return;
+				}
+				if (BlocksRenameKeys) return;
+				if (!menuEnabled || UnityInput.Current.GetKeyDown(KeyCode.Escape)
+					|| (ShortcutMatch(rosterShortcut) >= 0 || ShortcutMatch(Plugin.Settings.Inspect.Value) >= 0
+						|| ShortcutMatch(Plugin.Settings.OpenCommands.Value) >= 0)
+					|| (monument == ZDOID.None && (UnityInput.Current.GetKeyDown(KeyCode.Mouse1) || NativeUiOpen())))
+				{
+					Close();
+					return;
+				}
+				var action = queuedAction;
+				queuedAction = null;
+				action?.Invoke();
+				if (!IsOpen) return;
+				if (trainingRequest != 0 && Time.unscaledTime >= trainingDeadline)
+					TrainingResult(trainingTarget, trainingRequest, true, "Training request timed out. Review your creature's points.");
+				if (monument != ZDOID.None)
+				{
+					if (!GameAccess.Instance(monument)) Close();
+					return;
+				}
+				if (commanding)
+				{
+					if (!CompanionNetwork.CanUseTactics) Close();
+					else if (Time.unscaledTime >= nextRosterRefresh) RefreshCommandRows(player);
+					return;
+				}
+				if (!ShowsPlayer && !targeted && Time.unscaledTime >= nextRosterRefresh) RefreshRoster(player);
+				if (!ShowsPlayer && Time.unscaledTime >= nextDetailRefresh) RefreshDetails(player);
+				return;
+			}
+			var shortcut = GetShortcut(menuEnabled);
+			if (shortcut == Shortcut.None || NativeUiOpen() || StaffMenuOpen || AbilityUi.BlockInput) return;
+			var creature = GameAccess.Target(player);
+			if (shortcut is Shortcut.Roster or Shortcut.Overview or Shortcut.Inspect)
+			{
+				if (CanInspectTarget(creature))
+					Open(creature, true, initialTab: shortcut == Shortcut.Roster ? CreatureTab.Ability : CreatureTab.Overview);
+				else if (shortcut == Shortcut.Roster) Open(null, false);
+				return;
+			}
+			if (creature && creature.TryGetComponent<Construct>(out var construct) && construct.CanInspect(player))
+			{
+				if (shortcut == Shortcut.Follow) { construct.ToggleFollow(player); return; }
+			}
+			if (shortcut == Shortcut.Commands)
+			{
+				if (CompanionNetwork.CanUseTactics) OpenCommands(player, creature);
+				else Plugin.Notify("The host's tactical commands are unavailable.");
+				return;
+			}
+			var data = GameAccess.Data(creature);
+			if (!GameAccess.Tamed(data)) { Plugin.Notify("Look at a tamed creature or summon first."); return; }
+			var tame = creature.GetComponent<Tameable>();
+			long actor = player.GetPlayerID();
+			string nativeFollow = GameAccess.SavedFollow(data);
+			var state = GameAccess.ControlState(CompanionState.Read(data), GameAccess.IsSummon(tame, data), nativeFollow, actor, player.GetPlayerName());
+			bool following = state.Controller == actor;
+			if (!GameAccess.AllowsCommands(tame, state, nativeFollow, actor) ||
+				!(following ? state.CanControl(actor) : state.CanFollow(actor, Plugin.Settings.UnclaimedFollow.Value)))
+			{
+				Plugin.Notify("This creature is unavailable to follow or unfollow.");
+				return;
+			}
+			CompanionNetwork.Request(tame, following ? Command.Wander : Command.Follow);
+		}
+
+		internal static void OpenMonument(ZDOID id)
+		{
+			if (IsOpen) Close();
+			Open(null, true, id);
+			RecallNetwork.ListMonument(id);
+		}
+		internal static void SetMonument(ZDOID id, int cores, List<RecallNetwork.Entry> rows)
+		{
+			if (!IsOpen || monument != id) return;
+			storedCores = cores;
+			monumentRows = rows;
+			foreach (var row in rows)
+			{
+				string name = Localization.instance?.Localize(row.Name) ?? row.Name;
+				string kind = row.Summon && row.Following ? " (summon)" : "";
+				string label = $"{name}{kind}  ·  {row.Distance:0} m";
+				row.Label = "[ ] " + label;
+				row.SelectedLabel = "[x] " + label;
+			}
+			recallSelection.RemoveWhere(selected => !rows.Exists(row => row.Id == selected));
+		}
+		internal static void ClearMonumentSelection(ZDOID id)
+		{
+			if (monument == id) recallSelection.Clear();
+		}
+
+		private static void Open(Character creature, bool single, ZDOID recallMonument = default, bool commands = false, CreatureTab? initialTab = null)
+		{
+			previousLock = Cursor.lockState;
+			previousVisible = Cursor.visible;
+			previousRequested = ZCursor.IsRequested;
+			IsOpen = true;
+			if (!commands && recallMonument == ZDOID.None) AbilityUi.CaptureAim(Player.m_localPlayer);
+			if (initialTab.HasValue) creatureTab = initialTab.Value;
+			monument = recallMonument;
+			targeted = single;
+			commanding = commands;
+			if (!single && !commands && recallMonument == ZDOID.None && Player.m_localPlayer
+				&& Player.m_localPlayer.m_customData.TryGetValue(RosterTabKey, out string savedTab)
+				&& Enum.TryParse(savedTab, out Tab saved) && (uint)saved < (uint)Tabs.Length) tab = saved;
+			Status = "";
+			rosterScroll = Vector2.zero;
+			nextRosterRefresh = nextSlotRefresh = 0;
+			float width = Mathf.Min(monument != ZDOID.None ? 660 : commands ? 510 : single ? 750 : 1240, Screen.width - 30);
+			float height = Mathf.Min(monument != ZDOID.None ? 640 : commands ? 500 : single ? 790 : 840, Screen.height - 30);
+			window = new Rect((Screen.width - width) / 2, (Screen.height - height) / 2, width, height);
+			preferredWindowWidth = width;
+			windowSize = new[] { GUILayout.Width(width), GUILayout.Height(height) };
+			rosterWidth = GUILayout.Width((width - 40f) * 0.39f);
+			Select(creature);
+			if (monument == ZDOID.None && !commands)
+			{
+				if (!ShowsPlayer)
+				{
+					if (!single) RefreshRoster(Player.m_localPlayer);
+					RefreshDetails(Player.m_localPlayer);
+				}
+			}
+			UnlockCursor();
+		}
+
+		internal static void OpenDismiss(Character creature, ZDOID id)
+		{
+			if (!creature || !Plugin.Settings.Menu.Value) return;
+			if (IsOpen) Close();
+			Open(creature, true);
+		}
+
+		private static void OpenCommands(Player player, Character aimed)
+		{
+			Open(null, false, commands: true);
+			attackTarget = aimed && aimed != player && !aimed.IsDead() && !aimed.IsTamed() && !aimed.IsPlayer() ? aimed : null;
+			attackTargetName = attackTarget ? attackTarget.GetHoverName() : null;
+			RefreshCommandRows(player);
+		}
+
+		private static void RefreshCommandRows(Player player)
+		{
+			nextRosterRefresh = Time.unscaledTime + 0.5f;
+			commandRows.Clear();
+			long actor = player.GetPlayerID();
+			string name = player.GetPlayerName();
+			int leadership = Leadership.Level(GameAccess.Data(player));
+			foreach (var creature in Character.GetAllCharacters())
+			{
+				if (!creature || !creature.IsTamed() || creature.IsDead()) continue;
+				var data = GameAccess.Data(creature);
+				if (!GameAccess.Tamed(data)) continue;
+				float distance = Vector3.Distance(creature.transform.position, player.transform.position);
+				if (distance > CompanionNetwork.TacticalRange(leadership, data, actor)) continue;
+				var tame = creature.GetComponent<Tameable>();
+				if (!GameAccess.Eligible(tame) || tame.HaveRider()) continue;
+				var state = GameAccess.ControlState(CompanionState.Read(data, readNames: false), GameAccess.IsSummon(tame, data),
+					GameAccess.SavedFollow(data), actor, name);
+				if (!CompanionNetwork.IsTacticalFollower(data, state, actor)) continue;
+				string status = CompanionNetwork.IsStationed(data, actor) ? "Holding" : "Following";
+				commandRows.Add((creature, distance, $"{creature.GetHoverName()}  ·  {status}  ·  {distance:0} m"));
+			}
+			commandRows.Sort((left, right) => left.Distance.CompareTo(right.Distance));
+		}
+
+		internal static void UnlockCursor()
+		{
+			if (ZCursor.LockState != CursorLockMode.None) ZCursor.LockState = CursorLockMode.None;
+			if (!ZCursor.IsRequested) ZCursor.Show();
+			if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
+			if (!Cursor.visible) Cursor.visible = true;
+		}
+		internal static void Close()
+		{
+			if (!IsOpen) return;
+			buyingPoints = editingEssence = false;
+			AbilityUi.StopEditingMenus();
+			IsOpen = false;
+			CompanionInspection.Inspect(null);
+			closedFrame = Time.frameCount;
+			for (int i = 0; i < 7; i++)
+				if (UnityInput.Current.GetKey(KeyCode.Mouse0 + i)) heldMouseButtons |= 1 << i;
+			queuedAction = null;
+			monument = ZDOID.None;
+			commanding = false;
+			attackTarget = null;
+			attackTargetName = null;
+			monumentRows = null;
+			storedCores = 0;
+			recallSelection.Clear();
+			Select(null);
+			details = null;
+			roster.Clear();
+			rosterLines.Clear();
+			loadedRoster.Clear();
+			worldRoster = Array.Empty<CompanionNetwork.RosterEntry>();
+			commandRows.Clear();
+			if (previousRequested) ZCursor.Show(); else ZCursor.Hide();
+			ZCursor.LockState = previousLock;
+			Cursor.lockState = previousLock;
+			Cursor.visible = previousVisible;
+		}
+
+		private static void Select(Character creature, ZDOID rosterId = default)
+		{
+			ClearRename();
+			ConstructPage.ResetModifications();
+			CreatureAbilityUi.Reset();
+			if (selected != creature || selectedRosterId != rosterId || !creature) WardenCargoUi.Reset();
+			editingEssence = false;
+			selected = creature;
+			selectedRosterId = rosterId;
+			abandonConfirmation = ZDOID.None;
+			transferConfirmation = default;
+			ClearTrainingDraft();
+			detailScroll = Vector2.zero;
+			draggingDistance = false;
+			nextDetailRefresh = 0;
+			if (creature && Plugin.Settings.DebugCreatures.Value && !Construct.IsPrefab(GameAccess.Data(creature)))
+				GameAccess.LogInspection(creature.GetComponent<Tameable>());
+		}
+
+		private static void RefreshRoster(Player player)
+		{
+			nextRosterRefresh = Time.unscaledTime + 0.75f;
+			long actor = player.GetPlayerID();
+			string actorName = player.GetPlayerName();
+			Vector3 position = player.transform.position;
+			if (RequestsRoster && Time.unscaledTime >= nextSlotRefresh)
+			{
+				haveUsage = CompanionNetwork.TryRosterUsage(player, ActiveRosterView, out usage, out worldRoster);
+				nextSlotRefresh = Time.unscaledTime + 2f;
+			}
+			roster.Clear();
+			rosterLines.Clear();
+			loadedRoster.Clear();
+			Array.Clear(summonCounts, 0, summonCounts.Length);
+			string legacyName = tab == Tab.Summons && GameAccess.UniqueNativeName(actorName, actor) ? actorName : "";
+			foreach (var character in Character.GetAllCharacters())
+			{
+				if (!character) continue;
+				var data = GameAccess.Data(character);
+				if (data == null || RemovedCompanions.IsHidden(data.m_uid)) continue;
+				if (tab is Tab.Summons or Tab.Following or Tab.Claimed) loadedRoster.Add(data.m_uid);
+				if (Construct.Valid(data) && character.TryGetComponent<Construct>(out var construct))
+				{
+					var ownership = Construct.State(data);
+					float constructDistance = (character.transform.position - position).sqrMagnitude;
+					float constructRange = CompanionNetwork.LocalCommandRange(data);
+					bool inRange = constructDistance <= constructRange * constructRange;
+					bool follows = ownership.Controller == actor, claimed = ownership.Owner == actor;
+					if (tab != Tab.Summons && (tab != Tab.Following || follows) && (tab != Tab.Claimed || claimed) && (tab != Tab.Nearby || inRange))
+					{
+						string prefix = tab == Tab.Claimed ? (inRange ? "[N] " : "") + (follows ? "[F] " : "")
+							: tab != Tab.Nearby ? "" : ownership.Owner == 0L ? "[U] " : ownership.Loanable && ownership.Borrower == 0L ? "[L] " : "";
+						roster.Add(new RosterRow
+						{
+							Creature = character, Id = data.m_uid, Name = prefix + construct.GetHoverName()
+								+ (Construct.TrainedLevel(data) > 1 ? $"  ·  {Construct.TrainedLevel(data) - 1}★" : ""),
+							Distance = constructDistance, Group = follows ? Group.Followers : claimed ? Group.Claimed
+								: ownership.Owner == 0L ? Group.Unclaimed : Group.Others, Kind = CompanionKind.Construct,
+							Trust = $"{Construct.Trust}%", Bond = $"{construct.Bond:0.#}%"
+						});
+					}
+					continue;
+				}
+				if (character.IsDead() || !GameAccess.Tamed(data) && (tab != Tab.Summons || !Loyalty.RogueSummon(data))) continue;
+				float distance = (character.transform.position - position).sqrMagnitude;
+				float range = CompanionNetwork.LocalCommandRange(data);
+				bool nearby = distance <= range * range;
+				if (tab == Tab.Nearby && !nearby) continue;
+				var tame = character.GetComponent<Tameable>();
+				string nativeFollow = GameAccess.SavedFollow(data);
+				var state = GameAccess.ControlState(CompanionState.Read(data, readNames: false), GameAccess.IsSummon(tame, data), nativeFollow, actor, actorName);
+				bool following = state.Controller == actor;
+				if (tab == Tab.Following && !following
+					|| tab == Tab.Claimed && (state.IsSummon || state.Owner != actor)) continue;
+				if (tab == Tab.Summons && (!state.IsSummon || !GameAccess.SummonedBy(data, actor, legacyName))) continue;
+				string markers = "";
+				Group group = Group.Followers;
+				if (tab == Tab.Claimed) markers = (nearby ? "[N] " : "") + (following && !state.Lost ? "[F] " : "");
+				else if (tab == Tab.Nearby)
+				{
+					bool unclaimed = state.Owner == 0 && !state.IsSummon;
+					bool followsOther = !following && (state.Controller != 0 || state.Revision == 0 && nativeFollow.Length != 0);
+					group = following ? Group.Followers
+						: followsOther || state.Borrower != 0 && state.Borrower != actor ? Group.Others
+						: state.Owner == actor ? Group.Claimed
+						: unclaimed ? Group.Unclaimed : Group.Others;
+					if (unclaimed) markers = "[U] ";
+					else if (state.Loanable && state.Borrower == 0) markers = "[L] ";
+				}
+				int? loyalty = Loyalty.Display(character, data);
+				int viewerBond = loyalty.HasValue ? Mathf.FloorToInt(CompanionBond.Value(data, actor)) : 0;
+				roster.Add(new RosterRow
+				{
+					Creature = character, Id = data.m_uid,
+					Name = $"{markers}{character.GetHoverName()}  ·  {Mathf.Max(0, character.GetLevel() - 1)}★",
+					Distance = distance, Group = group, SummonGroup = Rules.GroupSummon(state, actor),
+					Kind = GameAccess.Kind(data, state.IsSummon, character),
+					Lost = state.Lost, CanRemove = following && state.Lost, Holding = LeadershipAbilities.Holding(data, actor),
+					Trust = loyalty.HasValue ? $"{loyalty.Value}%" : null, Bond = loyalty.HasValue ? $"{viewerBond}%" : null
+				});
+			}
+			if (tab is Tab.Following or Tab.Summons or Tab.Claimed)
+				foreach (var entry in worldRoster)
+				{
+					if (loadedRoster.Contains(entry.Id) || tab == Tab.Summons && !entry.Summon || RemovedCompanions.IsHidden(entry.Id)) continue;
+					string name = entry.Name.StartsWith("$", StringComparison.Ordinal) && Localization.instance != null
+						? Localization.instance.Localize(entry.Name) : entry.Name;
+					var kind = GameAccess.Kind(entry.Prefab, entry.Summon);
+					if (tab == Tab.Claimed) name = $"{(entry.Group == SummonGroup.Following ? "[F] " : "")}{name}"
+						+ (kind == CompanionKind.Construct && entry.Stars == 0 ? "" : $"  ·  {entry.Stars}★");
+					roster.Add(new RosterRow
+					{
+						Id = entry.Id, Name = name, Distance = entry.Distance, SummonGroup = entry.Group,
+						Kind = kind, Lost = entry.Lost,
+						CanRemove = entry.CanRemove, Holding = entry.Holding
+					});
+				}
+			if (tab == Tab.Summons)
+				foreach (var row in roster) summonCounts[(int)row.SummonGroup]++;
+			roster.Sort((a, b) =>
+			{
+				int group = tab == Tab.Summons ? a.SummonGroup.CompareTo(b.SummonGroup) : a.Group.CompareTo(b.Group);
+				return group == 0 ? a.Distance.CompareTo(b.Distance) : group;
+			});
+			for (int i = 0; i < roster.Count; i++)
+			{
+				if (tab == Tab.Nearby && (i == 0 || roster[i].Group != roster[i - 1].Group)
+					|| tab == Tab.Summons && (i == 0 || roster[i].SummonGroup != roster[i - 1].SummonGroup))
+					rosterLines.Add(~i);
+				rosterLines.Add(i);
+			}
+			if (selectedRosterId != ZDOID.None)
+			{
+				var row = roster.Find(entry => entry.Id == selectedRosterId);
+				if (row.Id == ZDOID.None) Select(null);
+				else if (row.Creature && row.Creature != selected) Select(row.Creature, row.Id);
+				else if (!row.Creature && selected) Select(null, row.Id);
+			}
+		}
+
+		private static void RefreshDetails(Player player)
+		{
+			nextDetailRefresh = Time.unscaledTime + 0.35f;
+			var data = GameAccess.Data(selected);
+			var construct = selected && Construct.Valid(data) ? selected.GetComponent<Construct>() : null;
+			if (construct)
+			{
+				long viewer = player.GetPlayerID();
+				var ownership = Construct.State(data, readNames: true);
+				float range = CompanionNetwork.LocalCommandRange(data);
+				float metres = Vector3.Distance(selected.transform.position, player.transform.position);
+				details = new Inspection
+				{
+					Construct = construct, Kind = CompanionKind.Construct, State = ownership, Actor = viewer,
+					Name = construct.GetHoverName(), Species = Construct.TrainedLevel(data) > 1 ? $"Construct  ·  {Construct.TrainedLevel(data) - 1}★" : "Construct",
+					Stats = $"HP {selected.GetHealth():0.#} of {selected.GetMaxHealth():0.#}",
+					Ownership = GameAccess.OwnershipText(ownership), Loan = ownership.Borrower == 0L ? null : GameAccess.LoanText(ownership),
+					Movement = ownership.Controller == viewer ? LeadershipAbilities.Holding(data, viewer) ? "Following you · Holding" : "Following you"
+						: ownership.Controller != 0L ? "Following another player" : "Staying",
+					Trust = $"Trust {Construct.Trust}%", Bond = $"Bond {StatPreviewText.Amount(construct.Bond)}%",
+					Reliability = $"Reliability {Construct.Reliability}/100", Distance = $"Distance: {metres:0} m",
+					Feeding = creatureTab == CreatureTab.Overview ? "Fuel for HP recovery · Resin or Coal" : null,
+					CommandRange = range, Allowed = true, InRange = metres <= range,
+					CanRename = CreatureNames.CanEdit(player, selected),
+					Attacks = creatureTab == CreatureTab.Details ? $"Melee damage {construct.Shape.Damage * construct.DamageFactor:0.##} per hit" : null,
+					Progression = creatureTab == CreatureTab.Details ? ConstructPage.Stats(construct) : null,
+					Handling = creatureTab == CreatureTab.Details ? Specializations.DescribeHandling(data) : null
+				};
+				RefreshTraining(details, data, selected);
+				return;
+			}
+			if (creatureTab is CreatureTab.Repair or CreatureTab.Modifications) creatureTab = CreatureTab.Overview;
+			if (!CanInspectTarget(selected)) { details = null; return; }
+			if (!GameAccess.Tamed(data))
+			{
+				details = new Inspection
+				{
+					Wild = true, Kind = CompanionKind.Beast, Name = selected.GetHoverName(), Origin = "Wild creature",
+					Species = $"{TamedProgression.PrefabName(selected.gameObject)}  ·  {Mathf.Max(0, selected.GetLevel() - 1)}★",
+					Stats = $"HP {selected.GetHealth():0.#} of {selected.GetMaxHealth():0.#}",
+					Distance = $"Distance: {Vector3.Distance(selected.transform.position, player.transform.position):0} m"
+				};
+				return;
+			}
+			var tame = selected.GetComponent<Tameable>();
+			long actor = player.GetPlayerID();
+			string nativeFollow = GameAccess.SavedFollow(data);
+			var state = GameAccess.ControlState(CompanionState.Read(data), GameAccess.IsSummon(tame, data), nativeFollow, actor, player.GetPlayerName());
+			float distance = Vector3.Distance(selected.transform.position, player.transform.position);
+			float commandRange = CompanionNetwork.LocalCommandRange(data);
+			int? loyalty = Loyalty.Display(selected, data);
+			int? reliability = loyalty.HasValue ? Loyalty.DisplayReliability(data) : null;
+			var mood = CompanionMood.Current(data);
+			string name = selected.GetHoverName();
+			details = new Inspection
+			{
+				State = state,
+				Kind = GameAccess.Kind(data, state.IsSummon, selected),
+				Actor = actor,
+				Name = name,
+				Species = $"{TamedProgression.PrefabName(selected.gameObject)}  ·  {Mathf.Max(0, selected.GetLevel() - 1)}★",
+				Handling = creatureTab == CreatureTab.Details ? Specializations.DescribeHandling(data) : null,
+				Modifiers = creatureTab == CreatureTab.Traits ? CreaturePageModifiers.Read(selected) : default,
+				CommandRange = commandRange,
+				Stats = $"HP {selected.GetHealth():0.#} of {selected.GetMaxHealth():0.#}",
+				Attacks = creatureTab == CreatureTab.Details ? CreatureAttackPreview.Describe(selected, data) : null,
+				Progression = creatureTab == CreatureTab.Details ? TamedProgression.Describe(selected, data, actor) : null,
+				Distance = $"Distance: {distance:0} m",
+				Feeding = creatureTab == CreatureTab.Overview ? GameAccess.FeedingDetails(selected, tame, data) : null,
+				Ownership = GameAccess.OwnershipText(state),
+				Trust = loyalty.HasValue ? $"Trust {loyalty.Value}%" : null,
+				Bond = loyalty.HasValue ? $"Bond {StatPreviewText.Amount(CompanionBond.Value(data, actor))}%" : null,
+				Reliability = reliability.HasValue ? $"Reliability {reliability.Value}/100" : null,
+				Mood = mood,
+				MoodText = loyalty.HasValue ? $"{name} {MoodRules.Description(mood, loyalty.Value, CompanionMood.Content(data, Loyalty.Now))}." : null,
+				MoodTooltip = mood != CreatureMood.Normal ? MoodDurationTooltip(CompanionMood.Remaining(data, Loyalty.Now)) : null,
+				Loan = state.Borrower != 0L ? GameAccess.LoanText(state) : null,
+				Movement = state.Lost ? "Lost" : state.AwaitingSlot ? "Checking staff limit"
+					: state.Controller == actor ? LeadershipAbilities.Holding(data) ? "Following you · Holding" : "Following you"
+					: state.Controller != 0 || state.Revision == 0 && nativeFollow.Length != 0 ? "Following another player"
+					: data.GetBool(ZDOVars.s_patrol, false) ? "Staying" : "Roaming",
+				Allowed = GameAccess.AllowsCommands(tame, state, nativeFollow, actor),
+				CanRename = CreatureNames.CanEdit(player, selected),
+				InRange = distance <= commandRange
+			};
+			RefreshTraining(details, data, selected);
+		}
+
+		private static void RefreshTraining(Inspection detail, ZDO data, Character creature)
+		{
+			var origin = TamedProgression.Origin(data);
+			detail.Origin = detail.Construct ? "Constructed" : detail.State.IsSummon ? "Summon" : origin == DomesticOrigin.Tamed ? "Natural tame"
+				: origin == DomesticOrigin.DevTamed ? "Dev-command tame" : origin == DomesticOrigin.Offspring ? "Domesticated offspring" : "Unverified tame origin";
+			detail.Sex = detail.Construct ? null : CreaturePageSex.Read(creature);
+			detail.TrainingAllowed = CreatureTraining.Allowed(data);
+			var record = CreatureTraining.Read(data);
+			if (record == null)
+			{
+				if (trainingRequest == 0) ClearTrainingDraft();
+				detail.Training = "Individual training record could not be read.";
+				return;
+			}
+			var config = CreatureTraining.Settings;
+			if (!config.Enabled) detail.TrainingStatus = "Individual training is disabled on this host.";
+			else if (origin == DomesticOrigin.DevTamed && !config.Tames)
+				detail.TrainingStatus = detail.TrainingAllowed ? "Test training enabled. Add levels and attributes with devcommands."
+					: "Use kratyr_train_level or kratyr_train_attribute to enable test training for this tame.";
+			else if (!detail.TrainingAllowed)
+				detail.TrainingStatus = !detail.Construct && origin == DomesticOrigin.Unknown && !detail.State.IsSummon ? "This creature’s tame origin is unverified."
+					: "This creature is ineligible under the host’s training settings.";
+			bool hasTraining = record.Level > 0 || record.LifetimeXP > 0f || record.Points > 0;
+			if (trainingDraftTotal > 0 && trainingRequest == 0 && (!detail.TrainingAllowed || detail.Actor != detail.State.Owner
+				|| !record.CanSpend(trainingDraft, record.Revision, out _))) ClearTrainingDraft();
+			detail.PreviewPoints = creatureTab == CreatureTab.Attributes && (trainingRequest == 0 || submittedTrainingRevision == record.Revision)
+				? trainingDraftTotal : 0;
+			int unspent = Math.Max(0, record.Points - detail.PreviewPoints);
+			string balance = detail.PreviewPoints > 0 ? $"{unspent} TP  ·  {detail.PreviewPoints} TP pending" : $"{unspent} TP";
+			detail.Training = detail.TrainingAllowed
+				? config.Levels ? $"Training lvl {record.Level}  ·  {record.XP:0.#} / {config.LevelCurve.Required(record.Level):0.#} XP  ·  {balance}"
+					: $"Training levels disabled  ·  {balance}"
+				: hasTraining ? $"Training lvl {record.Level}  ·  {record.Points} TP" : null;
+			detail.TrainingRevision = record.Revision;
+			detail.Points = record.Points;
+			detail.TraitsAllowed = CreatureTraining.TraitsEnabled(data);
+			detail.Traits = record.Traits;
+			detail.TraitRanks = record.TraitRanks;
+			detail.CurrentLevel = creature.GetLevel();
+			bool canSpend = detail.TrainingAllowed && detail.Actor != 0 && detail.Actor == detail.State.Owner
+				&& !detail.State.Lost && !CompanionFading.Blocking(data) && !creature.GetComponent<Growup>();
+			if (canSpend)
+			{
+				detail.StarPrice = CreatureTraining.SpecialSpendCost(data, record, CreatureTraining.UpgradeStar, detail.CurrentLevel);
+				detail.CanReroll = config.TraitRerolls && detail.TraitsAllowed;
+				detail.AddTraitPrice = CreatureTraining.SpecialSpendCost(data, record, CreatureTraining.AddTrait, detail.CurrentLevel);
+				detail.ReliabilityPrice = CreatureTraining.SpecialSpendCost(data, record, CreatureTraining.ImproveReliability, detail.CurrentLevel);
+			}
+			detail.AwaitingAdultTraits = creatureTab == CreatureTab.Traits && origin == DomesticOrigin.Offspring && creature.GetComponent<Growup>();
+			if (creatureTab == CreatureTab.History)
+				detail.History = $"Kills {record.Kills}\nAssists {record.Assists}\nBoss encounters {record.Bosses}\nTotal Training XP {record.TotalTrainingXP(config.LevelCurve):0.#}\nValidated following distance {record.Travel:0} m";
+			if (creatureTab != CreatureTab.Attributes || !detail.TrainingAllowed && !hasTraining) return;
+			if (config.Levels && detail.TrainingAllowed && detail.State.Owner == detail.Actor)
+			{
+				(detail.EssenceBalance, detail.EssencePending) = SoulEssence.LocalWallet(Player.m_localPlayer);
+				detail.EssenceToSpend = record.EssenceCapacity(config.LevelCurve, detail.EssenceBalance);
+			}
+			for (int i = 0; i < record.Attributes.Length; i++)
+			{
+				var attribute = record.Attributes[i];
+				detail.Allocated[i] = attribute.Allocated;
+				int draft = detail.PreviewPoints > 0 ? trainingDraft[i] : 0;
+				float effective = CreatureTrainingRecord.Effective(attribute, config.Overflow, config.OverflowFactor);
+				float preview = CreatureTrainingRecord.Effective(attribute, config.Overflow, config.OverflowFactor, draft);
+				string gain = draft > 0 ? $" <color=#a7d88a>+{draft}</color>" : "";
+				string natural = config.NaturalCap > 0 ? $"{attribute.Natural}/{config.NaturalCap}" : attribute.Natural.ToString();
+				int total = attribute.Natural + attribute.Allocated + draft;
+				detail.Attributes[i] = $"Natural {natural}  ·  Allocated {attribute.Allocated}{gain}  ·  Total {total}";
+				if (!detail.TrainingAllowed) continue;
+				if (!config.Natural) detail.Attributes[i] += "  ·  Natural training disabled";
+				else if (attribute.Natural < config.NaturalCap)
+					detail.Attributes[i] += $"  ·  Next level {attribute.XP:0.##}/{config.AttributeCurve.Required(attribute.Natural):0.##} XP";
+				detail.AttributeEffects[i] = DescribeAttribute((CreatureAttribute)i, data, effective, preview);
+			}
+		}
+
+		internal static string DescribeAttribute(CreatureAttribute attribute, ZDO data, float effective, float preview)
+		{
+			var settings = CreatureTraining.Settings;
+			if (Construct.IsPrefab(data))
+				return attribute switch
+				{
+					CreatureAttribute.Vitality => Describe(TrainingEffect.Health, "Max HP"),
+					CreatureAttribute.Strength => Describe(TrainingEffect.Damage, "Melee damage"),
+					CreatureAttribute.Agility => Describe(TrainingEffect.Movement, "Move speed") + "  ·  "
+						+ (BondSpeedPatches.AttackAvailable ? Describe(TrainingEffect.AttackSpeed, "Attack speed") : "Attack speed unavailable"),
+					CreatureAttribute.Resilience => CombatTraining.ReductionActive ? Describe(TrainingEffect.Resilience, "Damage reduction") : "Damage reduction unavailable",
+					CreatureAttribute.Endurance => Describe(TrainingEffect.Stamina, "Joint wear reduction"),
+					CreatureAttribute.Discipline => Describe(TrainingEffect.Range, "Command range"),
+					_ => Describe(TrainingEffect.Healing, "Healing rate")
+				};
+			switch (attribute)
+			{
+				case CreatureAttribute.Vitality:
+					return TamedProgression.HealthSupported && ZephyrHealthBridge.Safe && ProgressionPatches.IntegratesEpicHealth(data)
+						? Describe(TrainingEffect.Health, "HP bonus") : "HP effect unavailable";
+				case CreatureAttribute.Strength:
+					return ProgressionPatches.LevelDamageActive ? Describe(TrainingEffect.Damage, "Attack bonus") : "Damage effect unavailable";
+				case CreatureAttribute.Agility:
+					return (BondSpeedPatches.MovementAvailable ? Describe(TrainingEffect.Movement, "Move speed") : "Move speed unavailable") + "  ·  "
+						+ (BondSpeedPatches.AttackAvailable ? Describe(TrainingEffect.AttackSpeed, "Attack speed") : "Attack speed unavailable")
+						+ (settings.MountJump && CreatureTraining.MountProfileFor(data).JumpHeight > 0f ? "  ·  " + Describe(TrainingEffect.JumpHeight, "Mount jump") : "");
+				case CreatureAttribute.Resilience:
+					return CombatTraining.ReductionActive ? Describe(TrainingEffect.Resilience, "Damage reduction") : "Damage reduction unavailable";
+				case CreatureAttribute.Endurance:
+					return settings.MountSwim && CreatureTraining.MountProfileFor(data).SwimSpeed > 0f
+						? Describe(TrainingEffect.SwimSpeed, "Mounted swim speed") : "Mount stamina effect unavailable";
+				case CreatureAttribute.Discipline:
+					return Describe(TrainingEffect.Range, "Range bonus") + "  ·  " + Describe(TrainingEffect.TaskPower, "Task power");
+				case CreatureAttribute.Recovery: return Describe(TrainingEffect.Healing, "Healing rate");
+				default: return "";
+			}
+			string Describe(TrainingEffect effect, string effectName)
+			{
+				float rate = settings.Rate(effect), cap = settings.Cap(effect);
+				if (rate <= 0f || cap <= 0f) return effectName + " disabled";
+				float current = CreatureTrainingRecord.AttributeBonus(effective, rate, cap);
+				float increase = CreatureTrainingRecord.AttributeBonus(preview, rate, cap) - current;
+				string change = increase > 0f ? $" <color=#a7d88a>+{increase:0.####%}</color>"
+					: preview > effective ? " (cap reached)" : "";
+				return $"{effectName} {current:0.##%}{change}";
+			}
+		}
+
+		internal static void Draw()
+		{
+			if (!IsOpen || !Player.m_localPlayer) return;
+			if (CapturesRenameInput && Event.current.type == EventType.KeyDown)
+			{
+				if (Event.current.keyCode == KeyCode.Escape) { queuedAction = ClearRename; Event.current.Use(); }
+				else if (Event.current.keyCode is KeyCode.Return or KeyCode.KeypadEnter) { QueueRename(); Event.current.Use(); }
+			}
+			EnsureStyles();
+			var oldColor = GUI.color;
+			var oldBackground = GUI.backgroundColor;
+			var oldContent = GUI.contentColor;
+			try
+			{
+				GUI.color = GUI.backgroundColor = GUI.contentColor = Color.white;
+				float previousWidth = window.width;
+				WardenCargoUi.BeginDraw(ref window, CargoPanelTarget(), preferredWindowWidth);
+				var construct = creatureTab == CreatureTab.Modifications && !ShowsPlayer ? details?.Construct : null;
+				var constructButton = creaturePageStyles[(int)CompanionKind.Construct].Button;
+				ConstructPage.DrawInventory(window, construct, sectionStyle, closeHeaderStyle, constructButton, labelStyle,
+					action => queuedAction = action);
+				if (window.width != previousWidth)
+				{
+					windowSize[0] = GUILayout.Width(window.width);
+					rosterWidth = GUILayout.Width((window.width - 40f) * 0.39f);
+				}
+				WardenCargoUi.HandleDragInput(window);
+				WardenCargoUi.DrawPlayerInventory(window, sectionStyle, closeHeaderStyle);
+				window = GUILayout.Window(912637, window, DrawWindow, "", windowStyle, windowSize);
+				WardenCargoUi.DrawDrag(window);
+				if (construct) ConstructPage.DrawDraggedPart();
+			}
+			finally { GUI.color = oldColor; GUI.backgroundColor = oldBackground; GUI.contentColor = oldContent; }
+		}
+
+		private static ZDOID CargoPanelTarget()
+		{
+			if (!WardenCargoUi.HasOpenCargo || ShowsPlayer) return ZDOID.None;
+			var id = LifetimeInspection;
+			if (id == ZDOID.None) return id;
+			var fading = CompanionFading.Inspect(id);
+			if (fading.Blocked)
+				return fading.Stage == FadingStage.Fading && WardenCargo.Count(ZDOMan.instance?.GetZDO(id)) > 0 ? id : ZDOID.None;
+			return details != null && !details.State.Lost && creatureTab == CreatureTab.Ability ? id : ZDOID.None;
+		}
+
+		private static Texture2D Solid(Color32 color)
+		{
+			var texture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+			texture.SetPixel(0, 0, color);
+			texture.Apply(false, true);
+			return texture;
+		}
+		private static void SetStyle(GUIStyle style, Texture2D normal, Texture2D hover, Texture2D active, Color text)
+		{
+			style.normal.background = style.onNormal.background = normal;
+			style.hover.background = style.onHover.background = hover;
+			style.active.background = style.onActive.background = active;
+			style.focused.background = style.onFocused.background = hover;
+			style.normal.textColor = style.onNormal.textColor = style.hover.textColor = style.onHover.textColor = text;
+			style.active.textColor = style.onActive.textColor = style.focused.textColor = style.onFocused.textColor = text;
+		}
+		private static void EnsureStyles()
+		{
+			if (windowStyle != null) return;
+			var menu = CompanionPalette.Menu;
+			panelTexture = Solid(menu.Dark);
+			buttonTexture = Solid(menu.Medium);
+			highlightTexture = Solid(menu.Light);
+			pressedTexture = Solid(menu.Inactive);
+			dividerTexture = Solid(menu.Medium);
+			Color cream = CompanionPalette.Highlight;
+			windowStyle = new GUIStyle(GUI.skin.window)
+			{
+				padding = new RectOffset(MenuPadding, MenuPadding, HeaderHeight, MenuPadding), border = new RectOffset()
+			};
+			SetStyle(windowStyle, panelTexture, panelTexture, panelTexture, cream);
+			labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true, richText = false };
+			SetStyle(labelStyle, null, null, null, cream);
+			attributeStyle = new GUIStyle(labelStyle) { richText = true };
+			attributeEffectStyle = new GUIStyle(attributeStyle) { alignment = TextAnchor.MiddleLeft };
+			loyaltyStyle = new GUIStyle(labelStyle) { alignment = TextAnchor.MiddleRight, wordWrap = false, fixedHeight = 25f };
+			lostLabelStyle = new GUIStyle(loyaltyStyle) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, fixedWidth = 46f };
+			SetStyle(lostLabelStyle, null, null, null, new Color32(255, 127, 121, 255));
+			headingStyle = new GUIStyle(labelStyle) { fontSize = 19, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+			titleStyle = new GUIStyle(labelStyle) { fontSize = 23, fontStyle = FontStyle.Bold };
+			SetStyle(titleStyle, null, null, null, cream);
+			fadingTitleStyle = new GUIStyle(titleStyle);
+			fadingTitleStyle.normal.textColor = FadingPatches.FadingNameColor;
+			restingStatusStyle = new GUIStyle(labelStyle) { alignment = TextAnchor.MiddleRight, fontStyle = FontStyle.Bold };
+			restingStatusStyle.normal.textColor = FadingPatches.RestingNameColor;
+			buttonStyle = new GUIStyle(GUI.skin.button)
+			{
+				fontSize = 14, fixedHeight = 26, border = new RectOffset(), richText = false, clipping = TextClipping.Clip
+			};
+			SetStyle(buttonStyle, buttonTexture, highlightTexture, pressedTexture, cream);
+			activeButtonStyle = new GUIStyle(buttonStyle) { fontStyle = FontStyle.Bold };
+			SetStyle(activeButtonStyle, highlightTexture, highlightTexture, pressedTexture, cream);
+			navigationTab = TabStyle(buttonStyle);
+			activeNavigationTab = TabStyle(activeButtonStyle);
+			closeHeaderStyle = new GUIStyle(activeButtonStyle) { fontSize = 17, padding = new RectOffset(), alignment = TextAnchor.MiddleCenter };
+			rowStyle = new GUIStyle(buttonStyle) { alignment = TextAnchor.MiddleLeft, padding = new RectOffset(9, 6, 0, 0) };
+			activeRowStyle = new GUIStyle(rowStyle) { fontStyle = FontStyle.Bold };
+			rosterNameStyle = new GUIStyle(labelStyle)
+			{
+				alignment = TextAnchor.MiddleLeft, padding = new RectOffset(), wordWrap = false, clipping = TextClipping.Clip
+			};
+			selectedRosterNameStyle = new GUIStyle(rosterNameStyle) { fontStyle = FontStyle.Bold };
+			rosterTimeStyle = new GUIStyle(rosterNameStyle) { alignment = TextAnchor.MiddleRight };
+			rosterTimeStyle.normal.textColor = FollowerHud.SummonTimeColor;
+			rosterLowTimeStyle = new GUIStyle(rosterTimeStyle);
+			rosterLowTimeStyle.normal.textColor = FadingPatches.FadingNameColor;
+			rosterFadingStyle = new GUIStyle(rosterTimeStyle);
+			rosterFadingStyle.normal.textColor = lostLabelStyle.normal.textColor;
+			SetStyle(activeRowStyle, highlightTexture, highlightTexture, pressedTexture, cream);
+			insetStyle = new GUIStyle(labelStyle) { padding = new RectOffset(7, 7, 4, 4), margin = new RectOffset() };
+			SetStyle(insetStyle, buttonTexture, buttonTexture, buttonTexture, cream);
+			overviewLeft = new GUIStyle(labelStyle) { alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Clip, padding = new RectOffset() };
+			overviewCenter = new GUIStyle(overviewLeft) { alignment = TextAnchor.MiddleCenter };
+			overviewRight = new GUIStyle(overviewLeft) { alignment = TextAnchor.MiddleRight };
+			for (int i = 0; i < creaturePageStyles.Length; i++)
+			{
+				var palette = CompanionPalette.For((CompanionKind)i);
+				var panel = RosterTexture(palette.Dark);
+				var button = RosterTexture(palette.Medium);
+				var highlight = RosterTexture(palette.Light);
+				var inactive = RosterTexture(palette.Inactive);
+				var style = new CreaturePageStyle
+				{
+					Panel = new GUIStyle { padding = new RectOffset(CreaturePadding, CreaturePadding, CreaturePadding, CreaturePadding) },
+					Button = new GUIStyle(buttonStyle), Selected = new GUIStyle(activeButtonStyle),
+					Band = new GUIStyle(insetStyle) { margin = new RectOffset() },
+					Title = new GUIStyle(titleStyle) { wordWrap = false, clipping = TextClipping.Clip, alignment = TextAnchor.MiddleLeft, padding = new RectOffset() }
+				};
+				SetStyle(style.Panel, panel, panel, panel, cream);
+				SetStyle(style.Button, button, highlight, inactive, cream);
+				SetStyle(style.Selected, highlight, highlight, button, cream);
+				SetStyle(style.Band, button, button, button, cream);
+				style.Tab = TabStyle(style.Button);
+				style.ActiveTab = TabStyle(style.Selected);
+				creaturePageStyles[i] = style;
+				rosterStyles[i, 0] = new GUIStyle(style.Button) { alignment = rowStyle.alignment, padding = rowStyle.padding };
+				rosterStyles[i, 1] = new GUIStyle(style.Selected) { alignment = rowStyle.alignment, padding = rowStyle.padding };
+				classButtons[i, 0] = new GUIStyle(style.Button) { alignment = TextAnchor.MiddleCenter, fixedHeight = 0f };
+				SetStyle(classButtons[i, 0], inactive, button, highlight, cream);
+				classButtons[i, 1] = new GUIStyle(style.Button) { alignment = TextAnchor.MiddleCenter, fixedHeight = 0f };
+				classButtons[i, 2] = new GUIStyle(style.Selected) { alignment = TextAnchor.MiddleCenter, fixedHeight = 0f };
+			}
+			summonLifetimeStyle = new GUIStyle(creaturePageStyles[(int)CompanionKind.Summon].Band) { richText = true };
+			sectionStyle = new GUIStyle(labelStyle) { padding = new RectOffset(4, 6, 5, 3), fontSize = 15, fontStyle = FontStyle.Bold };
+			SetStyle(sectionStyle, null, null, null, cream);
+			footerHeadingStyle = new GUIStyle(sectionStyle) { padding = new RectOffset(0, 0, 5, 3), margin = new RectOffset() };
+		}
+		private static GUIStyle TabStyle(GUIStyle button) => new GUIStyle(button) { fontSize = 15, fontStyle = FontStyle.Bold };
+		internal static GUIStyle ClassButton(CompanionKind kind, CompanionKind? selected)
+			=> classButtons[(int)kind, selected == kind ? 2 : selected.HasValue ? 0 : 1];
+
+		private static Texture2D RosterTexture(Color color)
+		{
+			var texture = Solid(color);
+			rosterTextures.Add(texture);
+			return texture;
+		}
+		internal static void DisposeStyles()
+		{
+			if (panelTexture) UnityEngine.Object.Destroy(panelTexture);
+			if (buttonTexture) UnityEngine.Object.Destroy(buttonTexture);
+			if (highlightTexture) UnityEngine.Object.Destroy(highlightTexture);
+			if (pressedTexture) UnityEngine.Object.Destroy(pressedTexture);
+			if (dividerTexture) UnityEngine.Object.Destroy(dividerTexture);
+			foreach (var texture in rosterTextures)
+				if (texture) UnityEngine.Object.Destroy(texture);
+			rosterTextures.Clear();
+			Array.Clear(rosterStyles, 0, rosterStyles.Length);
+			navigationTab = activeNavigationTab = null;
+			Array.Clear(classButtons, 0, classButtons.Length);
+			Array.Clear(creaturePageStyles, 0, creaturePageStyles.Length);
+			overviewLeft = overviewCenter = overviewRight = null;
+			windowStyle = headingStyle = titleStyle = labelStyle = buttonStyle = activeButtonStyle = insetStyle = rowStyle = activeRowStyle = loyaltyStyle = sectionStyle = attributeStyle = attributeEffectStyle = null;
+			closeHeaderStyle = footerHeadingStyle = null;
+			lostLabelStyle = null;
+			rosterNameStyle = selectedRosterNameStyle = rosterTimeStyle = rosterLowTimeStyle = rosterFadingStyle = fadingTitleStyle = restingStatusStyle = summonLifetimeStyle = null;
+		}
+
+		internal static void DrawDivider(bool major = false)
+		{
+			GUILayout.Space(3f);
+			float thickness = major ? MajorDividerSize : 1f;
+			GUI.DrawTexture(GUILayoutUtility.GetRect(0f, thickness, SliderWidth), major ? highlightTexture : dividerTexture);
+			GUILayout.Space(3f);
+		}
+
+		private static void DrawSelectionOutline(Rect rect)
+		{
+			CompanionPalette.Outline(rect, Color.white, 2f);
+		}
+		private static void DrawRosterLabelWithStatus(Rect bounds, string name, string status, GUIStyle statusStyle, bool selected)
+		{
+			rosterTimeContent.text = status;
+			float width = Mathf.Min(Mathf.Max(0f, bounds.width - 15f), Mathf.Ceil(statusStyle.CalcSize(rosterTimeContent).x));
+			float right = bounds.xMax - 6f;
+			var nameRect = new Rect(bounds.x + 9f, bounds.y, Mathf.Max(0f, bounds.width - width - 23f), bounds.height);
+			Color color = GUI.contentColor;
+			if (statusStyle == rosterFadingStyle) GUI.contentColor = FadingPatches.FadingNameColor;
+			GUI.Label(nameRect, name, selected ? selectedRosterNameStyle : rosterNameStyle);
+			GUI.contentColor = color;
+			GUI.Label(new Rect(right - width, bounds.y, width, bounds.height), rosterTimeContent, statusStyle);
+		}
+
+		private static void DrawPlayerPage()
+		{
+			float pageWidth = window.width - windowStyle.padding.horizontal;
+			rosterScroll = GUILayout.BeginScrollView(rosterScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, Grow);
+			DrawEssenceShop();
+			AbilityUi.DrawPage(pageWidth - 26f, titleStyle, sectionStyle, labelStyle, buttonStyle, activeButtonStyle,
+				action => queuedAction = action, OpenCommandsFromPlayer);
+			GUILayout.EndScrollView();
+			if (!string.IsNullOrEmpty(Status)) GUILayout.Label(Status, insetStyle);
+		}
+
+		private static void DrawEssenceShop()
+		{
+			var (balance, pending) = SoulEssence.LocalWallet(Player.m_localPlayer);
+			using (new GUILayout.HorizontalScope())
+			{
+				GUILayout.Label(balance < 0 ? "Soul Essence unavailable" : $"Soul Essence  {balance:N0}", sectionStyle);
+				GUILayout.FlexibleSpace();
+				if (AllocationButton("Use Soul Essence", balance >= 0 && CompanionNetwork.CanUseAbilities, buttonStyle, GUILayout.Width(155f)))
+					queuedAction = () => buyingPoints = !buyingPoints;
+			}
+			if (!buyingPoints || balance < 0) return;
+			int price = SoulEssence.PointPrice;
+			GUILayout.Label($"Buy one unspent ability point for {price:N0} Soul Essence. Your skill level stays the same.", labelStyle);
+			using (new GUILayout.HorizontalScope())
+			{
+				for (int i = -1; i < SpecializationRules.KindCount; i++)
+				{
+					int branch = i < 0 ? SoulEssence.LeadershipBranch : i;
+					string label = i < 0 ? "Leadership" : Specializations.Name((CompanionKind)i);
+					if (GUILayout.Button(label, essenceBranch == branch ? activeButtonStyle : buttonStyle))
+						queuedAction = () => essenceBranch = branch;
+				}
+			}
+			using (new GUILayout.HorizontalScope())
+			{
+				if (AllocationButton($"Buy 1 point ({price:N0} Essence)", !pending && price > 0 && balance >= price && CompanionNetwork.CanUseAbilities, buttonStyle, GUILayout.Width(240f)))
+					queuedAction = () => SoulEssence.Buy(essenceBranch);
+				if (GUILayout.Button("Done", buttonStyle, CloseWidth)) queuedAction = () => buyingPoints = false;
+			}
+			DrawDivider();
+		}
+
+		private static void DrawNavigation(float width)
+		{
+			float height = buttonStyle.fixedHeight;
+			var header = new Rect(MenuPadding, MenuPadding, width - 2f * MenuPadding, height);
+			GUI.Label(header, targeted ? "Creature Page" : "Kratyr Companions", headingStyle);
+			if (GUI.Button(new Rect(header.xMax - height, header.y, height, height), CloseHeaderLabel, closeHeaderStyle)) queuedAction = Close;
+			if (!targeted)
+			{
+				bool showHud = Plugin.Settings.ShowFollowerHud.Value;
+				var hud = new Rect(header.x, header.y, 151f, height);
+				if (GUI.Button(hud, showHud ? "Follower HUD: On" : "Follower HUD: Off", showHud ? activeButtonStyle : buttonStyle))
+					queuedAction = () => Plugin.Settings.ShowFollowerHud.Value = !showHud;
+				if (showHud)
+				{
+					bool simple = Plugin.Settings.SimpleFollowerHud.Value;
+					var toggle = new Rect(hud.xMax + 2f * ButtonGap, header.y, 67f, height);
+					const float size = 14f;
+					var box = new Rect(toggle.x, toggle.center.y - size / 2f, size, size);
+					CompanionPalette.Fill(box, simple ? CompanionPalette.Menu.Light : CompanionPalette.Menu.Inactive);
+					CompanionPalette.Outline(box, CompanionPalette.Menu.Light);
+					if (simple) GUI.Label(box, "✓", overviewCenter);
+					GUI.Label(new Rect(box.xMax + ButtonGap, toggle.y, toggle.xMax - box.xMax - ButtonGap, height), "Simple", overviewLeft);
+					if (GUI.Button(toggle, GUIContent.none, GUIStyle.none)) queuedAction = () => Plugin.Settings.SimpleFollowerHud.Value = !simple;
+				}
+				var navigation = GUILayoutUtility.GetRect(0f, height, SliderWidth);
+				for (int i = 0; i < Tabs.Length; i++)
+				{
+					var choice = (Tab)i;
+					var rect = GridCell(navigation, i, Tabs.Length);
+					if (GUI.Button(rect, Tabs[i], tab == choice ? activeNavigationTab : navigationTab) && tab != choice)
+						queuedAction = () =>
+						{
+							AbilityUi.StopEditingMenus();
+							tab = choice;
+							if (Player.m_localPlayer) Player.m_localPlayer.m_customData[RosterTabKey] = choice.ToString();
+							rosterScroll = Vector2.zero;
+							worldRoster = Array.Empty<CompanionNetwork.RosterEntry>();
+							Select(null);
+							nextRosterRefresh = nextSlotRefresh = 0;
+						};
+				}
+			}
+			DrawDivider(major: true);
+		}
+
+		private static void DrawRosterList()
+		{
+			var viewport = GUILayoutUtility.GetRect(1f, 1f, SliderWidth, Grow);
+			const float rowHeight = 32f;
+			bool loyalty = roster.Count != 0 && CompanionNetwork.LoyaltyRules?.Enabled == true;
+			int header = loyalty ? 1 : 0;
+			int lines = Math.Max(1, rosterLines.Count + header);
+			float height = lines * rowHeight;
+			float width = Mathf.Max(1f, viewport.width - (height > viewport.height ? GUI.skin.verticalScrollbar.fixedWidth + 4f : 0f));
+			rosterScroll = GUI.BeginScrollView(viewport, rosterScroll, new Rect(0, 0, width, height), false, false,
+				GUIStyle.none, GUI.skin.verticalScrollbar);
+			try
+			{
+				if (roster.Count == 0)
+				{
+					GUI.Label(new Rect(0, 0, width, rowHeight), tab == Tab.Summons ? "No summons." : "No creatures in this list.", labelStyle);
+					return;
+				}
+				float column = loyalty ? Mathf.Min(50f, width * 0.18f) : 0f;
+				if (loyalty && rosterScroll.y < rowHeight)
+				{
+					GUI.Label(new Rect(width - 2 * column, 0, column, rowHeight), "Trust", loyaltyStyle);
+					GUI.Label(new Rect(width - column, 0, column, rowHeight), "Bond", loyaltyStyle);
+				}
+				int first = Mathf.Max(0, Mathf.FloorToInt(rosterScroll.y / rowHeight) - header);
+				int end = Mathf.Min(rosterLines.Count, Mathf.CeilToInt((rosterScroll.y + viewport.height) / rowHeight) - header);
+				for (int i = first; i < end; i++)
+				{
+					int index = rosterLines[i];
+					var entry = roster[index < 0 ? ~index : index];
+					float y = (i + header) * rowHeight;
+					if (index < 0)
+					{
+						int group = (int)entry.SummonGroup;
+						GUI.Label(new Rect(0, y, width, rowHeight), tab == Tab.Nearby ? Groups[(int)entry.Group]
+							: $"{SummonGroups[group]} ({summonCounts[group]})", sectionStyle);
+						continue;
+					}
+					var fading = CompanionFading.Inspect(entry.Id);
+					var timer = !fading.Blocked && entry.Kind == CompanionKind.Summon ? SummonLifetime.View(entry.Id) : default;
+					bool active = selectedRosterId == entry.Id;
+					string status = fading.Blocked ? fading.ShortLabel : timer.Label;
+					string badge = !fading.Blocked && entry.Lost ? "LOST" : fading.Stage == FadingStage.Cooldown ? fading.ShortLabel : null;
+					float badgeWidth = badge == null ? 0f : Mathf.Min(85f, width * 0.24f);
+					var button = new Rect(0, y + 1f, Mathf.Max(1f, width - 2 * column - badgeWidth), rowHeight - 2f);
+					if (GUI.Button(button, status == null ? entry.Name : "", rosterStyles[(int)entry.Kind, active ? 1 : 0]))
+						queuedAction = () => Select(entry.Creature, entry.Id);
+					if (Event.current.type == EventType.Repaint)
+					{
+						if (status != null) DrawRosterLabelWithStatus(button, entry.Name, status,
+							fading.Blocked ? rosterFadingStyle : timer.IsLow ? rosterLowTimeStyle : rosterTimeStyle, active);
+						if (active) DrawSelectionOutline(button);
+					}
+					if (badge != null) GUI.Label(new Rect(button.xMax, y, badgeWidth, rowHeight), badge, entry.Lost ? lostLabelStyle : loyaltyStyle);
+					if (loyalty)
+					{
+						GUI.Label(new Rect(width - 2 * column, y, column, rowHeight), entry.Trust ?? "", loyaltyStyle);
+						GUI.Label(new Rect(width - column, y, column, rowHeight), entry.Bond ?? "", loyaltyStyle);
+					}
+				}
+			}
+			finally { GUI.EndScrollView(); }
+		}
+
+		private static void DrawWindow(int id)
+		{
+			if (monument != ZDOID.None)
+			{
+				DrawMonument();
+				return;
+			}
+			if (commanding)
+			{
+				DrawCommands();
+				return;
+			}
+			DrawNavigation(window.width);
+			if (ShowsPlayer)
+			{
+				DrawPlayerPage();
+				DragHeader();
+				return;
+			}
+			GUILayout.BeginHorizontal(Grow);
+			if (!targeted)
+			{
+				GUILayout.BeginVertical(rosterWidth, Grow);
+				if (ShowsSlots) DrawSlots();
+				if (tab == Tab.Claimed) GUILayout.Label("[N] Nearby   [F] Following", labelStyle);
+				if (tab == Tab.Nearby) GUILayout.Label("[U] Unclaimed   [L] Loanable", labelStyle);
+				DrawRosterList();
+				if (tab == Tab.Following)
+				{
+					DrawDivider();
+					DrawFollowerOrders();
+				}
+				GUILayout.EndVertical();
+				GUILayout.Space(ButtonGap);
+				GUI.DrawTexture(GUILayoutUtility.GetRect(MajorDividerSize, 1f, DividerWidth, Grow), highlightTexture);
+				GUILayout.Space(ButtonGap);
+			}
+			DrawCreaturePage();
+			GUILayout.EndHorizontal();
+			if (Status.Length != 0)
+			{
+				GUILayout.Space(ButtonGap);
+				GUILayout.Label(Status, insetStyle, SliderWidth);
+			}
+			DragHeader();
+			WardenCargoUi.DrawDragInWindow(window.size);
+		}
+
+		private static void DragHeader() => GUI.DragWindow(new Rect(window.width * 0.27f, 0f, window.width * 0.46f, HeaderHeight - ButtonGap));
+
+		private static void OpenCommandsFromPlayer()
+		{
+			var player = Player.m_localPlayer;
+			if (!player) return;
+			var target = GameAccess.Target(player);
+			Close();
+			OpenCommands(player, target);
+		}
+
+		private static void DrawCommands()
+		{
+			GUI.Label(new Rect(0, 5, window.width, 28), "Command", headingStyle);
+			GUILayout.BeginHorizontal();
+			GUILayout.FlexibleSpace();
+			if (GUILayout.Button("Close", buttonStyle, CloseWidth)) queuedAction = Close;
+			GUILayout.EndHorizontal();
+			GUILayout.Label($"Base command range {CompanionNetwork.TacticalRange(Leadership.Level(GameAccess.Data(Player.m_localPlayer))):0.#} m", labelStyle);
+			if (GUILayout.Button("All followers in range", ReferenceEquals(selected, null) ? activeRowStyle : rowStyle))
+				queuedAction = () => selected = null;
+			rosterScroll = GUILayout.BeginScrollView(rosterScroll, Grow);
+			if (commandRows.Count == 0) GUILayout.Label("No eligible followers in command range.", labelStyle);
+			bool hasSelection = ReferenceEquals(selected, null) && commandRows.Count != 0;
+			foreach (var row in commandRows)
+			{
+				bool active = ReferenceEquals(row.Creature, selected);
+				hasSelection |= active;
+				if (GUILayout.Button(row.Label, active ? activeRowStyle : rowStyle))
+				{
+					var choice = row.Creature;
+					queuedAction = () => selected = choice;
+				}
+			}
+			GUILayout.EndScrollView();
+			if (!hasSelection && !ReferenceEquals(selected, null)) GUILayout.Label("The selected follower is out of range or unavailable.", labelStyle);
+			bool canAttack = attackTarget && !attackTarget.IsDead() && CompanionNetwork.CanAttackTactically;
+			GUILayout.Label(canAttack ? "Attack target: " + attackTargetName : "Aim at a hostile creature before opening Command to select an attack target.", labelStyle);
+			using (new GUILayout.HorizontalScope())
+			{
+				bool enabled = GUI.enabled;
+				GUI.enabled = enabled && hasSelection;
+				TacticalButton(TacticalOrder.Follow);
+				TacticalButton(TacticalOrder.Hold);
+				TacticalButton(TacticalOrder.Retreat);
+				TacticalButton(TacticalOrder.Rally);
+				GUI.enabled = enabled && hasSelection && canAttack;
+				TacticalButton(TacticalOrder.Attack);
+				GUI.enabled = enabled;
+			}
+			if (Status.Length != 0) GUILayout.Label(Status, insetStyle);
+			GUI.DragWindow(new Rect(0, 0, window.width, 34));
+		}
+
+		private static void TacticalButton(TacticalOrder command)
+		{
+			if (!GUILayout.Button(command.ToString(), buttonStyle)) return;
+			var follower = selected;
+			var enemy = attackTarget;
+			queuedAction = () =>
+			{
+				CompanionNetwork.RequestTactical(command, follower, enemy);
+				nextRosterRefresh = 0;
+			};
+		}
+
+		private static void DrawMonument()
+		{
+			GUI.Label(new Rect(0, 5, window.width, 28), "Creature Recall Monument", headingStyle);
+			GUILayout.BeginHorizontal();
+			GUILayout.Label($"Stored Surtling Cores: {storedCores}", labelStyle);
+			if (GUILayout.Button("Deposit 1", buttonStyle)) queuedAction = () => RecallNetwork.DepositCore(monument, 1);
+			if (GUILayout.Button("Deposit 5", buttonStyle)) queuedAction = () => RecallNetwork.DepositCore(monument, 5);
+			if (GUILayout.Button("Refresh", buttonStyle, CloseWidth)) queuedAction = () => RecallNetwork.ListMonument(monument);
+			if (GUILayout.Button("Close", buttonStyle, CloseWidth)) queuedAction = Close;
+			GUILayout.EndHorizontal();
+			rosterScroll = GUILayout.BeginScrollView(rosterScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, Grow);
+			if (monumentRows == null) GUILayout.Label("Loading your companions…", labelStyle);
+			else if (monumentRows.Count == 0) GUILayout.Label("You have no available claims or summons.", labelStyle);
+			else
+			{
+				DrawRecallGroup("Following", 0);
+				DrawRecallGroup("Claimed", 1);
+				DrawRecallGroup("Summons", 2);
+			}
+			GUILayout.EndScrollView();
+			int count = recallSelection.Count, cost = RecallRules.Cores(count);
+			bool enabled = GUI.enabled;
+			GUI.enabled = enabled && count > 0 && storedCores >= cost;
+			if (GUILayout.Button($"Recall selected ({count})  ·  {cost} core{(cost == 1 ? "" : "s")}", buttonStyle))
+				queuedAction = () => RecallNetwork.CallMonument(monument, recallSelection);
+			GUI.enabled = enabled;
+			if (Status.Length != 0) GUILayout.Label(Status, insetStyle);
+			GUI.DragWindow(new Rect(0, 0, window.width, 34));
+		}
+		private static void DrawRecallGroup(string title, int group)
+		{
+			bool header = false;
+			foreach (var row in monumentRows)
+			{
+				int category = row.Following ? 0 : row.Summon ? 2 : 1;
+				if (category != group) continue;
+				if (!header) { GUILayout.Label(title, sectionStyle); header = true; }
+				bool chosen = recallSelection.Contains(row.Id);
+				if (!GUILayout.Button(chosen ? row.SelectedLabel : row.Label, chosen ? activeRowStyle : rowStyle, NameMinWidth, SliderWidth)) continue;
+				if (chosen) recallSelection.Remove(row.Id);
+				else if (recallSelection.Count < RecallRules.MaxBatch) recallSelection.Add(row.Id);
+			}
+		}
+		private static void DrawSlots()
+		{
+			if (!haveUsage)
+			{
+				GUILayout.Label("Waiting for host slot counts…", labelStyle);
+				return;
+			}
+			bool following = tab == Tab.Following;
+			int used = following ? usage.Followers : usage.Claims;
+			int limit = following ? usage.FollowerLimit : usage.ClaimLimit;
+			GUILayout.Label(limit < 0 ? $"{used} used · Unlimited" : $"{used} / {limit} slots used", labelStyle);
+			if (limit <= 0) return;
+			var rect = GUILayoutUtility.GetRect(0, 9, SliderWidth);
+			if (Event.current.type != EventType.Repaint) return;
+			if (limit > 24)
+			{
+				GUI.DrawTexture(rect, buttonTexture);
+				GUI.DrawTexture(new Rect(rect.x, rect.y, rect.width * Mathf.Clamp01((float)used / limit), rect.height), highlightTexture);
+				return;
+			}
+			float step = rect.width / limit;
+			for (int i = 0; i < limit; i++)
+				GUI.DrawTexture(new Rect(rect.x + step * i, rect.y, Mathf.Max(1, step - 3), rect.height),
+					i < used ? highlightTexture : buttonTexture);
+		}
+
+		private static void DrawFollowerOrders()
+		{
+			GUILayout.Label("Followers in command range", footerHeadingStyle, SliderWidth);
+			var orders = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
+			FollowerOrderButton(GridCell(orders, 0, 2), "Unfollow all", Command.Wander, CompanionNetwork.CanOrderFollowers);
+			FollowerOrderButton(GridCell(orders, 1, 2), "Auto Fill", Command.Follow, CompanionNetwork.CanAutoFillFollowers);
+			GUILayout.Space(ButtonGap);
+			bool enabled = CompanionNetwork.CanOrderFollowerCombat;
+			DrawCombatGrid((cell, label, command, mode) => FollowerOrderButton(cell, label, command, enabled));
+		}
+		private static void DrawCombatGrid(Action<Rect, string, Command, CombatMode> draw)
+		{
+			const int columns = 3;
+			Rect row = default;
+			for (int i = 0; i < CombatModes.Length; i++)
+			{
+				int column = i % columns;
+				if (column == 0)
+				{
+					if (i > 0) GUILayout.Space(ButtonGap);
+					row = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
+				}
+				var button = CombatModes[i];
+				draw(GridCell(row, column, columns), button.Label, button.Command, button.Mode);
+			}
+		}
+		private static void FollowerOrderButton(Rect rect, string label, Command command, bool enabled)
+		{
+			if (!FixedButton(rect, label, enabled, buttonStyle)) return;
+			queuedAction = () =>
+			{
+				CompanionNetwork.RequestFollowerOrder(command);
+				nextRosterRefresh = nextSlotRefresh = nextDetailRefresh = 0;
+			};
+		}
+
+		private static void DrawCreaturePage()
+		{
+			var detail = details;
+			var row = detail == null && selectedRosterId != ZDOID.None ? roster.Find(entry => entry.Id == selectedRosterId) : default;
+			var theme = detail != null ? creaturePageStyles[(int)detail.Kind] : row.Id != ZDOID.None ? creaturePageStyles[(int)row.Kind] : null;
+			GUILayout.BeginVertical(theme?.Panel ?? GUIStyle.none, SliderWidth, Grow);
+			ZDOID id = LifetimeInspection;
+			var fading = CompanionFading.Inspect(id);
+			if (detail == null)
+			{
+				if (row.Id != ZDOID.None)
+				{
+					GUILayout.Label(row.Name, fading.Blocked ? fadingTitleStyle : theme.Title);
+					if (fading.Blocked) DrawFadingPage(id, fading, theme.Button);
+					else if (row.Lost) DrawLostActions(row.Id, row.CanRemove);
+					else if (row.Holding && CompanionAbilities.LocalRank(CompanionAbility.Hold) > 0)
+					{
+						GUILayout.Label("Holding position", insetStyle);
+						if (GUILayout.Button("Resume following", buttonStyle))
+							queuedAction = () => LeadershipAbilities.RequestOrder(CompanionAbility.Hold, row.Id, resumeFromRoster: true);
+					}
+					else if (row.Creature && Loyalty.RogueSummon(GameAccess.Data(row.Creature)))
+						GUILayout.Label("This summon is roaming on its own.", labelStyle);
+					else GUILayout.Label("Move closer to inspect this creature.", labelStyle);
+					if (!fading.Blocked) DrawCreatureTimers(id, row.Kind == CompanionKind.Summon, fading, pinToBottom: true);
+				}
+				else GUILayout.Label(targeted ? "Creature is no longer available." : "Select a creature.", labelStyle);
+				GUILayout.EndVertical();
+				return;
+			}
+			DrawCreatureHeader(detail, theme, fading.Blocked);
+			if (fading.Blocked)
+			{
+				DrawFadingPage(id, fading, theme.Button);
+				GUILayout.EndVertical();
+				return;
+			}
+			if (detail.State.Lost)
+			{
+				DrawLostActions(GameAccess.Data(selected)?.m_uid ?? ZDOID.None, detail.State.Controller == detail.Actor);
+				DrawCreatureTimers(id, detail.State.IsSummon, fading, pinToBottom: true);
+				GUILayout.EndVertical();
+				return;
+			}
+			GUILayout.Space(ButtonGap);
+			int columns = detail.Construct ? 4 : 3;
+			var order = detail.Construct ? ConstructTabs : null;
+			DrawCreatureTabs(0, columns, theme, order);
+			GUILayout.Space(ButtonGap);
+			DrawCreatureTabs(columns, 2 * columns, theme, order);
+			DrawDivider(major: true);
+			if (creatureTab == CreatureTab.Attributes && !detail.Wild) DrawAttributeHeader(detail);
+			detailScroll = GUILayout.BeginScrollView(detailScroll, Grow);
+			if (detail.Wild)
+			{
+				if (creatureTab != CreatureTab.Ability)
+				{
+					GUILayout.Label(detail.Stats, theme.Band);
+					GUILayout.Label(detail.Distance, labelStyle);
+				}
+				GUILayout.Label(creatureTab == CreatureTab.Ability ? "No companion abilities available for a wild creature." : detail.Origin, labelStyle);
+			}
+			else switch (creatureTab)
+			{
+				case CreatureTab.Overview:
+					DrawOverview(detail, theme);
+					DrawDivider();
+					DrawCombatControls(detail);
+					break;
+				case CreatureTab.Details:
+					var statsStyle = detail.Construct ? theme.Band : insetStyle;
+					GUILayout.Label(detail.Attacks, statsStyle);
+					if (detail.Progression != null) GUILayout.Label(detail.Progression, statsStyle);
+					if (detail.Handling != null) GUILayout.Label(detail.Handling, statsStyle);
+					break;
+				case CreatureTab.Ability:
+					CreatureAbilityUi.Draw(selected, detail.State, detail.Actor, detail.InRange, labelStyle, sectionStyle, theme.Button, action => queuedAction = action);
+					break;
+				case CreatureTab.Attributes:
+					DrawAttributes(detail);
+					break;
+				case CreatureTab.Traits:
+					GUILayout.Label(detail.Construct ? "Aspects" : "Traits", sectionStyle);
+					DrawTraits(detail);
+					if (!detail.Construct) DrawModifiers(detail.Modifiers);
+					break;
+				case CreatureTab.History:
+					GUILayout.Label(detail.Sex == null ? detail.Origin : detail.Origin + "  ·  " + detail.Sex, labelStyle);
+					GUILayout.Label(detail.Distance, labelStyle);
+					GUILayout.Label(detail.History ?? "No training history available.", labelStyle);
+					break;
+				case CreatureTab.Repair:
+					if (detail.Construct) ConstructPage.DrawRepair(detail.Construct, labelStyle, sectionStyle, theme.Button, action => queuedAction = action);
+					break;
+				case CreatureTab.Modifications:
+					if (detail.Construct) ConstructPage.DrawModifications(detail.Construct, attributeStyle, sectionStyle, theme.Button, action => queuedAction = action);
+					break;
+			}
+			GUILayout.EndScrollView();
+			if (creatureTab == CreatureTab.Ability) WardenCargoUi.SetCargoViewport(GUILayoutUtility.GetLastRect());
+			if (creatureTab == CreatureTab.Modifications) ConstructPage.SetModificationsViewport(GUILayoutUtility.GetLastRect());
+			DrawCreatureTimers(id, detail.State.IsSummon, fading);
+			GUILayout.EndVertical();
+		}
+
+		private static void DrawCreatureHeader(Inspection detail, CreaturePageStyle theme, bool fading)
+		{
+			const float gap = 6f;
+			var row = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
+			bool rename = !fading && detail.CanRename;
+			var data = GameAccess.Data(selected);
+			float right = rename ? row.xMax - RenameWidth - ModifierWidth - 2f * gap : row.xMax;
+			float speciesWidth = Mathf.Min(230f, row.width * (rename ? 0.31f : 0.40f));
+			int available = Math.Max(0, detail.Points - detail.PreviewPoints);
+			GUI.Label(new Rect(right - speciesWidth, row.y, speciesWidth, row.height), detail.Wild ? detail.Species : $"{detail.Species}  ·  {available}TP", overviewRight);
+			right -= speciesWidth + gap;
+			long rest = CompanionNetwork.RestRemaining(GameAccess.Data(selected));
+			if (!fading && rest > 0)
+			{
+				float restWidth = Mathf.Min(95f, row.width * 0.20f);
+				GUI.Label(new Rect(right - restWidth, row.y + 1f, restWidth, row.height - 2f), $"Resting {rest / 60}:{rest % 60:00}", restingStatusStyle);
+				right -= restWidth + gap;
+			}
+			GUI.Label(new Rect(row.x, row.y, Mathf.Max(0f, right - row.x), row.height), detail.Name, fading ? fadingTitleStyle : theme.Title);
+			if (rename)
+			{
+				var creature = selected;
+				bool show = !CreatureNames.ModifiersHidden(data);
+				var modifiers = new Rect(row.xMax - RenameWidth - gap - ModifierWidth, row.y, ModifierWidth, row.height);
+				if (GUI.Button(modifiers, show ? "✓ Show modifiers" : "Show modifiers", show ? theme.Selected : theme.Button))
+					queuedAction = () => { CreatureNames.ToggleModifiers(creature); nextDetailRefresh = 0f; nextRosterRefresh = 0f; };
+				if (GUI.Button(new Rect(row.xMax - RenameWidth, row.y, RenameWidth, row.height), "Rename", theme.Button))
+				{
+					queuedAction = () =>
+					{
+						renameCreature = creature;
+						renameText = CreatureNames.Nickname(creature);
+						focusRename = true;
+					};
+				}
+			}
+			if (rename && renameCreature && renameCreature == selected) DrawRename(theme.Button);
+		}
+
+		private static void DrawRename(GUIStyle button)
+		{
+			using (new GUILayout.HorizontalScope())
+			{
+				GUI.SetNextControlName(RenameField);
+				renameText = GUILayout.TextField(renameText, CreatureNames.MaximumNameLength, GUILayout.ExpandWidth(true));
+				if (focusRename && Event.current.type == EventType.Repaint)
+				{
+					GUI.FocusControl(RenameField);
+					focusRename = false;
+				}
+				if (GUILayout.Button("Save name", button, GUILayout.Width(90f))) QueueRename();
+				if (GUILayout.Button("Cancel", button, GUILayout.Width(70f))) queuedAction = ClearRename;
+			}
+		}
+
+		private static void QueueRename()
+		{
+			var creature = renameCreature;
+			string text = renameText;
+			queuedAction = () =>
+			{
+				CreatureNames.Rename(creature, text);
+				ClearRename();
+				nextDetailRefresh = nextRosterRefresh = 0f;
+			};
+		}
+
+		private static void ClearRename()
+		{
+			if (renameCreature) renameClosedFrame = Time.frameCount;
+			renameCreature = null;
+			renameText = "";
+			focusRename = false;
+		}
+
+		private static void DrawCreatureTimers(ZDOID id, bool summon, CompanionFading.View fading, bool pinToBottom = false)
+		{
+			bool revival = fading.Stage == FadingStage.Cooldown;
+			if (!summon && !revival) return;
+			if (pinToBottom) GUILayout.FlexibleSpace();
+			GUILayout.Space(ButtonGap);
+			if (revival) GUILayout.Label(fading.Label, insetStyle, SliderWidth);
+			if (summon)
+			{
+				if (revival) GUILayout.Space(ButtonGap);
+				DrawSummonLifetime(id);
+			}
+		}
+
+		private static void DrawSummonLifetime(ZDOID id)
+		{
+			var time = SummonLifetime.View(id);
+			if (!time.Managed)
+			{
+				GUILayout.Label("Summon lifetime unavailable", summonLifetimeStyle, SliderWidth);
+				return;
+			}
+			string remaining = time.Countdown;
+			if (time.IsLow) remaining = FadingPatches.RedName(remaining);
+			string maximum = time.MaximumLabel;
+			string label = time.Sustained ? SummonLifetime.SustainingLabel : "Summon lifetime remaining";
+			string paused = time.Running || time.Sustained ? "" : " paused";
+			GUILayout.Label($"{label}  ·  {remaining}{(maximum == null ? "" : " / " + maximum)}{paused}", summonLifetimeStyle, SliderWidth);
+		}
+
+		private static void DrawFadingPage(ZDOID id, CompanionFading.View fading, GUIStyle button)
+		{
+			var data = fading.Stage == FadingStage.Fading ? ZDOMan.instance?.GetZDO(id) : null;
+			bool cargo = WardenCargo.Count(data) > 0 && WardenCargo.CanInspect(data);
+			if (cargo) detailScroll = GUILayout.BeginScrollView(detailScroll, Grow);
+			DrawFading(id, fading);
+			if (cargo)
+			{
+				WardenCargoUi.Draw(data, labelStyle, button, action => queuedAction = action);
+				GUILayout.EndScrollView();
+				WardenCargoUi.SetCargoViewport(GUILayoutUtility.GetLastRect());
+			}
+		}
+
+		private static void DrawFading(ZDOID id, CompanionFading.View fading)
+		{
+			GUILayout.Label(fading.Label, insetStyle);
+			if (fading.Stage == FadingStage.Lost && !RemovedCompanions.IsHidden(id) && GUILayout.Button("Remove", buttonStyle, CloseWidth))
+				queuedAction = () =>
+				{
+					if (!RemovedCompanions.Remove(id)) return;
+					if (targeted) Close();
+					else
+					{
+						Select(null);
+						RefreshRoster(Player.m_localPlayer);
+					}
+				};
+			if (fading.Stage != FadingStage.Fading) return;
+			var profile = fading.Parameters;
+			GUILayout.Label($"Restores {fading.PotentialHealth:0.#} HP ({profile.HealthAt(fading.Remaining):0.#%}) now", labelStyle);
+			GUILayout.Label($"Fading window  ·  {profile.Base:0.#}s base  ·  +{profile.Skill:0.#}s skill  ·  +{profile.Bond:0.#}s Bond", labelStyle);
+			var player = Player.m_localPlayer;
+			if (!player || !FadingRules.CanRevive(player.GetPlayerID(), fading.Owner, fading.Borrower, allowUnclaimed: true)) return;
+			GUILayout.Label($"Close the menu and hold Interact near the companion for {profile.Hold:0.#}s. Revival costs {player.GetMaxHealth() * profile.Cost:0.#} HP.", labelStyle);
+			if (player.GetPlayerID() != fading.Owner) return;
+			if (abandonConfirmation != id)
+			{
+				if (GUILayout.Button("Abandon companion…", buttonStyle)) abandonConfirmation = id;
+				return;
+			}
+			using (new GUILayout.HorizontalScope())
+			{
+				if (GUILayout.Button("Confirm abandonment", activeButtonStyle))
+				{
+					abandonConfirmation = ZDOID.None;
+					queuedAction = () => CompanionFading.Abandon(id, fading.Token);
+				}
+				if (GUILayout.Button("Cancel", buttonStyle)) abandonConfirmation = ZDOID.None;
+			}
+		}
+		private static void DrawLostActions(ZDOID id, bool canRemove)
+		{
+			GUILayout.Label("LOST", lostLabelStyle);
+			GUILayout.Label(canRemove ? "Return within command range to resume following." : "This creature is separated from its handler.", labelStyle);
+			if (canRemove && id != ZDOID.None && GUILayout.Button("Remove from Following", buttonStyle))
+				queuedAction = () =>
+				{
+					CompanionNetwork.RemoveLost(id);
+					nextRosterRefresh = nextSlotRefresh = nextDetailRefresh = 0f;
+				};
+		}
+
+		private static void DrawCreatureTabs(int first, int end, CreaturePageStyle theme, CreatureTab[] order)
+		{
+			var row = GUILayoutUtility.GetRect(0f, theme.Tab.fixedHeight, SliderWidth);
+			int count = end - first;
+			for (int i = first; i < end; i++)
+			{
+				var choice = order == null ? (CreatureTab)i : order[i];
+				var rect = GridCell(row, i - first, count);
+				string label = order != null && choice == CreatureTab.Traits ? "Aspects" : CreatureTabs[(int)choice];
+				if (GUI.Button(rect, label, creatureTab == choice ? theme.ActiveTab : theme.Tab) && creatureTab != choice)
+					queuedAction = () => { CreatureAbilityUi.Reset(); ConstructPage.ResetModifications(); editingEssence = false; creatureTab = choice; specialDraft = CreatureTraining.AllocatePoints; detailScroll = Vector2.zero; draggingDistance = false; nextDetailRefresh = 0; };
+			}
+		}
+
+		private static void DrawAttributeHeader(Inspection detail)
+		{
+			var banner = detail.Construct ? creaturePageStyles[(int)detail.Kind].Band : insetStyle;
+			if (detail.TrainingStatus != null) GUILayout.Label(detail.TrainingStatus, banner);
+			if (detail.Training != null) GUILayout.Label(detail.Training, banner);
+			if (detail.EssenceBalance >= 0)
+			{
+				using (new GUILayout.HorizontalScope())
+				{
+					GUILayout.Label($"Soul Essence {detail.EssenceBalance:N0}", labelStyle);
+					GUILayout.FlexibleSpace();
+					var data = GameAccess.Data(selected);
+					bool canApply = detail.InRange && detail.EssenceToSpend > 0 && !detail.EssencePending && trainingDraftTotal == 0
+						&& trainingRequest == 0 && SoulEssence.CanTrain(data, detail.Actor);
+					var button = GUILayoutUtility.GetRect(170f, buttonStyle.fixedHeight, GUILayout.Width(170f));
+					string text = detail.EssencePending ? "Transferring Essence" : "Give Soul Essence";
+					if (FixedButton(button, text, canApply, buttonStyle, "One Soul Essence gives one Training XP."))
+						queuedAction = () => { editingEssence = !editingEssence; essenceAmount = "1"; };
+				}
+				if (editingEssence)
+				{
+					int limit = detail.EssenceToSpend;
+					int.TryParse(essenceAmount, out int amount);
+					using (new GUILayout.HorizontalScope())
+					{
+						GUILayout.Label("Training XP", labelStyle, GUILayout.Width(85f));
+						float position = Mathf.Clamp(amount, 0, limit);
+						float slide = GUILayout.HorizontalSlider(position, 0f, Mathf.Max(1, limit));
+						if (slide != position) essenceAmount = Mathf.Clamp(Mathf.RoundToInt(slide), 0, limit).ToString();
+						essenceAmount = GUILayout.TextField(essenceAmount, 10, GUILayout.Width(100f));
+						if (GUILayout.Button("All", buttonStyle, CloseWidth)) essenceAmount = limit.ToString();
+					}
+					using (new GUILayout.HorizontalScope())
+					{
+						bool valid = AbilityProgression.TryReadWhole(essenceAmount, out int give) && give > 0 && give <= limit;
+						var data = GameAccess.Data(selected);
+						if (AllocationButton("Give Training XP", valid && !detail.EssencePending && detail.InRange && trainingDraftTotal == 0
+							&& trainingRequest == 0 && SoulEssence.CanTrain(data, detail.Actor), buttonStyle, GUILayout.Width(165f)))
+						{
+							var id = data.m_uid;
+							queuedAction = () => { editingEssence = false; SoulEssence.Use(id, give); nextDetailRefresh = 0; };
+						}
+						if (GUILayout.Button("Cancel", buttonStyle, CloseWidth)) queuedAction = () => editingEssence = false;
+					}
+				}
+			}
+			if (detail.TrainingAllowed && detail.Points > 0)
+			{
+				if (detail.Actor != detail.State.Owner) GUILayout.Label("The registered owner can allocate TP.", labelStyle);
+				else if (!detail.InRange) GUILayout.Label("Move closer to allocate TP.", labelStyle);
+			}
+		}
+
+		private static void DrawAttributes(Inspection detail)
+		{
+			if (detail.StarPrice > 0)
+			{
+				using (new GUILayout.HorizontalScope())
+				{
+					GUILayout.Label($"Raise to {detail.CurrentLevel}★", labelStyle, SliderWidth);
+					DrawSpecialSpend(detail, CreatureTraining.UpgradeStar, detail.StarPrice, $"Add star ({detail.StarPrice} TP)");
+				}
+				DrawDivider();
+			}
+			bool showControls = detail.TrainingAllowed && detail.Actor == detail.State.Owner && detail.Points > 0;
+			bool canAdd = trainingRequest == 0 && specialDraft == CreatureTraining.AllocatePoints && detail.InRange && trainingDraftTotal < detail.Points;
+			for (int i = 0; i < AttributeNames.Length; i++)
+			{
+				if (detail.Attributes[i] == null) continue;
+				if (i > 0) DrawDivider();
+				using (new GUILayout.HorizontalScope())
+				{
+					using (new GUILayout.VerticalScope(SliderWidth))
+					{
+						using (new GUILayout.HorizontalScope())
+						{
+							GUILayout.Label(AttributeNames[i], sectionStyle, AttributeNameWidth);
+							GUILayout.Label(detail.AttributeEffects[i], attributeEffectStyle, SliderWidth);
+						}
+						GUILayout.Label(detail.Attributes[i], attributeStyle);
+					}
+					if (showControls) DrawAllocationControls(i, detail, canAdd);
+				}
+			}
+		}
+
+		private static void DrawAllocationControls(int index, Inspection detail, bool canAdd)
+		{
+			var theme = creaturePageStyles[(int)detail.Kind];
+			using (new GUILayout.VerticalScope(AllocationWidth))
+			{
+				using (new GUILayout.HorizontalScope())
+				{
+					GUILayout.FlexibleSpace();
+					if (AllocationButton("−1", trainingRequest == 0 && trainingDraft[index] > 0, detail.Construct ? theme.Button : buttonStyle, StepWidth))
+						queuedAction = () => AdjustTrainingDraft(index, -1);
+					bool hasRoom = detail.Allocated[index] + trainingDraft[index] < CreatureTrainingRecord.SafetyLimit;
+					if (AllocationButton("+1", canAdd && hasRoom, detail.Construct ? theme.Button : buttonStyle, StepWidth))
+						queuedAction = () => AdjustTrainingDraft(index, 1);
+				}
+				if (trainingDraftRow != index || detail.PreviewPoints == 0) return;
+				using (new GUILayout.HorizontalScope())
+				{
+					GUILayout.FlexibleSpace();
+					if (AllocationButton($"Spend {detail.PreviewPoints} TP", trainingRequest == 0 && detail.InRange, detail.Construct ? theme.Selected : activeButtonStyle, CloseWidth))
+						queuedAction = ConfirmTrainingDraft;
+					if (AllocationButton("Cancel", trainingRequest == 0, detail.Construct ? theme.Button : buttonStyle, CloseWidth))
+						queuedAction = () => { ClearTrainingDraft(); nextDetailRefresh = 0; };
+				}
+			}
+		}
+
+		private static bool AllocationButton(string label, bool enabled, GUIStyle style, GUILayoutOption width)
+		{
+			bool previous = GUI.enabled;
+			var color = GUI.color;
+			GUI.enabled = previous && enabled;
+			if (!enabled) GUI.color *= new Color(0.75f, 0.75f, 0.75f, 1f);
+			bool pressed = GUILayout.Button(label, style, width);
+			GUI.enabled = previous;
+			GUI.color = color;
+			return pressed;
+		}
+
+		private static void AdjustTrainingDraft(int index, int change)
+		{
+			trainingDraft[index] += change;
+			trainingDraftTotal += change;
+			trainingDraftRow = trainingDraft[index] > 0 ? index : Array.FindLastIndex(trainingDraft, count => count > 0);
+			nextDetailRefresh = 0;
+		}
+
+		private static void ClearTrainingDraft()
+		{
+			Array.Clear(trainingDraft, 0, trainingDraft.Length);
+			trainingDraftRow = -1;
+			trainingDraftTotal = trainingRequest = 0;
+			specialDraft = CreatureTraining.AllocatePoints;
+		}
+
+		private static void ConfirmTrainingDraft() => SubmitTraining(CreatureTraining.AllocatePoints);
+
+		private static void SubmitTraining(int option)
+		{
+			var data = GameAccess.Data(selected);
+			bool attributes = option == CreatureTraining.AllocatePoints;
+			if (data == null || details == null || (attributes ? trainingDraftTotal <= 0 : specialDraft != option || trainingDraftTotal != 0)
+				|| trainingRequest != 0) return;
+			nextTrainingRequest = nextTrainingRequest == int.MaxValue ? 1 : nextTrainingRequest + 1;
+			trainingRequest = nextTrainingRequest;
+			trainingTarget = data.m_uid;
+			submittedTrainingRevision = details.TrainingRevision;
+			trainingDeadline = Time.unscaledTime + 12f;
+			Status = "Saving training change…";
+			CompanionNetwork.RequestTraining(trainingTarget, attributes ? (int[])trainingDraft.Clone() : null, submittedTrainingRevision, trainingRequest, option);
+		}
+
+		private static void DrawSpecialSpend(Inspection detail, int option, int cost, string label)
+		{
+			bool enabled = CanSpendTraining(detail, cost);
+			if (specialDraft == option)
+			{
+				if (AllocationButton($"Spend {cost} TP", enabled, activeButtonStyle, TrainingConfirmWidth))
+					queuedAction = () => SubmitTraining(option);
+				if (AllocationButton("Cancel", trainingRequest == 0, buttonStyle, CloseWidth))
+					queuedAction = () => specialDraft = CreatureTraining.AllocatePoints;
+			}
+			else if (AllocationButton(label, enabled, buttonStyle, TrainingSpendWidth))
+				queuedAction = () => specialDraft = option;
+		}
+		private static bool CanSpendTraining(Inspection detail, int cost) => trainingRequest == 0 && trainingDraftTotal == 0 && detail.InRange && detail.Points >= cost;
+
+		internal static void TrainingResult(ZDOID id, int request, bool clearDraft, string message)
+		{
+			if (trainingRequest == 0 || trainingRequest != request || trainingTarget != id) return;
+			trainingRequest = 0;
+			if (clearDraft) ClearTrainingDraft();
+			Status = message;
+			nextDetailRefresh = 0;
+		}
+
+		private static void DrawTraits(Inspection detail)
+		{
+			bool aspects = detail.Construct;
+			if (!detail.TraitsAllowed || detail.Traits == null)
+			{
+				GUILayout.Label(aspects ? detail.TraitsAllowed ? "Aspects are being initialized." : "Aspects are disabled."
+					: !detail.TraitsAllowed ? "Personality is inactive for this creature."
+					: detail.AwaitingAdultTraits ? "Personality will be revealed at adulthood." : "Personality is being initialized.", labelStyle);
+				return;
+			}
+			if (detail.Traits.Length == 0) GUILayout.Label(aspects ? "No aspects." : "No personality traits.", labelStyle);
+			if (detail.AddTraitPrice > 0) DrawSpecialSpend(detail, CreatureTraining.AddTrait, detail.AddTraitPrice,
+				$"Add {(aspects ? "aspect" : "trait")} ({detail.AddTraitPrice} TP)");
+			for (int i = 0; i < detail.Traits.Length; i++)
+			{
+				var trait = CreatureTraits.Find(detail.Traits[i]);
+				if (trait == null) continue;
+				int rank = detail.TraitRanks?[i] ?? 1;
+				using (new GUILayout.HorizontalScope())
+				{
+					GUILayout.Label(trait.DisplayName(rank), sectionStyle, SliderWidth);
+					if (detail.CanReroll) DrawSpecialSpend(detail, i, CreatureTrainingRecord.RerollPrice, $"Reroll ({CreatureTrainingRecord.RerollPrice} TP)");
+				}
+				GUILayout.Label(trait.Describe(rank), labelStyle);
+				if (trait.Id == CreatureTrait.Amphibious) GUILayout.Label("Can swim even if the species usually cannot.", labelStyle);
+			}
+		}
+
+		private static void DrawModifiers((string[] StarLevel, string[] Elite) modifiers)
+		{
+			DrawDivider();
+			GUILayout.Label("Modifiers", sectionStyle);
+			if (modifiers.StarLevel?.Length > 0) DrawGroup("StarLevelSystem", modifiers.StarLevel);
+			if (modifiers.Elite?.Length > 0) DrawGroup("Elite Creatures Reborn mutations", modifiers.Elite);
+			if (!(modifiers.StarLevel?.Length > 0) && !(modifiers.Elite?.Length > 0))
+				GUILayout.Label("No modifiers or mutations to display.", labelStyle);
+
+			void DrawGroup(string name, string[] entries)
+			{
+				GUILayout.Label(name, sectionStyle);
+				foreach (string entry in entries) GUILayout.Label(entry, labelStyle);
+			}
+		}
+
+		private static void DrawOverview(Inspection detail, CreaturePageStyle theme)
+		{
+			var stats = GUILayoutUtility.GetRect(0f, 25f, SliderWidth);
+			GUI.Box(stats, GUIContent.none, theme.Band);
+			float hpWidth = stats.width * 0.34f;
+			GUI.Label(new Rect(stats.x + 7f, stats.y, hpWidth - 10f, stats.height), detail.Stats, overviewLeft);
+			GUI.Label(new Rect(stats.x + hpWidth, stats.y, stats.width - hpWidth - 7f, stats.height), detail.Training ?? "", overviewRight);
+
+			var relationship = GUILayoutUtility.GetRect(0f, 23f, SliderWidth);
+			GUI.Label(GridCell(relationship, 0, 3), detail.Ownership, overviewLeft);
+			GUI.Label(GridCell(relationship, 1, 3), detail.Movement, overviewCenter);
+			if (detail.Loan != null) GUI.Label(GridCell(relationship, 2, 3), detail.Loan, overviewRight);
+			DrawOverviewActions(detail, theme);
+			GUILayout.Space(ButtonGap);
+			DistanceControls(detail, theme);
+			DrawDivider();
+			DrawOverviewTrust(detail, theme);
+			if (detail.Feeding != null)
+			{
+				GUILayout.Space(ButtonGap);
+				GUILayout.Label(detail.Feeding, theme.Band, SliderWidth);
+			}
+			if (detail.MoodText != null)
+			{
+				GUILayout.Space(ButtonGap);
+				GUILayout.Label(new GUIContent(detail.MoodText, detail.MoodTooltip), theme.Band, SliderWidth);
+				if (detail.MoodTooltip != null && Event.current.type == EventType.Repaint)
+				{
+					var row = GUILayoutUtility.GetLastRect();
+					if (row.Contains(Event.current.mousePosition)) GUI.Label(row, detail.MoodTooltip, overviewRight);
+				}
+			}
+		}
+
+		private static Rect GridCell(Rect row, int index, int columns)
+		{
+			float width = (row.width - ButtonGap * (columns - 1)) / columns;
+			return new Rect(row.x + (width + ButtonGap) * index, row.y, width, row.height);
+		}
+		private static string MoodDurationTooltip(long seconds) => $"{seconds / 60}:{seconds % 60:D2} remaining";
+
+		private static void DrawOverviewActions(Inspection detail, CreaturePageStyle theme)
+		{
+			var state = detail.State;
+			long actor = detail.Actor;
+			bool following = state.Controller == actor;
+			bool owner = actor != 0L && state.Owner == actor;
+			bool borrower = actor != 0L && state.Borrower == actor;
+			bool control = detail.Allowed && detail.InRange && state.CanControl(actor);
+			bool available = detail.Allowed && detail.InRange;
+			string tooltip = detail.InRange ? "" : $"Move within {detail.CommandRange:0.#} m to give commands.";
+			bool canClaim = control && !state.IsSummon && CompanionNetwork.ClaimingAllowed && (owner || state.Owner == 0L);
+			bool canFollow = available && !MoodRules.RefusesFollow(detail.Mood) && state.CanFollow(actor, Plugin.Settings.UnclaimedFollow.Value);
+			bool borrowOnFollow = canFollow && !following && !owner && !borrower && state.Owner != 0L;
+			var commands = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
+			CommandCell(GridCell(commands, 0, 2), following ? "Unfollow" : borrowOnFollow ? "Borrow and follow" : "Follow",
+				following ? Command.Wander : Command.Follow, following ? control : canFollow, theme.Button, tooltip);
+			if (!state.IsSummon)
+				CommandCell(GridCell(commands, 1, 2), owner ? "Release claim" : "Claim",
+					owner ? Command.Release : Command.Claim, canClaim, theme.Button, tooltip);
+
+			GUILayout.Space(ButtonGap);
+			var loans = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
+			var loan = GridCell(loans, 0, 2);
+			var other = GridCell(loans, 1, 2);
+			bool canTransfer = owner && state.Borrower != 0L && !state.IsSummon && Plugin.Settings.Claiming.Value;
+			if (borrower) CommandCell(loan, "Return loan", Command.ReturnLoan, available, theme.Button, tooltip);
+			else if (owner && state.Borrower != 0L)
+				CommandCell(loan, "Recall loan", Command.RecallLoan, available, theme.Button, tooltip);
+			else CommandCell(loan, owner && state.Loanable ? "Stop Lending" : "Loan",
+				state.Loanable ? Command.RecallLoan : Command.OfferLoan, owner && (state.Loanable ? available : control), theme.Button, tooltip);
+			bool reassure = !(owner && state.Borrower != 0L) && MoodRules.IsMild(detail.Mood);
+			if (CompanionAbilities.LocalRank(CompanionAbility.Hold) > 0)
+			{
+				var data = GameAccess.Data(selected);
+				bool resume = LeadershipAbilities.Holding(data, actor);
+				string blocked = !CompanionNetwork.CanUseAbilities ? "Abilities unavailable"
+					: LeadershipAbilities.BlockOrder(GameAccess.Data(Player.m_localPlayer), data, CompanionAbility.Hold, resume);
+				if (FixedButton(other, resume ? "Resume following" : "Hold position", control && blocked == null, theme.Button, blocked ?? tooltip))
+					queuedAction = () => LeadershipAbilities.RequestOrder(CompanionAbility.Hold, data.m_uid, resume);
+				if (!reassure && !canTransfer) return;
+				GUILayout.Space(ButtonGap);
+				other = GridCell(GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth), 1, 2);
+			}
+			if (canTransfer) DrawTransfer(other, state, available, theme);
+			else if (reassure) CommandCell(other, "Reassure", Command.Reassure, control, theme.Button, tooltip);
+		}
+
+		private static void DrawOverviewTrust(Inspection detail, CreaturePageStyle theme)
+		{
+			if (detail.Trust == null && detail.Reliability == null) return;
+			var row = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
+			GUI.Label(GridCell(row, 0, 3), detail.Trust ?? "", overviewLeft);
+			GUI.Label(GridCell(row, 1, 3), detail.Bond ?? "", overviewCenter);
+			var reliability = new Rect(row.x + row.width * 0.57f, row.y, row.width * 0.43f, row.height);
+			if (detail.ReliabilityPrice <= 0)
+			{
+				GUI.Label(reliability, detail.Reliability ?? "", overviewRight);
+				return;
+			}
+			float width = Mathf.Min(88f, reliability.width);
+			var action = new Rect(reliability.xMax - width, reliability.y, width, reliability.height);
+			reliability.width -= width + ButtonGap;
+			if (reliability.width > 0f) GUI.Label(reliability, detail.Reliability ?? "", overviewRight);
+			int option = CreatureTraining.ImproveReliability;
+			int cost = detail.ReliabilityPrice;
+			bool canSpend = CanSpendTraining(detail, cost);
+			if (specialDraft != option)
+			{
+				if (FixedButton(action, "+10 / 1TP", canSpend, theme.Button, "Raises Reliability by up to 10, capped at 100.")) specialDraft = option;
+				return;
+			}
+			var confirm = new Rect(action.x, action.y, action.width - 22f - ButtonGap, action.height);
+			var cancel = new Rect(action.xMax - 22f, action.y, 22f, action.height);
+			if (FixedButton(confirm, $"{cost}TP ✓", canSpend, theme.Selected)) queuedAction = () => SubmitTraining(option);
+			if (FixedButton(cancel, "×", trainingRequest == 0, theme.Button, "Cancel")) specialDraft = CreatureTraining.AllocatePoints;
+		}
+
+		private static void DrawCombatControls(Inspection detail)
+		{
+			var state = detail.State;
+			var theme = creaturePageStyles[(int)detail.Kind];
+			string modeLabel = state.Mode == CombatMode.FollowPlayer ? "Follow player" : state.Mode.ToString();
+			GUILayout.Label((detail.Mood == CreatureMood.Normal ? "Combat: " : "Assigned combat: ") + modeLabel, labelStyle);
+			if (detail.Allowed && detail.InRange && state.CanControl(detail.Actor) && CompanionNetwork.CanOrderFollowerCombat)
+			{
+				DrawCombatGrid((cell, label, command, mode) => Choice(cell, label, command, state.Mode == mode));
+				GUILayout.Label("Aggressive target priority", labelStyle);
+				var priorities = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
+				Choice(GridCell(priorities, 0, 3), "Closest", Command.PrioritizeClosest, state.PriorityMode == TargetPriority.Closest);
+				Choice(GridCell(priorities, 1, 3), "Prioritize weak", Command.PrioritizeWeak, state.PriorityMode == TargetPriority.Weak);
+				Choice(GridCell(priorities, 2, 3), "Prioritize strong", Command.PrioritizeStrong, state.PriorityMode == TargetPriority.Strong);
+				bool ignoreDeer = GUILayout.Toggle(state.IgnoreDeer, "Ignore Deer");
+				if (ignoreDeer != state.IgnoreDeer) QueueCommand(ignoreDeer ? Command.IgnoreDeer : Command.TargetDeer);
+			}
+			void Choice(Rect rect, string text, Command command, bool active)
+			{
+				var style = detail.Construct ? active ? theme.Selected : theme.Button : active ? activeButtonStyle : buttonStyle;
+				if (GUI.Button(rect, text, style) && !active) QueueCommand(command);
+			}
+		}
+		private static void DrawTransfer(Rect slot, CompanionState state, bool available, CreaturePageStyle theme)
+		{
+			string borrower = GameAccess.PlayerName(state.Borrower, state.BorrowerName);
+			if (transferConfirmation != (state.Borrower, state.Revision))
+			{
+				if (FixedButton(slot, "Transfer ownership", available, theme.Button, "Transfer ownership to " + borrower))
+					transferConfirmation = (state.Borrower, state.Revision);
+				return;
+			}
+			float cancelWidth = Mathf.Min(68f, slot.width * 0.31f);
+			var confirm = new Rect(slot.x, slot.y, slot.width - cancelWidth - ButtonGap, slot.height);
+			var cancel = new Rect(slot.xMax - cancelWidth, slot.y, cancelWidth, slot.height);
+			if (FixedButton(confirm, "Confirm transfer", available, theme.Selected, "Transfer ownership to " + borrower))
+			{
+				var creature = selected;
+				var confirmed = transferConfirmation;
+				transferConfirmation = default;
+				queuedAction = () =>
+				{
+					var tame = creature ? creature.GetComponent<Tameable>() : null;
+					if (TryGetConstructData(creature, out var data))
+						CompanionNetwork.RequestConstructCommand(data, Command.Transfer, confirmed.Borrower, confirmed.Revision);
+					else if (tame) CompanionNetwork.Request(tame, Command.Transfer, expectedBorrower: confirmed.Borrower, expectedRevision: confirmed.Revision);
+					nextRosterRefresh = nextSlotRefresh = nextDetailRefresh = 0;
+				};
+			}
+			if (FixedButton(cancel, "Cancel", true, theme.Button)) transferConfirmation = default;
+		}
+		private static void QueueCommand(Command command, int distance = 0)
+		{
+			var creature = selected;
+			queuedAction = () =>
+			{
+				var tame = creature ? creature.GetComponent<Tameable>() : null;
+				if (TryGetConstructData(creature, out var data)) CompanionNetwork.RequestConstructCommand(data, command, distanceCm: distance);
+				else if (tame) CompanionNetwork.Request(tame, command, distance);
+				nextDetailRefresh = 0;
+				nextRosterRefresh = nextSlotRefresh = 0;
+			};
+		}
+		private static bool TryGetConstructData(Character creature, out ZDO data)
+		{
+			data = GameAccess.Data(creature);
+			return Construct.Valid(data);
+		}
+		private static bool FixedButton(Rect rect, string text, bool enabled, GUIStyle style, string tooltip = "")
+		{
+			bool previous = GUI.enabled;
+			GUI.enabled = previous && enabled;
+			bool selected = GUI.Button(rect, new GUIContent(text, tooltip), style);
+			GUI.enabled = previous;
+			return selected;
+		}
+		private static void CommandCell(Rect rect, string text, Command command, bool enabled, GUIStyle style, string tooltip = "", int distance = 0)
+		{
+			if (FixedButton(rect, text, enabled, style, tooltip)) QueueCommand(command, distance);
+		}
+		private static void DistanceControls(Inspection detail, CreaturePageStyle theme)
+		{
+			var state = detail.State;
+			bool known = CompanionNetwork.TryBounds(out var bounds);
+			bool enabled = known && bounds.Enabled && detail.Allowed && detail.InRange && state.CanControl(detail.Actor);
+			int actual = known ? bounds.Effective(state.DistanceCm) : 0;
+			if (!enabled) draggingDistance = false;
+			if (!draggingDistance) sliderCm = actual;
+			var row = GUILayoutUtility.GetRect(0f, 27f, SliderWidth);
+			float labelWidth = row.width * 0.23f;
+			var distanceLabel = new Rect(row.x, row.y, labelWidth, row.height);
+			var rangeLabel = new Rect(row.xMax - labelWidth, row.y, labelWidth, row.height);
+			GUI.Label(distanceLabel, known ? $"Follow distance {sliderCm / 100f:0.##} m" : "Follow distance —", overviewLeft);
+			GUI.Label(rangeLabel, !known ? "Host range —" : !bounds.Enabled ? "Host range disabled"
+				: $"Host range {bounds.Min / 100f:0.##}–{bounds.Max / 100f:0.##} m", overviewRight);
+			var sliderRect = new Rect(distanceLabel.xMax + ButtonGap, row.y + 6f,
+				rangeLabel.xMin - distanceLabel.xMax - 2f * ButtonGap, row.height - 12f);
+			var evt = Event.current;
+			var raw = evt.rawType;
+			if (known && bounds.Enabled && bounds.Min < bounds.Max)
+			{
+				if (enabled && raw == EventType.MouseDown && evt.button == 0 && sliderRect.Contains(evt.mousePosition)) draggingDistance = true;
+				bool previous = GUI.enabled;
+				GUI.enabled = previous && enabled;
+				float value = GUI.HorizontalSlider(sliderRect, sliderCm / 100f, bounds.Min / 100f, bounds.Max / 100f);
+				GUI.enabled = previous;
+				if (draggingDistance) sliderCm = bounds.Clamp(Mathf.RoundToInt(value * 10f) * 10);
+				if (draggingDistance && (raw == EventType.MouseUp || raw == EventType.Repaint && !Input.GetMouseButton(0)))
+				{
+					draggingDistance = false;
+					if (sliderCm != actual) QueueCommand(Command.SetDistance, sliderCm);
+				}
+			}
+			var controls = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
+			CommandCell(GridCell(controls, 0, 3), "−1 m", Command.SetDistance, enabled && actual > bounds.Min, theme.Button, distance: bounds.Clamp(actual - 100));
+			CommandCell(GridCell(controls, 1, 3), "+1 m", Command.SetDistance, enabled && actual < bounds.Max, theme.Button, distance: bounds.Clamp(actual + 100));
+			CommandCell(GridCell(controls, 2, 3), "Default", Command.SetDistance, enabled && state.DistanceCm != 0, theme.Button);
+		}
+	}
+}

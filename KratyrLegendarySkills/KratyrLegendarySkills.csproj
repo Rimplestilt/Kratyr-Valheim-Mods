@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>net48</TargetFramework>
+		<LangVersion>latest</LangVersion>
+		<Nullable>disable</Nullable>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+		<AssemblyName>KratyrLegendarySkills</AssemblyName>
+	</PropertyGroup>
+	<ItemGroup>
+		<Compile Remove="Tests\**\*.cs" />
+	</ItemGroup>
+	<ItemGroup>
+		<Reference Include="assembly_valheim">
+			<HintPath>$(GameAssembly)</HintPath>
+			<Private>False</Private>
+		</Reference>
+		<!-- BepInEx/Unity MonoBehaviour references resolve through the UnityEngine facade. -->
+		<Reference Include="UnityEngine">
+			<HintPath>$(GameDir)\valheim_Data\Managed\UnityEngine.dll</HintPath>
+			<Private>False</Private>
+		</Reference>
+		<Reference Include="UnityEngine.CoreModule">
+			<HintPath>$(GameDir)\valheim_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+			<Private>False</Private>
+		</Reference>
+		<!-- Valheim 1.0.21 exposes several player/terminal types through Splatform. -->
+		<Reference Include="UnityEngine.UIModule">
+			<HintPath>$(GameDir)\valheim_Data\Managed\UnityEngine.UIModule.dll</HintPath>
+			<Private>False</Private>
+		</Reference>
+		<Reference Include="UnityEngine.UI">
+			<HintPath>$(GameDir)\valheim_Data\Managed\UnityEngine.UI.dll</HintPath>
+			<Private>False</Private>
+		</Reference>
+		<Reference Include="Unity.TextMeshPro">
+			<HintPath>$(GameDir)\valheim_Data\Managed\Unity.TextMeshPro.dll</HintPath>
+			<Private>False</Private>
+		</Reference>
+		<!-- The 1.0.21 ZPackage/ZDO networking types depend on Valheim utility vectors. -->
+		<Reference Include="assembly_utils">
+			<HintPath>$(GameDir)\valheim_Data\Managed\assembly_utils.dll</HintPath>
+			<Private>False</Private>
+		</Reference>
+	<Reference Include="assembly_guiutils">
+		<HintPath>$(GameDir)\valheim_Data\Managed\assembly_guiutils.dll</HintPath>
+		<Private>False</Private>
+	</Reference>
+		<Reference Include="Splatform">
+			<HintPath>$(GameDir)\valheim_Data\Managed\Splatform.dll</HintPath>
+			<Private>False</Private>
+		</Reference>
+		<Reference Include="BepInEx">
+			<HintPath>$(ProfileDir)\BepInEx\core\BepInEx.dll</HintPath>
+			<Private>False</Private>
+		</Reference>
+		<Reference Include="0Harmony">
+			<HintPath>$(ProfileDir)\BepInEx\core\0Harmony.dll</HintPath>
+			<Private>False</Private>
+		</Reference>
+	</ItemGroup>
+</Project>

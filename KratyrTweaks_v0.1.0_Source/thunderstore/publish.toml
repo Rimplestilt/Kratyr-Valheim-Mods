@@ -1,0 +1,12 @@
+[general]
+repository = "https://thunderstore.io"
+
+[package]
+namespace = "LiminalModding"
+name = "Kratyr_Tweaks"
+
+[publish]
+communities = ["valheim"]
+
+[publish.categories]
+valheim = ["ai-generated", "deep-north-update"]

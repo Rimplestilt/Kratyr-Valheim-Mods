@@ -1,0 +1,509 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using BepInEx;
+using UnityEngine;
+
+namespace Kratyr.Companions
+{
+	internal static partial class CompanionMenu
+	{
+		private enum StaffAbilityFilter { All, Leadership, Summoner, Beastmaster, Warden, Artificer }
+		private static readonly string[] staffAbilityFilters = { "All", "Leadership", "Summoner", "Beastmaster", "Warden", "Artificer" };
+		private static ZDOID[] staffSelection;
+		private static string staffNames;
+		private static ZDOID staffAimedResource;
+		private static Rect staffWindow;
+		private static GUILayoutOption[] staffWindowSize;
+		private static Vector2 staffScroll;
+		private static int? staffDistance;
+		private static Action staffAction;
+		private static StaffAbilityFilter staffFilter;
+		private static bool staffShowAll = true;
+		private static int staffCategories, staffAvailableMask;
+		private static string staffStatus;
+		private static float nextStaffRefresh;
+		private static readonly List<ZDO> staffAvailable = new List<ZDO>();
+		private static readonly List<CreatureAbilityUi.Tile> groupTiles = new List<CreatureAbilityUi.Tile>();
+		internal static int StaffOpenedFrame { get; private set; }
+		internal static bool StaffMenuOpen => staffSelection != null;
+
+		internal static void OpenStaffMenu(ZDOID[] companions)
+		{
+			if (StaffMenuOpen || IsOpen || companions.Length == 0) return;
+			staffSelection = companions;
+			var names = new List<string>(companions.Length);
+			foreach (var id in companions)
+			{
+				var creature = GameAccess.Instance(id)?.GetComponent<Character>();
+				var data = ZDOMan.instance.GetZDO(id);
+				if (creature && data != null) names.Add(Construct.Valid(data) ? Construct.DisplayName(data)
+					: GameAccess.CommandLabel(creature.GetComponent<Tameable>(), data));
+			}
+			staffNames = string.Join("  ·  ", names);
+			staffScroll = Vector2.zero;
+			staffDistance = null;
+			staffFilter = StaffAbilityFilter.All;
+			staffAvailableMask = 0;
+			nextStaffRefresh = 0f;
+			StaffOpenedFrame = Time.frameCount;
+			Status = "";
+			previousLock = Cursor.lockState;
+			previousVisible = Cursor.visible;
+			previousRequested = ZCursor.IsRequested;
+			float width = Mathf.Min(810, Screen.width - 32), height = Mathf.Min(860, Screen.height - 32);
+			staffWindow = new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f, width, height);
+			staffWindowSize = new[] { GUILayout.Width(width), GUILayout.Height(height) };
+			AbilityUi.CaptureAim(Player.m_localPlayer);
+			staffAimedResource = CommandStaff.AimedWorkTarget(Player.m_localPlayer);
+			CreatureAbilityUi.Reset();
+			UnlockCursor();
+		}
+
+		internal static void CloseStaffMenu()
+		{
+			if (!StaffMenuOpen) return;
+			staffSelection = null;
+			staffAction = null;
+			staffAvailable.Clear();
+			groupTiles.Clear();
+			closedFrame = Time.frameCount;
+			for (int i = 0; i < 2; i++) if (UnityInput.Current.GetKey(KeyCode.Mouse0 + i)) heldMouseButtons |= 1 << i;
+			if (previousRequested) ZCursor.Show(); else ZCursor.Hide();
+			ZCursor.LockState = previousLock;
+			Cursor.lockState = previousLock;
+			Cursor.visible = previousVisible;
+		}
+
+		internal static void DrawStaffMenu()
+		{
+			if (!StaffMenuOpen || !Player.m_localPlayer) return;
+			if (Time.frameCount != StaffOpenedFrame && Event.current.type == EventType.MouseDown
+				&& (Event.current.button == 1 || Event.current.button == 0 && !staffWindow.Contains(Event.current.mousePosition)))
+			{
+				CloseStaffMenu();
+				Event.current.Use();
+				return;
+			}
+			EnsureStyles();
+			staffWindow = GUILayout.Window(912640, staffWindow, DrawStaffWindow, "", windowStyle, staffWindowSize);
+			var action = staffAction;
+			staffAction = null;
+			if (action != null) { nextStaffRefresh = 0f; action(); }
+		}
+
+		private static void DrawStaffWindow(int id)
+		{
+			var player = Player.m_localPlayer;
+			if (Event.current.type == EventType.Layout && Time.unscaledTime >= nextStaffRefresh)
+			{
+				long actor = player.GetPlayerID();
+				Vector3 origin = player.transform.position;
+				int leadership = Leadership.Level(player);
+				nextStaffRefresh = Time.unscaledTime + 0.25f;
+				staffAvailable.Clear();
+				staffCategories = 1 << (int)StaffAbilityFilter.All;
+				int availableMask = 0;
+				string playerName = player.GetPlayerName();
+				for (int i = 0; i < staffSelection.Length; i++)
+				{
+					var data = ZDOMan.instance.GetZDO(staffSelection[i]);
+					if (!CompanionNetwork.StaffTarget(data, actor, playerName, origin, leadership)) continue;
+					staffAvailable.Add(data);
+					var filter = FilterFor(Specializations.Classify(data));
+					staffCategories |= 1 << (int)filter;
+					staffCategories |= 1 << (int)StaffAbilityFilter.Leadership;
+					availableMask |= 1 << i;
+				}
+				if (availableMask != staffAvailableMask)
+				{
+					staffAvailableMask = availableMask;
+					staffFilter = StaffAbilityFilter.All;
+					CreatureAbilityUi.Reset();
+				}
+				BuildStaffAbilities(player);
+				if (groupTiles.Count == 0) CreatureAbilityUi.Reset();
+				staffStatus = Status;
+			}
+			GUILayout.Label("Command Staff", sectionStyle);
+			GUILayout.Label(staffNames, insetStyle, SliderWidth);
+			DrawDivider(major: true);
+			staffScroll = GUILayout.BeginScrollView(staffScroll, Grow);
+			if (staffAvailable.Count == 0) GUILayout.Label("Selected companions are unavailable or out of command range.", labelStyle);
+			else
+			{
+				if (staffAvailable.Count != staffSelection.Length) GUILayout.Label($"{staffAvailable.Count} of {staffSelection.Length} in command range", labelStyle);
+				DrawStaffControls();
+				DrawDivider(major: true);
+				DrawStaffFilters();
+				if (groupTiles.Count == 0) GUILayout.Label(staffFilter == StaffAbilityFilter.All ? "No abilities ready for the selected companions."
+					: "No abilities ready in this category.", labelStyle);
+				else CreatureAbilityUi.DrawGroup(groupTiles, labelStyle, sectionStyle, action => staffAction = action);
+			}
+			GUILayout.EndScrollView();
+			if (!string.IsNullOrEmpty(staffStatus)) GUILayout.Label(staffStatus, insetStyle, SliderWidth);
+		}
+		private static StaffAbilityFilter FilterFor(CompanionKind kind) => (StaffAbilityFilter)((int)StaffAbilityFilter.Summoner + (int)kind);
+
+		private static void DrawStaffFilters()
+		{
+			var row = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
+			GUI.Label(row, "Abilities", sectionStyle);
+			bool showAll = GUI.Toggle(new Rect(row.x + 80f, row.y, 48f, row.height), staffShowAll, "All");
+			if (showAll != staffShowAll)
+			{
+				staffShowAll = showAll;
+				nextStaffRefresh = 0f;
+				CreatureAbilityUi.Reset();
+			}
+			int count = 0;
+			for (int i = 0; i < staffAbilityFilters.Length; i++) if ((staffCategories & (1 << i)) != 0) count++;
+			float width = Mathf.Min(102f * count, row.width - 136f);
+			if (width <= 0f) return;
+			var buttons = new Rect(row.xMax - width, row.y, width, row.height);
+			for (int i = 0, cell = 0; i < staffAbilityFilters.Length; i++)
+			{
+				if ((staffCategories & (1 << i)) == 0) continue;
+				bool active = staffFilter == (StaffAbilityFilter)i;
+				if (!FixedButton(GridCell(buttons, cell++, count), staffAbilityFilters[i], true, active ? activeButtonStyle : buttonStyle) || active) continue;
+				staffFilter = (StaffAbilityFilter)i;
+				nextStaffRefresh = 0f;
+				CreatureAbilityUi.Reset();
+			}
+		}
+
+		private static void DrawStaffControls()
+		{
+			var first = CompanionState.Read(staffAvailable[0], readNames: false);
+			bool mixedMode = staffAvailable.Exists(data => data.GetLong(CompanionState.CombatKey, 0L) != first.Combat);
+			bool mixedPriority = staffAvailable.Exists(data => CompanionState.ReadPriority(data.GetLong(CompanionState.PriorityKey, 0L)) != first.PriorityMode);
+			bool combat = CompanionNetwork.CanOrderFollowerCombat;
+			GUILayout.Label(mixedMode ? "Combat mode · Mixed" : "Combat mode", labelStyle);
+			DrawCombatGrid((cell, label, command, mode) => Choice(cell, label, command, !mixedMode && first.Mode == mode));
+			GUILayout.Label(mixedPriority ? "Aggressive target priority · Mixed" : "Aggressive target priority", labelStyle);
+			var priority = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
+			Choice(GridCell(priority, 0, 3), "Closest", Command.PrioritizeClosest, !mixedPriority && first.PriorityMode == TargetPriority.Closest);
+			Choice(GridCell(priority, 1, 3), "Prioritize weak", Command.PrioritizeWeak, !mixedPriority && first.PriorityMode == TargetPriority.Weak);
+			Choice(GridCell(priority, 2, 3), "Prioritize strong", Command.PrioritizeStrong, !mixedPriority && first.PriorityMode == TargetPriority.Strong);
+			if (!CompanionNetwork.TryBounds(out var bounds) || !bounds.Enabled) return;
+			int distance = bounds.Effective(first.DistanceCm);
+			bool mixed = staffAvailable.Exists(data => bounds.Effective(data.GetLong(CompanionState.DistanceKey, 0L)) != distance);
+			int shown = staffDistance ?? (mixed ? bounds.Default : distance);
+			GUILayout.Label(mixed && !staffDistance.HasValue ? "Follow distance · Mixed" : $"Follow distance · {shown / 100f:0.##} m", labelStyle);
+			float slider = GUILayout.HorizontalSlider(shown, bounds.Min, bounds.Max, SliderWidth);
+			if (Mathf.Abs(slider - shown) > 0.5f) staffDistance = bounds.Clamp(Mathf.RoundToInt(slider));
+			var row = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
+			if (FixedButton(GridCell(row, 0, 2), "Apply distance", staffDistance.HasValue, buttonStyle))
+				QueueStaffCommand(Command.SetDistance, staffDistance.Value);
+			if (FixedButton(GridCell(row, 1, 2), "Default", true, buttonStyle)) QueueStaffCommand(Command.SetDistance, 0);
+
+			void Choice(Rect cell, string label, Command command, bool active)
+			{
+				if (FixedButton(cell, label, combat, active ? activeButtonStyle : buttonStyle) && !active) QueueStaffCommand(command);
+			}
+		}
+
+		private static void QueueStaffCommand(Command command, int argument = 0)
+		{
+			var selection = staffSelection;
+			staffAction = () =>
+			{
+				staffDistance = null;
+				CompanionNetwork.RequestStaffOrder(StaffOrder.Command, (int)command, argument, selection, null);
+			};
+		}
+
+		private static void BuildStaffAbilities(Player player)
+		{
+			groupTiles.Clear();
+			if (staffAvailable.Count == 0) return;
+			var playerData = GameAccess.Data(player);
+			var selection = staffSelection;
+			long actor = player.GetPlayerID();
+			Vector3 origin = player.transform.position;
+			bool abilities = CompanionNetwork.CanUseAbilities;
+			if (Shows(StaffAbilityFilter.Artificer) && staffAvailable.Exists(Construct.Valid))
+			{
+				var ready = new List<ZDOID>();
+				string blocked = CompanionNetwork.AbilityBlockReason;
+				foreach (var data in staffAvailable)
+				{
+					if (!Construct.Valid(data)) continue;
+					string issue = Construct.RepairBlock(player, Construct.Find(data.m_uid));
+					if (issue == null) ready.Add(data.m_uid);
+					else blocked ??= Localization.instance.Localize(issue);
+				}
+				Add((int)CompanionAbility.Repair, "Repair", $"1 resin or coal per construct · {ready.Count} ready",
+					CompanionPalette.For(CompanionKind.Construct), () => Construct.StartStaffRepair(player, ready.ToArray()),
+					blocked: !abilities ? CompanionNetwork.AbilityBlockReason : ready.Count == 0 ? blocked ?? "No construct ready to repair" : null);
+				foreach (var order in CompanionAbilities.ConstructOrders)
+				{
+					if (CompanionAbilities.LocalRank(order) == 0) continue;
+					var targets = staffAvailable.Where(Construct.Valid).Select(d => Construct.Find(d.m_uid))
+						.Where(c => Construct.OperationBlock(player, c, order) == null).ToArray();
+					Add((int)order, CompanionAbilities.Name(order), Construct.OperationText(order, CompanionAbilities.LocalRank(order)),
+						CompanionPalette.For(CompanionKind.Construct), () => { foreach (var c in targets) c.RequestOperation(player, order); },
+						blocked: targets.Length == 0 ? "No eligible construct ready" : null);
+				}
+				var pockets = staffAvailable.Where(data => Construct.Valid(data) && ConstructPockets.Tier(data) > 0).ToArray();
+				if (pockets.Length > 0)
+				{
+					var marked = CommandStaff.TargetFor(CompanionAbility.Haul, ZDOID.None);
+					var collectors = pockets.Where(data => CompanionNetwork.PocketsBlock(player, data, marked) == null).Select(data => data.m_uid).ToArray();
+					Add((int)CompanionAbility.StorageModule, "Collect items", $"Collect into Pockets · {collectors.Length} ready",
+						CompanionPalette.For(CompanionKind.Construct), () =>
+						{
+							foreach (var id in collectors) CompanionNetwork.RequestPockets(id, marked);
+						}, blocked: collectors.Length == 0 ? CompanionNetwork.PocketsBlock(player, pockets[0], marked) : null);
+				}
+			}
+			if (Shows(StaffAbilityFilter.Leadership) && (staffCategories & (1 << (int)StaffAbilityFilter.Leadership)) != 0)
+			{
+				int callReady = staffAvailable.Count(data => RecallNetwork.ReadyForStaffCall(player, data));
+				Add((int)CompanionAbility.CallFollower, "Call Followers", $"Move followers beside you\n{CountText(callReady)}",
+					CompanionPalette.Leadership, () => RecallNetwork.CallStaffFollowers(selection),
+					blocked: !abilities ? "Abilities unavailable" : callReady == 0 ? "No follower ready to call" : null);
+				Leadership(CompanionAbility.Hold, (int)CompanionAbility.Hold, "Hold position", false, "Keep the follower slot");
+				Leadership(CompanionAbility.Hold, -2, "Resume following", true, "End Hold");
+				Leadership(CompanionAbility.Enrage, (int)CompanionAbility.Enrage, "Enrage", false, "Rampage for 2 minutes", "May attack allies and players");
+				Leadership(CompanionAbility.Guardian, (int)CompanionAbility.Guardian, "Guardian", false, "Draw enemy attention");
+				Resize(-3, "Set normal size", LeadershipAbilities.SizeMode.Normal);
+				Resize(-20, "Shrink", LeadershipAbilities.SizeMode.Half);
+				Resize(-4, "Restore true size", LeadershipAbilities.SizeMode.True);
+			}
+			if (Shows(StaffAbilityFilter.Summoner) && staffAvailable.Exists(GameAccess.IsSummon))
+			{
+				Summoner();
+				var dismiss = staffAvailable.Where(data => SummonActions.ReadyToDismiss(data, actor)).Select(data => data.m_uid).ToArray();
+				string confirm = $"Dismiss {SummonCount(dismiss.Length)}.";
+				if (SummonActions.Rules.DismissalHold > 0f) confirm += " Staff slots stay reserved briefly.";
+				Add(ConfirmationKey(-5, dismiss), "Dismiss summons", $"Release summons\n{CountText(dismiss.Length)}", CompanionPalette.For(CompanionKind.Summon),
+					() => CompanionNetwork.RequestStaffOrder(StaffOrder.Dismiss, 0, 0, dismiss, null), confirm,
+					dismiss.Length == 0 ? "No owned summon ready to dismiss" : null);
+			}
+			FollowerAbilities();
+
+			void Summoner()
+			{
+				float skill = Specializations.RawLevel(player, CompanionKind.Summon);
+				Spell(CompanionAbility.SoulLink);
+				Spell(CompanionAbility.SoulWard);
+				Spell(CompanionAbility.Subsume);
+				var bindCost = SummonActions.StaffCost(CompanionAbility.BindCircle, skill, 1);
+				string bindBlock = SpellBlock(CompanionAbility.BindCircle) ?? SummonActions.ResourceBlock(player, bindCost);
+				string sustainBlock = AvailabilityBlock(CompanionAbility.Sustain) ?? (SummonLifetime.ReadyToSustain(player) ? null : "Stay still while Resting");
+				int bind = 0, sustain = 0;
+				foreach (var creature in bindBlock == null || sustainBlock == null ? Character.GetAllCharacters() : Enumerable.Empty<Character>())
+				{
+					if (!creature || !creature.IsTamed() || creature.IsPlayer() || creature.IsDead()) continue;
+					float distance = (creature.transform.position - origin).sqrMagnitude;
+					var data = GameAccess.Data(creature);
+					if (bindBlock == null && distance <= SummonActions.BindRange * SummonActions.BindRange && SummonLifetime.CanBind(data, actor)) bind++;
+					if (sustainBlock == null && distance <= SummonLifetime.RestSustainRange * SummonLifetime.RestSustainRange && SummonLifetime.CanRestSustain(data, actor)) sustain++;
+				}
+				Add((int)CompanionAbility.BindCircle, "Bind Circle", $"Extend {SummonCount(bind)} nearby\n{SummonActions.CostText(bindCost)}",
+					CompanionPalette.For(CompanionKind.Summon), () => SummonActions.RequestStaffSpell(CompanionAbility.BindCircle, selection),
+					blocked: bindBlock ?? (bind == 0 ? "No nearby summon can gain time" : null));
+				Add((int)CompanionAbility.Sustain, "Sustain", $"Pause timers for {SummonCount(sustain)} nearby",
+					CompanionPalette.For(CompanionKind.Summon), SummonLifetime.RequestRestSustain,
+					blocked: sustainBlock ?? (sustain == 0 ? "No nearby summon can be sustained" : null));
+
+				void Spell(CompanionAbility spell)
+				{
+					int rank = CompanionAbilities.LocalRank(spell);
+					string blocked = SpellBlock(spell);
+					var targets = staffAvailable.Where(data => blocked == null && SummonActions.StaffSpellTarget(spell, data, actor, origin)).ToList();
+					// Mark order determines the subset when the caster cannot afford every eligible target.
+					int affordable = targets.Count;
+					while (affordable > 0 && SummonActions.ResourceBlock(player, SummonActions.StaffCost(spell, skill, affordable)) != null) affordable--;
+					if (affordable == 0) blocked ??= targets.Count > 0 ? SummonActions.ResourceBlock(player, SummonActions.StaffCost(spell, skill, 1))
+						: spell == CompanionAbility.SoulLink ? "Needs a wounded marked summon in range" : "No eligible marked summon in range";
+					var ids = targets.Take(affordable).Select(data => data.m_uid).ToArray();
+					var price = SummonActions.StaffCost(spell, skill, affordable);
+					string effect = spell switch
+					{
+						CompanionAbility.SoulWard => $"Shield {AbilityProgression.WardFraction(rank):0%} max HP each",
+						CompanionAbility.Subsume => $"Recover up to {targets.Take(affordable).Sum(data => data.GetFloat(ZDOVars.s_health, 0f)) * AbilityProgression.SubsumeFraction(rank):0.#} HP",
+						_ => "Heal marked summons"
+					};
+					bool destructive = spell == CompanionAbility.Subsume;
+					Add(destructive ? ConfirmationKey((int)spell, ids) : (int)spell, CompanionAbilities.Name(spell),
+						$"{effect}\n{CountText(affordable)} · {SummonActions.CostText(price)}", CompanionPalette.For(spell),
+						() => SummonActions.RequestStaffSpell(spell, ids), destructive ? $"Permanently consume {SummonCount(affordable)}" : null, blocked);
+				}
+			}
+
+			void FollowerAbilities()
+			{
+				string name = player.GetPlayerName();
+				foreach (var ability in CompanionAbilities.All)
+				{
+					if (CompanionAbilities.IsLeadership(ability)) continue;
+					var kind = CompanionAbilities.Kind(ability);
+					if (kind is CompanionKind.Summon or CompanionKind.Construct
+						|| !Shows(FilterFor(kind)) || !staffAvailable.Exists(data => Specializations.Classify(data) == kind)) continue;
+					int rank = CompanionAbilities.LocalRank(ability);
+					string blocked = AvailabilityBlock(ability);
+					if (CompanionAbilities.GolemOrder(ability))
+					{
+						var chosen = staffAvailable.Find(d => Available(d) && GolemDuty.Block(player, d, ability) == null);
+						if (chosen == null) blocked ??= "No eligible marked tamed enemy";
+						if (staffShowAll || blocked == null) Add((int)ability, CompanionAbilities.Name(ability), GolemDuty.Description(chosen, ability),
+							CompanionPalette.For(ability), () => CompanionNetwork.RequestAbility(ability, chosen.m_uid), blocked: blocked);
+						continue;
+					}
+					if (ability == CompanionAbility.Rations)
+					{
+						// Rations uses one item per activation. Mark order chooses the first ready enemy tame.
+						string preview = null;
+						ZDOID rationTarget = ZDOID.None;
+						if (blocked == null)
+						{
+							foreach (var candidate in staffAvailable)
+							{
+								if (!Available(candidate) || Specializations.Classify(candidate) != CompanionKind.Enemy
+									|| WardenRations.Block(candidate, actor, origin, CompanionNetwork.LocalCommandRange(candidate)) != null) continue;
+								string offer = WardenRations.Preview(candidate, actor, rank, out var foodProblem);
+								if (foodProblem != null) continue;
+								preview = offer;
+								rationTarget = candidate.m_uid;
+								break;
+							}
+							if (rationTarget == ZDOID.None) blocked = "Needs a wounded marked tamed enemy with food";
+						}
+						if (staffShowAll || blocked == null)
+							groupTiles.Add(CreatureAbilityUi.RationsTile(rank, preview, blocked, () => CommandStaff.Cast(ability, ZDOID.None, new[] { rationTarget })));
+						continue;
+					}
+					if (ability == CompanionAbility.RevivalDuty)
+					{
+						var aimed = AbilityUi.CreatureOrderTarget(ability);
+						if (blocked == null && !staffAvailable.Exists(data => Available(data)
+							&& WardenRevivalDuty.Block(player, data, aimed, out _) == null))
+							blocked = "Needs a ready follower with health mead and a downed target";
+						if (staffShowAll || blocked == null)
+							groupTiles.Add(CreatureAbilityUi.RevivalTile(rank, blocked, () => CommandStaff.Cast(ability, aimed, selection)));
+						continue;
+					}
+					bool working = ability == CompanionAbility.WorkDetail;
+					var target = AbilityUi.CreatureOrderTarget(ability);
+					if (working && target == ZDOID.None) target = staffAimedResource;
+					var targetData = target == ZDOID.None ? null : ZDOMan.instance.GetZDO(target);
+					var workMarks = working ? CommandStaff.WorkMarks() : Array.Empty<ZDOID>();
+					if (working && workMarks.Length == 0 && target != ZDOID.None) workMarks = new[] { target };
+					if (working && workMarks.Length == 0) blocked ??= "Mark or aim at a harvestable resource";
+					if (ability == CompanionAbility.Stockpile && !WardenCargo.CanStockpile(targetData, origin, actor))
+						blocked ??= "Mark or aim at an accessible chest";
+					if (ability == CompanionAbility.Haul && target != ZDOID.None && !WardenCargo.CanMark(targetData, origin, actor))
+						blocked ??= "The marked drop is unavailable";
+					float workRangeSquared = CompanionNetwork.WorkRange * CompanionNetwork.WorkRange;
+					bool enemy = CompanionNetwork.NeedsEnemy(ability);
+					if (enemy && (targetData == null || GameAccess.Tamed(targetData) || targetData.GetBool(ZDOVars.s_dead, false)
+						|| (targetData.GetPosition() - origin).sqrMagnitude > workRangeSquared
+						|| ability == CompanionAbility.Intimidate && GameAccess.Instance(target)?.GetComponent<Character>()?.IsBoss() == true))
+						blocked ??= "Mark or aim at an eligible enemy";
+					int ready = 0;
+					int cooldown = int.MaxValue;
+					foreach (var data in staffAvailable)
+					{
+						if (blocked != null) break;
+						float range = working ? CompanionNetwork.LocalCommandRange(data) : 0f;
+						if (!Available(data)
+							|| !CompanionNetwork.AbilityFollower(data, actor, name, ability, origin, customRange: range)) continue;
+						if (CompanionNetwork.NeedsIdle(ability) && !CompanionNetwork.Idle(GameAccess.Instance(data.m_uid)?.GetComponent<Tameable>())) continue;
+						if (working && !Array.Exists(workMarks, id => AbilityWork.TryTarget(data, id, actor, origin, rank, out _, range))) continue;
+						if (ability == CompanionAbility.Haul && !WardenCargo.CanCollect(data)) continue;
+						if (ability == CompanionAbility.Stockpile && (WardenCargo.Count(data) == 0 || !WardenCargo.CanView(data, actor))) continue;
+						if (enemy && (targetData.GetPosition() - data.GetPosition()).sqrMagnitude > workRangeSquared) continue;
+						int wait = CompanionNetwork.AbilityRemaining(data, ability);
+						if (wait > 0) { cooldown = Math.Min(cooldown, wait); continue; }
+						ready++;
+					}
+					if (ready < (ability == CompanionAbility.PackHunt ? 2 : 1))
+						blocked ??= cooldown != int.MaxValue ? Wait(cooldown) : ability switch
+						{
+							CompanionAbility.PackHunt => "Needs two ready marked beasts",
+							CompanionAbility.WorkDetail => "No ready Warden can work this target",
+							CompanionAbility.Stockpile => "Needs a ready Warden with cargo",
+							CompanionAbility.Haul => "Needs a ready Warden with cargo space",
+							_ => "No eligible marked companion ready"
+						};
+					string description = ability switch
+					{
+						CompanionAbility.Rest => "Stop and recover HP", CompanionAbility.Trailblaze => "Improve travel and saddle stamina",
+						CompanionAbility.TreasureHunter => "Search nearby for buried treasure",
+						CompanionAbility.IronClimb => "Improve uphill speed and grip",
+						CompanionAbility.WorkDetail => $"Work up to {Math.Min(workMarks.Length, AbilityProgression.StaffWorkTargets(rank))} targets",
+						CompanionAbility.PackHunt => "Coordinate strikes on the marked enemy",
+						CompanionAbility.Haul => "Collect nearby drops", CompanionAbility.Stockpile => "Deliver cargo to the chest",
+						_ => "Stagger the marked enemy"
+					};
+					Add((int)ability, CompanionAbilities.Name(ability), $"{description}\n{CountText(ready)}", CompanionPalette.For(ability),
+						() => CommandStaff.Cast(ability, target, selection), blocked: blocked);
+				}
+			}
+
+			void Leadership(CompanionAbility ability, int key, string name, bool resume, string detail, string confirm = null)
+			{
+				string blocked = AvailabilityBlock(ability);
+				long wait = LeadershipAbilities.Remaining(playerData, ability);
+				if (wait > 0) blocked ??= Wait(wait);
+				int ready = 0;
+				if (blocked == null)
+				{
+					string reason = null;
+					foreach (var data in staffAvailable)
+					{
+						string issue = Available(data) ? LeadershipAbilities.BlockOrder(playerData, data, ability, resume) : "Companion is busy";
+						if (issue == null) ready++;
+						else reason ??= issue;
+					}
+					if (ready == 0) blocked = reason ?? "No marked companion ready";
+				}
+				Add(key, name, $"{detail}\n{CountText(ready)}", CompanionPalette.Leadership,
+					() => CompanionNetwork.RequestStaffOrder(StaffOrder.Leadership, (int)ability, resume ? 1 : 0, selection, null), confirm, blocked);
+			}
+
+			void Resize(int key, string name, LeadershipAbilities.SizeMode mode)
+			{
+				int ready = staffAvailable.Count(data => LeadershipAbilities.CanResize(data, actor) && LeadershipAbilities.InRange(playerData, data)
+					&& LeadershipAbilities.Size(data) != mode);
+				Add(key, name, CountText(ready), CompanionPalette.Leadership,
+					() => CompanionNetwork.RequestStaffOrder(StaffOrder.Resize, 0, (int)mode, selection, null),
+					blocked: !abilities ? CompanionNetwork.AbilityBlockReason : mode == LeadershipAbilities.SizeMode.Half && !LeadershipAbilities.ShrinkUnlocked ? "Unlock Shrink on the Player tab"
+						: !LeadershipAbilities.ResizeUnlocked && (mode == LeadershipAbilities.SizeMode.Normal || !LeadershipAbilities.ShrinkUnlocked) ? "Unlock Resize on the Player tab"
+						: ready == 0 ? "No marked companion needs this size within 8 m" : null);
+			}
+
+			bool Shows(StaffAbilityFilter filter) => staffFilter == StaffAbilityFilter.All || staffFilter == filter;
+			bool Available(ZDO data) => !CompanionNetwork.HasPendingCommand(data.m_uid) && !RecallNetwork.TargetBusy(data.m_uid);
+			string CountText(int ready) => $"{ready} of {selection.Length} ready";
+			string AvailabilityBlock(CompanionAbility ability) => !abilities ? CompanionNetwork.AbilityBlockReason
+				: CompanionAbilities.LocalRank(ability) == 0 ? "Unlock on the Player tab" : null;
+			string SpellBlock(CompanionAbility ability)
+			{
+				double wait = SummonActions.SpellRemaining(playerData, ability);
+				return AvailabilityBlock(ability) ?? (wait > 0d ? Wait((long)Math.Ceiling(wait)) : null);
+			}
+			void Add(int key, string label, string detail, CompanionPalette palette, Action execute, string confirm = null, string blocked = null)
+			{
+				if (staffShowAll || blocked == null)
+					groupTiles.Add(new CreatureAbilityUi.Tile(key, label, detail, blocked, palette, execute, confirm));
+			}
+		}
+
+		private static string Wait(long seconds) => $"Ready in {seconds / 60}:{seconds % 60:D2}";
+
+		private static string SummonCount(int count) => $"{count} {(count == 1 ? "summon" : "summons")}";
+
+		private static int ConfirmationKey(int ability, ZDOID[] targets)
+		{
+			unchecked
+			{
+				int key = ability;
+				foreach (var target in targets) key = key * 397 ^ target.GetHashCode();
+				return key | int.MinValue;
+			}
+		}
+	}
+}

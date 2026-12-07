@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net48</TargetFramework>
+		<LangVersion>latest</LangVersion>
+	</PropertyGroup>
+	<ItemGroup>
+		<Compile Include="..\Core\CompanionAllegiance.cs" Link="CompanionAllegiance.cs" />
+		<Compile Include="..\Core\CompanionState.cs" Link="CompanionState.cs" />
+		<Compile Include="..\Artificer\ConstructMaterials.cs" Link="ConstructMaterials.cs" />
+		<Compile Include="..\Artificer\ConstructChassis.cs" Link="ConstructChassis.cs" />
+		<Compile Include="..\Artificer\WoodGreydwarf.cs" Link="WoodGreydwarf.cs" />
+		<Compile Include="..\Artificer\ConstructOperationRules.cs" Link="ConstructOperationRules.cs" />
+		<Compile Include="..\Artificer\ConstructConditionRules.cs" Link="ConstructConditionRules.cs" />
+		<Compile Include="..\Artificer\AnimationCoreMaterials.cs" Link="AnimationCoreMaterials.cs" />
+		<Compile Include="..\Core\FollowRecovery.cs" Link="FollowRecovery.cs" />
+		<Compile Include="..\Core\PlayerAttackMarks.cs" Link="PlayerAttackMarks.cs" />
+		<Compile Include="..\Core\AbilityProgression.cs" Link="AbilityProgression.cs" />
+		<Compile Include="..\Core\OffspringStarRules.cs" Link="OffspringStarRules.cs" />
+		<Compile Include="..\Core\SpecializationRules.cs" Link="SpecializationRules.cs" />
+		<Compile Include="..\Core\SummonLifetimeRules.cs" Link="SummonLifetimeRules.cs" />
+		<Compile Include="..\Core\SummonActionRules.cs" Link="SummonActionRules.cs" />
+		<Compile Include="..\Core\FadingRules.cs" Link="FadingRules.cs" />
+		<Compile Include="..\Core\RationRules.cs" Link="RationRules.cs" />
+		<Compile Include="..\Core\RevivalDutyRules.cs" Link="RevivalDutyRules.cs" />
+		<Compile Include="..\Core\CreatureDisplayName.cs" Link="CreatureDisplayName.cs" />
+		<Compile Include="..\Core\RecallRules.cs" Link="RecallRules.cs" />
+		<Compile Include="..\Core\LoyaltyRules.cs" Link="LoyaltyRules.cs" />
+		<Compile Include="..\Core\MoodRules.cs" Link="MoodRules.cs" />
+		<Compile Include="..\Core\TamedStatRules.cs" Link="TamedStatRules.cs" />
+		<Compile Include="..\Core\CreatureTrainingRules.cs" Link="CreatureTrainingRules.cs" />
+		<Compile Include="..\Core\CreatureTraits.cs" Link="CreatureTraits.cs" />
+		<Compile Include="..\Core\MountProfiles.cs" Link="MountProfiles.cs" />
+		<Compile Include="..\Core\StatPreviewText.cs" Link="StatPreviewText.cs" />
+		<Compile Include="..\Core\CompanionBond.cs" Link="CompanionBond.cs" />
+		<EmbeddedResource Include="..\CreatureLoyaltyTuning.csv" LogicalName="Kratyr.Companions.CreatureLoyaltyTuning.csv" />
+	</ItemGroup>
+</Project>

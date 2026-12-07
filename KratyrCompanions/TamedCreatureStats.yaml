@@ -1,0 +1,377 @@
+# Bonus values are fractions of the relevant base. TrustAndBond applies the same maximum to each stat.
+ConfigVersion: 1
+Defaults:
+  Enabled: true
+  StackingMode: Additive
+  StarScalingBlend: 0.25
+  Domestication:
+    HealthBonus: 0.50
+    DamageBonus: 0.20
+    MovementSpeedBonus: 0.00
+    AttackSpeedBonus: 0.00
+  TamingSkill:
+    Enabled: true
+    ReferenceLevel: 100
+    MaxHealthBonus: 0.50
+    MaxDamageBonus: 0.25
+    MaxMovementSpeedBonus: 0.00
+    MaxAttackSpeedBonus: 0.00
+  Leadership:
+    Enabled: true
+    ReferenceLevel: 100
+    MaxHealthBonus: 0.00
+    MaxDamageBonus: 0.00
+    MaxMovementSpeedBonus: 0.00
+    MaxAttackSpeedBonus: 0.00
+  TrustAndBond:
+    Enabled: true
+    MaxHealthBonus: 0.50
+    MaxDamageBonus: 0.25
+StandaloneXP:
+  Multiplier: 1
+  Completion: 10
+  Progress: 0.25
+  Feeding: 0.5
+  Breeding: 2
+# Species-specific immediate domestication bonuses. Other progression inherits Defaults.
+Creatures:
+  # Meadows
+  Deer:
+    Domestication:
+      HealthBonus: 1.00
+      DamageBonus: 0.30
+  Boar:
+    Domestication:
+      HealthBonus: 0.75
+      DamageBonus: 0.30
+  Greyling:
+    Domestication:
+      HealthBonus: 0.75
+      DamageBonus: 0.30
+  Neck:
+    Domestication:
+      HealthBonus: 1.00
+      DamageBonus: 0.40
+  Hen:
+    Domestication:
+      HealthBonus: 1.00
+      DamageBonus: 0.00
+  # Black Forest
+  Greydwarf:
+    Domestication:
+      HealthBonus: 0.60
+      DamageBonus: 0.25
+  Greydwarf_Shaman:
+    Domestication:
+      HealthBonus: 0.50
+      DamageBonus: 0.20
+  Greydwarf_Elite:
+    Domestication:
+      HealthBonus: 0.50
+      DamageBonus: 0.20
+  Skeleton:
+    Domestication:
+      HealthBonus: 0.75
+      DamageBonus: 0.30
+  Ghost:
+    Domestication:
+      HealthBonus: 0.60
+      DamageBonus: 0.25
+  Troll:
+    Domestication:
+      HealthBonus: 0.25
+      DamageBonus: 0.10
+  Bjorn:
+    Domestication:
+      HealthBonus: 0.35
+      DamageBonus: 0.15
+  # Swamp
+  Surtling:
+    Domestication:
+      HealthBonus: 0.60
+      DamageBonus: 0.25
+  Blob:
+    Domestication:
+      HealthBonus: 0.60
+      DamageBonus: 0.25
+  Draugr:
+    Domestication:
+      HealthBonus: 0.50
+      DamageBonus: 0.20
+  Wraith:
+    Domestication:
+      HealthBonus: 0.45
+      DamageBonus: 0.20
+  Skeleton_Poison:
+    Domestication:
+      HealthBonus: 0.60
+      DamageBonus: 0.25
+  Leech:
+    Domestication:
+      HealthBonus: 0.75
+      DamageBonus: 0.30
+  BlobElite:
+    Domestication:
+      HealthBonus: 0.50
+      DamageBonus: 0.20
+  Draugr_Elite:
+    Domestication:
+      HealthBonus: 0.40
+      DamageBonus: 0.15
+  Abomination:
+    Domestication:
+      HealthBonus: 0.25
+      DamageBonus: 0.10
+  # Ocean
+  Serpent:
+    Domestication:
+      HealthBonus: 0.35
+      DamageBonus: 0.15
+  # Mountains
+  Bat:
+    Domestication:
+      HealthBonus: 1.00
+      DamageBonus: 0.35
+  Wolf:
+    Domestication:
+      HealthBonus: 0.50
+      DamageBonus: 0.20
+  Fenring:
+    Domestication:
+      HealthBonus: 0.40
+      DamageBonus: 0.15
+  Hatchling:
+    Domestication:
+      HealthBonus: 0.40
+      DamageBonus: 0.15
+  Ulv:
+    Domestication:
+      HealthBonus: 0.45
+      DamageBonus: 0.20
+  Unbjorn:
+    Domestication:
+      HealthBonus: 0.30
+      DamageBonus: 0.15
+  Fenring_Cultist:
+    Domestication:
+      HealthBonus: 0.35
+      DamageBonus: 0.15
+  StoneGolem:
+    Domestication:
+      HealthBonus: 0.20
+      DamageBonus: 0.10
+  # Plains
+  Deathsquito:
+    Domestication:
+      HealthBonus: 0.75
+      DamageBonus: 0.10
+  Goblin:
+    Domestication:
+      HealthBonus: 0.50
+      DamageBonus: 0.20
+  GoblinBrute:
+    Domestication:
+      HealthBonus: 0.30
+      DamageBonus: 0.15
+  GoblinShaman:
+    Domestication:
+      HealthBonus: 0.40
+      DamageBonus: 0.15
+  BlobTar:
+    Domestication:
+      HealthBonus: 0.40
+      DamageBonus: 0.15
+  Lox:
+    Domestication:
+      HealthBonus: 0.30
+      DamageBonus: 0.15
+  # Mistlands
+  Hare:
+    Domestication:
+      HealthBonus: 1.00
+      DamageBonus: 0.00
+  Dverger:
+    Domestication:
+      HealthBonus: 0.45
+      DamageBonus: 0.20
+  DvergerMage:
+    Domestication:
+      HealthBonus: 0.35
+      DamageBonus: 0.15
+  DvergerMageFire:
+    Domestication:
+      HealthBonus: 0.35
+      DamageBonus: 0.15
+  DvergerMageIce:
+    Domestication:
+      HealthBonus: 0.35
+      DamageBonus: 0.15
+  DvergerMageSupport:
+    Domestication:
+      HealthBonus: 0.35
+      DamageBonus: 0.15
+  Seeker:
+    Domestication:
+      HealthBonus: 0.40
+      DamageBonus: 0.15
+  SeekerBrute:
+    Domestication:
+      HealthBonus: 0.25
+      DamageBonus: 0.15
+  Tick:
+    Domestication:
+      HealthBonus: 0.75
+      DamageBonus: 0.20
+  Gjall:
+    Domestication:
+      HealthBonus: 0.20
+      DamageBonus: 0.10
+  # Ashlands
+  Charred_Twitcher:
+    Domestication:
+      HealthBonus: 0.60
+      DamageBonus: 0.25
+  Charred_Twitcher_Summoned:
+    Domestication:
+      HealthBonus: 0.60
+      DamageBonus: 0.25
+  Charred_Melee:
+    Domestication:
+      HealthBonus: 0.40
+      DamageBonus: 0.15
+  Charred_Melee_Fader:
+    Domestication:
+      HealthBonus: 0.40
+      DamageBonus: 0.15
+  Charred_Archer:
+    Domestication:
+      HealthBonus: 0.45
+      DamageBonus: 0.20
+  Charred_Archer_Fader:
+    Domestication:
+      HealthBonus: 0.45
+      DamageBonus: 0.20
+  Charred_Mage:
+    Domestication:
+      HealthBonus: 0.30
+      DamageBonus: 0.15
+  Volture:
+    Domestication:
+      HealthBonus: 0.50
+      DamageBonus: 0.20
+  BlobLava:
+    Domestication:
+      HealthBonus: 0.50
+      DamageBonus: 0.15
+  BonemawSerpent:
+    Domestication:
+      HealthBonus: 0.25
+      DamageBonus: 0.10
+  Morgen:
+    Domestication:
+      HealthBonus: 0.20
+      DamageBonus: 0.10
+  Morgen_NonSleeping:
+    Domestication:
+      HealthBonus: 0.20
+      DamageBonus: 0.10
+  FallenValkyrie:
+    Domestication:
+      HealthBonus: 0.20
+      DamageBonus: 0.10
+  Asksvin:
+    Domestication:
+      HealthBonus: 0.35
+      DamageBonus: 0.15
+  DvergerAshlands:
+    Domestication:
+      HealthBonus: 0.45
+      DamageBonus: 0.20
+  # Deep North
+  Seal:
+    Domestication:
+      HealthBonus: 0.75
+      DamageBonus: 0.25
+  Moose:
+    Domestication:
+      HealthBonus: 0.40
+      DamageBonus: 0.15
+  GoblinDeepNorth:
+    Domestication:
+      HealthBonus: 0.50
+      DamageBonus: 0.20
+  Elaking:
+    Domestication:
+      HealthBonus: 0.40
+      DamageBonus: 0.15
+  ElakingMole:
+    Domestication:
+      HealthBonus: 0.50
+      DamageBonus: 0.20
+  BlobMorkMini:
+    Domestication:
+      HealthBonus: 0.60
+      DamageBonus: 0.25
+  BlobMork:
+    Domestication:
+      HealthBonus: 0.35
+      DamageBonus: 0.15
+  Barka:
+    Domestication:
+      HealthBonus: 0.25
+      DamageBonus: 0.10
+  JotunWitch:
+    Domestication:
+      HealthBonus: 0.30
+      DamageBonus: 0.15
+  TrollFrost:
+    Domestication:
+      HealthBonus: 0.20
+      DamageBonus: 0.10
+  JotunWarriorDualWield:
+    Domestication:
+      HealthBonus: 0.25
+      DamageBonus: 0.10
+  DvergerDeepNorth:
+    Domestication:
+      HealthBonus: 0.45
+      DamageBonus: 0.20
+  # Special
+  BogWitchKvastur:
+    Domestication:
+      HealthBonus: 0.50
+      DamageBonus: 0.20
+  # Monstrum
+  Fox_TW:
+    Domestication:
+      HealthBonus: 0.75
+      DamageBonus: 0.30
+  Razorback_TW:
+    Domestication:
+      HealthBonus: 0.60
+      DamageBonus: 0.25
+  GrizzlyBear_TW:
+    Domestication:
+      HealthBonus: 0.30
+      DamageBonus: 0.15
+  Prowler_TW:
+    Domestication:
+      HealthBonus: 0.40
+      DamageBonus: 0.20
+  # SeaAnimals
+  SA_Crocodile:
+    Domestication:
+      HealthBonus: 0.50
+      DamageBonus: 0.20
+  SA_Orca:
+    Domestication:
+      HealthBonus: 0.30
+      DamageBonus: 0.15
+  SA_Dolphin:
+    Domestication:
+      HealthBonus: 0.75
+      DamageBonus: 0.25
+  SA_WhiteShark:
+    Domestication:
+      HealthBonus: 0.30
+      DamageBonus: 0.15

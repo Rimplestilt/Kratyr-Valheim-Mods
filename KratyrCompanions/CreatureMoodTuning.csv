@@ -1,0 +1,29 @@
+Row type,Mood,Min loyalty,Max loyalty,Min seconds,Max seconds,Weight at 1-19,Weight at 20-39,Weight at 40-69,Weight at 70-100,Soothing cooldown seconds,Tame status,Follower slot,Inspect or pet text,Tuning notes
+Mood,Normal,1,100,,,,,,,,Tamed,Unchanged,Use the normal loyalty text below,Normal is the default between incidents. Keep the player's current order and aggro setting.
+Mood family,Disobeying,1,100,6,30,34,53,68,83,,Tamed,Kept if assigned,{Creature} is disobeying,Choose a mild mood that fits the situation. The mild moods share this family weight.
+Mild mood,Scared,1,100,6,20,,,,,5,Tamed,Kept if assigned,{Creature} is scared,"Non-Passive follower flees a nearby wild enemy. A pet has a 55% chance to soothe and a valid command has a 35% chance. The timer always expires."
+Mild mood,Lazy,1,100,10,25,,,,,5,Tamed,Kept if assigned,{Creature} is feeling lazy,"The follower idles. A pet has a 90% chance to soothe and a valid command has an 85% chance. The timer always expires."
+Mild mood,Distracted,1,100,10,30,,,,,5,Tamed,Kept if assigned,{Creature} is distracted,"The follower takes a local detour. A pet has a 55% chance to soothe and a valid command has a 20% chance. The timer always expires."
+Medium mood,Independent,1,100,60,180,22,20,17,11,,Tamed,Freed,{Creature} is doing its own thing,"The follower wanders and declines Follow until the timer expires. The claim and loan persist. If Destructive is off, add its weights here."
+Medium mood,Vicious,1,100,8,8,18,12,8,5,15,Tamed,Kept if assigned,{Creature} is lashing out,"Up to one native attack aimed at a nearby owner, player or other follower. Ends after the swing, a successful pet, or a timeout. The timeout allows a committed swing to finish."
+Medium mood,Rebellious,1,100,5,15,10,6,4,1,15,Tamed,Kept if assigned,{Creature} is rebellious,May repeat hostile attacks while the timer runs. Petting can soothe it.
+Strong mood,Angry,1,69,120,600,14,7,2,0,30,Tamed,Kept if assigned,{Creature} is angry,"Acts hostile while the bond stays intact. Petting or a defensive stagger can calm it. At 10% loyalty or below a handler hit has an 8% chance to break the bond."
+Optional mood,Destructive,1,69,5,10,2,2,1,0,,Tamed,Kept if assigned,{Creature} feels destructive,"Direct damage against eligible props. Player builds are protected by default. The host can add crafting stations or other structures under Moods."
+Positive mood,Content,1,100,30,120,,,,,600,Tamed,Unchanged,{Creature} is content,"Feeding a normal tame grants a temporary risk multiplier of 0.10 + 0.75*u. Duration scales with Effectiveness. Meals during Content or its cooldown cannot restart it."
+Transition,Wild,0,0,,,,,,,,Wild,Freed,{Creature} went wild,"The creature drops its claim, loan and assignment. Permanent tames require taming again. Summons keep their original staff cleanup rules."
+Normal text,Normal,90,100,,,,,,,,Tamed,Unchanged,{Creature} loves you,
+Normal text,Normal,80,89,,,,,,,,Tamed,Unchanged,{Creature} is happy to see you,
+Normal text,Normal,70,79,,,,,,,,Tamed,Unchanged,{Creature} trusts you,
+Normal text,Normal,60,69,,,,,,,,Tamed,Unchanged,{Creature} is comfortable with you,
+Normal text,Normal,50,59,,,,,,,,Tamed,Unchanged,{Creature} is getting used to you,
+Normal text,Normal,40,49,,,,,,,,Tamed,Unchanged,{Creature} is unsure of you,
+Normal text,Normal,30,39,,,,,,,,Tamed,Unchanged,{Creature} is wary of you,
+Normal text,Normal,20,29,,,,,,,,Tamed,Unchanged,{Creature} is restless around you,
+Normal text,Normal,10,19,,,,,,,,Tamed,Unchanged,{Creature} resents you,
+Normal text,Normal,1,9,,,,,,,,Tamed,Unchanged,{Creature} is close to breaking away,"At zero, use the Wild transition."
+Policy,Mood roll,,,,,,,,,,,,,"Check every 180 seconds spent near the active handler while unridden and in a normal mood. Let d = 1 - Loyalty/100 and u = 1 - Effectiveness/100. Base chance = (0.025 + 0.24*u)*d^2 + 0.02*u^2. Apply host and species risk, 1 + 0.20*stars, and 1 - 0.65*clamp(Leadership/120, 0, 1). Then choose by the loyalty-band weight."
+Policy,Mild mood selection,,,,,,,,,,,,,"Scared uses half the mild weight if a nearby enemy is eligible. Lazy and Distracted share the rest. The Reassure button and valid follow, distance or combat commands can soothe a mild mood."
+Policy,Hostile moods,,,,,,,,,,,,,"Vicious, Rebellious and Angry can act regardless of the selected aggro mode. Temporary attacks stay local and keep the creature tamed. Keep the original order and combat mode for recovery."
+Policy,Pet soothing,,,,,,,,,,,,,"For Vicious and Rebellious, chance = 0.10 + 0.003*Loyalty + 0.0015*Effectiveness. Multiply by 0.65 for Angry. Failed attempts start the same cooldown as successful attempts. Petting during normal moods shows the current bond text."
+Policy,Defensive stagger,,,,,,,,,,,,,"Try a 25% calm chance on one defensive stagger per Angry episode. Damaging hits still cost loyalty. At 10% or lower, repeated mistreatment may cause a rare permanent break."
+Policy,Persistence,,,,,,,,,,,,,"Save the active mood, expiry, target and soothing cooldown with the creature. Timers may expire while unloaded. Stay frees the follower slot while the mood timer continues."

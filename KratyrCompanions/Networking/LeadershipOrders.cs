@@ -1,0 +1,369 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using UnityEngine;
+
+namespace Kratyr.Companions
+{
+	internal static partial class LeadershipAbilities
+	{
+		private const string OrderRpc = "KC_LeadershipOrder_v1", OrderApplyRpc = "KC_LeadershipOrderApply_v1",
+			OrderResultRpc = "KC_LeadershipOrderResult_v1", OrderCooldownRpc = "KC_LeadershipOrderCooldown_v1";
+		private const string HoldKey = "KratyrCompanions.LeadershipHold", HoldPosition = "KratyrCompanions.LeadershipHoldPosition";
+		private const string HoldDamageRequest = "KC_HoldDamageRequest_v1", HoldDamageApply = "KC_HoldDamageApply_v1";
+		private static readonly int HoldDamageKey = "KratyrCompanions.HoldResumeOnDamage".GetStableHashCode();
+		private const string EnragedUntil = "KratyrCompanions.EnragedUntil", EnrageRankKey = "KratyrCompanions.EnrageRank",
+			EnrageRecovery = "KratyrCompanions.EnrageRecovery", GuardianUntil = "KratyrCompanions.GuardianUntil",
+			GuardianRankKey = "KratyrCompanions.GuardianRank", SootheReady = "KratyrCompanions.EnrageSootheReady";
+		private static readonly Dictionary<long, PendingOrder> pendingOrders = new Dictionary<long, PendingOrder>();
+		private static readonly Dictionary<(long, CompanionAbility), long> cooldowns = new Dictionary<(long, CompanionAbility), long>();
+		private static readonly List<long> staleOrders = new List<long>();
+		private static readonly Dictionary<ZDOID, float> holdTravelGuards = new Dictionary<ZDOID, float>();
+		private static readonly List<ZDOID> expiredHoldGuards = new List<ZDOID>();
+		private static long orderSequence;
+		private static readonly List<Character> Guardians = new List<Character>();
+		private static readonly ConditionalWeakTable<Character, TargetSample> targets = new ConditionalWeakTable<Character, TargetSample>();
+		private sealed class TargetSample { internal Character Target; internal float Next; }
+		private sealed class PendingOrder
+		{
+			internal long Peer;
+			internal CompanionAbility Ability;
+			internal int Rank, Confirmed, Requested;
+			internal float Deadline;
+			internal bool Group;
+			internal readonly Dictionary<long, long> Receipts = new Dictionary<long, long>();
+		}
+
+		private static void RegisterOrders(ZRoutedRpc rpc)
+		{
+			rpc.Register<ZDOID, int, bool>(OrderRpc, ReceiveOrder);
+			rpc.Register<ZPackage>(OrderApplyRpc, ReceiveOrderApply);
+			rpc.Register<long, long>(OrderResultRpc, ReceiveOrderResult);
+			rpc.Register<int, long>(OrderCooldownRpc, ReceiveOrderCooldown);
+			rpc.Register<ZDOID, bool>(HoldDamageRequest, ReceiveHoldDamage);
+			rpc.Register<ZDOID, long, bool>(HoldDamageApply, ApplyHoldDamage);
+			pendingOrders.Clear(); cooldowns.Clear();
+			holdTravelGuards.Clear(); expiredHoldGuards.Clear();
+			orderSequence = DateTime.UtcNow.Ticks;
+		}
+		private static void TickOrders()
+		{
+			foreach (var order in pendingOrders)
+				if (Time.unscaledTime >= order.Value.Deadline) staleOrders.Add(order.Key);
+			foreach (long actor in staleOrders) FinishOrder(actor, pendingOrders[actor]);
+			staleOrders.Clear();
+			foreach (var guard in holdTravelGuards)
+				if (Time.unscaledTime >= guard.Value) expiredHoldGuards.Add(guard.Key);
+			foreach (var id in expiredHoldGuards) holdTravelGuards.Remove(id);
+			expiredHoldGuards.Clear();
+		}
+
+		internal static int Cooldown(CompanionAbility ability, int rank) => ability switch
+		{
+			CompanionAbility.CallFollower => RecallRules.CallCooldown(rank),
+			CompanionAbility.Enrage => (int)Math.Max(0L, 900L - 15L * (Math.Max(1, rank) - 1)),
+			CompanionAbility.Guardian => (int)Math.Max(30L, 300L - 10L * (Math.Max(1, rank) - 1)),
+			_ => 0
+		};
+		private static string ReadyKey(CompanionAbility ability) => ability == CompanionAbility.Enrage ? "KratyrCompanions.EnrageReady" : "KratyrCompanions.GuardianReady";
+		internal static long Remaining(ZDO player, CompanionAbility ability)
+		{
+			if (ability == CompanionAbility.Hold || player == null) return 0L;
+			long actor = GameAccess.PlayerId(player);
+			long now = Loyalty.Now, cap = Cooldown(ability, 1);
+			long stored = CompanionDeadlines.CooldownRemaining(player, ReadyKey(ability).GetStableHashCode(), now, cap);
+			if (!CompanionNetwork.IsHost || !cooldowns.TryGetValue((actor, ability), out long ready)) return stored;
+			long bounded = CompanionDeadlines.BoundCooldown(ready, now, cap);
+			if (now > 0L && ready > now && bounded < ready - now) cooldowns[(actor, ability)] = now + bounded;
+			return bounded;
+		}
+		internal static bool Holding(ZDO data, long actor) => actor != 0L && data?.GetLong(HoldKey, 0L) == actor
+			&& data.GetLong(CompanionState.ControllerKey, 0L) == actor;
+		internal static bool Holding(ZDO data) => Holding(data, data?.GetLong(CompanionState.ControllerKey, 0L) ?? 0L);
+		internal static bool HoldingForTravel(ZDO data, long actor)
+			=> data.GetLong(HoldKey, 0L) == actor || holdTravelGuards.TryGetValue(data.m_uid, out float until) && Time.unscaledTime < until;
+		internal static bool ResumesHoldOnDamage(ZDO data) => data?.GetBool(HoldDamageKey, false) == true;
+		internal static void ResetHoldOptions(ZDO data)
+		{
+			if (ResumesHoldOnDamage(data)) data.Set(HoldDamageKey, false);
+		}
+		internal static void SetHoldDamageOption(ZDOID id, bool enable)
+		{
+			if (CompanionNetwork.IsHost) DispatchHoldDamage(GameAccess.Data(Player.m_localPlayer), id, enable);
+			else if (ZNet.instance.GetServerPeer() is ZNetPeer host)
+				ZRoutedRpc.instance.InvokeRoutedRPC(host.m_uid, HoldDamageRequest, id, enable);
+		}
+		private static void ReceiveHoldDamage(long sender, ZDOID id, bool enable)
+		{
+			if (!CompanionNetwork.IsHost || ZNet.instance.GetPeer(sender) is not ZNetPeer peer || !peer.IsReady()) return;
+			var player = ZDOMan.instance.GetZDO(peer.m_characterID);
+			if (player?.GetOwner() == sender) DispatchHoldDamage(player, id, enable);
+		}
+		private static bool MaySetHoldOptions(ZDO data, long actor)
+			=> actor != 0L && (Construct.Valid(data) || GameAccess.Eligible(data)) && data.GetLong(CompanionState.BorrowerKey, 0L) == 0L
+				&& (GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey, 0L)) == actor;
+		private static void DispatchHoldDamage(ZDO player, ZDOID id, bool enable)
+		{
+			if (!CompanionNetwork.CanUseAbilities || player == null || player.GetBool(ZDOVars.s_dead, false) || Rank(player, CompanionAbility.Hold) == 0) return;
+			var data = ZDOMan.instance.GetZDO(id);
+			long actor = GameAccess.PlayerId(player);
+			if (!MaySetHoldOptions(data, actor) || data.GetOwner() == 0L || CompanionFading.Blocking(data)) return;
+			float range = CompanionNetwork.CommandRangeFor(Leadership.Level(player), data, actor);
+			if ((data.GetPosition() - player.GetPosition()).sqrMagnitude > range * range) return;
+			ZRoutedRpc.instance.InvokeRoutedRPC(data.GetOwner(), HoldDamageApply, id, actor, enable);
+		}
+		private static void ApplyHoldDamage(long sender, ZDOID id, long actor, bool enable)
+		{
+			if (!IsHostSender(sender)) return;
+			var data = ZDOMan.instance.GetZDO(id);
+			if (data?.IsOwner() != true || !MaySetHoldOptions(data, actor) || CompanionFading.Blocking(data)
+				|| ResumesHoldOnDamage(data) == enable) return;
+			data.Set(HoldDamageKey, enable);
+			ZDOMan.instance.ForceSendZDO(id);
+		}
+		internal static void ResumeHoldAfterDamage(Character character, ZDO data)
+		{
+			if (!ResumesHoldOnDamage(data) || !Holding(data) || data.IsOwner() != true) return;
+			ClearHold(data);
+			CompanionNetwork.ClearStaffGroundOrder(data);
+			var handler = GameAccess.FindPlayer(data.GetLong(CompanionState.ControllerKey, 0L));
+			if (handler && !CompanionFading.Blocking(data) && !Loyalty.RefusesFollow(data)
+				&& character.GetBaseAI() is MonsterAI ai && GameAccess.Tame(ai) is Tameable tame && tame)
+				GameAccess.ApplyMovement(tame, handler, GameAccess.IsSummon(data));
+			ZDOMan.instance.ForceSendZDO(data.m_uid);
+		}
+		internal static int EnrageRank(ZDO data) => (GameAccess.Tamed(data) || Construct.Valid(data)) && ActiveLeadership(data, EnragedUntil, 120L) ? data.GetInt(EnrageRankKey, 0) : 0;
+		internal static int GuardianRank(ZDO data) => (GameAccess.Tamed(data) || Construct.Valid(data)) && ActiveLeadership(data, GuardianUntil, 19L + data.GetInt(GuardianRankKey, 0)) ? data.GetInt(GuardianRankKey, 0) : 0;
+		private static bool ActiveLeadership(ZDO data, string key, long cap)
+			=> CompanionDeadlines.ActiveEnd(data, key.GetStableHashCode(), Loyalty.Now, cap, Loyalty.LastUpdate(data)) > 0L;
+		internal static long EnrageEnds(ZDO data) => EnrageRank(data) > 0 ? data.GetLong(EnragedUntil, 0L) : 0L;
+		internal static long GuardianEnds(ZDO data) => GuardianRank(data) > 0 ? data.GetLong(GuardianUntil, 0L) : 0L;
+		internal static float DamageFactor(ZDO attacker, ZDO defender)
+		{
+			int furious = EnrageRank(attacker), exposed = EnrageRank(defender), guardian = GuardianRank(defender);
+			float dealt = furious > 0 ? 1.05f + 0.01f * (furious - 1) : GuardianRank(attacker) > 0 ? 0.8f : 1f;
+			float received = exposed > 0 ? 1.10f + 0.02f * (exposed - 1) : guardian > 0 ? 1f - Defense(guardian) : 1f;
+			return dealt * received;
+		}
+		internal static float Defense(int rank) => Math.Min(0.90f, 0.10f + 0.01f * (Math.Max(1, rank) - 1));
+		internal static float Speed(ZDO data, bool attack)
+		{
+			int rank = EnrageRank(data);
+			return attack ? rank > 0 ? 0.05f + 0.01f * (rank - 1) : 0f : GuardianRank(data) > 0 ? -0.2f : 0f;
+		}
+		internal static string BlockOrder(ZDO player, ZDO data, CompanionAbility ability, bool resume, bool checkCasterCooldown = true)
+		{
+			long actor = GameAccess.PlayerId(player);
+			if (!(Construct.Valid(data) || GameAccess.Eligible(data)) || actor == 0L || data.GetBool(ZDOVars.s_dead, false)
+				|| CompanionFading.Blocking(data) || data.GetLong(CompanionState.LostKey, 0L) != 0L) return "Select a living companion";
+			long owner = GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey, 0L);
+			if (owner != actor || data.GetLong(CompanionState.BorrowerKey, 0L) != 0L) return "Requires your own companion outside a loan";
+			if (ability == CompanionAbility.Hold)
+			{
+				if (data.GetLong(CompanionState.ControllerKey, 0L) != actor) return "Requires a follower";
+				if (resume) return Holding(data, actor) ? null : "Already following";
+				if (Holding(data, actor)) return "Already holding";
+			}
+			else if (ability == CompanionAbility.Enrage && (Holding(data) || GuardianRank(data) > 0)) return "End Hold or Guardian first";
+			if (GameAccess.Instance(data.m_uid)?.GetComponent<Growup>()) return "Wait for the companion to mature";
+			if (data.GetLong(ZDOVars.s_user, 0L) != 0L) return "Dismount first";
+			if (EnrageRank(data) > 0) return "The companion is enraged";
+			float range = CompanionNetwork.CommandRangeFor(Leadership.Level(player), data, actor);
+			if ((data.GetPosition() - player.GetPosition()).sqrMagnitude > range * range) return "Companion is out of range";
+			long wait = checkCasterCooldown ? Remaining(player, ability) : 0L;
+			if (wait > 0L) return $"Ready in {wait / 60}:{wait % 60:D2}";
+			if (ability == CompanionAbility.Enrage && CompanionDeadlines.CooldownRemaining(data, EnrageRecovery.GetStableHashCode(), Loyalty.Now, 1800L) > 0L) return "Companion is recovering from Enrage";
+			return null;
+		}
+
+		internal static void RequestOrder(CompanionAbility ability, ZDOID id, bool resumeFromRoster = false)
+		{
+			if (ability == CompanionAbility.CallFollower) { RecallNetwork.CallFollower(id); return; }
+			var player = GameAccess.Data(Player.m_localPlayer);
+			bool resume = ability == CompanionAbility.Hold && (resumeFromRoster || Holding(ZDOMan.instance.GetZDO(id), GameAccess.PlayerId(player)));
+			if (CompanionNetwork.IsHost) DispatchOrder(ZNet.GetUID(), player, id, ability, resume);
+			else if (ZNet.instance.GetServerPeer() is ZNetPeer host) ZRoutedRpc.instance.InvokeRoutedRPC(host.m_uid, OrderRpc, id, (int)ability, resume);
+		}
+		private static void ReceiveOrder(long sender, ZDOID id, int value, bool resume)
+		{
+			if (!CompanionNetwork.IsHost || ZNet.instance.GetPeer(sender) is not ZNetPeer peer || !peer.IsReady()) return;
+			var player = ZDOMan.instance.GetZDO(peer.m_characterID);
+			if (player?.GetOwner() == sender) DispatchOrder(sender, player, id, (CompanionAbility)value, resume);
+		}
+		internal static void StaffLeadership(long sender, ZDO player, ZDOID[] ids, CompanionAbility ability, bool resume)
+			=> DispatchOrders(sender, player, ids, ability, resume, group: true);
+
+		private static void DispatchOrder(long sender, ZDO player, ZDOID id, CompanionAbility ability, bool resume)
+			=> DispatchOrders(sender, player, new[] { id }, ability, resume, group: false);
+
+		private static void DispatchOrders(long sender, ZDO player, ZDOID[] ids, CompanionAbility ability, bool resume, bool group)
+		{
+			if (!CompanionNetwork.CanUseAbilities || !CompanionAbilities.IsLeadership(ability) || ability == CompanionAbility.CallFollower
+				|| player == null || player.GetBool(ZDOVars.s_dead, false)) return;
+			long actor = GameAccess.PlayerId(player);
+			int rank = Rank(player, ability);
+			if (actor == 0L || rank == 0 || pendingOrders.ContainsKey(actor)) return;
+			var order = new PendingOrder { Peer = sender, Ability = ability, Rank = rank, Requested = ids.Length,
+				Deadline = Time.unscaledTime + 8f, Group = group };
+			var ready = new List<(ZDOID Id, long Owner, long Token)>();
+			var seen = new HashSet<ZDOID>();
+			string failure = null;
+			foreach (var id in ids)
+			{
+				if (!seen.Add(id) || CompanionNetwork.HasPendingCommand(id) || RecallNetwork.TargetBusy(id)) continue;
+				var data = ZDOMan.instance.GetZDO(id);
+				string problem = BlockOrder(player, data, ability, resume);
+				if (problem != null) { failure ??= problem; continue; }
+				long owner = data.GetOwner();
+				if (ability == CompanionAbility.Hold)
+				{
+					if (resume) holdTravelGuards.Remove(id);
+					else if (owner != ZNet.GetUID() && owner != 0L) holdTravelGuards[id] = order.Deadline;
+				}
+				if (resume && owner == 0L)
+				{
+					data.Set(HoldKey, 0L);
+					ZDOMan.instance.ForceSendZDO(id);
+					order.Confirmed++;
+					continue;
+				}
+				if (owner == 0L) continue;
+				long token = ++orderSequence;
+				order.Receipts.Add(token, owner);
+				ready.Add((id, owner, token));
+			}
+			if (ready.Count == 0)
+			{
+				if (order.Confirmed != 0) FinishOrder(actor, order);
+				else if (group || failure != null) SummonLifetime.Notify(sender == ZNet.GetUID() ? 0L : sender, failure ?? "No selected companion is ready.");
+				return;
+			}
+			pendingOrders.Add(actor, order);
+			foreach (var target in ready)
+			{
+				var packet = new ZPackage();
+				packet.Write(target.Id); packet.Write(player.m_uid); packet.Write(target.Token); packet.Write((int)ability); packet.Write(rank); packet.Write(resume);
+				ZRoutedRpc.instance.InvokeRoutedRPC(target.Owner, OrderApplyRpc, packet);
+			}
+		}
+		private static bool IsHostSender(long sender) => CompanionNetwork.IsHost ? sender == ZNet.GetUID() : ZNet.instance.GetServerPeer()?.m_uid == sender;
+		private static void ReceiveOrderApply(long sender, ZPackage packet)
+		{
+			if (!IsHostSender(sender)) return;
+			var id = packet.ReadZDOID(); var player = ZDOMan.instance.GetZDO(packet.ReadZDOID()); long token = packet.ReadLong();
+			var ability = (CompanionAbility)packet.ReadInt(); int rank = packet.ReadInt(); bool resume = packet.ReadBool();
+			var data = ZDOMan.instance.GetZDO(id);
+			long actor = GameAccess.PlayerId(player);
+			// The host checked the caster cooldown once for the whole cast. Check each creature again on its simulation owner.
+			if (data?.IsOwner() != true || BlockOrder(player, data, ability, resume, checkCasterCooldown: false) != null
+				|| ability == CompanionAbility.Hold && !resume && GameAccess.Instance(id)?.GetComponent<MonsterAI>() is not MonsterAI)
+			{
+				ZRoutedRpc.instance.InvokeRoutedRPC(sender, OrderResultRpc, actor, -token);
+				return;
+			}
+			if (ability == CompanionAbility.Hold)
+			{
+				CompanionNetwork.ClearStaffGroundOrder(data);
+				var instance = GameAccess.Instance(id);
+				if (!resume) SetHoldPosition(data, instance ? instance.transform.position : data.GetPosition());
+				data.Set(HoldKey, resume ? 0L : actor);
+				if (!resume) GameAccess.Instance(id)?.GetComponent<MonsterAI>()?.SetFollowTarget(null);
+			}
+			else if (ability == CompanionAbility.Enrage)
+			{
+				data.Set(EnrageRankKey, rank);
+				data.Set(EnrageRecovery, Loyalty.Now + 1800L);
+				data.Set(EnragedUntil, Loyalty.Now + 120L);
+			}
+			else
+			{
+				data.Set(GuardianRankKey, rank);
+				data.Set(GuardianUntil, Loyalty.Now + 19L + rank);
+			}
+			ZDOMan.instance.ForceSendZDO(id);
+			ZRoutedRpc.instance.InvokeRoutedRPC(sender, OrderResultRpc, actor, token);
+		}
+		private static void ReceiveOrderResult(long sender, long actor, long token)
+		{
+			if (token == 0L || token == long.MinValue || !CompanionNetwork.IsHost || !pendingOrders.TryGetValue(actor, out var order)
+				|| !order.Receipts.TryGetValue(Math.Abs(token), out long owner) || owner != sender) return;
+			order.Receipts.Remove(Math.Abs(token));
+			if (token > 0L && ++order.Confirmed == 1 && order.Ability != CompanionAbility.Hold)
+			{
+				long ticks = Loyalty.Now + Cooldown(order.Ability, order.Rank);
+				cooldowns[(actor, order.Ability)] = ticks;
+				ZRoutedRpc.instance.InvokeRoutedRPC(order.Peer, OrderCooldownRpc, (int)order.Ability, ticks);
+			}
+			if (order.Receipts.Count == 0) FinishOrder(actor, order);
+		}
+		private static void FinishOrder(long actor, PendingOrder order)
+		{
+			pendingOrders.Remove(actor);
+			if (order.Group) SummonLifetime.Notify(order.Peer == ZNet.GetUID() ? 0L : order.Peer,
+				$"{CompanionAbilities.Name(order.Ability)} applied to {order.Confirmed} of {order.Requested} selected companions.");
+		}
+		private static void ReceiveOrderCooldown(long sender, int ability, long ready)
+		{
+			if (IsHostSender(sender) && GameAccess.Data(Player.m_localPlayer) is ZDO player && player.IsOwner())
+				player.Set(ReadyKey((CompanionAbility)ability), ready);
+		}
+
+		internal static void SetHoldPosition(ZDO data, Vector3 position) => data.Set(HoldPosition, position);
+		internal const float HoldCombatRadius = 6f;
+		internal static Vector3 HeldPosition(ZDO data) => data.GetVec3(HoldPosition, data.GetPosition());
+		internal static void MoveToHold(MonsterAI ai, ZDO data, float dt) => MoveToHoldPoint(ai, HeldPosition(data), dt);
+		internal static void MoveToHoldPoint(MonsterAI ai, Vector3 position, float dt)
+		{
+			if ((ai.transform.position - position).sqrMagnitude > 4f) BehaviorPatches.MoveForMood(ai, dt, position, 1.2f);
+			else ai.StopMoving();
+		}
+		internal static void ClearHold(ZDO data) { if (data.GetLong(HoldKey, 0L) != 0L) data.Set(HoldKey, 0L); }
+
+		internal static bool TryCalmEnrage(ZDO data)
+		{
+			if (EnrageRank(data) == 0 || CompanionDeadlines.CooldownRemaining(data, SootheReady.GetStableHashCode(), Loyalty.Now, 10L) > 0L) return false;
+			data.Set(SootheReady, Loyalty.Now + 10L);
+			if (UnityEngine.Random.value >= 0.02f) return false;
+			data.Set(EnragedUntil, 0L);
+			return true;
+		}
+
+		internal static Character EnragedTarget(MonsterAI ai, Character self)
+		{
+			var data = GameAccess.Data(self);
+			var sample = targets.GetOrCreateValue(self);
+			if (Time.time < sample.Next)
+				return sample.Target && !sample.Target.IsDead() && !BehaviorPatches.IgnoresTarget(data, sample.Target) ? sample.Target : null;
+			sample.Next = Time.time + 0.5f;
+			sample.Target = null;
+			float best = 18f * 18f;
+			foreach (var candidate in Character.GetAllCharacters())
+			{
+				if (!candidate || candidate == self || candidate.IsDead() || candidate.m_aiSkipTarget
+					|| BehaviorPatches.IgnoresTarget(data, candidate) || CompanionFading.Blocking(candidate)) continue;
+				float distance = (candidate.transform.position - self.transform.position).sqrMagnitude;
+				if (distance > 18f * 18f) continue;
+				float priority = distance + (candidate.IsPlayer() || GameAccess.IsCompanion(GameAccess.Data(candidate)) ? 18f * 18f : 0f);
+				if (sample.Target && priority >= best || !ai.CanSenseTarget(candidate)) continue;
+				best = priority;
+				sample.Target = candidate;
+			}
+			return sample.Target;
+		}
+		internal static Character PreferredGuardian(MonsterAI ai, Character self)
+		{
+			if (Guardians.Count == 0 || GameAccess.IsCompanion(GameAccess.Data(self)) || (self.GetZDOID().GetHashCode() & 3) == 0) return null;
+			float best = 12f * 12f;
+			Character chosen = null;
+			foreach (var guard in Guardians)
+			{
+				if (!guard || guard.IsDead() || !BaseAI.IsEnemy(self, guard) || CompanionFading.Blocking(guard)) continue;
+				float distance = (guard.transform.position - self.transform.position).sqrMagnitude;
+				if (distance >= best || !ai.CanSenseTarget(guard)) continue;
+				chosen = guard;
+				best = distance;
+			}
+			return chosen;
+		}
+	}
+}

@@ -1,0 +1,149 @@
+﻿Prefab,Creature,Availability in reviewed pack,Current provider,Current recruitment,Current provider seconds,LMTY preset,LMTY recruitment,LMTY stated seconds,LMTY required world keys,Proposed difficulty,Proposed recruitment minutes,Starting loyalty mean,Starting loyalty min,Starting loyalty max,Loyalty gain x,Loyalty loss x,Effectiveness min,Effectiveness max,Review notes
+Asksvin,Asksvin,Provider supports,Valheim,Food,1800,,,,,Challenging,37,49,40,58,1,1.05,73,91,
+Boar,Boar,Provider supports,Valheim,Food,1800,Default,Food,1500,,Easy,20,60,52,68,1.35,0.65,90,100,
+Chicken,Chicken,Provider supports,Valheim,Egg hatch,1800,,,,,Easy,30,62,55,69,1.4,0.6,93,100,Friendly at hatch. Use the same rolled traits after growth to Hen.
+SA_Crocodile,Crocodile,Provider supports,Installed SeaAnimals,Food,1800,,,,,Challenging,32,41,33,49,0.9,1.2,48,68,Provider uses custom aquatic mounting. Verify Kratyr AI and loyalty hooks in game.
+SA_Dolphin,Dolphin,Provider supports,Installed SeaAnimals,Food,1200,,,,,Moderate,20,60,52,68,1.25,0.75,85,98,Provider uses custom aquatic mounting. Verify Kratyr AI and loyalty hooks in game.
+Fox_TW,Fox,Provider supports,Installed Monstrum,Food,,Monstrum,Food,1500,,Easy,18,60,52,68,1.35,0.65,90,100,
+GrizzlyBear_TW,Grizzly Bear,Provider supports,Installed Monstrum,Food,,Monstrum,Food,2000,,Hard,42,45,36,54,0.95,1.1,70,90,
+Hen,Hen,Provider supports,Valheim,Egg hatch and growth,,,,,,Easy,,62,55,69,1.4,0.6,93,100,Hatched tame after Chicken grows. Timer applies to the egg.
+Lox,Lox,Provider supports,Valheim,Food,1800,,,,,Challenging,37,49,40,58,1,1.05,73,91,
+Moose,Moose,Provider supports,Valheim,Food,1800,,,,,Challenging,37,49,40,58,1,1.05,73,91,
+Neck,Neck,Provider supports,Installed TameableNeck,Food,,Default,Food,1500,,Easy,15,62,55,69,1.4,0.65,90,100,Test existing Neck saves before changing providers.
+SA_Orca,Orca,Provider supports,Installed SeaAnimals,Food,1200,,,,,Challenging,20,51,43,59,1.1,0.95,78,92,Provider uses custom aquatic mounting. Verify Kratyr AI and loyalty hooks in game.
+Prowler_TW,Prowler,Provider supports,Installed Monstrum,Food,,Monstrum,Food,2200,,Challenging,37,49,40,58,1,1.05,73,91,
+Razorback_TW,Razorback,Provider supports,Installed Monstrum,Food,,Monstrum,Food,1600,,Moderate,25,58,50,66,1.2,0.75,85,98,
+SA_WhiteShark,White Shark,Provider supports,Installed SeaAnimals,Food,1800,,,,,Hard,40,34,26,42,0.8,1.3,35,55,Provider uses custom aquatic mounting. Verify Kratyr AI and loyalty hooks in game.
+Wolf,Wolf,Provider supports,Valheim,Food,1800,,,,,Moderate,32,48,40,56,1.05,0.95,90,100,
+Abomination,Abomination,LMTY candidate,,,,Default,Food,2200,,Very hard,55,10,5,15,0.6,1.4,8,22,
+GDAncientShaman_TW,Ancient Shaman,LMTY candidate,,,,Monstrum,Food,1700,,Hard,39,36,28,44,0.75,1.25,30,52,
+DvergerAshlands,Ashlands Dvergr,LMTY candidate,,,,Default,Food or trade,2400,,Hard,39,36,28,44,0.75,1.25,30,52,
+BossAsmodeus_TW,Asmodeus,LMTY candidate,,,,Monstrum,Food,2000,,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+Barka,Barka,LMTY candidate,,,,Default,Food,3100,,Very hard,52,26,18,34,0.65,1.35,20,40,
+Bat,Bat,LMTY candidate,,,,Default,Food,1500,,Challenging,30,41,33,49,0.85,1.15,40,60,Verify food acquisition and AI or pathing in game.
+Bjorn,Bear,LMTY candidate,,,,Default,Food,1800,,Challenging,38,47,38,56,1,1.05,70,90,
+Blob,Blob,LMTY candidate,,,,Default,Food,1700,,Challenging,30,41,33,49,0.85,1.15,40,60,
+Bonemass,Bonemass,LMTY candidate,,,,Default,Food,2400,defeated_Bonemass,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+BonemawSerpent,Bonemaw,LMTY candidate,,,,Default,Food,2900,,Very hard,52,26,18,34,0.65,1.35,20,40,
+Skeleton_Hildir,Brenna,LMTY candidate,,,,Default,Food,2000,defeated_eikthyr,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+Skeleton_Hildir_nochest,Brenna (variant),LMTY candidate,,,,Default,Food,2000,defeated_eikthyr,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates. Scripted or encounter variant. Check lifecycle before enabling.
+GoblinDeepNorth,Captive Fuling,LMTY candidate,,,,Default,Food,2000,,Challenging,30,41,33,49,0.85,1.15,40,60,
+Charred_Archer_Fader,Charred Archer Fader,LMTY candidate,,,,Default,Food,2700,,Hard,39,36,28,44,0.75,1.25,30,52,Scripted or encounter variant. Check lifecycle before enabling.
+Charred_Archer,Charred Marksman,LMTY candidate,,,,Default,Food,2700,,Hard,39,36,28,44,0.75,1.25,30,52,
+Charred_Melee_Fader,Charred Melee Fader,LMTY candidate,,,,Default,Food,2700,,Hard,39,36,28,44,0.75,1.25,30,52,Scripted or encounter variant. Check lifecycle before enabling.
+Charred_Twitcher,Charred Twitcher,LMTY candidate,,,,Default,Food,2700,,Challenging,30,41,33,49,0.85,1.15,40,60,
+Charred_Twitcher_Summoned,Charred Twitcher Summoned,LMTY candidate,,,,Default,Food,2700,,Challenging,30,41,33,49,0.85,1.15,40,60,Scripted or encounter variant. Check lifecycle before enabling.
+Charred_Mage,Charred Warlock,LMTY candidate,,,,Default,Food,2700,,Hard,39,36,28,44,0.75,1.25,30,52,
+Charred_Melee,Charred Warrior,LMTY candidate,,,,Default,Food,2700,,Hard,39,36,28,44,0.75,1.25,30,52,
+Crawler_TW,Crawler,LMTY candidate,,,,Monstrum,Food,1700,,Challenging,30,41,33,49,0.85,1.15,40,60,
+Fenring_Cultist,Cultist,LMTY candidate,,,,Default,Food,2200,,Hard,39,36,28,44,0.75,1.25,30,52,
+Deathsquito,Deathsquito,LMTY candidate,,,,Default,Food,2000,,Hard,39,36,28,44,0.75,1.25,30,52,Verify food acquisition and AI or pathing in game.
+DvergerDeepNorth,Deep North Dvergr,LMTY candidate,,,,Default,Food or trade,2400,,Hard,39,36,28,44,0.75,1.25,30,52,
+Deer,Deer,LMTY candidate,,,,Default,Food,1500,,Easy,20,60,52,68,1.3,0.7,88,98,Verify food acquisition and AI or pathing in game.
+Hatchling,Drake,LMTY candidate,,,,Default,Food,2000,,Hard,39,36,28,44,0.75,1.25,30,52,
+Draugr,Draugr,LMTY candidate,,,,Default,Food,1700,,Challenging,35,38,30,46,0.82,1.18,38,58,
+Draugr_Elite,Draugr Elite,LMTY candidate,,,,Default,Food,2000,,Hard,39,36,28,44,0.75,1.25,30,52,
+DvergerMageFire,Dvergr Fire Mage,LMTY candidate,,,,Default,Food or trade,2400,,Hard,39,36,28,44,0.75,1.25,30,52,
+DvergerMageIce,Dvergr Ice Mage,LMTY candidate,,,,Default,Food or trade,2400,,Hard,39,36,28,44,0.75,1.25,30,52,
+DvergerMage,Dvergr Mage,LMTY candidate,,,,Default,Food or trade,2400,,Hard,39,36,28,44,0.75,1.25,30,52,
+Dverger,Dvergr Rogue,LMTY candidate,,,,Default,Food or trade,2400,,Hard,39,36,28,44,0.75,1.25,30,52,
+DvergerMageSupport,Dvergr Support Mage,LMTY candidate,,,,Default,Food or trade,2400,,Hard,39,36,28,44,0.75,1.25,30,52,
+Eikthyr,Eikthyr,LMTY candidate,,,,Default,Food,2000,defeated_eikthyr,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+Elaking,Elaking,LMTY candidate,,,,Default,Food,3100,,Hard,39,36,28,44,0.75,1.25,30,52,
+ElakingMole,Elaking Mole,LMTY candidate,,,,Default,Food,3100,,Hard,39,36,28,44,0.75,1.25,30,52,Scripted or encounter variant. Check lifecycle before enabling.
+Fader,Fader,LMTY candidate,,,,Default,Food,3100,defeated_fader,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+FallenValkyrie,Fallen Valkyrie,LMTY candidate,,,,Default,Food,2900,,Very hard,52,26,18,34,0.65,1.35,20,40,
+Fenring,Fenring,LMTY candidate,,,,Default,Food,2000,,Hard,39,36,28,44,0.75,1.25,30,52,
+Goblin,Fuling,LMTY candidate,,,,Default,Food,2000,,Challenging,30,41,33,49,0.85,1.15,40,60,
+GoblinBrute,Fuling Berserker,LMTY candidate,,,,Default,Food,2200,,Very hard,52,26,18,34,0.65,1.35,20,40,
+GoblinShaman,Fuling Shaman,LMTY candidate,,,,Default,Food,2200,,Hard,39,36,28,44,0.75,1.25,30,52,
+TrollFrost,Gammeltroll,LMTY candidate,,,,Default,Food,3100,,Exceptional,65,22,14,30,0.5,1.55,8,25,
+Fenring_Cultist_Hildir,Geirrhafa,LMTY candidate,,,,Default,Food,2400,defeated_eikthyr,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+Fenring_Cultist_Hildir_nochest,Geirrhafa (variant),LMTY candidate,,,,Default,Food,2400,defeated_eikthyr,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates. Scripted or encounter variant. Check lifecycle before enabling.
+Ghost,Ghost,LMTY candidate,,,,Default,Food,1700,,Challenging,30,41,33,49,0.85,1.15,40,60,
+Gjall,Gjall,LMTY candidate,,,,Default,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Verify food acquisition and AI or pathing in game.
+Greydwarf,Greydwarf,LMTY candidate,,,,Default,Food,1600,,Challenging,30,41,33,49,0.85,1.15,40,60,
+Greydwarf_Elite,Greydwarf Brute,LMTY candidate,,,,Default,Food,1800,,Hard,39,36,28,44,0.75,1.25,30,52,
+Greydwarf_Shaman,Greydwarf Shaman,LMTY candidate,,,,Default,Food,1700,,Challenging,30,41,33,49,0.85,1.15,40,60,
+Greyling,Greyling,LMTY candidate,,,,Default,Food,1500,,Moderate,25,45,37,53,0.9,1.1,45,65,
+BlobTar,Growth,LMTY candidate,,,,Default,Food,2200,,Hard,39,36,28,44,0.75,1.25,30,52,
+Hare,Hare,LMTY candidate,,,,Default,Food,2000,,Moderate,25,58,50,66,1.2,0.75,85,98,Verify food acquisition and AI or pathing in game.
+HelWraith_TW,Hel Wraith,LMTY candidate,,,,Monstrum,Food,1700,,Hard,39,36,28,44,0.75,1.25,30,52,
+JotunWarriorDualWield,Jotun Warrior Dual Wield,LMTY candidate,,,,Default,Food,3100,,Very hard,52,26,18,34,0.65,1.35,20,40,
+JotunWitch,Jotun Witch,LMTY candidate,,,,Default,Food,3100,,Very hard,52,26,18,34,0.65,1.35,20,40,
+BogWitchKvastur,Kvastur,LMTY candidate,,,,Default,Food or trade,999999,defeated_bonemass,Exceptional,,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates. Prefer trade recruitment. The source has a very long food timer.
+BlobLava,Lava Blob,LMTY candidate,,,,Default,Food,2700,,Hard,39,36,28,44,0.75,1.25,30,52,
+Leech,Leech,LMTY candidate,,,,Default,Food,1700,,Challenging,30,41,33,49,0.85,1.15,40,60,Verify food acquisition and AI or pathing in game.
+Charred_Melee_Dyrnwyn,Lord Reto,LMTY candidate,,,,Default,Food,3100,defeated_eikthyr,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+Dragon,Moder,LMTY candidate,,,,Default,Food,2500,defeated_Dragon,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+Morgen,Morgen,LMTY candidate,,,,Default,Food,2900,,Very hard,52,26,18,34,0.65,1.35,20,40,
+Morgen_NonSleeping,Morgen Non Sleeping,LMTY candidate,,,,Default,Food,2900,,Very hard,52,26,18,34,0.65,1.35,20,40,Scripted or encounter variant. Check lifecycle before enabling.
+ObsidianGolem_TW,Obsidian Golem,LMTY candidate,,,,Monstrum,Food,2200,,Very hard,52,26,18,34,0.65,1.35,20,40,
+BlobElite,Oozer,LMTY candidate,,,,Default,Food,1800,,Hard,39,36,28,44,0.75,1.25,30,52,
+Skeleton_Poison,Rancid Remains,LMTY candidate,,,,Default,Food,1700,,Challenging,30,41,33,49,0.85,1.15,40,60,
+RottingElk_TW,Rotting Elk,LMTY candidate,,,,Monstrum,Food,1700,,Challenging,30,41,33,49,0.85,1.15,40,60,
+Seal,Seal,LMTY candidate,,,,Default,Food,2000,,Moderate,25,58,50,66,1.2,0.75,85,98,Verify food acquisition and AI or pathing in game.
+Seeker,Seeker,LMTY candidate,,,,Default,Food,2400,,Very hard,48,28,20,36,0.7,1.32,25,45,
+SeekerBrute,Seeker Soldier,LMTY candidate,,,,Default,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,
+Serpent,Serpent,LMTY candidate,,,,Default,Food,1800,,Very hard,52,26,18,34,0.65,1.35,20,40,Verify food acquisition and AI or pathing in game.
+BlobMork,Shapeless Pulp,LMTY candidate,,,,Default,Food,4000,,Very hard,52,26,18,34,0.65,1.35,20,40,
+Shark_TW,Shark,LMTY candidate,,,,Monstrum,Food,2400,,Very hard,52,26,18,34,0.65,1.35,20,40,Verify food acquisition and AI or pathing in game.
+Skeleton,Skeleton,LMTY candidate,,,,Default,Food,1600,,Challenging,30,40,32,48,0.85,1.15,45,65,
+StoneGolem,Stone Golem,LMTY candidate,,,,Default,Food,2400,,Very hard,52,26,18,34,0.65,1.35,20,40,
+Surtling,Surtling,LMTY candidate,,,,Default,Food,1600,,Challenging,30,41,33,49,0.85,1.15,40,60,
+BossSvalt_TW,Svält,LMTY candidate,,,,Monstrum,Food,2200,,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+gd_king,The Elder,LMTY candidate,,,,Default,Food,2200,defeated_gdking,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+SeekerQueen,The Queen,LMTY candidate,,,,Default,Food,2900,defeated_queen,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+Tick,Tick,LMTY candidate,,,,Default,Food,2100,,Challenging,30,41,33,49,0.85,1.15,40,60,
+BlobMorkMini,Tiny Pulp,LMTY candidate,,,,Default,Food,4000,,Hard,39,36,28,44,0.75,1.25,30,52,
+Troll,Troll,LMTY candidate,,,,Default,Food,2000,,Very hard,55,10,5,15,0.6,1.45,8,22,
+Ulv,Ulv,LMTY candidate,,,,Default,Food,2200,,Hard,39,36,28,44,0.75,1.25,30,52,
+Unbjorn,Vile,LMTY candidate,,,,Default,Food,2200,,Very hard,52,10,5,15,0.6,1.45,8,22,
+Volture,Volture,LMTY candidate,,,,Default,Food,2700,,Challenging,30,41,33,49,0.85,1.15,40,60,
+BossVrykolathas_TW,Vrykolathas,LMTY candidate,,,,Monstrum,Food,2400,,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+Wraith,Wraith,LMTY candidate,,,,Default,Food,1700,,Hard,39,36,28,44,0.75,1.25,30,52,
+GoblinKing,Yagluth,LMTY candidate,,,,Default,Food,2700,defeated_GoblinKing,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+GoblinShaman_Hildir,Zil,LMTY candidate,,,,Default,Food,2700,defeated_eikthyr,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+GoblinShaman_Hildir_nochest,Zil (variant),LMTY candidate,,,,Default,Food,2700,defeated_eikthyr,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates. Scripted or encounter variant. Check lifecycle before enabling.
+GoblinBruteBros,Zil and Thungr,LMTY candidate,,,,Default,Food,2900,defeated_eikthyr,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates.
+GoblinBruteBros_nochest,Zil and Thungr (variant),LMTY candidate,,,,Default,Food,2900,defeated_eikthyr,Exceptional,65,22,15,29,0.5,1.55,10,30,Opt-in candidate. Verify phase scripts and keep progression gates. Scripted or encounter variant. Check lifecycle before enabling.
+SA_BlueShark,Blue Shark,Extra candidate,,,,,,,,Very hard,52,26,18,34,0.65,1.35,20,40,Registered in installed mod. Taming support needs a separate provider test.
+SA_BlueTurtle,Blue Turtle,Extra candidate,,,,,,,,Moderate,25,58,50,66,1.2,0.75,85,98,Registered in installed mod. Taming support needs a separate provider test.
+BurningHunger_TW,Burning Hunger,Extra candidate,,,,,,,,Hard,39,36,28,44,0.75,1.25,30,52,Registered in installed mod. Taming support needs a separate provider test.
+DamnedOne_TW,Damned One,Extra candidate,,,,,,,,Hard,39,36,28,44,0.75,1.25,30,52,Registered in installed mod. Taming support needs a separate provider test.
+SA_GreenTurtle,Green Turtle,Extra candidate,,,,,,,,Moderate,25,58,50,66,1.2,0.75,85,98,Registered in installed mod. Taming support needs a separate provider test.
+SA_HammerHeadShark,Hammer Head Shark,Extra candidate,,,,,,,,Very hard,52,26,18,34,0.65,1.35,20,40,Registered in installed mod. Taming support needs a separate provider test.
+SA_HumboldtSquid,Humboldt Squid,Extra candidate,,,,,,,,Very hard,52,26,18,34,0.65,1.35,20,40,Registered in installed mod. Taming support needs a separate provider test.
+SA_LeatherbackSeaTurtle,Leatherback Sea Turtle,Extra candidate,,,,,,,,Moderate,25,58,50,66,1.2,0.75,85,98,Registered in installed mod. Taming support needs a separate provider test.
+SA_RedTurtle,Red Turtle,Extra candidate,,,,,,,,Moderate,25,58,50,66,1.2,0.75,85,98,Registered in installed mod. Taming support needs a separate provider test.
+SA_RightWhale,Right Whale,Extra candidate,,,,,,,,Challenging,30,50,42,58,1.1,0.95,75,92,Registered in installed mod. Taming support needs a separate provider test.
+SA_TigerShark,Tiger Shark,Extra candidate,,,,,,,,Very hard,52,26,18,34,0.65,1.35,20,40,Registered in installed mod. Taming support needs a separate provider test.
+SA_WhaleShark,Whale Shark,Extra candidate,,,,,,,,Challenging,30,50,42,58,1.1,0.95,75,92,Registered in installed mod. Taming support needs a separate provider test.
+SA_YellowTurtle,Yellow Turtle,Extra candidate,,,,,,,,Moderate,25,58,50,66,1.2,0.75,85,98,Registered in installed mod. Taming support needs a separate provider test.
+ArcticBat_TW,Arctic Bat,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Hard,39,36,28,44,0.75,1.25,30,52,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+ArcticBear_TW,Arctic Bear,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Challenging,38,47,38,56,1,1.05,70,90,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+ArcticGolem_TW,Arctic Golem,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+ArcticMammoth_TW,Arctic Mammoth,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Challenging,37,49,40,58,1,1.05,73,91,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+ArcticSerpent_TW,Arctic Serpent,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+ArcticWolf_TW,Arctic Wolf,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Moderate,32,48,40,56,1.05,0.95,90,100,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+BlackBear_TW,Black Bear,Not registered by installed Monstrum,,,,Monstrum,Food,1600,,Challenging,38,47,38,56,1,1.05,70,90,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+BossBrutalis_TW,Boss Brutalis,Not registered by installed Monstrum,,,,Monstrum,Food,3100,,Exceptional,65,22,15,29,0.5,1.55,10,30,Upstream expansion entry. Verify the prefab if installing another Monstrum package. Opt-in candidate. Verify phase scripts and keep progression gates.
+BossGorr_TW,Boss Gorr,Not registered by installed Monstrum,,,,Monstrum,Food,3100,,Exceptional,65,22,15,29,0.5,1.55,10,30,Upstream expansion entry. Verify the prefab if installing another Monstrum package. Opt-in candidate. Verify phase scripts and keep progression gates.
+BossStormHerald_TW,Boss Storm Herald,Not registered by installed Monstrum,,,,Monstrum,Food,3100,,Exceptional,65,22,15,29,0.5,1.55,10,30,Upstream expansion entry. Verify the prefab if installing another Monstrum package. Opt-in candidate. Verify phase scripts and keep progression gates.
+BossSythrak_TW,Boss Sythrak,Not registered by installed Monstrum,,,,Monstrum,Food,3100,,Exceptional,65,22,15,29,0.5,1.55,10,30,Upstream expansion entry. Verify the prefab if installing another Monstrum package. Opt-in candidate. Verify phase scripts and keep progression gates.
+DaggerFang_TW,Dagger Fang,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+FireFenring_TW,Fire Fenring,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Hard,39,36,28,44,0.75,1.25,30,52,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+FrostFenring_TW,Frost Fenring,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Hard,39,36,28,44,0.75,1.25,30,52,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+JotunnBladefist_TW,Jotunn Bladefist,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+JotunnBrute_TW,Jotunn Brute,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+JotunnJuggernaut_TW,Jotunn Juggernaut,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+JotunnShaman_TW,Jotunn Shaman,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+StormCultist_TW,Storm Cultist,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+StormFenring_TW,Storm Fenring,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Hard,39,36,28,44,0.75,1.25,30,52,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+SurtrBrute_TW,Surtr Brute,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+SurtrDrake_TW,Surtr Drake,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+SurtrHound_TW,Surtr Hound,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+SurtrImp_TW,Surtr Imp,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Challenging,30,41,33,49,0.85,1.15,40,60,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+SurtrLegionnaire_TW,Surtr Legionnaire,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+SurtrSeer_TW,Surtr Seer,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.
+SurtrWarbringer_TW,Surtr Warbringer,Not registered by installed Monstrum,,,,Monstrum,Food,2700,,Very hard,52,26,18,34,0.65,1.35,20,40,Upstream expansion entry. Verify the prefab if installing another Monstrum package.

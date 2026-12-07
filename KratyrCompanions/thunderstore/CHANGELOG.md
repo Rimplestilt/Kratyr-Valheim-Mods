@@ -1,0 +1,305 @@
+# Changelog
+
+## 0.14.0
+
+- Permanent companion death returns 50% of total Training XP by default, including XP given through Soul Essence. The History tab shows that total. Earlier transfers are reconstructed from saved progress using the host’s training curve.
+- One class or Leadership ability point costs 400 Soul Essence by default.
+- Soul Link rank 1 heals up to 80 HP over 8 seconds on a summon with 1,000 max HP before Recovery bonuses. Smaller summons recover a larger fraction of their health, while larger summons receive more HP per cast.
+
+## 0.13.38
+
+- One class or Leadership point costs 450 Soul Essence by default. The death reward uses lifetime naturally earned Training XP across all levels.
+- Owners see orange X markers for Fading companions and red X markers with a death notification on final loss, including constructs. Markers expire after one minute by default. Change the timer, keep markers indefinitely, or clear them in the expanded map’s Follower color menu.
+
+## 0.13.37
+
+- Companion activity and ability statuses stack above the creature name in the world and follower HUD. Repairing and Maintaining appear in blue while a construct heals or a Warden works on one.
+- Soul Link restores 8% of maximum HP at rank 1, delivered in five portions over 8 seconds with a 40-second shared cooldown. Higher ranks improve healing and cooldown with diminishing returns.
+
+## 0.13.36
+
+- Thrown kits deploy a claimed construct that follows its handler if a follower slot is available. A full follower roster leaves the construct roaming and shows a message.
+- An idle Warden on Maintain Golem can run to a construct within 24 m and spend resin or coal to restore HP. It can still oil constructs and repair worn parts.
+- The construct Ability tab shows Repair’s rank-based auto-heal toggle. With Pockets it uses stored fuel. Enabling it without Pockets lets it use the handler’s resin or coal within 5 m.
+
+## 0.13.35
+
+- Choose **Follower color** in the upper-right corner of the expanded map to highlight your active followers on both maps. The ten-color palette works with Cartur’s Map Pins and Zephyrfit Taming. Loaded followers without a provider pin get a temporary marker.
+
+## 0.13.34
+
+- Click a stack in Haul, Pockets or the adjacent player inventory to carry it on the cursor. Click a destination to move or stack it. Shift-click still takes half, Ctrl-click transfers immediately, and dragging still works.
+- Construct kits prefer an empty player hotbar slot on pickup and fall back to ordinary inventory when the hotbar is full.
+- Tinker fits its height to the assembly controls and kit preview. Click a finished component or Storage Module in your inventory to select it. Each slot has a Clear button.
+
+## 0.13.33
+
+- Companion combat uses tame, summon and construct identity in both directions. Wild bears, boars and other creatures can fight companions across shared species, groups and custom factions. Ignore Deer is the only species exclusion. Combat orders, sensing and target priorities still apply.
+- Constructs use the common companion idle and pursuit behavior. Player summons and constructs follow the same tame movement checks around fire and monster-repelling areas.
+- Remote companions refresh their displayed stars from the replicated level, including summons leveled by another mod after spawning.
+- Tinker has a taller assembly window. Followers that travel through a portal or dungeon entrance forget their previous staff movement destination.
+
+## 0.13.32
+
+- Shift-click a stack in Haul, construct Pockets, or the adjacent player inventory to pick up half. Drag it or click a destination slot. Odd stacks leave the extra item in the original slot. Dropping split cargo outside the windows unloads only the held amount.
+- Update the host and clients together for cargo protocol 70.
+
+## 0.13.31
+
+- The Construct Workbench has two rows of tabs. Use Disassemble to recover a kit's chassis, Animation Core, joints, and any fitted Storage Module in your inventory. Parts retain their materials and condition.
+- Fixed inventory drops while dead or downed. Entering the downed state also closes an open inventory and cancels its drag.
+
+## 0.13.30
+
+- All eight construct chassis drop the wild creature's idle and alert calls and player-hunting behavior. Constructs treat players, tames, summons, and other constructs as allies.
+- Player hits only hurt another player's construct when both players have PvP enabled. Allied creatures cannot damage constructs. Wild enemies still can.
+- Basic joints lose about 80% condition in an hour of active ground running in Normal mode. Hits now wear joints at one eighth of the chassis rate in Normal mode.
+
+## 0.13.29
+
+- Cargo transfers now keep the host's result across creature removal and reconnects. Command and portal searches use the companion index, and the follower HUD sends changed rows and removals. Update host and clients together for protocol 69.
+- Reduced repeated work in the roster, command staff, construct material lists, revival recovery, and training settings.
+- Optional LogSlowFrames diagnostics report frame-time percentiles, target searches, roster candidates and per-peer settings/HUD bytes.
+- Calm companions stand still during nearby inspection, including Haul and Pockets. Nearby part repair can now draw materials from 7 m away (previously 5 m).
+- Eligible construct replacements have white inventory outlines. Click or Ctrl-click an eligible component to deposit it in workbench storage, or drag it to a specific slot.
+
+## 0.13.28
+
+- Artificers can switch constructs between Normal, Defense, Speed, Attack and fuel-powered Overdrive. Set the Overdrive item limit per construct.
+- Unlock Discharge to expend core durability for a fire blast and lingering burn. Recharge consumes pocket fuel to extend nearby summon lifetimes.
+- Repair now has ranks and optional automatic healing from Pockets. Update host and clients together for protocol 68.
+
+## 0.13.27
+
+- Unlock Deploy Golem for 3 Warden points to throw one assembled kit from a following tamed enemy's Haul inventory. The construct uses the handler's claim slot and creation bonus.
+- Unlock Maintain Golem for 3 Warden points to toggle automatic maintenance per follower. Outside combat, it services constructs you control within 5 m, using Haul supplies first and construct Pockets second. It repairs installed parts at 90% condition or lower and spends one resin to renew expired oil.
+- Update the host and clients together for companion protocol 67.
+
+## 0.13.26
+
+- Aggressive companions select and retain sensed wild targets under their combat orders, including same-faction enemies. Registered summons use the same combat and Zephyrfit handoff checks when their native tame flag differs. Follow Player uses native sight and hearing for marked enemies.
+
+## 0.13.25
+
+- See your Soul Essence balance on the Player tab. Buy an ability point in Leadership or any class for 442 Essence by default, or give a chosen amount as Training XP from a companion's Attributes tab. Large gifts grant TP for every level crossed.
+- Following, Traveling and Holding now appear overhead and on the HUD. Leadership gains a single-unlock Shrink command, and normal size also resets level-scaled visuals. Enrage and Guardian recognize constructs.
+- Construct deployment uses component condition for starting HP. Kits use chassis trophy icons, Fox Pelt can be used in joints, and Ctrl-click selects components for assembly. The workbench draws above the follower HUD.
+- Restore equipped item effects after a player is revived. Update the host and clients together for protocol 66.
+
+## 0.13.24
+
+- Fixed a multiplayer Soul Essence notification failure during permanent death that could take companion menus, AI and Fading offline. Reward recipients are credited individually before notification.
+- Updated construct command confirmation and allied target handling. Added revival and portal diagnostics and refreshed owned positions at travel and revival boundaries.
+- Added breeding diagnostics for incomplete egg and breeder instances, and separated workbench storage access from Storage Module crafting.
+
+## 0.13.23
+
+- **Repair from nearby.** Each worn construct part can be repaired with materials from your pack or from ground drops and accessible closed chests within 5 m of the construct. Nearby repair checks the full bill before spending materials.
+- **Storage Modules.** Unlock and upgrade the Artificer ability to craft optional modules with 10 wood per tier. Add one when assembling a kit or using Tinker. Constructs with a module gain Pockets with the same inventory transfers, pickup settings, permissions, and unloading as Haul.
+- Workbench Storage accepts construct kits and modules alongside chassis, joints, and cores. Ordinary inventory items can be rearranged in your pack.
+
+## 0.13.22
+
+- Tinker uses Valheim's equipment-action slowdown during field assembly. Walking and closing the panel let it continue. A damaging attack interrupts it.
+- A held summon can stay Sustained by a lit fire even when the host is elsewhere. The summon owner reports the fire and the host tracks its remaining fuel from world data.
+- Companions ignore birds and have an individual **Ignore Deer** checkbox. Closest and Prioritize strong favor threats over small prey and keep an existing target through minor changes. Prioritize weak can still choose small prey.
+- Widen the Construct Workbench and show up to 12 Storage slots per row. Drag items to rearrange them or move components and kits between inventories. Ctrl-click deposits a carried part or kit, and Sort orders kits, chassis, joints, and cores.
+
+## 0.13.21
+
+- **Eight construct chassis.** Discover each creature trophy to unlock its chassis. Craft Neck, Greydwarf, Greydwarf Brute, Skeleton, Greydwarf Shaman, Draugr, Draugr Elite, and Stone Golem chassis with distinct base stats, material counts, and optional plating. New chassis consume one matching trophy. Existing Greydwarf parts and kits keep their original recipes.
+- **Workbench Storage.** Store up to 256 components per Construct Workbench. Deposit all carried components, click a slot to withdraw its part, and hover to check stats and condition.
+- Dropped chassis, Animation Cores, and joints have pale models for visibility. Chassis and joints use matching pale inventory icons.
+
+## 0.13.20
+
+- **Artificer (WIP).** Build and command Greydwarf constructs with the new fourth specialization. Construct kits are thrown and deploy on landing, using a regular claim slot. Constructs support shared orders, training, loans, and transfers. The creator's Artificer skill sets a permanent health and damage bonus.
+- **Construct Workbench.** Mix materials for chassis, plating, and joints, then build an Animation Core with a power source and three metal protectors. Craft individual components or assemble directly from material plans. The new core icon distinguishes the component in inventory.
+- **Maintenance and part failure.** Repair parts, compare and replace them from the Creature Page, and use resin or coal to restore HP. Broken joints cripple movement. A broken chassis slows the construct and exposes it and its core to extra damage. Core collapse destroys the parts; other deaths drop the installed parts with their remaining durability.
+- **Soul Essence.** Recover part of a companion's earned Training XP on permanent death and spend it to train another companion. An active borrower's Bond determines their share of the same payout.
+- **Creature Page.** Press **C** for Ability or **Shift+C** for Overview and claiming. Rename in place, with Enter to save and Escape to cancel. **Show modifiers** controls which name prefixes are displayed.
+- **Companion balance and fixes.** Permanent tames recover HP slowly outside combat, and a lit fire helps. Automatic Rations starts below 50% HP and scales with rank. Updated species-specific domestication bonuses, aggressive targeting, stationary summon Sustain, and multiplayer ability settings. Downed players can no longer move by jumping or dodging.
+- The Discord invite is now near the top of the Overview and linked from the package header.
+- Class buttons show skill levels. Crafting uses consistent material controls with accelerating hold-to-repeat. Salvaged parts can be used in a new kit with their current durability.
+- Hold blocks automatic follow restoration on summons. Companions share one hostility policy and display Attacking or Pursuing in their nameplates.
+- Construct colors reflect their material mix. Constructs stay at zero stars and skip StarLevelSystem modifiers and Elite Creatures Reborn effects. Their own trainable traits appear under Aspects.
+- **Tinker.** Artificers can unlock a field assembly menu. Assemble three finished parts into a kit over ten uninterrupted seconds with no cooldown. Artificers earn extra ability points through practice alongside the other classes.
+- Material controls are consistent across part recipes and each material group has a Clear button. Assembly previews component stats. Wood chassis have lower mass and swim more easily.
+- Constructs support all Leadership abilities and can gain size through purchased TP stars. The Leadership section collapses and the Follower HUD toggle has more room.
+
+## 0.13.19
+
+- Throw construct kits to deploy on clear ground with a construction effect. Deployment uses the shared claim limit, and blocked landings leave a recoverable kit.
+- Inspect construct wear with E, oil a handled construct with Shift+E, and claim an unclaimed construct with C. Oiling consumes one resin, adds a small amount of Bond, and buffs movement speed by 1% for five minutes.
+- Rename companions and constructs without leaving the Creature Page. Toggle Show modifiers to control whether creature modifiers or construct materials appear in names.
+- The Animation Core has a custom inventory icon.
+
+## 0.13.18
+
+- Fix Artificer registration in profiles where an optional fitting material is absent. Construct Workbenches, kits, parts, and deployed constructs register independently of the optional material list. Hare drops are already covered by Scale Hide.
+
+## 0.13.17
+
+- Recover Soul Essence when a trained companion dies permanently. By default the payout is half its earned Training XP. Spend Essence on the Attributes tab of another claimed companion. A borrower's Bond determines their share of the same payout.
+- Constructs use the color of their fitted chassis materials and bypass supported StarLevelSystem and Balrond fur recoloring hooks. The Construct Workbench uses a grayscale 3D model.
+
+## 0.13.16
+
+- The companion shortcut claims an eligible unclaimed tame, opens a follower's Ability page, or opens the roster. Hover shows the action when aiming at a creature.
+- Automatic Rations starts below 50% HP at rank one by default and adds 5 percentage points per rank up to a 90% threshold.
+- Constructs show their worst component's damage and the same inspect, ability, and follow shortcuts as other companions. The follower HUD shows Injured, Hurt, Critical, and BROKEN badges. Failed joints reduce movement speed to 10%.
+- The right-side Construct Workbench has Craft, Assemble, Repair, and Augment tabs. Choose from discovered materials, add optional metal plating, and fit joints with five resin and four hides. Drag inventory components into Assemble or Repair. Broken parts can be removed, replaced, restored, or scrapped for material returns based on condition.
+
+## 0.13.15
+
+- Construct HP Repair and resin or coal feeding request service control automatically in multiplayer. Fuel is spent after control arrives and the construct is still eligible. The Command Staff shows one Repair action and can request repairs for several marked constructs.
+- Following constructs can use Call Follower with the regular landing checks and cooldown. Constructs also respond to roster-wide combat orders, Auto Fill, and Unfollow All.
+
+## 0.13.14
+
+- Constructs use the host's regular command radius and Leadership scaling for the Nearby list, Command Staff, follower HUD, training, and combat. Artificer and Discipline still extend their range.
+
+## 0.13.13
+
+- Choose materials or an inventory part for each slot at the Construct Workbench. Craft finished parts separately or assemble the kit directly from any mix of plans and inventory parts. Existing blanks can be fitted from the inventory and finished.
+- The Construct Workbench uses grayscale panels and controls.
+- Constructs use the shared silver-blue Creature Page with the six standard tabs plus Repair and Modifications. The Command Staff can mark constructs, set their combat mode and follow distance, issue ground orders, and invoke Repair.
+- Aggressive followers check for eligible threats within command range when picking and keeping a target.
+- Held summons in the warmth of a lit fire keep Sustaining when their caster stops Resting or leaves. Overlapping heat sources and brief gaps in multiplayer updates no longer cancel that handoff.
+
+## 0.13.12
+
+- Show when companion abilities are waiting for host settings or blocked by a Companions version mismatch. Clients enable abilities after the host settings finish loading.
+- Show both Artificer class bonuses on the Player tab. Choosing Artificer boosts Artificer skill XP and training level XP for constructs following you by 10% each.
+
+## 0.13.11
+
+- **Construct progression.** Constructs use the seven companion attributes, natural XP, and training points. Endurance protects joints, Discipline extends command range, and Recovery boosts fuel healing. Passive regeneration is off by default and has its own host setting.
+- **Artificer creation.** Deploying a construct claims it for the creator and saves the creator's current Artificer level. Creation bonuses reach +30% HP and +10% damage at 100, then +100% HP and +30% damage at 500.
+- **Artificer handling.** The handler's skill improves Bond gain, training XP, command and portal reach, and repair healing. Constructs can be loaned or transferred through the host's roster commands. Creation bonuses, parts, and training persist through transfers.
+
+## 0.13.10
+
+- **Player revival.** Downed players cannot run, roll, or jump. Status effects clear on entering Downed and can apply again after revival.
+- **Artificer.** Build a Greydwarf chassis from 20 structural materials. Its blend sets the name, health, damage, mass, and movement. Animation Cores cost 1 Surtling Core, 1 Ancient Seed, 5 Resin, and 3 Tin. Fit resin or leather joints for movement and attack speed.
+- **Construct maintenance.** Chassis, core, and joints track wear from impacts, harmful effects, and running. Repair worn parts with their original materials, replace parts on the Modifications tab, or feed resin or coal to restore HP over time. Constructs appear in silver-blue on the roster and Follower HUD.
+
+## 0.13.9
+
+- **Tame recovery.** Permanent tames slowly regenerate outside combat, including when hungry. Lit fires increase the rate, and feeding keeps the creature's faster native recovery rate. Recovery and handler bonuses still apply.
+- **Artificer.** Fabricate a chassis, Animation Core, and joints at the custom Construct Workbench. Fit each with Wood, Core Wood, Stone, Obsidian, Copper, Bronze, Iron, or Silver to tune health, damage, or movement respectively. Preview the finished construct's name, composition, and stats before assembly.
+
+## 0.13.8
+
+- Add **Artificer** as a fourth specialization in the Player page. This work-in-progress release brings the Construct Workbench, Wood Greydwarf and Repair into Companions for solo testing. The integrated build retains the standalone prototype's saved Artificer skill, construct identity and prefab IDs.
+- Widen the roster and Player page for four ability columns. Increase text size and give the Creature Page and Command Staff more room.
+
+## 0.13.7
+
+- Generate species-specific domestication HP and damage bonuses for 74 Valheim prefabs and eight verified Monstrum and SeaAnimals prefabs. The host's existing YAML remains in use when present.
+
+## 0.13.6
+
+- **Sustain.** Summons whose lifetime pauses while their owner is offline now show **Sustaining**. Held or stationed followers stay behind when you use a portal or enter or leave a dungeon.
+- **Player and companion revival.** Hold Interact for three seconds by default to revive a downed player with a health mead. Releasing Interact, moving out of reach, taking damage, teleporting, or opening a menu interrupts the attempt. A centered Downed notice and a timed Resurrection Sickness icon show when you can be revived. Companion revival uses the creature's body for range checks and accounts for multiplayer position delays.
+- **Haul.** Ctrl-click to transfer between inventories, filling matching stacks first. Drag onto a matching stack to merge it. Owners and borrowers can manage cargo within reach. Other players can inspect it, and the current keeper can grant nearby players access with **Let others manage**. The player inventory panel opens separately for each player.
+- **Revival Duty.** Choose independently whether the companion can revive its handler, other players, the handler's companions, and other companions.
+- **Follower combat and tracking.** Follow player pursues targets it can see or hear. Aggressive followers stop pursuing outside command range. The HUD shows retreat, fire avoidance, lava escape, and Independent disobedience. The Claimed tab keeps distant creatures visible, and multiplayer boss encounters and combat training count when another client owns the enemy.
+- **Performance.** Reduce duplicate idle movement for held summons, skip rest-fire checks for offline summons, and trim automatic Haul and HUD work. Optional slow-frame logs now cover these checks.
+
+## 0.13.3
+
+- **Resurrection.** A lethal hit can leave a player Downed. Self-revive or help another player with a health mead, preferring Minor, then Medium, then Major. Hosts can configure the window, cost, range, revived health, and cooldown. Player resurrection and companion Fading have separate switches. Kratyr defers to Balrond SecondChance and recognized resurrection providers.
+- **Revival Duty.** Unlock the Warden ability to send a following tamed enemy to revive Downed players or Fading companions with a health mead from Haul. Enable automatic revival and choose eligible targets on the creature's Ability tab. Cooldown starts at five minutes per follower and drops by five seconds per rank to a minimum of 15 seconds.
+- **Hold and Sustain.** Summons on Hold near a lit fire can stay Sustained after you leave. Taking damage, ending Hold, or losing the fire ends this protection. Enable **Resume upon taking damage** to have a held companion return to following after it loses HP.
+- **Ability controls.** Drag abilities between slots and the class-colored library. The optional hotbar follows the wheel by default or can use a separate layout. **Show all** includes locked abilities for planning. Call Follower starts unlocked under Leadership and can be upgraded from a five-minute cooldown to 30 seconds.
+- **Haul and Rations.** Rearrange cargo or drag stacks between Haul and the player inventory popout. Auto-pickup respects pickup settings and skips food offered by Cartur's Feeding Trough. Rations can automatically use food at the host's configured HP threshold, 50% by default.
+- **Command Staff.** Item marks sit closer to drops. Hold right mouse and press Jump to dodge with the staff equipped.
+
+## 0.12.7
+
+- **Multiplayer Sustain.** Cast while stationary and Resting to pause nearby summon timers. Moving, taking damage, or losing Resting ends the cast. Damage to an individual summon resumes its timer. Sustained summons display cyan names and status.
+- **Combat.** Companions can attack eligible wild creatures from their own faction. Follow player tracks multiple enemies their owner has attacked. Companion backstabs default to a configurable 2× cap, and unusually large summon hits are logged.
+- **Travel.** Portal and dungeon transfers wait for pending commands, send the latest landing position, and report arrivals after followers appear on the destination client.
+- **Training.** Raw damage and healing contribute alongside percentage-based gains. Hostile status effects grant Resilience XP, and Rations that heal combat injuries grant Recovery XP.
+
+## 0.12.0
+
+- Unlock **Treasure Hunter** to search for buried treasure with a beast. It gives Wishbone pings and shows **Searching** on the Follower HUD.
+- Unlock **Iron Climb** for better uphill travel on foot and while mounted. **Mountain Climber** adds a three-rank climbing trait.
+- Use **Haul** to collect for five seconds or let claimed tamed enemies pick up items continuously. Choose All, Carrying, or Marked, exclude item categories, and mark multiple drops with the Command Staff.
+- Fix tamed bears and other companions ignoring eligible wild creatures of the same type when Zephyrfit Taming or a faction mod changes hostility.
+
+## 0.11.20
+
+- **Player classes.** Switch between Summoner, Beastmaster, and Warden. Gain 10% more XP in your class skill and 10% more training XP for matching followers. Spend skill points on abilities and assign them to the wheel or hotbar.
+- **Command Staff.** Craft it at a Workbench to mark companions, enemies, resources, drops, and chests. Right-click to issue group orders or use abilities. Middle-click the ground to send marked companions to a location.
+- **Summoner.** Heal or shield summons with Soul Link and Soul Ward, extend their timers with Bind Circle, pause them with Sustain, or sacrifice a summon with Subsume to recover your own HP.
+- **Beastmaster and Warden.** Rest, Trailblaze, and Pack Hunt give beasts new orders. Work Detail, Haul, Stockpile, and Intimidate let tamed enemies harvest, gather, deliver, or stagger foes. Rations heals a companion using food from Haul.
+- **Leadership and training.** Unlock Hold, Guardian, Enrage, and Resize. Spend creature Training Points on attributes, stars, traits, or Reliability.
+- **Followers and saves.** Followers try detours and can use Follow player combat. The Creature Page and HUD show health, timers, and ability effects. Summon timers and final deaths survive reloads, invalid moods are repaired, and StarLevelSystem 1.36.1 HP bonuses are restored.
+
+## 0.8.9
+
+- Add combat-mode letters to the Follower HUD and an option to hide them. The Creature Page shows traits, StarLevelSystem modifiers, Elite Creatures Reborn mutations, and summon timers.
+- Add **Call Follower** to retrieve an active follower in command range. Show Fading names in red, freeze their animations, and improve their grip while keeping gravity and collisions. Fading and revival cooldowns survive a reload even when creatures receive new network IDs.
+- Show revival interruptions and trust-based pet reactions in multiplayer. Let dev-command tames train when direct-tame training is enabled.
+- Add three ranks of Amphibious, trait rerolls, and training-point star upgrades. Update health compatibility for Zephyrfit 0.1.71 and StarLevelSystem 1.36.0, and reduce roster and combat search work.
+
+## 0.8.3
+
+- Keep revival locked onto the companion while you look around. Opening a gameplay menu cancels the hold. Food-related max HP drops no longer interrupt revival.
+
+## 0.8.2
+
+- Let claimed or unclaimed beasts and tamed enemies enter Fading on their first lethal hit. Revival preserves the original creature and its ownership.
+- Keep StarLevelSystem modifiers on nicknamed companions. Aggressive tamed Necks can target wild Necks.
+
+## 0.8.1
+
+- Add the Follower HUD and improve same-faction combat. Passive, Defensive, and Guard use distinct rules, and Aggressive gains weak and strong target priorities.
+- Add Summoner, Beastmaster, and Warden skills, with XP from qualifying combat, travel, care, and breeding. Handling bonuses cover Bond, training, command and travel range, and obedience. Tamed enemies cannot breed by default.
+- Domestic offspring can inherit stars from both parents, including supported Neck eggs. Rename owned companions from the Creature Page and see nicknames in the crosshair hover.
+- Add persistent summon timers and Fading for eligible creatures. Hold Interact to revive, with configurable costs and a cooldown. Add Soul Link healing, individual dismissal, and optional Fading map pins. Staff slots still count living summons, including those away from the caster.
+
+## 0.7.4
+
+- Add Lost followers, worldwide summon listings, and color-coded roster entries. Lost followers can rejoin in range or be removed from the follower list to free a slot.
+- Rename Effectiveness to Reliability, tune starting Trust, and outline the selected companion.
+- Fix Epic Loot and Zephyrfit max HP stacking. Apply movement and attack-speed bonuses and show separate HP, trait, and attribute contributions in Combat.
+
+## 0.7.1
+
+- Bring nearby followers through portals and dungeons. Travel starts at 15 m and grows by 0.25 m per Leadership level by default. Travel and command range are separately configurable and scale past level 100.
+- Add mounted jumping, swimming, and auto-sprint. Species, Agility, Endurance, Bond, and mobility traits affect riding.
+- Recover domestic origin for older offspring and roll uninitialized traits at adulthood. Eligible offspring can inherit a parental trait. Newly tamed Trolls and Vile start with low Trust and Reliability.
+- Remember the active Creature Page tab when switching companions or reopening the menu.
+
+## 0.5.6
+
+- Color summon rows Spanish violet and keep the roster divider the same width when selecting a creature.
+
+## 0.5.5
+
+- Show natural, allocated, and total attribute levels separately from the XP needed for the next level.
+
+## 0.5.4
+
+- Add the tabbed Creature Page and individual creature training. Earn Training Points through combat, following, and recovery. Preview attribute bonuses and confirm or cancel allocations.
+- Add Follow, Hold, Attack, Retreat, and Rally to the tactical Command menu. Keep E for petting and use N for Follow or Stay.
+- Support the Valheim 1.0.32 baseline, repair starred tame HP with Zephyrfit, and show health sources in Combat. Add devcommands for test tames and training.
+- Improve recall bank ownership compatibility with Expand World Prefabs and preserve domestic birth, growth, and egg information through supported mod integrations.
+
+## 0.4.2
+
+- Add natural tame and offspring progression, creature-wide Trust, and personal Bond, with configurable stat bonuses and an inspection breakdown.
+- Support ownership transfers to active borrowers. Keep summon attribution with the original caster.
+- Improve Zephyrfit health calculation and resolve an inspect-key conflict with Adventure Backpacks. Inspect and follow shortcuts work while moving.
+
+## 0.2.20
+
+- Suppress primary attacks while the companions menu captures the mouse. Walking, sprinting, and menu clicks still work.
+
+## 0.2.19
+
+- Add Auto Fill, Stay all, and group combat orders. The roster captures the mouse while allowing movement, and tab widths stay fixed when selection changes.

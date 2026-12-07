@@ -1,0 +1,24 @@
+# Build and packaging output
+bin/
+obj/
+/dist/
+*.zip
+*.dll
+*.pdb
+
+# Local tooling, diagnostics and credentials
+.vs/
+*.user
+*.suo
+__pycache__/
+*.log
+*.receipt
+.env
+.env.*
+*.pfx
+*.key
+/badlogs/
+/Perf test/
+
+# Separate development project
+/KratyrArtificer/

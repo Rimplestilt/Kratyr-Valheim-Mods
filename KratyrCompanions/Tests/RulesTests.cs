@@ -1,0 +1,1462 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Kratyr.Companions;
+
+// Test double for persistence only; no Unity or game assemblies required.
+internal sealed class ZDO
+{
+	internal bool Tamed, Construct, Rogue;
+	internal long GetLong(string key, long fallback) => GetLong(key.GetStableHashCode(), fallback);
+	internal int GetInt(string key, int fallback) => GetInt(key.GetStableHashCode(), fallback);
+	internal int GetInt(int key, int fallback) => (int)GetLong(key, fallback);
+	internal bool GetInt(int key, out int result) { bool present = values.TryGetValue(key, out long value); result = (int)value; return present; }
+	private readonly Dictionary<int, long> values = new Dictionary<int, long>();
+	private readonly Dictionary<int, float> numbers = new Dictionary<int, float>();
+	private readonly Dictionary<int, string> names = new Dictionary<int, string>();
+	internal long GetLong(int key, long fallback) => values.TryGetValue(key, out var value) ? value : fallback;
+	internal void Set(int key, long value) => values[key] = value;
+	internal float GetFloat(int key, float fallback) => numbers.TryGetValue(key, out var value) ? value : fallback;
+	internal void Set(int key, float value) => numbers[key] = value;
+	internal string GetString(int key, string fallback) => names.TryGetValue(key, out var name) ? name : fallback;
+	internal void Set(int key, string value) => names[key] = value;
+}
+internal sealed class EnvMan
+{
+	internal static readonly EnvMan instance = new EnvMan();
+	internal long m_dayLengthSec = 1800;
+	public static implicit operator bool(EnvMan env) => env != null;
+}
+internal static class Loyalty { internal static long Now; internal static bool RogueSummon(ZDO data) => data.Rogue; }
+internal static class Construct { internal static bool Valid(ZDO data) => data?.Construct == true; internal static bool IsPrefab(ZDO data) => Valid(data); }
+internal static class ZDOVars { internal static readonly int s_maxInstances = "MaxInstances".GetStableHashCode(), s_level = "level".GetStableHashCode(); }
+namespace Kratyr.Companions
+{
+	internal static partial class GameAccess
+	{
+		internal static bool Tamed(ZDO data) => data?.Tamed == true;
+		internal static string SavedFollow(ZDO data) => data.GetString("follow".GetStableHashCode(), "");
+	}
+}
+internal static class TamedProgression
+{
+	internal static (float Grace, float Loss) BondDecay = (3f, 5f);
+}
+internal static class StringExtensionMethods
+{
+	// Valheim's stable hash alternates characters between two accumulators.
+	internal static int GetStableHashCode(this string value)
+	{
+		unchecked
+		{
+			int even = 5381, odd = 5381;
+			for (int index = 0; index < value.Length && value[index] != '\0'; index += 2)
+			{
+				even = (even * 33) ^ value[index];
+				if (index + 1 >= value.Length || value[index + 1] == '\0') break;
+				odd = (odd * 33) ^ value[index + 1];
+			}
+			return even + odd * 1566083941;
+		}
+	}
+}
+internal static class Program
+{
+	private static void Check(bool result, string message) { if (!result) throw new Exception(message); }
+	private static string Decide(Command action, long actor, CompanionState state, out CompanionState next, int claims = 0, int followers = 0, int claimLimit = 10, int followLimit = 6, bool allowUnclaimed = true, bool claiming = true, string actorName = "")
+		=> Rules.Decide(action, actor, state, claiming, allowUnclaimed, claims, followers, claimLimit, followLimit, out next, actorName: actorName);
+	private static bool Nearly(float a, float b) => Math.Abs(a - b) < 0.001f;
+	private static void CheckCreatureTraining()
+	{
+		var curve = new TrainingCurve(10f, 10f, 2f);
+		var care = new CreatureTrainingRecord();
+		care.Award(new TrainingAward(24f, 24f, TrainingActivity.Revival), curve, curve, 1, 100);
+		Check(care.Attributes[(int)CreatureAttribute.Recovery].Natural == 1
+			&& Nearly(care.Attributes[(int)CreatureAttribute.Recovery].XP, 5.6f)
+			&& Nearly(care.Attributes[(int)CreatureAttribute.Resilience].XP, 8.4f) && care.Kills == 0 && care.Assists == 0,
+			"revival advances Recovery and Resilience without crediting a combat kill");
+		care.Award(new TrainingAward(8f, 8f, TrainingActivity.Injury), curve, curve, 1, 100);
+		Check(care.Attributes[(int)CreatureAttribute.Resilience].Natural == 1
+			&& Nearly(care.Attributes[(int)CreatureAttribute.Recovery].XP, 5.6f),
+			"taking credible hostile damage trains Resilience independently of healing");
+		care.Award(new TrainingAward(5f, 5f, TrainingActivity.Recovery), curve, curve, 1, 100);
+		Check(Nearly(care.Attributes[(int)CreatureAttribute.Recovery].XP, 9.6f),
+			"recovery gives most of its attribute experience to Recovery");
+		var coached = new CreatureTrainingRecord();
+		coached.Award(new TrainingAward(0f, 2f, TrainingActivity.Discipline), curve, curve, 1, 100);
+		coached.Award(new TrainingAward(0f, 6f, TrainingActivity.Discipline), curve, curve, 1, 100);
+		coached.Award(new TrainingAward(0f, 1.5f, TrainingActivity.Discipline), curve, curve, 1, 100);
+		Check(Nearly(coached.Attributes[(int)CreatureAttribute.Discipline].XP, 9.5f)
+			&& coached.Attributes[(int)CreatureAttribute.Recovery].XP == 0f && coached.XP == 0f && coached.Points == 0,
+			"meals, successful calming and completed orders train only the Discipline attribute");
+		var record = new CreatureTrainingRecord { Traits = new[] { CreatureTrait.Hardy, CreatureTrait.Daredevil, (CreatureTrait)700 }, LastCombatAward = 51L };
+		record.Award(new TrainingAward(10f, 20f, TrainingActivity.Combat, kill: true, boss: true), curve, curve, 1, 100);
+		Check(record.Level == 1 && record.Points == 1 && record.Kills == 1 && record.Bosses == 1 && Nearly(record.LifetimeXP, 10f),
+			"only one overall award from a split activity budget");
+		Check(record.Attributes[(int)CreatureAttribute.Strength].Natural == 1, "natural Strength advancement");
+		int first = record.Revision;
+		var strength = new int[CreatureTrainingRecord.AttributeCount];
+		strength[(int)CreatureAttribute.Strength] = 1;
+		Check(record.Spend(strength, first) && !record.Spend(strength, first)
+			&& record.Points == 0 && record.Attributes[(int)CreatureAttribute.Strength].Allocated == 1, "same point and revision cannot be spent twice");
+		var restored = CreatureTrainingRecord.Decode(record.Encode());
+		Check(restored != null && restored.Traits.SequenceEqual(record.Traits) && restored.LastCombatAward == 51L && restored.Revision == record.Revision
+			&& restored.Attributes[(int)CreatureAttribute.Strength].Allocated == 1 && restored.Kills == 1, "persistent training record round trip");
+		Check(CreatureTrainingRecord.Decode("broken") == null && CreatureTrainingRecord.Decode("").Traits == null, "corrupt and missing records are distinct");
+		byte[] legacy = Convert.FromBase64String(record.Encode()).Take(133).ToArray();
+		legacy[0] = 1;
+		BitConverter.GetBytes((1 << (int)CreatureTrait.Hardy) | (1 << (int)CreatureTrait.Devoted)).CopyTo(legacy, 13);
+		var migrated = CreatureTrainingRecord.Decode(Convert.ToBase64String(legacy));
+		Check(migrated?.Traits.SequenceEqual(new[] { CreatureTrait.Hardy, CreatureTrait.Devoted }) == true
+			&& migrated.Revision == record.Revision && migrated.Attributes[(int)CreatureAttribute.Strength].Allocated == 1,
+			"existing v1 records keep traits, attributes, and revisions");
+		BitConverter.GetBytes(-1).CopyTo(legacy, 13);
+		Check(CreatureTrainingRecord.Decode(Convert.ToBase64String(legacy))?.Traits == null, "old unrolled offspring can roll at maturity");
+		BitConverter.GetBytes(0).CopyTo(legacy, 13);
+		Check(CreatureTrainingRecord.Decode(Convert.ToBase64String(legacy))?.Traits.Length == 0, "old tames that rolled zero traits keep that result");
+		legacy[0] = 2;
+		BitConverter.GetBytes(1).CopyTo(legacy, 13);
+		var unranked = CreatureTrainingRecord.Decode(Convert.ToBase64String(legacy.Concat(BitConverter.GetBytes((ushort)CreatureTrait.Hardy)).ToArray()));
+		Check(unranked?.Traits[0] == CreatureTrait.Hardy && unranked.TraitRank(0) == 1, "existing v2 traits keep their normal strength");
+		var upgrades = new CreatureTrainingRecord { Points = 40, Traits = new[] { CreatureTrait.Hardy, CreatureTrait.Swift } };
+		Check(upgrades.ReplaceTrait(0, CreatureTrait.Amphibious, 3, 100L) && upgrades.Points == 35
+			&& upgrades.Traits[1] == CreatureTrait.Amphibious && upgrades.TraitRank(1) == 3
+			&& !upgrades.ReplaceTrait(0, CreatureTrait.Hardy, 1, 100L), "trait replacement preserves rank through sorting and cannot apply twice");
+		Check(upgrades.StarPrice == 5 && upgrades.BuyStar(1, 50, 101L) && upgrades.StarPrice == 10
+			&& !upgrades.BuyStar(1, 50, 102L) && !upgrades.BuyStar(2, 1, 102L)
+			&& upgrades.BuyStar(2, 50, 102L) && upgrades.StarPrice == 15 && upgrades.Points == 20,
+			"star pricing follows paid upgrades and disallows a repeated level, receipt or purchase above the cap");
+		upgrades = CreatureTrainingRecord.Decode(upgrades.Encode());
+		Check(upgrades?.TrainedLevel == 3 && upgrades.StarPurchases == 2 && upgrades.TraitRank(1) == 3 && upgrades.LastSpecialSpend == 102L,
+			"star upgrades, ranks and special spend receipts survive a save");
+		Check(upgrades.AddTrait(CreatureTrait.Hardy, 1, 103L) && upgrades.Points == 17
+			&& upgrades.Traits.Length == 3 && !upgrades.AddTrait(CreatureTrait.Hardy, 1, 104L)
+			&& upgrades.SpecialSpend(CreatureTrainingRecord.ReliabilityPrice, 104L) && upgrades.Points == 16
+			&& !upgrades.SpecialSpend(CreatureTrainingRecord.ReliabilityPrice, 104L), "trait additions cost three points and Reliability spends are idempotent");
+		var amphibious = CreatureTraits.Find(CreatureTrait.Amphibious);
+		Check(amphibious.Weight("Neck") == CreatureTraits.Find(CreatureTrait.Swift).Weight("Neck")
+			&& amphibious.Weight("Boar") > 0 && amphibious.Weight("Boar") < amphibious.Weight("Neck")
+			&& CreatureTraits.Rank(CreatureTrait.Amphibious, 79) == 1 && CreatureTraits.Rank(CreatureTrait.Amphibious, 80) == 2
+			&& CreatureTraits.Rank(CreatureTrait.Amphibious, 96) == 2 && CreatureTraits.Rank(CreatureTrait.Amphibious, 97) == 3,
+			"Amphibious is normal on aquatic species, rare elsewhere, and rolls ranks at the intended boundaries");
+		var heavyFooted = CreatureTraits.Find(CreatureTrait.HeavyFooted);
+		var ranks = Enumerable.Range(0, 100).Select(roll => CreatureTraits.Rank(CreatureTrait.HeavyFooted, roll)).ToArray();
+		Check(ranks.Count(rank => rank == 1) == 80 && ranks.Count(rank => rank == 2) == 17 && ranks.Count(rank => rank == 3) == 3,
+			"Heavy-Footed ranks use the shared 80/17/3 roll");
+		foreach (var (rank, jump, impact) in new[] { (1, -0.15f, -0.05f), (2, -0.25f, -0.10f), (3, -0.40f, -0.20f) })
+		{
+			var (effects, scale) = heavyFooted.AtRank(rank);
+			Check(Nearly(effects.Single(effect => effect.Effect == TraitEffect.JumpHeight).Fraction * scale, jump)
+				&& Nearly(effects.Single(effect => effect.Effect == TraitEffect.ImpactTaken).Fraction * scale, impact)
+				&& heavyFooted.DisplayName(rank) == (rank == 1 ? "Heavy-Footed" : $"Heavy-Footed ({rank})"),
+				"Heavy-Footed rank " + rank + " uses its exact effects and display name");
+		}
+		var attr = new CreatureTrainingRecord.Attribute { Natural = 100, Allocated = 3 };
+		Check(Nearly(CreatureTrainingRecord.Effective(attr, 100, 2.5f), 107.5f), "allocated overflow has the configured multiplier");
+		var testTame = new CreatureTrainingRecord { XP = 6f };
+		var vitality = new int[CreatureTrainingRecord.AttributeCount];
+		vitality[(int)CreatureAttribute.Vitality] = 1;
+		testTame.Attributes[(int)CreatureAttribute.Vitality].XP = 3f;
+		Check(testTame.AddNaturalLevels(CreatureAttribute.Vitality, 4, 5) == 4
+			&& testTame.Attributes[(int)CreatureAttribute.Vitality].XP == 3f && testTame.Points == 0 && testTame.Level == 0,
+			"direct natural levels preserve partial XP and leave overall progression alone");
+		Check(testTame.AddLevels(3, 2) == 3 && testTame.Level == 3 && testTame.XP == 6f && testTame.Points == 6
+			&& testTame.LifetimeXP == 0f && testTame.Spend(vitality, testTame.Revision),
+			"direct training levels use configured point rewards and normal revision-checked spending");
+		Check(testTame.AddNaturalLevels(CreatureAttribute.Vitality, 2, 5) == 1
+			&& testTame.AddNaturalLevels(CreatureAttribute.Vitality, 1, 5) == 0
+			&& testTame.Attributes[(int)CreatureAttribute.Vitality].XP == 0f
+			&& CreatureTrainingRecord.Decode(testTame.Encode()).Attributes[(int)CreatureAttribute.Vitality].Allocated == 1,
+			"direct grants clamp at the natural cap and persist alongside allocated points");
+		record.Award(new TrainingAward(20f, 100f, TrainingActivity.Combat), curve, curve, 1, 1);
+		Check(record.Attributes[(int)CreatureAttribute.Strength].Natural == 1 && record.Level > 1 && record.Assists == 1,
+			"capped natural training still grants overall XP and records assists");
+		int startingLevel = record.Level;
+		record.Award(new TrainingAward(20f, 15f, TrainingActivity.Travel), curve, curve, 1, 100, levels: false);
+		Check(record.Level == startingLevel && record.LifetimeXP == 50f && record.Attributes[(int)CreatureAttribute.Agility].XP > 0f,
+			"overall levels can be disabled while attributes and history continue");
+		var batch = new CreatureTrainingRecord { Points = 4, Revision = 19 };
+		var allocation = new int[CreatureTrainingRecord.AttributeCount];
+		allocation[(int)CreatureAttribute.Vitality] = 2;
+		allocation[(int)CreatureAttribute.Agility] = 1;
+		Check(batch.CanSpend(allocation, 19, out int total) && total == 3 && batch.Points == 4
+			&& batch.Attributes[(int)CreatureAttribute.Vitality].Allocated == 0,
+			"preview validation leaves the creature and points untouched");
+		allocation[(int)CreatureAttribute.Strength] = -1;
+		Check(!batch.Spend(allocation, 19) && batch.Revision == 19 && batch.Points == 4,
+			"negative counts reject the entire allocation");
+		allocation[(int)CreatureAttribute.Strength] = int.MaxValue;
+		Check(!batch.Spend(allocation, 19) && batch.Attributes[(int)CreatureAttribute.Vitality].Allocated == 0,
+			"over-budget requests leave every attribute untouched");
+		allocation[(int)CreatureAttribute.Strength] = 0;
+		Check(batch.Spend(allocation, 19) && batch.Revision == 20 && batch.Points == 1
+			&& batch.Attributes[(int)CreatureAttribute.Vitality].Allocated == 2
+			&& batch.Attributes[(int)CreatureAttribute.Agility].Allocated == 1 && !batch.Spend(allocation, 19),
+			"confirmation commits multiple attributes once at the specified revision");
+		float preview = CreatureTrainingRecord.Effective(attr, 100, 2.5f, extraPoints: 2);
+		Check(Nearly(preview, 112.5f) && attr.Allocated == 3 && Nearly(CreatureTrainingRecord.AttributeBonus(preview, 0.01f, 1.1f), 1.1f),
+			"preview applies overflow and the effect cap without changing saved points");
+		var capped = new CreatureTrainingRecord { Points = 5 };
+		strength[(int)CreatureAttribute.Strength] = 5;
+		Check(capped.Spend(strength, capped.Revision) && capped.AddNaturalLevels(CreatureAttribute.Strength, 95, 100) == 95,
+			"allocated points leave the natural allowance intact");
+		capped.Award(new TrainingAward(0f, 100_000f, TrainingActivity.Combat), curve, curve, 1, 100, levels: false);
+		var cappedStrength = capped.Attributes[(int)CreatureAttribute.Strength];
+		Check(cappedStrength.Natural == 100 && cappedStrength.Allocated == 5 && cappedStrength.XP == 0f
+			&& capped.AddNaturalLevels(CreatureAttribute.Strength, 1, 100) == 0,
+			"combat training reaches 100 natural Strength and leaves 5 allocated for a total of 105");
+		for (int seed = 0; seed < 100; seed++)
+		{
+			var traits = CreatureTraits.Roll(seed, 1023, 3, "Boar", MountProfiles.For("Boar"), true);
+			Check(traits.SequenceEqual(CreatureTraits.Roll(seed, 1023, 3, "Boar", MountProfiles.For("Boar"), true))
+				&& !(traits.Contains(CreatureTrait.Intelligent) && traits.Contains(CreatureTrait.SlowLearner))
+				&& !(traits.Contains(CreatureTrait.Hardy) && traits.Contains(CreatureTrait.Frail)),
+				"personality seeds are stable and contradictory traits never roll together");
+		}
+		CheckMountTraits();
+		Check(Nearly(CreatureTrainingRules.CreditDamage(65f, 100f, 75f), 25f)
+			&& CreatureTrainingRules.CreditDamage(10f, 100f, 100f) == 0f, "healing cannot create another damage budget");
+		float weak = CreatureTrainingRules.EncounterXP(30f, 10f, 1f, 30f, 10f, 0.65f, 0.35f, 1f, 0.05f, 100f);
+		float strong = CreatureTrainingRules.EncounterXP(300f, 40f, 1f, 30f, 10f, 0.65f, 0.35f, 1f, 0.05f, 100f);
+		Check(Nearly(weak, 1f) && strong > weak * 5f, "encounter difficulty scales with health and available attack data");
+		float light = CreatureTrainingRules.Share(10f, 10f, 100f, 50f, 2, 0.2f);
+		float heavy = CreatureTrainingRules.Share(10f, 40f, 100f, 50f, 2, 0.2f);
+		Check(Nearly(light + heavy, 5f) && heavy > light, "weighted XP shares one pool and accounts for unrelated damage");
+	}
+
+	private static void CheckMountTraits()
+	{
+		var neck = MountProfiles.For("Neck");
+		var boar = MountProfiles.For("Boar");
+		var wolf = MountProfiles.For("Wolf");
+		Check(neck.Height(0.60f, 100f, 0.08f) == 0f && neck.SwimSpeed > boar.SwimSpeed
+			&& MountProfiles.For("Deer").JumpHeight > wolf.JumpHeight && wolf.JumpHeight > boar.JumpHeight
+			&& MountProfiles.For("Skeleton").JumpHeight == 0f, "creature profiles preserve jump and swim roles");
+		Check(Nearly(boar.Height(0f, 100f, 0.08f), boar.JumpHeight * 1.08f)
+			&& Nearly(boar.Swimming(0.25f - 0.15f), boar.SwimSpeed * 1.10f), "bond, training and traits use fractional bonuses");
+		Check(MountProfiles.TryParse("Boar=0.9,1.5;Neck=0,4", out var profiles)
+			&& Nearly(MountProfiles.For("BOAR", profiles).JumpHeight, 0.9f) && MountProfiles.For("Neck", profiles).Aquatic
+			&& Nearly(MountProfiles.For("Boar", profiles).JumpSpeed, boar.JumpSpeed)
+			&& !MountProfiles.TryParse("Boar=0.5,2;boar=1,3", out _) && !MountProfiles.TryParse("Wolf=NaN,3", out _),
+			"custom profiles validate numbers and duplicate IDs");
+		var ulv = MountProfiles.For("Ulv");
+		var asksvin = MountProfiles.For("Asksvin");
+		var tick = MountProfiles.For("Tick");
+		var growth = MountProfiles.For("BlobTar");
+		Check(ulv.JumpSpeed > wolf.JumpSpeed && ulv.JumpReach > wolf.JumpReach
+			&& asksvin.JumpSpeed > ulv.JumpSpeed && asksvin.JumpHeight < ulv.JumpHeight
+			&& tick.JumpHeight > asksvin.JumpHeight && tick.JumpReach < ulv.JumpReach
+			&& growth.JumpHeight > MountProfiles.For("Deer").JumpHeight && growth.JumpSpeed < tick.JumpSpeed
+			&& MountProfiles.For("BlobFrost").JumpHeight == growth.JumpHeight, "creature jumps have distinct height, speed and reach");
+		Check(MountProfiles.TryParse("Ulv=1.5,1.2,7.5,5", out var tuned)
+			&& Nearly(MountProfiles.For("Ulv", tuned).ForwardLimit(0f, 0.02f), 7.5f)
+			&& Nearly(MountProfiles.For("Ulv", tuned).ForwardLimit(4.95f, 0.02f), 2.5f)
+			&& MountProfiles.For("Ulv", tuned).ForwardLimit(5f, 0.02f) == 0f
+			&& !MountProfiles.TryParse("Tick=1,0,3", out _), "forward speed is limited separately from reach");
+		var parent = new[] { CreatureTrait.SpringLegged, CreatureTrait.WebFooted };
+		Check(CreatureTraits.DecodeCandidates(CreatureTraits.EncodeCandidates(parent.Reverse())).SequenceEqual(parent),
+			"parent candidates use a stable ordering for egg and birth metadata");
+		var forced = CreatureTraits.Roll(17, 1023, 3, "Wolf", wolf, true, parent, 1f);
+		Check(forced.Contains(CreatureTrait.SpringLegged) && !forced.Contains(CreatureTrait.WebFooted)
+			&& !forced.Contains(CreatureTrait.HeavyFooted) && !forced.Contains(CreatureTrait.Daredevil),
+			"inheritance respects species and excludes conflicting jump traits");
+		var web = CreatureTraits.Find(CreatureTrait.WebFooted);
+		Check(web.Fits(neck, "Neck") && !web.Fits(MountProfiles.For("Seal"), "Seal"), "trait eligibility supports exact prefab restrictions");
+		Check(CreatureTraits.Roll(42, 1023, 0, "Neck", neck, true, parent, 1f).Length == 0
+			&& CreatureTraits.Roll(42, 1023, 1, "Wolf", wolf, true, parent, 0f)
+				.SequenceEqual(CreatureTraits.Roll(42, 1023, 1, "Wolf", wolf, true)),
+			"parental traits give no extra slots and can be disabled");
+		int baseline = 0, inherited = 0;
+		for (int seed = 0; seed < 1200; seed++)
+		{
+			if (CreatureTraits.Roll(seed, 1023, 1, "Wolf", wolf, true).Contains(CreatureTrait.SpringLegged)) baseline++;
+			if (CreatureTraits.Roll(seed, 1023, 1, "Wolf", wolf, true, parent, 0.15f).Contains(CreatureTrait.SpringLegged)) inherited++;
+		}
+		Check(inherited > baseline + 90 && inherited < 400, "rare inheritance increases the parent's odds while most single rolls stay different");
+	}
+
+	private static void CheckTacticalOrders()
+	{
+		Check(Nearly(Rules.TacticalRange(25, 50, 100, 125, 0, 0), 25)
+			&& Nearly(Rules.TacticalRange(25, 50, 100, 125, 100, 0), 75)
+			&& Nearly(Rules.TacticalRange(25, 50, 100, 125, 150, 0), 100)
+			&& Nearly(Rules.TacticalRange(25, 50, 100, 125, -20, 0), 25)
+			&& Nearly(Rules.TacticalRange(25, 50, 100, 125, 500, 5), 125), "Leadership and creature range caps");
+		Check(Nearly(Rules.LeadershipRadius(15, 0, 0.25f, 0), 15)
+			&& Nearly(Rules.LeadershipRadius(15, 0, 0.25f, 100), 40)
+			&& Nearly(Rules.LeadershipRadius(15, 0, 0.25f, 200), 65)
+			&& Nearly(Rules.LeadershipRadius(60, 20, 0.5f, -100), 60)
+			&& Nearly(Rules.LeadershipRadius(60, 20, 0.5f, 20), 60)
+			&& Nearly(Rules.LeadershipRadius(60, 20, 0.5f, 200), 150)
+			&& Nearly(Rules.LeadershipRadius(60, 0, 0f, 200), 60), "independent command and travel scaling extend past 100");
+		var state = new CompanionState { Owner = 1, Controller = 1, Revision = 1 };
+		Check(Rules.CanGiveTacticalOrder(1, state, 0) && !Rules.CanGiveTacticalOrder(2, state, 0), "a current follower accepts only its controller");
+		state.Controller = 0;
+		Check(Rules.CanGiveTacticalOrder(1, state, 1) && !Rules.CanGiveTacticalOrder(1, state, 0), "Hold retains eligibility while unassigned animals stay out");
+		state.Borrower = 2;
+		Check(!Rules.CanGiveTacticalOrder(1, state, 1) && Rules.CanGiveTacticalOrder(2, state, 2), "loan rules apply to stationed followers");
+		Check(TamedStatRules.NativeMaximum(85f, 85f, -15f) == 100f, "signed personality HP never compounds");
+	}
+	private static void CheckStatPreviewText()
+	{
+		var display = new System.Text.StringBuilder("Progression");
+		StatPreviewText.AppendBonus(display, "Trust bonus", default);
+		Check(display.ToString() == "Progression", "omit zero stat bonus rows");
+		StatPreviewText.AppendBonus(display, "Trust bonus", new StatBonus(0.5f, 0.25f));
+		Check(display.ToString() == "Progression\nTrust bonus  +50% HP · +25% attack", "label each displayed bonus by stat");
+		StatPreviewText.AppendBonus(display, "Bond bonus", new StatBonus(0f, 0.00005f));
+		Check(display.ToString().EndsWith("\nBond bonus  <0.01% attack", StringComparison.Ordinal), "small positive bonuses remain visible");
+	}
+	private static void CheckTamedProgression()
+	{
+		var profile = TamedStatProfile.Default;
+		var baseBonus = TamedStatRules.Calculate(profile, 0f, 0f, 0f);
+		Check(Nearly(baseBonus.Health, 0.5f) && Nearly(baseBonus.Damage, 0.2f), "base natural tame bonuses");
+		var maximum = TamedStatRules.Calculate(profile, 100f, 100f, 100f);
+		Check(Nearly(maximum.Health, 1.5f) && Nearly(maximum.Damage, 0.7f), "default maximum skill and loyalty bonuses");
+		var fullyBonded = TamedStatRules.Calculate(profile, 100f, 100f, 100f, 100f);
+		Check(Nearly(fullyBonded.Health, 2f) && Nearly(fullyBonded.Damage, 0.95f)
+			&& Nearly(fullyBonded.Bond.Movement, 0.10f) && Nearly(fullyBonded.Bond.AttackSpeed, 0.05f), "full trust and bond balance");
+		var summon = TamedStatRules.Calculate(profile, 100f, 100f, 80f, 80f, socialOnly: true);
+		Check(Nearly(summon.Trust.Health, summon.Bond.Health) && Nearly(summon.Trust.Damage, summon.Bond.Damage)
+			&& Nearly(summon.Health, 0.8f) && Nearly(summon.Damage, 0.4f), "summons get equal relationship bonuses and zero natural tame bonuses");
+		var summonDefault = TamedStatRules.Calculate(profile, 100f, 100f, 80f, 80f, socialOnly: true, trustEnabled: false);
+		Check(summonDefault.Trust.Health == 0f && Nearly(summonDefault.Health, 0.4f) && Nearly(summonDefault.Bond.Movement, 0.08f),
+			"summon defaults suppress Trust while retaining Bond stats");
+		var traitEffects = CreatureTraits.Find(CreatureTrait.Hardy).Effects.Concat(CreatureTraits.Find(CreatureTrait.Swift).Effects);
+		var hardyAndSwift = new StatBonus(traitEffects.Where(effect => effect.Effect == TraitEffect.Health).Sum(effect => effect.Fraction),
+			0f, traitEffects.Where(effect => effect.Effect == TraitEffect.Movement).Sum(effect => effect.Fraction));
+		var traitTotal = TamedStatRules.Combine(default, default, hardyAndSwift);
+		Check(Nearly(traitTotal.Health, 0.05f) && Nearly(traitTotal.Movement, 0.05f), "Hardy and Swift net to +5% for both stats");
+		foreach (float providerMaximum in new[] { 200f, 220f, 264f })
+		{
+			float basis = TamedStatRules.HealthBonusBase(100f, providerMaximum, 0.25f, summon: true);
+			float extra = TamedStatRules.ExtraHealth(providerMaximum, basis, traitTotal.Health);
+			float finalMaximum = providerMaximum + extra;
+			Check(Nearly(finalMaximum, providerMaximum * 1.05f) &&
+				Nearly(TamedStatRules.NativeMaximum(finalMaximum, finalMaximum, extra), providerMaximum) &&
+				Nearly(TamedStatRules.AppliedHealth(finalMaximum, finalMaximum, extra), extra)
+				&& TamedStatRules.AppliedHealth(providerMaximum, finalMaximum, extra) == 0f,
+				"traited same-star summons have more max HP on each identical provider baseline, with no stale applied HP after a reset");
+		}
+		Check(TamedStatRules.ZephyrFeedback(190f, 200f, 200f, 190f), "provider feedback is recognized even when it reduces current maximum");
+		var customSpeed = profile;
+		customSpeed.Domestication.Movement = 0.12f;
+		customSpeed.Taming.Maximum.AttackSpeed = 0.16f;
+		customSpeed.Loyalty.Movement = 0.08f;
+		var speeds = TamedStatRules.Combine(TamedStatRules.Calculate(customSpeed, 50f, 0f, 50f, 50f),
+			new StatBonus(0f, 0f, 0.22f, 0.01f), hardyAndSwift);
+		Check(Nearly(speeds.Movement, 0.48f) && Nearly(speeds.AttackSpeed, 0.115f),
+			"configured movement and attack speed stack with capped attributes and signed traits");
+		Check(Nearly(TamedStatRules.ExtraDamage(10f * 1.5f, 2f, 0.25f, 0.2f), 3.75f),
+			"damage bonus uses the attack-adjusted input and the configured star blend");
+		var trustOnly = TamedStatRules.Calculate(profile, 0f, 0f, 80f, 80f, bondEnabled: false);
+		Check(trustOnly.Bond.Health == 0f && trustOnly.Bond.Damage == 0f && trustOnly.Bond.Movement == 0f
+			&& trustOnly.Bond.AttackSpeed == 0f && Nearly(trustOnly.Trust.Health, 0.4f), "Bond toggle also suppresses speed");
+		var domesticationOnly = TamedStatRules.Calculate(profile, 0f, 0f, 80f, 80f, trustEnabled: false, bondEnabled: false);
+		Check(Nearly(domesticationOnly.Health, 0.5f) && Nearly(domesticationOnly.Damage, 0.2f), "both tame toggles preserve domestication");
+		var negative = TamedStatRules.Calculate(profile, -20f, -10f, 0f);
+		Check(Nearly(negative.Health, baseBonus.Health) && Nearly(negative.Damage, baseBonus.Damage), "negative skill adds no penalty");
+		var partial = TamedStatRules.Calculate(profile, 50f, 10f, 80f);
+		Check(Nearly(partial.Health, 1.15f) && Nearly(partial.Damage, 0.525f), "Taming and loyalty contributions are linear");
+		Check(Nearly(profile.StarScalingBlend, 0.25f), "default 25 percent star blend");
+		foreach (var pair in new[] { (0f, 550f), (0.25f, 600f), (0.5f, 650f), (1f, 750f) })
+			Check(Nearly(500f + TamedStatRules.BlendedBaseline(100f, 500f, pair.Item1) * baseBonus.Health, pair.Item2),
+				"star blend yields expected HP at " + pair.Item1);
+		Check(Nearly(40f + TamedStatRules.BlendedBaseline(10f, 40f, 0.25f) * baseBonus.Damage, 43.5f),
+			"attack blend uses the attack's scaled damage as its upper base");
+		Check(TamedStatRules.NativeMaximum(650f, 650f, 150f) == 500f && TamedStatRules.NativeMaximum(700f, 650f, 150f) == 700f,
+			"reapplication removes only the recorded contribution");
+		const float bruteNative = 1050f, bruteApplied = 1534.0693f, bruteBonus = 484.0693f;
+		float bruteLive = bruteNative;
+		for (int owner = 0; owner < 5; owner++)
+		{
+			float baseline = TamedStatRules.NativeMaximum(bruteLive, bruteApplied, bruteBonus);
+			Check(TamedStatRules.SameMaximum(baseline, bruteNative), "Brute provider baseline survives fallback and ownership changes");
+			bruteLive = baseline + bruteBonus;
+			Check(TamedStatRules.SameMaximum(bruteLive, bruteApplied), "restoring the saved Brute bonus does not compound it");
+		}
+		const float boarAHealth = 75792373514240f, boarALastApplied = 68902155452416f;
+		const float boarBHealth = 46603536695296f, boarBLastApplied = 42366849253376f;
+		Check(TamedStatRules.ZephyrFeedback(boarAHealth, boarALastApplied, boarALastApplied, boarAHealth)
+			&& TamedStatRules.ZephyrFeedback(boarBHealth, boarBLastApplied, boarBLastApplied, boarBHealth),
+			"both recorded runaway boars match the Zephyrfit feedback signature");
+		Check(!TamedStatRules.ZephyrFeedback(52.67f, 52.67f, 52.67f, 52.67f)
+			&& !TamedStatRules.ZephyrFeedback(110f, 100f, 80f, 110f), "stable pools and independent external scaling are not marked for repair");
+		Check(TamedStatRules.UnscaledZephyrMaximum(2, 10f, 11f, 10f, 11f, 1.1f)
+			&& TamedStatRules.UnscaledZephyrMaximum(2, 10f, 10f, 10f, 10f, 1f),
+			"one-star boars can retain a zero-star Zephyrfit maximum for either sex");
+		Check(!TamedStatRules.UnscaledZephyrMaximum(1, 10f, 11f, 10f, 11f, 1.1f)
+			&& !TamedStatRules.UnscaledZephyrMaximum(2, 10f, 22f, 20f, 22f, 1.1f)
+			&& !TamedStatRules.UnscaledZephyrMaximum(2, 10f, 30f, 10f, 11f, 1.1f)
+			&& !TamedStatRules.UnscaledZephyrMaximum(2, 10f, 11f, 10f, 12f, 1.1f),
+			"zero-star boars, scaled pools and independent external overrides are not treated as stale");
+		Check(Nearly(20f + TamedStatRules.BlendedBaseline(10f, 20f, 0.25f) * baseBonus.Health, 26.25f)
+			&& Nearly(22f + TamedStatRules.BlendedBaseline(10f, 22f, 0.25f) * baseBonus.Health, 28.5f),
+			"follow-up Kratyr bonuses use the full one-star pool plus any Zephyrfit factor");
+		var traitSummary = new System.Text.StringBuilder();
+		StatPreviewText.AppendBonus(traitSummary, "Frail", new StatBonus(-0.15f, 0f));
+		Check(traitSummary.ToString().Contains("−15% HP"), "the Combat page shows negative health contributions");
+		Check(TamedStatRules.RunawayMaximum(boarAHealth, 60f) && TamedStatRules.RunawayMaximum(float.PositiveInfinity, 60f)
+			&& !TamedStatRules.RunawayMaximum(66f, 60f), "unsafe native maxima cannot seed the progression calculation");
+		float nativeMax = 66f, krBonus = 14f, totalMax = nativeMax + krBonus;
+		for (int i = 0; i < 200; i++)
+		{
+			float visibleToZephyrfit = TamedStatRules.NativeMaximum(totalMax, totalMax, krBonus);
+			float decodedFirstLayer = TamedStatRules.SameMaximum(visibleToZephyrfit, nativeMax) ? 60f : visibleToZephyrfit;
+			float reappliedZephyrfit = decodedFirstLayer * 1.1f;
+			totalMax = reappliedZephyrfit + krBonus;
+		}
+		Check(Nearly(totalMax, 80f), "compound modifiers remain stable across repeated refreshes");
+		Check(Nearly(TamedStatRules.RecoveredHealthFraction(boarAHealth * 0.4f, boarAHealth, 80f), 0.4f) &&
+			TamedStatRules.RecoveredHealthFraction(float.PositiveInfinity, float.PositiveInfinity, 80f) == 1f &&
+			TamedStatRules.RecoveredHealthFraction(0f, float.PositiveInfinity, 80f) == 0f,
+			"recovery preserves injuries and does not resurrect creatures");
+		Check(Nearly(TamedStatRules.HealthFraction(260f, 650f), 0.4f) && TamedStatRules.HealthFraction(0f, 650f) == 0f,
+			"health percentage is preserved and dead health remains zero");
+		profile.Enabled = false;
+		var disabled = TamedStatRules.Calculate(profile, 100f, 100f, 100f);
+		Check(disabled.Health == 0f && disabled.Damage == 0f, "disabled profiles contribute no stats");
+	}
+	private static void CheckBondsAndTransfer()
+	{
+		var data = new ZDO();
+		var loan = new CompanionState { Owner = 1L, OwnerName = "Owner", Controller = 2L, Borrower = 2L, BorrowerName = "Borrower",
+			Loanable = true, Revision = 8 };
+		Loyalty.Now = 1800L;
+		Check(CompanionBond.Value(data, 1L) == 0f && CompanionBond.Value(data, 2L) == 0f, "bonds begin at zero");
+		Check(CompanionBond.Gain(data, loan, 1L, 80f, Loyalty.Now) && CompanionBond.Gain(data, loan, 2L, 30f, Loyalty.Now)
+			&& !CompanionBond.Gain(data, loan, 3L, 25f, Loyalty.Now), "only the owner and borrower can gain personal bond");
+		CompanionBond.Combat(data, loan, 2L, Loyalty.Now);
+		CompanionBond.Combat(data, loan, 2L, Loyalty.Now + 1);
+		Check(Nearly(CompanionBond.Value(data, 2L), 30.25f), "combat has a shared cooldown");
+		Loyalty.Now += 7 * EnvMan.instance.m_dayLengthSec;
+		Check(Nearly(CompanionBond.Value(data, 1L), 60f), "80 Bond falls to 60 after seven days at default decay");
+		TamedProgression.BondDecay = (0f, 0f);
+		Check(Nearly(CompanionBond.Value(data, 1L), 80f), "host can disable decay");
+		TamedProgression.BondDecay = (3f, 5f);
+		CompanionBond.Hurt(data, 1L, 0.25f, Loyalty.Now);
+		Check(Nearly(CompanionBond.Value(data, 1L), 52f) && Nearly(CompanionBond.Value(data, 2L), 10.25f),
+			"only the offending player's bond falls and neglect time still applies");
+		var adult = new ZDO();
+		CompanionBond.Copy(data, adult);
+		Check(Nearly(CompanionBond.Value(adult, 1L), 52f) && Nearly(CompanionBond.Value(adult, 2L), 10.25f), "growth preserves remembered bonds");
+		CompanionBond.Clear(adult);
+		Check(CompanionBond.Value(adult, 1L) == 0f && CompanionBond.Value(adult, 2L) == 0f, "a wild reset clears personal bonds");
+
+		string Transfer(CompanionState state, long actor, long recipient, int used, out CompanionState after) =>
+			Rules.Decide(Command.Transfer, actor, state, true, true, used, 6, 10, 6, out after, recipient: recipient, recipientName: "Borrower");
+		Check(Decide(Command.Release, 1L, loan, out _) == "Recall the loan before releasing this claim.", "owner cannot release an active loan");
+		Check(Transfer(loan, 1, 2, 0, out var moved) == null && moved.Owner == 2L && moved.OwnerName == "Borrower" && moved.Controller == 2L
+			&& moved.Borrower == 0L && moved.BorrowerName == "" && !moved.Loanable && moved.Revision == 9, "atomic transfer preserves follow at the follower cap");
+		var parked = loan;
+		parked.Controller = 0;
+		Check(Transfer(parked, 1, 2, 0, out moved) == null && moved.Controller == 0, "parked loan stays parked after transfer");
+		Check(Transfer(loan, 1, 2, 10, out _) != null && Transfer(loan, 2, 2, 0, out _) != null
+			&& Transfer(loan, 1, 3, 0, out _) != null, "transfer checks the owner, borrower, and claim cap");
+		var summonLoan = loan;
+		summonLoan.Summon = 1;
+		Check(Transfer(summonLoan, 1, 2, 0, out _) != null, "summons cannot be transferred");
+		var orphan = loan;
+		orphan.Owner = 0;
+		Check(orphan.ClearOrphanedLoan() && orphan.Controller == 0L && orphan.Borrower == 0L && !orphan.Loanable, "orphan loan can be repaired");
+	}
+	private static void CheckCompanionAllegiance()
+	{
+		var bear = new ZDO { Tamed = true };
+		var boar = new ZDO();
+		var wildBear = new ZDO();
+		var summonedBear = new ZDO();
+		summonedBear.Set(GameAccess.OriginalSummonerKey.GetStableHashCode(), 42L);
+		foreach (var record in new[] { bear, boar, wildBear, summonedBear }) record.Set("faction".GetStableHashCode(), "Predators");
+		Check(GameAccess.IsCompanion(bear) && GameAccess.IsCompanion(summonedBear) && GameAccess.IsCompanion(new ZDO { Construct = true })
+			&& !GameAccess.IsCompanion(boar) && !GameAccess.IsCompanion(wildBear), "A shared bear/boar faction cannot confer or revoke allegiance");
+		boar.Set(ZDOVars.s_maxInstances, 3L);
+		Check(!GameAccess.IsCompanion(boar), "A wild spawn cap is not a player summon");
+		boar.Set("follow".GetStableHashCode(), "handler");
+		Check(GameAccess.IsCompanion(boar), "Legacy summons retain their player follow evidence");
+		Check(!GameAccess.TryGetRemoteLevel(summonedBear, 8, out _), "An incomplete replica keeps its level");
+		summonedBear.Set(ZDOVars.s_level, 8L);
+		Check(GameAccess.TryGetRemoteLevel(summonedBear, 1, out int level) && level == 8
+			&& !GameAccess.TryGetRemoteLevel(summonedBear, 8, out _), "A remote seven-star summon refreshes once without a training record");
+		summonedBear.Set(ZDOVars.s_level, 1L);
+		Check(GameAccess.TryGetRemoteLevel(summonedBear, 8, out level) && level == 1, "An explicit authoritative level decrease propagates");
+		wildBear.Set(ZDOVars.s_level, 8L);
+		Check(!GameAccess.TryGetRemoteLevel(wildBear, 1, out _), "Wild creatures retain provider level handling");
+		summonedBear.Rogue = true;
+		Check(!GameAccess.IsCompanion(summonedBear), "Broken-bond rogue summons are not player allies");
+	}
+
+	private static void Main()
+	{
+		CheckCompanionAllegiance();
+		var legacyTraining = new CreatureTrainingRecord();
+		var essenceCurve = new TrainingCurve(200f, 4f, 1f);
+		int normalEssence = CreatureTrainingRecord.SoulEssenceReward(201f, 0.5f);
+		Check(normalEssence == 100 && CreatureTrainingRecord.BorrowerEssence(normalEssence, 20f) == 10
+			&& CreatureTrainingRecord.BorrowerEssence(normalEssence, 100f) == 50
+			&& CreatureTrainingRecord.BorrowerEssence(101, 100f) == 50
+			&& CreatureTrainingRecord.BorrowerEssence(101, float.NaN) == 0,
+			"loaned Soul Essence is a share of one payout, rounded down with the remainder going to the owner");
+		Check(legacyTraining.EssenceToNextLevel(essenceCurve, 500) == 200
+			&& legacyTraining.ApplyEssence(200, 10L, essenceCurve, 1)
+			&& legacyTraining.Level == 1 && legacyTraining.Points == 1 && legacyTraining.LifetimeXP == 0f
+			&& CreatureTrainingRecord.Decode(legacyTraining.Encode()) is CreatureTrainingRecord savedEssence
+			&& !savedEssence.ApplyEssence(200, 10L, essenceCurve, 1)
+			&& savedEssence.ApplyEssence(50, 11L, essenceCurve, 1) && savedEssence.XP == 50f
+			&& savedEssence.TotalTrainingXP(essenceCurve) == 250 && savedEssence.Attributes.All(attribute => attribute.XP == 0f),
+			"Essence increases total Training XP exactly once and grants no natural attribute XP");
+		Check(Nearly(Rules.PassiveTameHealing(1000f, 60f, 0.25f, 0f, 0f), 2.5f)
+			&& Nearly(Rules.PassiveTameHealing(1000f, 60f, 0.25f, 0.25f, 0f), 5f)
+			&& Nearly(Rules.PassiveTameHealing(1000f, 60f, 0.25f, 0.25f, 3600f), 19.1667f),
+			"passive recovery is modest when hungry, improves in warmth, and preserves the faster fed rate");
+		var bulk = new CreatureTrainingRecord();
+		var flat = new TrainingCurve(1f, 10f, 0f);
+		Check(bulk.ApplyEssence(300, 1L, flat, 2) && bulk.Level == 300 && bulk.XP == 0 && bulk.Points == 600
+			&& !bulk.ApplyEssence(300, 1L, flat, 2), "large donations cross more than 64 levels and grant TP exactly once");
+		bulk.Level = CreatureTrainingRecord.SafetyLimit - 1;
+		Check(bulk.EssenceCapacity(flat, 500) == 1 && !bulk.ApplyEssence(2, 2L, flat, 1)
+			&& bulk.ApplyEssence(1, 2L, flat, 1) && bulk.EssenceCapacity(flat, 500) == 0, "training cap limits accepted Essence");
+		var brute = new CreatureTrainingRecord();
+		brute.Award(new TrainingAward(1644.2f, 0, TrainingActivity.Combat), new TrainingCurve(200f, 10f, 2f), essenceCurve, 1, 100);
+		var savedBrute = CreatureTrainingRecord.Decode(brute.Encode());
+		Check(savedBrute.Level == 5 && Nearly(savedBrute.XP, 184.2f) && CreatureTrainingRecord.SoulEssenceReward(savedBrute.TotalTrainingXP(essenceCurve), .5f) == 822, "level-five brute returns half its lifetime natural XP after reload");
+		var mixedTraining = new CreatureTrainingRecord();
+		mixedTraining.Award(new TrainingAward(101.25f, 0, TrainingActivity.Travel), essenceCurve, essenceCurve, 1, 100);
+		mixedTraining.ApplyEssence(600, 1L, essenceCurve, 1);
+		byte[] format5 = Convert.FromBase64String(mixedTraining.Encode());
+		// This donor has no traits. Format 4 ended immediately after its transfer receipt.
+		byte[] format4 = format5.Take(format5.Length - sizeof(long)).ToArray();
+		format4[0] = 4;
+		var oldDonor = CreatureTrainingRecord.Decode(Convert.ToBase64String(format4));
+		Check(oldDonor.TotalTrainingXP(essenceCurve) == 701.25d && !oldDonor.ApplyEssence(600, 1L, essenceCurve, 1)
+			&& oldDonor.ApplyEssence(200, 2L, essenceCurve, 1)
+			&& CreatureTrainingRecord.SoulEssenceReward(CreatureTrainingRecord.Decode(oldDonor.Encode()).TotalTrainingXP(flat), .5f) == 450,
+			"older transfers survive reload, a later transfer, and a subsequent change to the training curve");
+		var replacement = new CreatureTrainingRecord();
+		replacement.ApplyEssence(450, 1L, flat, 1);
+		Check(CreatureTrainingRecord.SoulEssenceReward(replacement.TotalTrainingXP(flat), .5f) == 225,
+			"a replacement that dies before earning XP can return half its invested Essence");
+		var fresh = new CreatureTrainingRecord();
+		Check(fresh.ApplyEssence(442, 1L, new TrainingCurve(200, 10, 2), 1) && fresh.Level == 2 && fresh.Points == 2 && fresh.XP == 0,
+			"442 transferred XP still pays for exactly two fresh training levels");
+		Check(AbilityProgression.ReconcilePurchase(5, 2, 4, out int totalPurchased) && totalPurchased == 7
+			&& !AbilityProgression.ReconcilePurchase(7, 4, 4, out _) && !AbilityProgression.ReconcilePurchase(7, 4, 3, out _)
+			&& AbilityProgression.ReconcilePurchase(7, 0, 2, out int acrossWorlds) && acrossWorlds == 9,
+			"wallet receipts recover missed grants and ignore duplicate or rolled-back packets across worlds");
+		var bought = AbilityProgression.SaveBranch(0, 0, 12d, 2, 0, 0);
+		Check(AbilityProgression.TryReadBranch(bought, out var budget, 3) && budget.Best == 0 && budget.Bonus == 0 && budget.XP == 12d
+			&& !AbilityProgression.TryReadBranch(bought, out _, 2), "purchased ability budget survives reload without changing skill or practice");
+		var legacyMaterials = default(ConstructMaterials);
+		foreach (var shape in ConstructChassis.All)
+		{
+			string frame = new string('2', shape.Materials);
+			string plates = new string('6', shape.Plates);
+			Check(ConstructMaterials.TryAssemble(frame, "1444", "9999", out var specimen, AnimationCoreMaterials.RecipeVersion,
+					plates, resinJoints: true, shape: shape, frameUnits: shape.Materials)
+				&& ConstructMaterials.TryDecode(specimen.Code, out var restoredChassis) && restoredChassis.Chassis == shape && restoredChassis.UsesImage
+				&& restoredChassis.FrameUnits == shape.Materials && restoredChassis.Part(ConstructPart.Chassis) == frame
+				&& restoredChassis.Plating == plates && Nearly(restoredChassis.HealthFactor, 1.5f)
+				&& Nearly(restoredChassis.PlatingArmor, 0.18f), $"{shape.Name} saves its recipe, type, and fitted armor");
+			Check(!ConstructMaterials.TryAssemble(frame.Substring(1), "1444", "9999", out _, AnimationCoreMaterials.RecipeVersion,
+					plates, shape: shape, frameUnits: shape.Materials)
+				&& !ConstructMaterials.TryAssemble(frame, "1444", "9999", out _, AnimationCoreMaterials.RecipeVersion,
+					plates.Substring(1), shape: shape, frameUnits: shape.Materials), $"{shape.Name} requires its full frame and plating amounts");
+		}
+		Check(ConstructOperationRules.CoreCost(1) == 40 && ConstructOperationRules.CoreCost(16) == 10 && ConstructOperationRules.CoreCost(58) == 10
+			&& ConstructOperationRules.BlastCooldown(1) == 300 && ConstructOperationRules.BlastCooldown(58) == 15, "discharge costs and cooldown caps");
+		Check(Nearly(ConstructOperationRules.DefenseIncoming(1), 0.7f) && Nearly(ConstructOperationRules.DefenseIncoming(21), 0.4f)
+			&& Nearly(ConstructOperationRules.DefenseMovement(21), 0.9f) && Nearly(ConstructOperationRules.DefenseSpeed(2), 0.9f)
+			&& Nearly(ConstructOperationRules.DefenseSpeed(3), 0.91f) && Nearly(ConstructOperationRules.DefenseSpeed(21), 0.95f)
+			&& Nearly(ConstructOperationRules.AutoThreshold(1), 0.5f) && Nearly(ConstructOperationRules.AutoThreshold(9), 0.9f), "defense and auto-repair progression");
+		Check(Nearly(ConstructConditionRules.SizeFactor(1, false), 1f)
+			&& Nearly(ConstructConditionRules.SizeFactor(6, false), 1.35f)
+			&& Nearly(ConstructConditionRules.SizeFactor(6, true), 1f), "trained construct stars grow true size and preserve its original size for Resize");
+		foreach (var (prefab, weight) in new[] { ("Wood", 0.5f), ("FineWood", 0.6f), ("RoundLog", 0.8f), ("ElderBark", 0.8f),
+			("YggdrasilWood", 0.8f), ("Blackwood", 0.8f), ("Frostwood", 0.8f) })
+		{
+			int material = Array.FindIndex(ConstructMaterial.All, entry => entry.Prefab == prefab);
+			Check(ConstructMaterials.TryAssemble(new string(ConstructMaterial.Code(material), 20), "0000", "9999", out var wooden)
+				&& Nearly(wooden.WeightFactor, weight), $"{prefab} chassis uses its material mass");
+		}
+		Check(Nearly(ConstructConditionRules.RunningJointWear(3600f), 80f)
+			&& Nearly(ConstructConditionRules.RunningJointWear(4500f), 100f)
+			&& Nearly(ConstructConditionRules.RunningJointWear(0f), 0f), "basic joints last 75 minutes of active running");
+		foreach (bool attackerPvp in new[] { false, true })
+		foreach (bool ownerPvp in new[] { false, true })
+			Check(ConstructOperationRules.AllowsPlayerHit(1L, 2L, attackerPvp, _ => ownerPvp) == (attackerPvp && ownerPvp),
+				"damage to another player's construct requires mutual PvP");
+		Check(!ConstructOperationRules.AllowsPlayerHit(1L, 1L, true, _ => true)
+			&& !ConstructOperationRules.AllowsPlayerHit(1L, 0L, true, _ => true)
+			&& !ConstructOperationRules.AllowsPlayerHit(0L, 1L, true, _ => true), "owner, unclaimed and unidentified player hits are blocked");
+		float chassisCondition = 100f, coreCondition = 100f, joints = 100f;
+		ConstructConditionRules.ApplyHitWear(0.25f, false, 1f, ref chassisCondition, ref coreCondition, ref joints);
+		Check(Nearly(chassisCondition, 96f) && Nearly(joints, 99.5f) && Nearly(coreCondition, 100f - ConstructConditionRules.CoreWear(2f, 96f, 1f)),
+			"a hit taking a quarter of maximum HP costs four chassis points and half a joint point");
+		chassisCondition = joints = 1f;
+		ConstructConditionRules.ApplyHitWear(0.25f, true, 1f, ref chassisCondition, ref coreCondition, ref joints);
+		Check(Nearly(chassisCondition, 0f) && Nearly(joints, 0f), "Speed mode doubles joint wear and broken parts stop at zero");
+		Check(Nearly(ConstructConditionRules.Movement(100f, 0f), 0.10f)
+			&& Nearly(ConstructConditionRules.Movement(0f, 100f), 0.70f)
+			&& Nearly(ConstructConditionRules.IncomingDamage(0f, 0f), 2f)
+			&& Nearly(ConstructConditionRules.IncomingDamage(50f, 0.1f), 1.35f)
+			&& Nearly(ConstructConditionRules.CoreWear(1f, 100f, 1f), 0.1f)
+			&& Nearly(ConstructConditionRules.CoreWear(1f, 0f, 2f), 1.5f),
+			"part failures affect movement, chassis damage exposure and protected core wear independently");
+		string mixedCore = "1" + ConstructMaterial.Code(20) + "47";
+		var coreStats = AnimationCoreMaterials.Stats(mixedCore);
+		var coreCosts = AnimationCoreMaterials.Costs(mixedCore).ToDictionary(cost => cost.Prefab, cost => cost.Count);
+		Check(AnimationCoreMaterials.Valid(mixedCore) && !AnimationCoreMaterials.Valid("1000") && !AnimationCoreMaterials.Valid("7444")
+			&& coreStats.Health == 1f && coreStats.Damage == 1f && Nearly(coreStats.AttackSpeed, 1.01f)
+			&& coreCosts["SurtlingCore"] == 1 && coreCosts["AncientSeed"] == 1 && coreCosts["Resin"] == 5
+			&& coreCosts["Tin"] == 1 && coreCosts["Copper"] == 1 && coreCosts["Silver"] == 1,
+			"animation cores require a valid source and three protectors and average mixed metal effects");
+		Check(ConstructMaterials.TryAssemble(new string('0', 20), "0444", "9999", out var eye, AnimationCoreMaterials.RecipeVersion)
+			&& ConstructMaterials.TryDecode(eye.Code, out var savedEye) && savedEye.HealthFactor == 0.5f && savedEye.DamageFactor == 1f
+			&& ConstructMaterials.TryAssemble(new string('0', 20), "5777", "9999", out var frost, AnimationCoreMaterials.RecipeVersion)
+			&& ConstructMaterials.TryDecode(frost.Code, out var savedFrost) && Nearly(savedFrost.HealthFactor, 2.4f)
+			&& savedFrost.DamageFactor == 2f && savedFrost.CoreDurability > savedEye.CoreDurability,
+			"source power, protection and core recipe version survive a save round trip");
+		Check(ConstructMaterials.TryDecode("2222222211112222", out var originalConstruct)
+			&& ConstructMaterials.TryAssemble(originalConstruct.Part(ConstructPart.Chassis), mixedCore, originalConstruct.Part(ConstructPart.Joints),
+				out var newCoreOnLegacy, AnimationCoreMaterials.RecipeVersion, preservedLegacyParts: originalConstruct.LegacyPartsExcept(ConstructPart.Core))
+			&& ConstructMaterials.TryDecode(newCoreOnLegacy.Code, out var recoveredConstruct)
+			&& Nearly(recoveredConstruct.HealthFactor, originalConstruct.HealthFactor)
+			&& Nearly(recoveredConstruct.SpeedFactor, originalConstruct.SpeedFactor)
+			&& recoveredConstruct.LegacyRepairWood(ConstructPart.Joints) == originalConstruct.LegacyRepairWood(ConstructPart.Joints),
+			"replacing a legacy construct's core preserves its original chassis and joints");
+		Check(legacyMaterials.Majority.Prefab == "Wood" && Nearly(legacyMaterials.HealthFactor, 1f)
+			&& Nearly(legacyMaterials.DamageFactor, 1f) && Nearly(legacyMaterials.SpeedFactor, 1f), "legacy constructs and kits retain Wood stats");
+		string woodChassis = new string('0', 20);
+		Check(!ConstructMaterials.TryCompletePart(ConstructPart.Chassis, "", "", out _)
+			&& !ConstructMaterials.TryCompletePart(ConstructPart.Chassis, "", new string('0', 19), out _)
+			&& ConstructMaterials.TryCompletePart(ConstructPart.Chassis, "", woodChassis, out var builtChassis) && builtChassis == woodChassis
+			&& ConstructMaterials.TryCompletePart(ConstructPart.Chassis, "00000", new string('2', 15), out var finishedBlank)
+			&& finishedBlank == "00000" + new string('2', 15)
+			&& ConstructMaterials.TryCompletePart(ConstructPart.Core, "1111", "", out var savedCore) && savedCore == "1111"
+			&& ConstructMaterials.TryCompletePart(ConstructPart.Joints, "88", "9A", out var savedJoints) && savedJoints == "889A"
+			&& !ConstructMaterials.TryCompletePart(ConstructPart.Joints, "88", "02", out _)
+			&& ConstructMaterials.TryAssemble(finishedBlank, savedCore, savedJoints, out _),
+			"assembly validates complete slots and combines planned fittings with previously crafted parts");
+		Check(ConstructMaterials.TryAssemble("00000" + new string('2', 15), "1111", "89AB", out var mixed)
+			&& mixed.Count(0) == 5 && mixed.Count(2) == 15 && mixed.Majority.Prefab == "Stone"
+			&& Nearly(mixed.HealthFactor, 1.375f) && Nearly(mixed.WeightFactor, 1.2875f)
+			&& Nearly(mixed.DamageFactor, 1.09f * 1.015f) && Nearly(mixed.AttackSpeedFactor, 1.0475f),
+			"chassis fittings alone name the construct and contribute to HP, damage and mass");
+		Check(ConstructMaterials.TryAssemble(woodChassis, "7777", "BBBB", out var modified)
+			&& Nearly(modified.HealthFactor, 1f) && Nearly(modified.DamageFactor, 1.126f) && Nearly(modified.SpeedFactor, 1.08f)
+			&& ConstructMaterials.TryDecode(modified.Code, out var saved) && saved.Code == modified.Code,
+			"core and joint materials change independent stats and round-trip");
+		Check(ConstructMaterials.TryAssemble(new string('1', 10) + new string('0', 10), "7777", "9999", out var tied) && tied.Majority.Prefab == "Wood"
+			&& !ConstructMaterials.TryAssemble(woodChassis, "003", "8888", out _)
+			&& !ConstructMaterials.TryAssemble("8" + new string('0', 19), "0000", "8888", out _)
+			&& !ConstructMaterials.TryDecode("0123456701234568", out _)
+			&& !ConstructMaterial.CanFit(ConstructPart.Joints, 2) && ConstructMaterial.CanFit(ConstructPart.Joints, 12),
+			"material naming is stable on ties and assembly rejects incomplete or invalid mixes");
+		Check(ConstructMaterials.TryDecode("0000222200000000", out var originalKit) && originalKit.Legacy
+			&& originalKit.Majority.Prefab == "Wood" && Nearly(originalKit.HealthFactor, 1.20f)
+			&& originalKit.CoreRecipeVersion == 1 && legacyMaterials.CoreRecipeVersion == 0
+			&& ConstructMaterials.TryAssemble(woodChassis, "0000", "8888", out var withOldCore, coreRecipeVersion: 0)
+			&& ConstructMaterials.TryDecode(withOldCore.Code, out var oldCoreSaved) && oldCoreSaved.CoreRecipeVersion == 0,
+			"existing kits retain their original stats and core costs follow the fitted part across assembly and reload");
+		Check(ConstructMaterials.RepairUnits(20, 50f) == 10 && ConstructMaterials.RepairUnits(3, 99f) == 1
+			&& ConstructMaterials.RepairUnits(20, 0f) == 20 && ConstructMaterials.RepairUnits(20, 100f) == 0,
+			"repairs scale up to the full recipe");
+		string trollJoints = new string(ConstructMaterial.Code(Array.FindIndex(ConstructMaterial.All, material => material.Prefab == "TrollHide")), 4);
+		Check(ConstructMaterials.TryAssemble(woodChassis, "1111", trollJoints, out var plated, plating: "44444", resinJoints: true)
+			&& ConstructMaterials.TryDecode(plated.Code, out var platedSave) && platedSave.Plating == "44444" && platedSave.ResinJoints
+			&& platedSave.ChassisName == "Copper plated Wood Greydwarf" && Nearly(platedSave.HealthFactor, 1.10f)
+			&& platedSave.DisplayName("Bobby", false) == "Copper plated Wood Bobby" && platedSave.DisplayName("Bobby", true) == "Bobby"
+			&& platedSave.DisplayName("", true) == "Greydwarf"
+			&& Nearly(platedSave.Armor, 0.16f) && platedSave.WeightFactor > 0.5f && platedSave.SpeedFactor < 1f
+			&& !ConstructMaterials.TryAssemble(woodChassis, "1111", trollJoints, out _, plating: "4444")
+			&& !ConstructMaterials.TryAssemble(woodChassis, "1111", trollJoints, out _, plating: "40000")
+			&& !ConstructMaterials.TryAssemble(woodChassis, "1111", "8888", out _, resinJoints: true),
+			"plating and hides keep their separate materials, recipe, name, and stats in the saved construct");
+		var partSupplies = new Dictionary<string, int> { ["Wood"] = 20, ["Copper"] = 5 };
+		var fullSalvage = ConstructMaterials.Salvage(partSupplies, 100f);
+		var brokenSalvage = ConstructMaterials.Salvage(partSupplies, 0f);
+		Check(fullSalvage.Values.Sum() == 12 && brokenSalvage.Values.Sum() == 2
+			&& fullSalvage["Wood"] <= 20 && fullSalvage["Copper"] <= 5,
+			"salvage returns about half from intact parts and under a tenth from broken parts");
+		var at100 = ConstructMaterials.CreatorBonuses(100f);
+		var at300 = ConstructMaterials.CreatorBonuses(300f);
+		var at500 = ConstructMaterials.CreatorBonuses(500f);
+		Check(ConstructMaterials.CreatorBonuses(-10f) == (0f, 0f)
+			&& Nearly(at100.Health, 0.30f) && Nearly(at100.Damage, 0.10f)
+			&& Nearly(at300.Health, 0.65f) && Nearly(at300.Damage, 0.20f)
+			&& Nearly(at500.Health, 1f) && Nearly(at500.Damage, 0.30f)
+			&& ConstructMaterials.CreatorBonuses(900f) == at500,
+			"Artificer creation bonuses interpolate between level 0, 100 and 500 and cap beyond 500");
+		CheckRations();
+		Check(RevivalDutyRules.Cooldown(1) == 300 && RevivalDutyRules.Cooldown(2) == 295
+			&& RevivalDutyRules.Cooldown(57) == 20 && RevivalDutyRules.Cooldown(58) == 15 && RevivalDutyRules.Cooldown(int.MaxValue) == 15,
+			"Revival Duty has a five-minute base cooldown and a fifteen-second floor");
+		Check(RevivalDutyRules.Allows(RevivalTargets.KeeperPlayers, player: true, personal: true)
+			&& !RevivalDutyRules.Allows(RevivalTargets.KeeperPlayers, player: true, personal: false)
+			&& RevivalDutyRules.Allows(RevivalTargets.OtherPlayers, player: true, personal: false)
+			&& !RevivalDutyRules.Allows(RevivalTargets.OtherPlayers, player: true, personal: true)
+			&& RevivalDutyRules.Allows(RevivalTargets.Companions, player: false, personal: true)
+			&& !RevivalDutyRules.Allows(RevivalTargets.Companions, player: false, personal: false)
+			&& RevivalDutyRules.Allows(RevivalTargets.OtherCompanions, player: false, personal: false)
+			&& !RevivalDutyRules.Allows(RevivalTargets.OtherCompanions, player: false, personal: true)
+			&& RevivalDutyRules.Mode(3 | RevivalDutyRules.AutomaticBit) == RevivalTargets.Default
+			&& RevivalDutyRules.Mode(RevivalDutyRules.VersionedBit) == RevivalTargets.None,
+			"Revival Duty target checkboxes are independent and migrate legacy settings");
+		var heldRest = new SummonRestMark();
+		Check(heldRest.Sustains(11L, 42L, 3L) && heldRest.Matches(11L, 42L, 3L) && !heldRest.Matches(11L, 42L, 4L)
+			&& !heldRest.Matches(12L, 42L, 3L) && !heldRest.Matches(11L, 0L, 3L) && heldRest.Sustains(11L, 43L, 4L),
+			"held Sustain keeps the original cast and stops when the summon takes damage or changes handler");
+		var grant = new HeldSummonRest();
+		Check(!grant.Update(42L, false, false, 9d) && grant.Cast == 0L
+			&& grant.Update(42L, false, true, 10d) && grant.Cast == 42L
+			&& grant.Update(0L, true, false, 11d) && grant.Update(0L, true, true, 12d)
+			&& grant.Update(0L, true, true, 600d), "held Sustain survives a missed warmth sample when the caster stops");
+		var damagedGrant = grant;
+		Check(!damagedGrant.Update(0L, false, true, 601d) && damagedGrant.Cast == 0L
+			&& !grant.Update(0L, true, false, 604d) && grant.Cast == 0L
+			&& !grant.Update(0L, false, true, 605d), "damage or releasing Hold ends Sustain immediately, and expired heat needs a new cast");
+		Check(SummonLifetimeRules.HasRestFuel(false, 2f, 40f, 79d) && !SummonLifetimeRules.HasRestFuel(false, 2f, 40f, 80d)
+			&& !SummonLifetimeRules.HasRestFuel(false, 0f, 40f, 0d) && SummonLifetimeRules.HasRestFuel(true, 0f, 40f, 800d),
+			"unloaded resting areas follow native fireplace fuel and elapsed world time");
+		Check(Nearly(CreatureTrainingRules.CareFraction(100f, 500f), 0.2f)
+			&& Nearly(CreatureTrainingRules.CareFraction(100f, 2000f), 0.06f)
+			&& Nearly(CreatureTrainingRules.CareFraction(100f, 8000f), 0.03f)
+			&& CreatureTrainingRules.CareFraction(160f, 8000f) < CreatureTrainingRules.CareAwardThreshold
+			&& CreatureTrainingRules.CareFraction(170f, 8000f) >= CreatureTrainingRules.CareAwardThreshold,
+			"small creatures retain their care rate and smaller hits build toward a tank's care award");
+		Check(CreatureTrainingRules.CareFraction(-1f, 8000f) == 0f && CreatureTrainingRules.CareFraction(3f, float.NaN) == 0f,
+			"invalid or negative health changes do not earn care XP");
+		var debuffed = new CreatureTrainingRecord();
+		var careCurve = new TrainingCurve(10f, 10f, 1f);
+		debuffed.Award(new TrainingAward(0f, 1f, TrainingActivity.HostileStatus), careCurve, careCurve, 1, 100);
+		Check(Nearly(debuffed.Attributes[(int)CreatureAttribute.Resilience].XP, 1f)
+			&& debuffed.Attributes[(int)CreatureAttribute.Recovery].XP == 0f && debuffed.XP == 0f,
+			"a hostile status awards Resilience only");
+		Check(AbilityProgression.BeastUtilityDuration(1) == 30L && AbilityProgression.BeastUtilityDuration(5) == 50L
+			&& AbilityProgression.BeastUtilityCooldown(1) == 180 && AbilityProgression.BeastUtilityCooldown(5) == 160
+			&& AbilityProgression.BeastUtilityCooldown(40) == 0, "Beastmaster utility duration and per-companion cooldown");
+		Check(Nearly(AbilityProgression.TreasureRange(1), 0.8f) && Nearly(AbilityProgression.TreasureRange(5), 1f)
+			&& AbilityProgression.TreasureRange(6) > 1f && AbilityProgression.TreasureRange(25) > AbilityProgression.TreasureRange(6),
+			"Treasure Hunter reaches Wishbone range at rank five");
+		var mountain = CreatureTraits.Find(CreatureTrait.MountainClimber);
+		for (int rank = 1; rank <= 3; rank++)
+		{
+			var (effects, scale) = mountain.AtRank(rank);
+			Check(effects[0].Effect == TraitEffect.Climbing && Nearly(effects[0].Fraction * scale, 0.05f * rank), "Mountain Climber rank bonus");
+		}
+		int best = AbilityProgression.BestLevel(0, 4.9f);
+		Check(best == 4 && AbilityProgression.BestLevel(best, 2f) == 4 && AbilityProgression.BestLevel(best, 4f) == 4
+			&& AbilityProgression.BestLevel(best, 7f) == 7, "ability points follow new whole-level records and survive skill loss");
+		Check(AbilityProgression.Price(0, 0) == 0 && AbilityProgression.Price(0, 1) == 3
+			&& AbilityProgression.Price(0, 2) == 3 && AbilityProgression.Price(1, 0) == 3 && AbilityProgression.Price(2, 30) == 3
+			&& AbilityProgression.Spent(0, 3) == 6 && AbilityProgression.Spent(2, 3) == 9,
+			"starters are available immediately and paid unlocks and upgrades have the same price");
+		Check(AbilityProgression.Price(3, 0) == 3 && AbilityProgression.Price(3, 1) == 0
+			&& AbilityProgression.Spent(3, 1) == 3, "Sustain is a one-time purchase from the Summoner budget");
+		var soul = SummonActionRules.Default;
+		var areaCost = soul.SoulCost(0f, individual: false);
+		var individualCost = soul.SoulCost(0f, individual: true);
+		var discountedCost = soul.SoulCost(100f, individual: false);
+		var discountedIndividual = soul.SoulCost(100f, individual: true);
+		var minimumCost = soul.SoulCost(500f, individual: true);
+		Check(Nearly(areaCost.Eitr, 25f) && Nearly(areaCost.Health, 0.25f)
+			&& Nearly(individualCost.Eitr, 20f) && Nearly(individualCost.Health, 0.20f)
+			&& Nearly(discountedCost.Eitr, 21f) && Nearly(discountedCost.Health, 0.21f)
+			&& Nearly(discountedIndividual.Eitr, 16f) && Nearly(discountedIndividual.Health, 0.16f)
+			&& Nearly(minimumCost.Eitr, 5f) && Nearly(minimumCost.Health, 0.05f),
+			"Soul Link discounts both resources for a focused cast and for Summoner skill, with separate cost floors");
+		Check(Nearly(AbilityProgression.SoulFraction(soul.HealFraction, 1), 0.08f)
+			&& Nearly(AbilityProgression.SoulFraction(soul.HealFraction, 3), 0.09f)
+			&& AbilityProgression.SoulCooldown(soul.Cooldown, 1) == 40f && AbilityProgression.SoulCooldown(soul.Cooldown, 3) == 39f,
+			"Soul Link starts at eight percent and the first two upgrades add half a point each");
+		Check(Nearly(AbilityProgression.BindMultiplier(1), 1f) && Nearly(AbilityProgression.BindMultiplier(3), 1.10f)
+			&& AbilityProgression.BindCooldown(1) == 60 && AbilityProgression.BindCooldown(3) == 58 && AbilityProgression.BindCooldown(61) == 0
+			&& Nearly(AbilityProgression.WardFraction(1), 0.10f) && Nearly(AbilityProgression.WardFraction(3), 0.14f)
+			&& AbilityProgression.WardDuration(1) == 20 && AbilityProgression.WardDuration(3) == 22,
+			"Bind Circle and Soul Ward scale their effects and durations from the rank-one balance");
+		Check(Nearly(AbilityProgression.SubsumeFraction(1), 0.10f) && Nearly(AbilityProgression.SubsumeFraction(5), 0.14f)
+			&& AbilityProgression.SubsumeFraction(100) == 1f && AbilityProgression.SubsumeCooldown(1) == 60
+			&& AbilityProgression.SubsumeCooldown(5) == 56 && AbilityProgression.SubsumeCooldown(61) == 0,
+			"Subsume adds one percentage point of recovery and removes one second of cooldown per rank");
+		var ward = new AbilityCost(25f, 0.10f, 40f);
+		var wardGroup = ward.ForTargets(3);
+		Check(Nearly(wardGroup.Eitr, 3f * ward.Eitr) && Nearly(wardGroup.Health, 3f * ward.Health)
+			&& Nearly(AbilityCost.UnusedShare(3, 2), 1f / 3f) && AbilityCost.UnusedShare(3, 0) == 1f
+			&& AbilityCost.UnusedShare(3, 3) == 0f && AbilityCost.UnusedShare(0, 1) == 0f,
+			"group spells multiply the discounted price and refund only the unsuccessful share");
+		Check(AbilityProgression.TryUnpack(AbilityProgression.Pack(15, 2, 3, 1), out var branch)
+			&& branch == (15, 2, 3, 1) && !AbilityProgression.TryUnpack(AbilityProgression.Pack(14, 2, 3, 1), out _)
+			&& AbilityProgression.TryUnpack(AbilityProgression.Pack(3, 1, 0, 1), out _),
+			"rank validation enforces the shared point budget with no separate skill thresholds");
+		Check(AbilityProgression.TryUnpack(AbilityProgression.Pack(0, 0, 0, 0), out var newStarter, legacy: true)
+			&& newStarter == (0, 1, 0, 0) && AbilityProgression.TryUnpack(AbilityProgression.Pack(25, 3, 1, 1), out var migrated, legacy: true)
+			&& migrated == (25, 3, 1, 1),
+			"migration grants free starters and preserves existing ranks and highest levels");
+		string savedBranch = AbilityProgression.SaveBranch(500, 4, 123.625d, 150, 4, 1);
+		Check(AbilityProgression.TryReadBranch(savedBranch, out var updatedBranch) && updatedBranch == (500, 4, 123.625d, 150, 4, 1)
+			&& AbilityProgression.TryReadBudget("504,150,4,1", out var remoteBranch) && remoteBranch == (504, 150, 4, 1)
+			&& !AbilityProgression.TryReadBudget("504,175,4,1", out _) && !AbilityProgression.TryReadBudget("2147483647,2147483647,1,1", out _),
+			"high ranks survive saved and network round trips and the full point budget is checked without overflow");
+		int extraPoints = 0;
+		double practiceXP = 0d;
+		AbilityProgression.AdvancePractice(ref extraPoints, ref practiceXP, 2190f);
+		Check(extraPoints == 2 && practiceXP == 90d && AbilityProgression.PracticeXPRequired(extraPoints) == 1200d,
+			"repeatable point progress carries excess XP and each later point costs more");
+		Check(Nearly(AbilityProgression.RestHeal(40f, 100f, 1), 1.25f)
+			&& Nearly(AbilityProgression.RestHeal(40f, 100f, 1, 1.5f), 1.875f)
+			&& Nearly(AbilityProgression.RestHeal(99f, 100f, 1, 1.5f), 1f)
+			&& Nearly(AbilityProgression.RestHeal(99f, 100f, 3), 1f)
+			&& AbilityProgression.RestHeal(100f, 100f, 1) == 0f,
+			"Rest heals missing HP without requiring injury credit or exceeding maximum health");
+		Check(AbilityProgression.RestDuration(1) == 12 && AbilityProgression.RestDuration(2) == 15
+			&& AbilityProgression.RestDuration(3) == 18 && AbilityProgression.RestDuration(4) == 21
+			&& AbilityProgression.RestCooldown(1) == 120 && AbilityProgression.RestCooldown(3) == 110
+			&& AbilityProgression.RestCooldown(100) == 5
+			&& Nearly(AbilityProgression.RestHealRate(2), 0.0135f) && Nearly(AbilityProgression.RestHealRate(3), 0.0145f),
+			"Rest gains three seconds and 0.1 percentage points per rank, with a five-second cooldown floor");
+		Check(AbilityProgression.WorkTargets(1) == 1 && AbilityProgression.WorkTargets(3) == 3
+			&& AbilityProgression.WorkTargets(int.MaxValue) == AbilityProgression.MaxWorkTargets
+			&& AbilityProgression.WorkDuration(1) == 20 && AbilityProgression.WorkDuration(3) == 30
+			&& AbilityProgression.WorkDuration(int.MaxValue) == 180,
+			"Work Detail gains one mark and five seconds per rank up to its bounded limits");
+		Check(AbilityProgression.StaffObjectMarks == 3 && AbilityProgression.StaffWorkTargets(1) == 1
+			&& AbilityProgression.StaffWorkTargets(2) == 2 && AbilityProgression.StaffWorkTargets(int.MaxValue) == 3,
+			"the base staff has three object slots, and Work Detail can submit at most one job per rank within that limit");
+		Check(AbilityProgression.SoulFraction(soul.HealFraction, 100) < 0.18f && AbilityProgression.SoulFraction(soul.HealFraction, 100) > AbilityProgression.SoulFraction(soul.HealFraction, 10) && AbilityProgression.SoulCooldown(soul.Cooldown, 100) >= 30f
+			&& AbilityProgression.HaulCapacity(4) == 6 && AbilityProgression.HaulCapacity(6) == 8 && AbilityProgression.HaulCapacity(7) == 9
+			&& AbilityProgression.HaulCapacity(14) == 16 && AbilityProgression.HaulCapacity(22) == 24 && AbilityProgression.HaulCapacity(30) == 32
+			&& AbilityProgression.HaulCapacity(int.MaxValue) == AbilityProgression.MaximumCargoSlots
+			&& AbilityProgression.HaulDuration(1) == 5L && AbilityProgression.HaulDuration(20) == 5L
+			&& AbilityProgression.TrailStaminaSavings(1000) < 1f && AbilityProgression.PackFollowupBonus(4) > AbilityProgression.PackFollowupBonus(3),
+			"abilities progress beyond rank three while healing, storage and stamina savings stay bounded");
+		Check(Nearly(AbilityProgression.RestBondMultiplier(0f), 1f)
+			&& Nearly(AbilityProgression.RestBondMultiplier(50f), 1.05f)
+			&& Nearly(AbilityProgression.RestBondMultiplier(100f), 1.10f)
+			&& Nearly(AbilityProgression.RestBondMultiplier(120f), 1.10f),
+			"Rest's bonus from the handler's Bond scales to a maximum of ten percent");
+		CheckSpecializations();
+		CheckSummonLifetime();
+		CheckSummonActions();
+		CheckFading();
+		CheckCreatureNames();
+		CheckStatPreviewText();
+		CheckTamedProgression();
+		CheckCreatureTraining();
+		CheckTacticalOrders();
+		CheckLostFollowers();
+		CheckBondsAndTransfer();
+		var empty = new CompanionState();
+		Check(Decide(Command.Claim, 1, empty, out var owned, actorName: "Owner") == null && owned.Owner == 1 && owned.OwnerName == "Owner" && owned.Controller == 0, "claim independent of follow");
+		Check(Decide(Command.Claim, 2, owned, out _) != null, "cannot steal claim");
+		Check(Decide(Command.Follow, 2, owned, out _) != null, "cannot command other owner's tame");
+		Check(Decide(Command.Follow, 1, owned, out var following) == null && following.Controller == 1, "owner follow");
+		Check(Decide(Command.Wander, 1, following, out var stay) == null && stay.Owner == 1 && stay.Controller == 0, "stay preserves claim");
+		Check(empty.Handler == 0 && owned.Handler == 1
+			&& new CompanionState { Owner = 1, Borrower = 2 }.Handler == 2
+			&& new CompanionState { Owner = 1, Borrower = 2, Controller = 3 }.Handler == 3,
+			"companion credit goes to the active controller, then borrower, then owner");
+		Check(RecallRules.CanRecall(following, 1, true) && !RecallRules.CanRecall(stay, 1, true)
+			&& RecallRules.CanRecall(stay, 1, false) && !RecallRules.CanRecall(empty, 1, false)
+			&& !RecallRules.CanRecall(new CompanionState { Owner = 1, AwaitingSlot = true }, 1, false), "staff and monument use distinct recall eligibility");
+		var borrowedRecall = new CompanionState { Summon = 1, Owner = 1, Borrower = 2, Controller = 2 };
+		Check(RecallRules.CanRecall(borrowedRecall, 2, true) && !RecallRules.CanRecall(borrowedRecall, 2, false)
+			&& !RecallRules.CanRecall(borrowedRecall, 1, false) && !RecallRules.CanRecall(borrowedRecall, 1, true),
+			"borrowers can call their active followers with the staff and the monument preserves active loans");
+		Check(RecallRules.CanCall(following, 1) && RecallRules.CanCall(borrowedRecall, 2)
+			&& !RecallRules.CanCall(borrowedRecall, 1) && !RecallRules.CanCall(stay, 1) && !RecallRules.CanCall(empty, 0)
+			&& !RecallRules.CanCall(new CompanionState { Controller = 1, Lost = true }, 1)
+			&& !RecallRules.CanCall(new CompanionState { Controller = 1, AwaitingSlot = true }, 1),
+			"only the current authorized handler may call an active follower");
+		Check(RecallRules.CallCooldown(-1) == 300 && RecallRules.CallCooldown(1) == 300
+			&& RecallRules.CallCooldown(2) == 295 && RecallRules.CallCooldown(54) == 35
+			&& RecallRules.MaxCallRank == 55 && RecallRules.CallCooldown(55) == 30 && RecallRules.CallCooldown(int.MaxValue) == 30,
+			"call cooldown drops five seconds per paid rank to a thirty second floor");
+		Check(AbilityProgression.TryReadLeadershipRanks("1,2,3", 6, out int hold, out int enrage, out int guardian, out int call)
+			&& hold == 1 && enrage == 2 && guardian == 3 && call == 0, "old Leadership saves retain their ranks and get the free Call Follower rank");
+		Check(AbilityProgression.TryReadLeadershipRanks("1,2,3,54", 60, out _, out _, out _, out call) && call == 54
+			&& !AbilityProgression.TryReadLeadershipRanks("1,2,3,54", 59, out _, out _, out _, out _)
+			&& !AbilityProgression.TryReadLeadershipRanks("1,2,3,55", 61, out _, out _, out _, out _), "Call Follower upgrades respect rank and Leadership point limits");
+		Check(RecallRules.Cooldown(1) == 600 && RecallRules.Cooldown(2) == 570 && RecallRules.Cooldown(19) == 60
+			&& RecallRules.Cooldown(20) == 30 && RecallRules.Cooldown(99) == 30, "recall staff cooldown progression and floor");
+		Check(RecallRules.Sickness(1) == 180 && RecallRules.Sickness(2) == 170 && RecallRules.Sickness(18) == 10 && RecallRules.Sickness(19) == 0,
+			"Magic Sickness loses ten seconds per upgrade");
+		Check(RecallRules.CostFactor(-0.5f) == 1f && Math.Abs(RecallRules.CostFactor(1.2f) - 2f / 3f) < 0.00001f,
+			"Blood Magic cost discount caps at one third");
+		int[] prices = { 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5 };
+		for (int companions = 0; companions < prices.Length; companions++)
+			Check(RecallRules.Cores(companions) == prices[companions], $"monument price for {companions} companions");
+		Check(RecallRules.Cores(RecallRules.MaxBatch) == 5, "monument prices cap at five cores");
+		Check(Decide(Command.Follow, 1, empty, out var free) == null && free.Owner == 0, "unclaimed follow");
+		Check(Decide(Command.Claim, 2, free, out _) != null, "cannot steal active unclaimed follower");
+		Check(Decide(Command.Follow, 1, empty, out _, followers: 6) != null, "reject seventh follower");
+		Check(Decide(Command.Claim, 1, empty, out _, claims: 10) != null, "reject eleventh claim");
+		Check(Decide(Command.Follow, 1, empty, out _, followers: 999, followLimit: -1) == null, "unlimited");
+		Check(Decide(Command.Claim, 1, empty, out _, claimLimit: 0) != null, "zero limit");
+		Check(Decide(Command.Release, 1, following, out var released) == null && released.Owner == 0 && released.Controller == 1, "release preserves permitted follow");
+		Check(Decide(Command.Release, 1, following, out released, allowUnclaimed: false) == null && released.Controller == 0, "release stops disallowed unclaimed follow");
+		Check(Decide(Command.Follow, 1, empty, out _, allowUnclaimed: false) != null, "unclaimed restriction");
+		Check(Decide(Command.Claim, 1, empty, out _, claiming: false) != null, "claim feature switch");
+		Check(Decide((Command)999, 1, empty, out _) != null, "invalid command");
+		var zdo = new ZDO(); following.Write(zdo); var restored = CompanionState.Read(zdo);
+		Check(restored.Owner == following.Owner && restored.Controller == following.Controller && restored.Revision == following.Revision, "state round trip");
+		Check(Decide(Command.Passive, 1, following, out var passive) == null && passive.IsPassive && passive.Controller == 1, "passive preserves follow");
+		Check(Decide(Command.Aggressive, 1, passive, out var aggressive) == null && !aggressive.IsPassive, "aggressive restores native targeting");
+		Check(Decide(Command.PrioritizeStrong, 1, aggressive, out var strong) == null
+			&& strong.PriorityMode == TargetPriority.Strong && strong.Mode == CombatMode.Aggressive, "priority changes independently of combat mode");
+		Check(Decide(Command.Passive, 1, strong, out var passiveStrong) == null && passiveStrong.IsPassive
+			&& passiveStrong.PriorityMode == TargetPriority.Strong, "switching combat mode keeps the saved priority");
+		strong.Write(zdo);
+		Check(CompanionState.Read(zdo).PriorityMode == TargetPriority.Strong, "target priority is persistent");
+		Check(Decide(Command.PrioritizeClosest, 1, strong, out var closest) == null, "target priority can reset");
+		closest.Write(zdo);
+		Check(CompanionState.Read(zdo).PriorityMode == TargetPriority.Closest, "resetting priority clears the stored value");
+		Check(Decide(Command.PrioritizeWeak, 2, strong, out _) != null
+			&& Rules.Decide(Command.PrioritizeStrong, 1, aggressive, true, true, 0, 0, 10, 6, out _, combatEnabled: false) != null,
+			"priority follows combat permissions");
+		Check(Rules.PreferCombatTarget(TargetPriority.Strong, 900f, 40f, 60f, 10f)
+			&& !Rules.PreferCombatTarget(TargetPriority.Weak, 900f, 40f, 60f, 10f)
+			&& Rules.PreferCombatTarget(TargetPriority.Weak, 25f, 40f, 60f, 10f)
+			&& Rules.PreferCombatTarget(TargetPriority.Strong, 60f, 5f, 60f, 10f), "prefer max HP with nearest as tiebreaker");
+		Check(Decide(Command.IgnoreDeer, 1, strong, out var ignoreDeer) == null && ignoreDeer.IgnoreDeer
+			&& ignoreDeer.Mode == strong.Mode && ignoreDeer.PriorityMode == strong.PriorityMode
+			&& Decide(Command.TargetDeer, 2, ignoreDeer, out _) != null, "Ignore Deer is separate from combat mode and respects command authorization");
+		ignoreDeer.Write(zdo);
+		string clearDeer = Decide(Command.TargetDeer, 1, ignoreDeer, out var deerAllowed);
+		Check(CompanionState.Read(zdo).IgnoreDeer && clearDeer == null && !deerAllowed.IgnoreDeer, "Ignore Deer persists and can be cleared");
+		deerAllowed.Write(zdo);
+		Check(!CompanionState.Read(zdo).IgnoreDeer, "clearing Ignore Deer persists");
+		Check(Rules.SwitchCombatTarget(TargetPriority.Closest, false, true, 60f, 130f, 15f, 4f, true)
+			&& !Rules.SwitchCombatTarget(TargetPriority.Strong, true, false, 600f, 4f, 60f, 130f, true)
+			&& Rules.SwitchCombatTarget(TargetPriority.Weak, true, false, 15f, 40f, 60f, 10f, true)
+			&& !Rules.SwitchCombatTarget(TargetPriority.Closest, false, false, 60f, 90f, 60f, 100f, true)
+			&& Rules.SwitchCombatTarget(TargetPriority.Closest, false, false, 60f, 40f, 60f, 100f, true)
+			&& !Rules.SwitchCombatTarget(TargetPriority.Strong, false, false, 105f, 100f, 100f, 100f, true),
+			"Closest and Strong favor threats and retain a good target while Weak can choose prey");
+		var offspring = new OffspringStarRules(true, 0.20f, 0.02f);
+		Check(offspring.RollLevel(4, 7, 1, 0f, 0f) == 8, "a rare offspring roll goes one raw level above the higher parent");
+		Check(offspring.RollLevel(4, 7, 1, 0.10f, 0f) == 2
+			&& offspring.RollLevel(7, 4, 1, 0.10f, 1f) == 3, "lower offspring rolls may drop one or two raw levels");
+		Check(offspring.RollLevel(4, 7, 1, 0.50f, 0f) == 4 && offspring.RollLevel(4, 7, 1, 0.50f, 1f) == 7,
+			"the ordinary roll includes both parents' levels");
+		Check(offspring.RollLevel(1, 1, 1, 0.10f, 0f) == 1 && offspring.RollLevel(4, 7, 5, 0.10f, 0f) == 5,
+			"offspring honors the species floor");
+		Check(new OffspringStarRules(false, 0.20f, 0.02f).RollLevel(4, 7, 1, 0f, 0f) == 0
+			&& offspring.RollLevel(4, 0, 1, 0f, 0f) == 0, "disabled or missing parent data leaves provider levels alone");
+		Check(Decide(Command.Passive, 2, following, out _) != null, "combat owner protection");
+		Check(Rules.Decide(Command.SetDistance, 1, following, true, true, 0, 0, 10, 6, out var distance, 900) == null && distance.DistanceCm == 900, "distance stored");
+		Check(Rules.Decide(Command.SetDistance, 1, following, true, true, 0, 0, 10, 6, out _, 9999) != null, "distance bounded");
+		Check(Rules.Decide(Command.Passive, 1, following, true, true, 0, 0, 10, 6, out _, combatEnabled: false) != null, "combat host switch");
+		Check(Rules.Decide(Command.SetDistance, 1, following, true, true, 0, 0, 10, 6, out _, 500, distanceEnabled: false) != null, "distance host switch");
+		var summon = new CompanionState { Owner = 1, Controller = 1, Summon = 1 };
+		Check(Decide(Command.Wander, 1, summon, out var parkedSummon) == null && parkedSummon.Controller == 0 && parkedSummon.Owner == 1, "summon stay preserves original owner");
+		Check(Decide(Command.Follow, 1, parkedSummon, out _, followers: 6) != null, "summon follow checks follower cap");
+		Check(Decide(Command.Release, 1, summon, out _) != null, "summon release locked");
+		Check(Decide(Command.Claim, 1, summon, out _) != null, "summon claim locked");
+		Check(Decide(Command.Passive, 2, summon, out _) != null, "summon other player locked");
+		Check(Decide(Command.Passive, 1, summon, out var passiveSummon, followers: 999) == null && passiveSummon.Owner == 1 && passiveSummon.Controller == 1, "summon combat does not consume tame slots");
+		Check(Decide(Command.Follow, 1, owned, out var followingTame) == null
+			&& Rules.NeedsFollowerOrder(Command.Wander, 1, followingTame)
+			&& Rules.NeedsFollowerOrder(Command.Wander, 1, summon)
+			&& !Rules.NeedsFollowerOrder(Command.Wander, 1, parkedSummon), "stay all covers tames and summons actively following");
+		Check(Rules.NeedsFollowerOrder(Command.Guard, 1, summon)
+			&& !Rules.NeedsFollowerOrder(Command.Guard, 1, parkedSummon)
+			&& !Rules.NeedsFollowerOrder(Command.Passive, 1, passiveSummon), "group combat selects active followers and skips matching modes");
+		Check(!Rules.IsFollowerOrder(Command.SetDistance) && Rules.IsFollowerOrder(Command.Follow)
+			&& !Rules.NeedsFollowerOrder(Command.Passive, 1, owned)
+			&& !Rules.NeedsFollowerOrder(Command.Passive, 2, summon), "group combat skips parked creatures and other players' followers");
+		Check(Rules.CanAutoFill(1, owned) && Rules.CanAutoFill(1, parkedSummon)
+			&& !Rules.CanAutoFill(1, empty) && !Rules.CanAutoFill(2, owned)
+			&& !Rules.CanAutoFill(1, following), "auto fill recruits parked companions already owned by the player");
+		passiveSummon.DistanceCm = 800; passiveSummon.Write(zdo); restored = CompanionState.Read(zdo);
+		Check(restored.IsPassive && restored.IsSummon && restored.DistanceCm == 800 && restored.Owner == 1, "new state round trip");
+		Check(Decide(Command.Defensive, 1, following, out var defensive) == null && defensive.Mode == CombatMode.Defensive, "defensive mode stored");
+		Check(Decide(Command.OfferLoan, 2, free, out _) != null, "unclaimed companion cannot be offered");
+		Check(Decide(Command.OfferLoan, 1, following, out var offer, actorName: "Owner") == null && offer.Owner == 1 && offer.Controller == 0 && offer.Loanable, "offering a loan frees movement and preserves ownership");
+		Check(Decide(Command.Follow, 2, offer, out _, followers: 6) != null, "borrowing checks follower cap");
+		Check(Decide(Command.Follow, 2, offer, out var loan, allowUnclaimed: false, actorName: "Borrower") == null
+			&& loan.Owner == 1 && loan.Controller == 2 && loan.Borrower == 2 && loan.BorrowerName == "Borrower", "borrow permitted even if unclaimed following is disabled");
+		Check(Decide(Command.Follow, 3, loan, out _) != null && Decide(Command.Claim, 2, loan, out _) != null, "active loan cannot be stolen or converted to a claim");
+		Check(Decide(Command.Wander, 2, loan, out var parkedLoan) == null && parkedLoan.Controller == 0 && parkedLoan.Borrower == 2, "staying releases the follower slot while retaining the loan");
+		Check(!Rules.CanAutoFill(1, offer) && !Rules.CanAutoFill(1, parkedLoan)
+			&& !Rules.CanAutoFill(2, parkedLoan), "auto fill preserves open loan offers and active loans");
+		Check(Decide(Command.Follow, 3, parkedLoan, out _) != null && Decide(Command.Follow, 1, parkedLoan, out _) != null, "parked loan remains reserved for its borrower");
+		Check(Decide(Command.Follow, 2, parkedLoan, out var resumedLoan, actorName: "Borrower") == null && resumedLoan.Controller == 2, "borrower can resume");
+		Check(Decide(Command.ReturnLoan, 2, resumedLoan, out var returned) == null && returned.Borrower == 0 && returned.Controller == 0 && returned.Loanable, "returned loan is available again");
+		Check(Decide(Command.RecallLoan, 2, loan, out _) != null, "only owner can recall");
+		Check(Decide(Command.RecallLoan, 1, loan, out var recalled) == null && recalled.Borrower == 0 && recalled.Controller == 0 && !recalled.Loanable, "recall closes the loan without taking a follower slot");
+		Check(Decide(Command.Follow, 1, offer, out var reclaimed) == null && !reclaimed.Loanable && reclaimed.Borrower == 0, "owner follow closes the open offer");
+		Check(Decide(Command.OfferLoan, 1, summon, out var summonOffer) == null, "summon can be offered for loan");
+		Check(Decide(Command.Follow, 2, summonOffer, out var summonLoan) == null
+			&& summonLoan.IsSummon && summonLoan.Owner == 1 && summonLoan.Controller == 2, "summon can be borrowed without changing summoner");
+		Check(!Rules.NeedsFollowerOrder(Command.Wander, 1, summonLoan)
+			&& Rules.NeedsFollowerOrder(Command.Wander, 2, summonLoan)
+			&& Decide(Command.Wander, 2, summonLoan, out var parkedSummonLoan) == null && parkedSummonLoan.Borrower == 2,
+			"the active borrower can use stay all while retaining the loan");
+		summonLoan.Write(zdo);
+		var savedSummonLoan = CompanionState.Read(zdo);
+		Check(Rules.SameSummoner(savedSummonLoan.Owner, 1, "", "New name")
+			&& !Rules.SameSummoner(savedSummonLoan.Owner, savedSummonLoan.Controller, "Same name", "Same name"),
+			"staff attribution survives a loan and world save, and a matching name cannot override a recorded summoner");
+		Check(Rules.SameSummoner(0, 1, "Legacy owner", "Legacy owner") && !Rules.SameSummoner(0, 1, "Shared name", ""),
+			"legacy saves can use a unique saved name");
+		var neckCasters = new[] { 1L, 1L, 1L, 2L };
+		Check(!Rules.Full(neckCasters.Count(id => Rules.SameSummoner(id, 1, "", "")), 4)
+			&& Rules.Full(neckCasters.Count(id => Rules.SameSummoner(id, 2, "", "")), 1),
+			"four neck summons shared by two casters occupy each staff's separate capacity");
+		Check(Rules.NeckCooldownFactor(-15f) == 1f && Rules.NeckCooldownFactor(50f) == 0.75f
+			&& Rules.NeckCooldownFactor(100f) == 0.5f && Rules.NeckCooldownFactor(120f) == 0.5f,
+			"Neck Totem cooldown scales from 0 to 100 Blood Magic and clamps extended skill levels");
+		Check(Rules.NeckHealingAmount(80f, 160f, 20f) == 32f, "a Neck's meal restores a percentage of max HP");
+		Check(Rules.NeckHealingAmount(155f, 160f, 20f) == 5f
+			&& Rules.NeckHealingAmount(160f, 160f, 20f) == 0f
+			&& Rules.NeckHealingAmount(80f, 160f, 0f) == 0f, "Neck recovery respects missing HP and disabled healing");
+		loan.Write(zdo); restored = CompanionState.Read(zdo);
+		Check(restored.Loanable && restored.Borrower == 2 && restored.BorrowerName == "Borrower" && restored.OwnerName == "Owner", "loan and player names round trip");
+		var legacy = new ZDO();
+		legacy.Set("KratyrCompanions.Owner".GetStableHashCode(), 1L);
+		legacy.Set("KratyrCompanions.Combat".GetStableHashCode(), 1L);
+		restored = CompanionState.Read(legacy);
+		Check(restored.IsPassive && restored.Owner == 1 && restored.OwnerName == "" && !restored.Loanable && restored.Borrower == 0, "legacy ownership and passive mode migrate without adding a loan");
+		var bounds = new DistanceBounds(400, 1200, 200);
+		Check(bounds.Default == 400 && bounds.Effective(0) == 400, "default clamped");
+		Check(bounds.Effective(1500) == 1200 && bounds.Effective(100) == 400, "stored values clamped");
+		Check(new DistanceBounds(900, 200, 500).Max == 900, "inverted range normalized");
+		Check(Rules.Decide(Command.SetDistance, 1, following, true, true, 0, 0, 10, 6, out _, 1300, minDistanceCm: 400, maxDistanceCm: 1200) != null, "host rejects above maximum");
+		Check(Rules.Decide(Command.SetDistance, 1, following, true, true, 0, 0, 10, 6, out _, 300, minDistanceCm: 400, maxDistanceCm: 1200) != null, "host rejects below minimum");
+		Check(Rules.Decide(Command.SetDistance, 1, following, true, true, 0, 0, 10, 6, out var reset, 0, minDistanceCm: 400, maxDistanceCm: 1200) == null && reset.DistanceCm == 0, "reset tracks host default");
+		Check(Rules.FollowSpacing(3f, 2f) == FollowMovement.Approach
+			&& Rules.FollowSpacing(3f, 10f) == FollowMovement.BackOff
+			&& Rules.FollowSpacing(3f, 20f) == FollowMovement.BackOff,
+			"changing follow distance changes movement with the player still standing in place");
+		Check(Rules.FollowSpacing(2.5f, 2f) == FollowMovement.Hold
+			&& Rules.FollowSpacing(19.5f, 20f) == FollowMovement.Hold
+			&& Rules.FollowSpacing(20.6f, 20f) == FollowMovement.Approach,
+			"followers settle in a half-meter band and resume following outside it");
+		var detours = Enumerable.Range(0, FollowRecovery.DetourCount).Select(i => FollowRecovery.Detour(i, 1, 0.5f)).ToArray();
+		Check(detours.Select(step => Math.Sign(step.Side)).SequenceEqual(new[] { 1, 1, -1, -1, 1, 1, -1, -1 })
+			&& detours.Where(step => step.Side > 0).Select(step => step.Side).SequenceEqual(new[] { 3f, 5.5f, 9.5f, 14.5f })
+			&& detours.All(step => Math.Abs(step.Side) <= FollowRecovery.MaximumDetour && step.Forward <= 0f)
+			&& FollowRecovery.Detour(0, -1, 0.5f).Side == -3f,
+			"blocked followers widen their search on either side and stay within the recovery budget");
+		Check(FollowRecovery.HasProgress(1f) && !FollowRecovery.HasProgress(0.01f),
+			"a native path can make progress in any direction, while a stationary follower stalls");
+		Check(!FollowRecovery.RestartForMovedGoal(3.99f) && FollowRecovery.RestartForMovedGoal(4f),
+			"moving the follow target two metres resets an old detour or probe cooldown");
+		var navigation = FollowNavigation.Detours | FollowNavigation.Hop | FollowNavigation.ClearSaplings;
+		byte movementFlags = FollowRecovery.Pack(autoFill: true, navigation);
+		Check((movementFlags & 1) != 0 && FollowRecovery.Unpack(movementFlags) == navigation
+			&& FollowRecovery.Unpack(1) == FollowNavigation.None && FollowRecovery.Pack(true, FollowNavigation.None) == 1,
+			"host navigation flags preserve Auto Fill and understand older hosts");
+		var milestones = new[] { 3, 6, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120 };
+		var progression = FollowerProgression.Default;
+		for (int i = 0; i < milestones.Length; i++)
+		{
+			Check(progression.Limit(milestones[i] - 1, 1) == i + 1, $"follower cap below level {milestones[i]}");
+			Check(progression.Limit(milestones[i], 1) == i + 2, $"follower cap at level {milestones[i]}");
+		}
+		Check(progression.Limit(-100, 1) == 1 && progression.Limit(0, 1) == 1, "zero and negative Leadership");
+		Check(progression.Limit(200, 1) == 15, "follower cap remains 15 beyond level 120");
+		var customProgression = FollowerProgression.Parse(" 5:4, 12:8 , 150:25 ");
+		Check(customProgression != null && customProgression.Limit(-20, 3) == 3
+			&& customProgression.Limit(11, 3) == 4 && customProgression.Limit(12, 3) == 8
+			&& customProgression.Limit(150, 3) == 25, "custom base and milestones");
+		Check(customProgression.Limit(5, 6) == 6 && customProgression.Limit(150, -1) == -1, "base floor and unlimited configuration");
+		Check(FollowerProgression.Parse("").Limit(120, 2) == 2, "empty milestone list keeps the base cap");
+		foreach (string invalid in new[] { "5=4", "3:2, 3:3", "9:3, 8:4", "4:6, 6:5", "0:2", "4:-1", "5:10001", "2:3," })
+			Check(FollowerProgression.Parse(invalid) == null, $"reject invalid milestones {invalid}");
+		Check(Rules.LeadershipClaimLimit(10, -20, 20, 1) == 10 && Rules.LeadershipClaimLimit(10, 20, 20, 1) == 11, "Leadership claim bonus");
+		Check(Rules.LeadershipClaimLimit(-1, 120, 20, 1) == -1, "unlimited claim cap");
+		var freshSummon = new CompanionState { Owner = 1, OwnerName = "Owner", Summon = 1, AwaitingSlot = true, Revision = 1 };
+		var pendingFollower = freshSummon;
+		pendingFollower.Controller = 1;
+		Check(!Rules.NeedsFollowerOrder(Command.Wander, 1, pendingFollower)
+			&& !Rules.NeedsFollowerOrder(Command.Guard, 1, pendingFollower)
+			&& !Rules.CanAutoFill(1, freshSummon), "group orders wait for host staff admission");
+		Check(Decide(Command.Follow, 1, freshSummon, out _, followers: 0) != null
+			&& Decide(Command.OfferLoan, 1, freshSummon, out _) != null, "orders cannot bypass the host's staff admission");
+		Check(Rules.AssignSummonSlot(freshSummon, 0, 1).Controller == 1, "fresh summon follows with one free slot");
+		var roaming = Rules.AssignSummonSlot(freshSummon, 1, 1);
+		Check(roaming.Controller == 0 && roaming.Owner == 1 && roaming.IsSummon && !roaming.AwaitingSlot && roaming.Revision == 2, "summon at cap roams and keeps its owner");
+		Check(Decide(Command.Follow, 1, roaming, out _, followers: 1, followLimit: 1) != null, "roaming summon observes the normal follow cap");
+		Check(Decide(Command.Wander, 1, following, out var stayed) == null && stayed.Controller == 0, "stay frees the existing follower slot");
+		Check(Decide(Command.Follow, 1, roaming, out var recruited, followers: 0, followLimit: 1) == null
+			&& recruited.Controller == 1 && recruited.Owner == 1 && !recruited.AwaitingSlot, "roaming summon can be recruited after a slot frees up");
+		freshSummon.Write(zdo);
+		Check(CompanionState.Read(zdo).AwaitingSlot, "spawn reservation persists while the host decides");
+		Check(Decide(Command.Guard, 1, following, out var guarding) == null && guarding.Mode == CombatMode.Guard
+			&& guarding.Owner == following.Owner && guarding.Controller == following.Controller, "Guard preserves ownership and follow state");
+		Check(Decide(Command.Guard, 2, following, out _) != null, "Guard respects control permissions");
+		Check(Decide(Command.FollowPlayerCombat, 1, following, out var assisting) == null && assisting.Mode == CombatMode.FollowPlayer
+			&& assisting.Controller == following.Controller && Rules.NeedsFollowerOrder(Command.FollowPlayerCombat, 1, following)
+			&& !Rules.NeedsFollowerOrder(Command.FollowPlayerCombat, 1, assisting)
+			&& Decide(Command.FollowPlayerCombat, 2, following, out _) != null,
+			"Follow player respects control permissions and works as a group combat mode");
+		byte[] firstEnemy = PlayerAttackMarks.Add(null, 41L);
+		byte[] secondEnemy = PlayerAttackMarks.Add(null, 41L);
+		firstEnemy = PlayerAttackMarks.Add(firstEnemy, 72L);
+		Check(PlayerAttackMarks.Contains(firstEnemy, 41L) && PlayerAttackMarks.Contains(secondEnemy, 41L)
+			&& PlayerAttackMarks.Contains(firstEnemy, 72L) && !PlayerAttackMarks.Contains(secondEnemy, 72L)
+			&& !PlayerAttackMarks.Contains(null, 41L) && PlayerAttackMarks.Add(firstEnemy, 41L) == firstEnemy,
+			"different enemies retain the right players and repeated hits add no duplicate marks");
+		Check(Decide(Command.Reassure, 1, following, out var reassured) == null && reassured.Controller == following.Controller
+			&& reassured.Mode == following.Mode && Decide(Command.Reassure, 2, following, out _) != null,
+			"Reassure observes control permissions and preserves the assigned order");
+		var moodOptions = new MoodOptions(true, DestructiveTargets.EnvironmentOnly, 30, 120, 600);
+		var loyalty = new LoyaltyRules(true, "TestMonster:55,2,1.5,0.5;TestPet:55,65,85,95,1.5,0.5,0.75", 0.35f, 0.75f, 0.4f, 600, 0.8f, 6f, 120, 1f, 180, 12f, moodOptions);
+		var troll = loyalty.Profile("troll", false, false, 600f);
+		var vile = loyalty.Profile("Unbjorn", false, false, 1200f);
+		var abomination = loyalty.Profile("Abomination", false, false, 900f);
+		var wolf = loyalty.Profile("Wolf", false, true, 80f);
+		var boar = loyalty.Profile("Boar", false, true, 10f);
+		var skeleton = loyalty.Profile("SkeletonFriend", true, false, 300f);
+		var custom = loyalty.Profile("TestMonster", false, false, 1000f);
+		var ranged = loyalty.Profile("TestPet", false, false, 1000f);
+		Check(troll.Start == 10f && troll.EffectMin == 8f && troll.EffectMax == 22f && wolf.EffectMin == 90f
+			&& boar.Start == 60f && boar.GainScale > troll.GainScale && boar.LossScale < troll.LossScale,
+			"embedded roster supplies exact prefab ranges and care rates");
+		Check(vile.StartMin == 5f && vile.StartMax == 15f && vile.EffectMin == troll.EffectMin && vile.EffectMax == troll.EffectMax
+			&& vile.GainScale == troll.GainScale && vile.LossScale == troll.LossScale, "Vile matches the low Troll starting profile");
+		Check(abomination.StartMin == troll.StartMin && abomination.StartMax == troll.StartMax &&
+			abomination.EffectMin == troll.EffectMin && abomination.EffectMax == troll.EffectMax,
+			"an Abomination has Troll-like starting Trust and Reliability when a provider supports it");
+		Check(custom.Start == 55f && custom.Difficulty == 2f && custom.GainScale == 1.5f && custom.LossScale == 0.5f,
+			"legacy species overrides preserve start, risk and care settings");
+		Check(ranged.StartMin == 55f && ranged.StartMax == 65f && ranged.EffectMin == 85f && ranged.EffectMax == 95f
+			&& ranged.Difficulty == 0.75f && ranged.GainScale == 1.5f && ranged.LossScale == 0.5f, "ranged species overrides");
+		Check(skeleton.Start > wolf.Start && wolf.Start > troll.Start, "summons and native tames begin more loyal than trolls");
+		var summonRolls = (from first in Enumerable.Range(0, 21)
+			from second in Enumerable.Range(0, 21)
+			from third in Enumerable.Range(0, 21)
+			select LoyaltyRules.RollInitialTrust(skeleton, 5, first / 20f, second / 20f, third / 20f)).ToArray();
+		Check(summonRolls.Min() == 70f && summonRolls.Max() == 100f &&
+			Math.Abs(summonRolls.Average() - 85f) < 0.001f &&
+			summonRolls.Count(value => value >= 75f && value <= 95f) > summonRolls.Length * 0.9f,
+			"summon Trust averages 85 with over 90 percent rolling within 75 to 95, regardless of stars");
+		Check(LoyaltyRules.Initial(troll, 2, 0f) == 1f && LoyaltyRules.Initial(troll, 0, 1f) == 15f
+			&& LoyaltyRules.InitialEffectiveness(troll, 0.5f) == 15f, "roll ranges and stars produce the per-creature starting values");
+		Check(loyalty.Profile("Unknown", false, false, 700f).EffectMin < loyalty.Profile("Unknown", false, false, 100f).EffectMin,
+			"stronger unknown wild creatures receive less reliable fallbacks");
+		Check(loyalty.Neglect(41f, 1000d, troll) == 11f && loyalty.Neglect(24f, 1000d, troll) == 0f
+			&& loyalty.Neglect(41f, -2d, troll) == 0f, "neglect is capped even across long unloaded periods");
+		Check(loyalty.Hurt(10f, 100f, false, wolf) < 0.1f && loyalty.Hurt(10f, 100f, true, wolf) > 5f,
+			"routine damage is small and handler hits incur a larger penalty");
+		float Risk(float value, float effect, int stars = 0, int leadership = 0, bool content = false) =>
+			MoodRules.Chance(value, effect, 1f, stars, leadership, content);
+		Check(Risk(40f, 20f) > Risk(40f, 95f) && Risk(40f, 20f, stars: 2) > Risk(40f, 20f),
+			"effectiveness and stars affect risk at equal loyalty");
+		Check(Risk(40f, 20f, leadership: 120) < Risk(40f, 20f) && Risk(40f, 20f, leadership: -20) == Risk(40f, 20f)
+			&& Risk(100f, 20f) > 0f && Risk(100f, 95f) < 0.001f, "Leadership and high-loyalty risk");
+		CreatureMood[] Rolls(int value, bool threat = true, bool destructive = true) =>
+			Enumerable.Range(0, 100).Select(i => MoodRules.Roll(value, i, threat, destructive)).ToArray();
+		var low = Rolls(10);
+		var medium = Rolls(50);
+		var high = Rolls(90);
+		Check(low.Count(MoodRules.IsMild) == 34 && medium.Count(MoodRules.IsMild) == 68 && high.Count(MoodRules.IsMild) == 83,
+			"mild incidents get a larger share as loyalty increases");
+		Check(low.Count(m => m == CreatureMood.Angry) == 14 && medium.Count(m => m == CreatureMood.Angry) == 2
+			&& !high.Contains(CreatureMood.Angry), "Angry is rare at medium loyalty and absent at high loyalty");
+		Check(low.Count(m => m == CreatureMood.Destructive) == 2 && !Rolls(10, destructive: false).Contains(CreatureMood.Destructive)
+			&& !Rolls(50, threat: false).Contains(CreatureMood.Scared), "destructive toggle and flee eligibility");
+		Check(MoodRules.Active(CreatureMood.Angry, 125, 120) == CreatureMood.Angry && MoodRules.Active(CreatureMood.Angry, 125, 125) == CreatureMood.Normal
+			&& !MoodRules.CanSootheByCommand(Command.Wander), "stay cannot clear a mood and expiry does");
+		const CreatureMood independent = CreatureMood.Independent;
+		Check(MoodRules.Expiration(independent, 251073, 247420, 0, 255100, 0) == MoodExpiry.ClockRollback
+			&& MoodRules.Expiration(independent, 251073, 247420, 0, 0, 0) == MoodExpiry.ExcessDuration,
+			"the recovered Brute's legacy Independent mood fails both rollback and duration validation");
+		foreach (long rollback in new[] { 600L, 7200L })
+			Check(MoodRules.Expiration(independent, 100180, 100200 - rollback, 100000, 100200, 180) == MoodExpiry.ClockRollback,
+				"a recovered owner clears expired Independent after ten-minute and two-hour clock rollbacks");
+		Check(MoodRules.Expiration(independent, 100180, 100100, 100000, 100095, 180) == MoodExpiry.Active
+			&& MoodRules.Expiration(independent, 100180, 100180, 100000, 100160, 180) == MoodExpiry.Expired
+			&& MoodRules.Expiration(independent, 100180, 100040, 100000, 100030, 120) == MoodExpiry.ExcessDuration
+			&& MoodRules.Expiration(CreatureMood.Vicious, 100015, 100008, 100000, 100000, 8) == MoodExpiry.Active,
+			"saved moods expire on schedule, honor their scaled duration, and preserve the Vicious swing window");
+		Check(MoodRules.CountsTime(true, false, CreatureMood.Normal) && !MoodRules.CountsTime(false, false, CreatureMood.Normal)
+			&& !MoodRules.CountsTime(true, true, CreatureMood.Normal) && !MoodRules.CountsTime(true, false, CreatureMood.Angry),
+			"only active and nearby unridden followers roll new moods");
+		float Recovery(CreatureMood mood, bool pet) => MoodRules.RecoveryChance(mood, pet, 50f, 50f);
+		Check(Recovery(CreatureMood.Lazy, false) > Recovery(CreatureMood.Scared, false)
+			&& Recovery(CreatureMood.Scared, false) > Recovery(CreatureMood.Distracted, false)
+			&& Recovery(CreatureMood.Scared, true) < 1f && Recovery(CreatureMood.Lazy, true) >= 0.85f,
+			"valid commands are never a guaranteed mood reset");
+		Check(MoodRules.ContentSeconds(moodOptions, 20f) == 48 && MoodRules.ContentSeconds(moodOptions, 95f) == 115
+			&& Risk(50f, 20f, content: true) >= Risk(50f, 20f) * 0.65f
+			&& Risk(50f, 95f, content: true) < Risk(50f, 95f) * 0.15f
+			&& !MoodRules.CanStartContent(CreatureMood.Normal, 150L, 600L, 155L)
+			&& MoodRules.CanStartContent(CreatureMood.Normal, 150L, 600L, 600L), "Content has a shared cooldown and weaker effects for trolls");
+		Check(MoodRules.CanTargetPiece(DestructiveTargets.EnvironmentOnly, false, false)
+			&& !MoodRules.CanTargetPiece(DestructiveTargets.EnvironmentOnly, true, true)
+			&& !MoodRules.CanTargetPiece(DestructiveTargets.CraftingStations, true, false)
+			&& MoodRules.CanTargetPiece(DestructiveTargets.CraftingStations, true, true)
+			&& MoodRules.CanTargetPiece(DestructiveTargets.PlayerStructures, true, false), "player-piece targeting is opt-in");
+		Console.WriteLine("All companion rule checks passed.");
+	}
+
+	private static void CheckRations()
+	{
+		var rules = RationRules.Defaults;
+		var health = new[] { 100f, 300f, 500f, 1000f, 1500f, 3000f, 5000f, 10000f };
+		var healing = new[] { 60f, 60f, 70.7107f, 100f, 122.4745f, 173.2051f, 223.6068f, 316.2278f };
+		for (int i = 0; i < health.Length; i++)
+			Check(Math.Abs(rules.Healing(health[i], 3, 1) - healing[i]) < 0.01f, "ration square-root healing and minimum");
+		foreach (var (rank, seconds, amount) in new[] { (1, 30, 100f), (10, 21, 109f), (30, 1, 129f), (31, 0, 130f) })
+			Check(rules.Duration(rank) == seconds && rules.Cooldown(rank) == seconds && Nearly(rules.Healing(1000f, 3, rank), amount),
+				$"ration healing and timers at rank {rank}");
+		Check(Nearly(rules.Healing(100f, 4, 1), 63f) && Nearly(rules.Healing(100f, 2, 1), 54f)
+			&& Nearly(rules.Healing(100f, 1, 1), 48f), "food multiplier applies after the minimum");
+		Check(rules.Tier("FishCooked") == 4 && rules.Tier("SA_SeaTurtleMeatCooked") == 3
+			&& rules.Tier("RawMeat") == 2 && rules.Tier("Coins") == 0 && rules.Tier(null) == 0, "vanilla and optional food lookup");
+		var custom = new RationRules(duration: 40f, cooldownReduction: 2f, foods: new[] { " NewRation ", "", "", "newration" });
+		Check(custom.Tier("NewRation") == 4 && custom.Tier("RawMeat") == 0
+			&& custom.Duration(10) == 31f && custom.Cooldown(10) == 12f, "custom tiers and independently configurable timers");
+		Check(RationRules.ClockStep(200d, 199d) == 0f && RationRules.ClockStep(200d, 400d) == 0f
+			&& RationRules.ClockStep(0d, 1d) == 1f, "rollback and gaps cannot advance ration recovery");
+		Check(Nearly(RationRules.Slice(100f, 30f, 1f), 100f / 30f) && RationRules.Slice(12f, 0.5f, 1f) == 12f
+			&& RationRules.Effective(100f, 90f, 100f) == 10f && RationRules.Effective(100f, 0f, 100f) == 0f
+			&& RationRules.Effective(100f, 100f, 100f) == 0f, "ration pulses and effective healing for wounded, dead and full-health creatures");
+		Check(RationRules.ShouldAutoEat(49f, 100f, 0.5f) && !RationRules.ShouldAutoEat(50f, 100f, 0.5f)
+			&& !RationRules.ShouldAutoEat(0f, 100f, 0.5f) && !RationRules.ShouldAutoEat(100f, 100f, 0.95f)
+			&& RationRules.AutoEatThreshold(float.NaN) == 0.5f && Nearly(RationRules.AutoEatAt(0.5f, 2), 0.55f)
+			&& Nearly(RationRules.AutoEatAt(0.5f, 9), 0.90f) && Nearly(RationRules.AutoEatAt(0.5f, 31), 0.90f)
+			&& !RationRules.ShouldAutoEat(90f, 100f, RationRules.AutoEatAt(0.5f, 31)),
+			"automatic rations trigger below the rank-scaled threshold, with no triggers at or above 90 percent");
+	}
+
+	private static void CheckSpecializations()
+	{
+		int[] counts = { 0, 1, 2, 6, 11, 20 };
+		float[] expected = { 0f, 1f, 1.1f, 1.5f, 2f, 2f };
+		Check(Nearly(SpecializationRules.ClassExperienceMultiplier(CompanionKind.Beast, CompanionKind.Beast), 1.1f)
+			&& Nearly(SpecializationRules.ClassExperienceMultiplier(CompanionKind.Construct, CompanionKind.Construct), 1.1f)
+			&& Nearly(SpecializationRules.ClassExperienceMultiplier(CompanionKind.Construct, CompanionKind.Enemy), 1f)
+			&& Nearly(SpecializationRules.ClassExperienceMultiplier(CompanionKind.Enemy, CompanionKind.Beast), 1f)
+			&& Nearly(SpecializationRules.ClassExperienceMultiplier(null, CompanionKind.Summon), 1f),
+			"only the selected specialization earns the class XP multiplier");
+		for (int i = 0; i < counts.Length; i++)
+			Check(Nearly(SpecializationRules.GroupMultiplier(counts[i], 0.10f, 1f), expected[i]), "specialization group XP for " + counts[i]);
+		float summoner = SpecializationRules.CombatShare(20f, 30f, 100f, 120f);
+		float warden = SpecializationRules.CombatShare(20f, 90f, 100f, 120f);
+		Check(Nearly(summoner, 5f) && Nearly(warden, 15f), "mixed groups apportion one bounded combat pool");
+		Check(Nearly(SpecializationRules.CombatShare(20f, 12f, 100f, 12f), 2.4f), "other damage cannot be claimed by a single companion");
+		Check(SpecializationRules.ClassifyTame(true, CompanionKind.Beast, CompanionKind.Summon) == CompanionKind.Beast
+			&& SpecializationRules.ClassifyTame(false, CompanionKind.Enemy, CompanionKind.Summon) == CompanionKind.Summon
+			&& SpecializationRules.ClassifyTame(true, CompanionKind.Enemy, CompanionKind.Beast) == CompanionKind.Beast,
+			"origin protects verified tames while host overrides classify provider prefabs");
+		var owner = new CompanionState { Owner = 1 };
+		Check(SpecializationRules.Handler(owner, 0, 0, SpecializationActivity.Combat) == 0
+			&& SpecializationRules.Handler(owner, 0, 0, SpecializationActivity.Travel) == 0, "idle claims award no combat or travel");
+		Check(SpecializationRules.Handler(owner, 1, 0, SpecializationActivity.Combat) == 1
+			&& SpecializationRules.Handler(owner, 1, 0, SpecializationActivity.Travel) == 0, "Hold can fight but cannot earn travel");
+		var loan = new CompanionState { Owner = 1, Borrower = 2, Controller = 2 };
+		Check(SpecializationRules.Handler(loan, 0, 0, SpecializationActivity.Combat) == 2
+			&& SpecializationRules.Handler(loan, 0, 2, SpecializationActivity.MountedTravel) == 2
+			&& SpecializationRules.Handler(loan, 0, 1, SpecializationActivity.MountedTravel) == 0
+			&& SpecializationRules.Handler(loan, 0, 2, SpecializationActivity.Travel) == 0, "loan and mounted credit go to the authorized borrower only");
+		Check(SpecializationRules.HandlingActor(loan, 0) == 2 && SpecializationRules.HandlingActor(owner, 0) == 1,
+			"handling bonuses use the active borrower or current keeper");
+		loan.Controller = 1;
+		Check(SpecializationRules.HandlingActor(loan, 0) == 0, "stale control cannot use the original owner's handling bonuses");
+		Check(SpecializationRules.Handler(loan, 0, 0, SpecializationActivity.Combat) == 0, "stale original owner cannot earn loaned combat XP");
+		loan.Lost = true;
+		Check(SpecializationRules.Handler(loan, 2, 2, SpecializationActivity.MountedTravel) == 0, "lost followers award no XP");
+		const float ceiling = 1.5f;
+		Check(SpecializationRules.EffectScale(-50f, SpecializationScaling.Diminishing, ceiling) == 0f
+			&& SpecializationRules.EffectScale(float.NaN, SpecializationScaling.Diminishing, ceiling) == 0f
+			&& SpecializationRules.EffectScale(25f, SpecializationScaling.Diminishing, ceiling) == 0.25f
+			&& SpecializationRules.EffectScale(100f, SpecializationScaling.Diminishing, ceiling) == 1f
+			&& Nearly(SpecializationRules.EffectScale(500f, SpecializationScaling.Diminishing, ceiling), 1.4f)
+			&& SpecializationRules.EffectScale(500f, SpecializationScaling.Capped, ceiling) == 1f
+			&& SpecializationRules.EffectScale(500f, SpecializationScaling.Linear, ceiling) == 5f, "raw levels resolve independently in all scaling modes");
+		Check(Nearly(SpecializationRules.ResolveEffect(0.4f, 5f, 0.85f), 0.85f)
+			&& Nearly(0.5f * (1f + SpecializationRules.ResolveEffect(0.35f, 1f, 2f)), 0.675f)
+			&& SpecializationRules.ScaledDuration(12, 0.5f) == 8, "effects cap and compose with creature training and mood rates");
+		float[] summonOdds = { 50f, 40f, 9f, 1f };
+		Check(SpecializationRules.TraitCount(summonOdds, 0.49d) == 0 && SpecializationRules.TraitCount(summonOdds, 0.5d) == 1
+			&& SpecializationRules.TraitCount(summonOdds, 0.9d) == 2 && SpecializationRules.TraitCount(summonOdds, 0.99d) == 3,
+			"summon trait count follows the configured distribution");
+		Check(RecallRules.Cooldown(1, 0.5f) == 300 && RecallRules.Cooldown(20, 0.5f) == 30,
+			"summon recall discount preserves the existing cooldown floor");
+		var profile = TamedStatProfile.Default;
+		var troll = TamedStatRules.WardenDomestication(profile, "Troll").Domestication;
+		var greyling = TamedStatRules.WardenDomestication(profile, "Greyling").Domestication;
+		profile.Domestication.Health = 0f;
+		profile.DomesticOverrides = 1;
+		var overrideFuling = TamedStatRules.WardenDomestication(profile, "Goblin").Domestication;
+		Check(Nearly(troll.Health, 0.15f) && Nearly(troll.Damage, 0.05f) && Nearly(greyling.Health, 0.5f)
+			&& Nearly(greyling.Damage, 0.2f) && overrideFuling.Health == 0f && Nearly(overrideFuling.Damage, 0.15f),
+			"species profiles preserve individual configured overrides including zero");
+	}
+
+	private static void CheckSummonLifetime()
+	{
+		var profile = SummonLifetimeProfile.Default;
+		foreach (var (level, full, refresh) in new[] { (-12, 600, 60), (0, 600, 60), (50, 1350, 110),
+			(100, 2100, 160), (200, 3600, 260), (300, 5100, 360), (500, 8100, 560) })
+		{
+			Check(profile.Full(level) == full && profile.Refresh(1d, level) == 1 + refresh, "raw summon durations at " + level);
+			Check(profile.Refresh(full - 1d, level) == full && profile.Refresh(0d, level) == 0d,
+				"sustain fills the headroom and cannot refresh an expired creature");
+		}
+		Check(Math.Abs(profile.Full(100f, 100f) - 2310d) < 0.001d
+			&& Math.Abs(profile.Refresh(2305d, 100f, 100f) - 2310d) < 0.001d
+			&& Math.Abs(profile.Refresh(2305d, 100f, 100f, 1.4d) - 2310d) < 0.001d, "Bond adds 10% and both sustain paths use the same cap");
+		Check(Math.Abs(profile.Revived(0f, 0f) - 120d) < 0.001d
+			&& Math.Abs(profile.Revived(50f, 50f) / profile.Full(50f, 50f) - 0.60d) < 0.001d
+			&& Math.Abs(profile.Revived(500f, 100f) - profile.Full(500f, 100f)) < 0.001d,
+			"expiration revival restores 20%, increases with Summoner and Bond and caps at 100%");
+		var provider = new SummonLifetimeOverrides { BaseSeconds = 300, SecondsPerLevel = 12, RefreshSeconds = 100 };
+		var exact = new SummonLifetimeOverrides { MaximumSeconds = 1000, RefreshSeconds = 40, RefreshPerLevel = 1 };
+		profile = exact.Apply(provider.Apply(profile));
+		Check(profile.Full(0f) == 300d && profile.Full(100f) == 1000d
+			&& profile.Refresh(995d, 100f, 100f) == 1000d && profile.Revived(100f, 100f) == 1000d
+			&& SummonLifetimeProfile.Default.Refresh(2095d, 100f) == 2100d
+			&& profile.Refresh(1300d, 100f) == 1000d, "prefab overrides inherit provider settings and enforce the hard maximum");
+		var clock = new SummonClock { Remaining = 600d };
+		clock.Change(10d, true);
+		Check(clock.At(90d) == 520d, "online elapsed time reduces the countdown");
+		clock.Change(90d, false);
+		Check(clock.At(9000d) == 520d, "offline time does not reduce duration");
+		clock.Change(9000d, true);
+		long saved = clock.Snapshot(9050.125d);
+		var reloaded = SummonClock.FromSnapshot(saved);
+		Check(saved == 469875L && !reloaded.Running && reloaded.At(22000d) == 469.875d,
+			"a running clock reloads paused with the same remaining milliseconds");
+		reloaded.Change(22000d, true);
+		Check(reloaded.At(22020d) == 449.875d && SummonClock.FromSnapshot(0L).At(22000d) == 0d,
+			"rejoining resumes from the saved balance and an expired snapshot never refills");
+		var firstRest = new SummonRestMark();
+		var secondRest = new SummonRestMark();
+		Check(firstRest.Sustains(1, 41, 7) && secondRest.Sustains(1, 41, 13), "one cast can sustain multiple summons");
+		Check(!firstRest.Sustains(1, 41, 8) && !firstRest.Sustains(1, 41, 8) && secondRest.Sustains(1, 41, 13),
+			"a damaged summon stays unpaused for that cast while nearby summons stay sustained");
+		Check(firstRest.Sustains(1, 42, 8), "an explicit recast can sustain the damaged summon again");
+		var state = new CompanionState { Owner = 1, Controller = 1, Summon = 1 };
+		Check(SummonLifetimeRules.Handler(state, 1) == 1, "following uses the authorized owner");
+		state.Controller = 0;
+		Check(SummonLifetimeRules.Handler(state, 1) == 1, "hold and wander use the same owner's online status");
+		state.Borrower = 2;
+		state.Lost = true;
+		Check(SummonLifetimeRules.Handler(state, 1) == 2, "loan and Lost do not stop an online borrower clock");
+		Check(SummonLifetimeRules.WarningMask(121d) == 0 && SummonLifetimeRules.WarningMask(120d) == 1
+			&& SummonLifetimeRules.WarningMask(30d) == 3 && SummonLifetimeRules.WarningSeconds(7 & ~3) == 10,
+			"warning thresholds are cumulative and can be deduplicated");
+	}
+
+	private static void CheckSummonActions()
+	{
+		var policy = SummonActionRules.Default;
+		Check(policy.Eitr == 25f && policy.Range == 30f && policy.DismissalHold == 120f && policy.Cooldown == 40f,
+			"summon action defaults");
+		Check(Nearly(SummonActionRules.Heal(40f, 100f, policy.HealFraction), 25.2982f)
+			&& Nearly(SummonActionRules.Heal(1f, 250f, policy.HealFraction), 40f)
+			&& Nearly(SummonActionRules.Heal(100f, 1000f, policy.HealFraction), 80f)
+			&& Nearly(SummonActionRules.Heal(100f, 4000f, policy.HealFraction), 160f)
+			&& Nearly(SummonActionRules.Heal(100f, 1000f, AbilityProgression.SoulFraction(policy.HealFraction, 2)), 85f)
+			&& Nearly(SummonActionRules.Heal(94f, 100f, policy.HealFraction), 6f)
+			&& SummonActionRules.Heal(100f, 100f, policy.HealFraction) == 0f
+			&& SummonActionRules.Heal(0f, 100f, policy.HealFraction) == 0f, "Soul Link is capped by missing HP and cannot revive");
+		Check(SummonActionRules.MatchesReservation(5, 100, 5, 100)
+			&& !SummonActionRules.MatchesReservation(5, 101, 5, 100)
+			&& !SummonActionRules.MatchesReservation(6, 100, 5, 100)
+			&& SummonActionRules.MatchesReservation(5, 0, 5, 100), "dismissal applies to the verified family with conservative legacy fallback");
+		int held = 2;
+		Check(Rules.Full(held, 2) && !Rules.Full(held, 3), "multiple holds preserve unused native staff slots");
+		var clock = new SummonClock { Remaining = policy.DismissalHold };
+		clock.Change(60d, true);
+		var reloaded = new SummonClock { Remaining = clock.At(120d) };
+		reloaded.Change(90d, true);
+		Check(reloaded.At(149d) == 1d && reloaded.At(150d) == 0d, "dismissal hold resumes after reload and releases at its deadline");
+	}
+
+	private static void CheckFading()
+	{
+		var rules = new FadingRules();
+		foreach (var (skill, bond, expected) in new[] { (0, 0, 120), (0, 100, 420), (50, 50, 420), (100, 0, 420),
+			(100, 100, 720), (200, 100, 1020), (300, 100, 1200), (500, 99, 1197) })
+			Check(rules.Resolve(skill, bond, CompanionKind.Summon).Duration == expected, "separately capped Fading window " + skill + "/" + bond);
+		foreach (var (skill, initial, halfway) in new[] { (0, 0.2f, 0.125f), (50, 0.45f, 0.25f), (100, 0.7f, 0.375f),
+			(150, 0.95f, 0.5f), (160, 1f, 0.525f), (500, 1f, 0.525f) })
+		{
+			var resolved = rules.Resolve(skill, 65f, CompanionKind.Summon);
+			Check(Nearly(resolved.HealthAt(resolved.Duration), initial) && Nearly(resolved.HealthAt(resolved.Duration / 2f), halfway)
+				&& Nearly(resolved.HealthAt(0d), 0.05f), "linear health decline at raw specialization " + skill);
+		}
+		foreach (var (skill, expected) in new[] { (-5, 1800), (0, 1800), (50, 1500), (100, 1200), (150, 900), (200, 600), (250, 300), (500, 300) })
+			Check(rules.Resolve(skill, 0f, CompanionKind.Beast).Cooldown == expected, "snapshot cooldown " + skill);
+		var captured = rules.Resolve(100f, 100f, CompanionKind.Enemy);
+		rules.MaxSkillSeconds = 60f;
+		rules.HealthPerLevel = 0f;
+		Check(captured.Duration == 720f && Nearly(captured.HealthAt(360), 0.375f), "in-progress Fading retains resolved settings");
+		Check(Nearly(captured.Cost, 0.1f) && Nearly(rules.Resolve(0f, 0f, CompanionKind.Summon).Cost, 0.2f)
+			&& !FadingRules.CanPay(20f, 100f, 0.2f) && FadingRules.CanPay(20.1f, 100f, 0.2f)
+			&& !FadingRules.CanComplete(0d, 3d, 3f) && !FadingRules.CanComplete(1d, 2.99d, 3f)
+			&& FadingRules.CanComplete(0.001d, 3d, 3f), "strict affordability, full hold and deadline");
+		Check(FadingRules.SavedRecordToken(22L, 21L, 20L, 20L) == 22L
+			&& FadingRules.SavedRecordToken(0L, 22L, 21L, 21L) == 22L
+			&& FadingRules.SavedRecordToken(0L, 0L, 22L, 21L) == 22L, "saved Fading links favor the current generation");
+		Check(FadingRules.RestoreAsLost(FadingStage.Restoring, 22L, 22L, 50f)
+			&& FadingRules.RestoreAsLost(FadingStage.Cooldown, 22L, 0L, 0f)
+			&& !FadingRules.RestoreAsLost(FadingStage.Cooldown, 22L, 0L, 50f)
+			&& !FadingRules.RestoreAsLost(FadingStage.Cooldown, 22L, 21L, 0f)
+			&& !FadingRules.RestoreAsLost(FadingStage.Restoring, 22L, 0L, 0f), "saved deaths cannot revive and living or still-restoring companions remain intact");
+		Check(FadingRules.CanRevive(1L, 1L, 2L) && FadingRules.CanRevive(2L, 1L, 2L)
+			&& !FadingRules.CanRevive(3L, 1L, 2L) && !FadingRules.CanRevive(0L, 0L, 0L), "only owner and active borrower can revive");
+		Check(FadingRules.CanRevive(1L, 0L, 0L, allowUnclaimed: true)
+			&& !FadingRules.CanRevive(0L, 0L, 0L, allowUnclaimed: true)
+			&& !FadingRules.CanRevive(3L, 1L, 2L, allowUnclaimed: true), "unclaimed revival never grants access to someone else's companion");
+	}
+	private static void CheckCreatureNames()
+	{
+		Check(CreatureDisplayName.WithNickname("Flame resistant blinking Boar", "Boar", "Bobby") == "Flame resistant blinking Bobby",
+			"nickname preserves modifier prefixes");
+		Check(CreatureDisplayName.WithNickname("Armored Neck (Summon) of Frost", "Neck (Summon)", "Ripple") == "Armored Ripple of Frost",
+			"nickname preserves modifier suffixes");
+		Check(CreatureDisplayName.WithNickname("Boar", "Boar", " Bobby ") == "Bobby"
+			&& CreatureDisplayName.WithNickname("Blinking Boar", "Boar", "") == "Blinking Boar", "plain and unnamed creatures keep native naming");
+		Check(CreatureDisplayName.WithNickname("Cloaked Boarling", "Boar", "Bobby") == "Bobby · Cloaked Boarling",
+			"an unmatched decorator remains visible without partial species replacement");
+	}
+
+	private static void CheckLostFollowers()
+	{
+		var summon = new CompanionState { Summon = 1, Owner = 1, OwnerName = "Caster", Controller = 1, Revision = 9, DistanceCm = 500 };
+		Check(Rules.CanBecomeLost(summon, 1) && !Rules.CanBecomeLost(summon, 2), "only the active handler can lose a follower");
+		var data = new ZDO();
+		summon.Write(data);
+		Check(!CompanionState.Read(data).Lost, "existing active creatures default to recovered");
+		Rules.SetLost(summon, true).Write(data);
+		var lost = CompanionState.Read(data);
+		Check(lost.Lost && lost.Revision == 10 && lost.Controller == 1 && lost.Owner == 1 && lost.IsSummon
+			&& lost.OwnerName == "Caster" && lost.DistanceCm == 500 && Rules.Full(lost.Controller == 1 ? 1 : 0, 1),
+			"lost state persists, retains identity and reserves its follower slot");
+		Check(Decide(Command.Passive, 1, lost, out _) != null && Decide(Command.Wander, 1, lost, out _) != null
+			&& Decide(Command.Follow, 1, lost, out _) != null && Decide(Command.RemoveLost, 2, lost, out _) != null
+			&& !Rules.NeedsFollowerOrder(Command.Wander, 1, lost) && !Rules.CanGiveTacticalOrder(1, lost, 1)
+			&& !RecallRules.CanRecall(lost, 1, true) && !RecallRules.CanRecall(lost, 1, false),
+			"lost followers reject individual and group orders, tactical orders, recall and removal by strangers");
+		Check(!Rules.CanRecoverLost(lost, 1, 61f * 61f, 60f) && !Rules.CanRecoverLost(lost, 2, 1f, 60f)
+			&& Rules.CanRecoverLost(lost, 1, 60f * 60f, 60f) && Rules.LostDistance(90, 120, 20) == 130,
+			"automatic recovery uses handler command range and has separation hysteresis");
+		var recovered = Rules.SetLost(lost, false);
+		Check(recovered.Controller == 1 && recovered.Revision == 11 && Rules.GroupSummon(recovered, 1) == SummonGroup.Following,
+			"recovery restores the original assignment at a new revision");
+		Check(Decide(Command.RemoveLost, 1, lost, out var roaming) == null && !roaming.Lost && roaming.Controller == 0
+			&& roaming.IsSummon && roaming.Owner == 1 && roaming.OwnerName == "Caster" && roaming.Revision == 11
+			&& Rules.GroupSummon(roaming, 1) == SummonGroup.NotFollowing && Rules.GroupSummon(lost, 1) == SummonGroup.Lost,
+			"removing a lost summon frees its slot and keeps the summon bound to its caster");
+		var loan = lost;
+		loan.Controller = loan.Borrower = 2;
+		Check(Rules.GroupSummon(loan, 1) == SummonGroup.Loaned && Rules.IsPersonal(loan, 1) && Rules.IsPersonal(loan, 2)
+			&& !Rules.IsPersonal(loan, 3) && Decide(Command.RemoveLost, 2, loan, out var loaned) == null && loaned.Borrower == 2 && loaned.Owner == 1,
+			"the original caster sees a loaned summon, and removing it from the borrower's following preserves the loan");
+		var beasts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "CustomWolf" };
+		var enemies = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "CustomEnemy", "Neck" };
+		Check(Rules.Classify(true, "Troll", false, beasts, enemies) == CompanionKind.Summon
+			&& Rules.Classify(false, "Wolf", false, beasts, enemies) == CompanionKind.Beast
+			&& Rules.Classify(false, "CustomWolf", false, beasts, enemies) == CompanionKind.Beast
+			&& Rules.Classify(false, "Neck", true, beasts, enemies) == CompanionKind.Enemy
+			&& Rules.Classify(false, "Greydwarf", false, beasts, enemies) == CompanionKind.Enemy,
+			"summon identity takes priority and hostile beasts retain their beast classification");
+	}
+}

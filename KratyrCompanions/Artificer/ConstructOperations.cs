@@ -1,0 +1,215 @@
+using static Kratyr.Companions.ConstructOperationRules;
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Kratyr.Companions
+{
+	internal sealed partial class Construct
+	{
+		private const string ModeKey = "KC.Construct.Mode", RankKey = "KC.Construct.ModeRank",
+			LimitKey = "KC.Construct.FuelLimit", LeftKey = "KC.Construct.FuelLeft", FuelUntil = "KC.Construct.FuelUntil",
+			AutoKey = "KC.Construct.AutoRepairRank", AutoActor = "KC.Construct.AutoRepairActor", HandFuel = "KC.Construct.AutoRepairFromHandler",
+			BlastReady = "KC.Construct.DischargeReady", BurnUntil = "KC.Construct.BurnUntil",
+			BurnPoint = "KC.Construct.BurnPoint";
+		internal const string ChargeReady = "KC.Construct.ChargeReady", PreviousCharge = "KC.Construct.PreviousCharge";
+		private static long Clock => (long)(1000d * ZNet.instance.GetTimeSeconds());
+		internal CompanionAbility ActiveMode => (CompanionAbility)(Data?.GetInt(ModeKey, (int)CompanionAbility.NormalMode) ?? (int)CompanionAbility.NormalMode);
+		private int ModeRank => Mathf.Clamp(Data.GetInt(RankKey, 1), 1, 21);
+		private float ModeMovement => ActiveMode switch { CompanionAbility.SpeedMode => 1.20f, CompanionAbility.Overdrive => 1.05f, CompanionAbility.DefenseMode => DefenseMovement(ModeRank), _ => 1f };
+		private float ModeAttackSpeed => ActiveMode switch { CompanionAbility.Overdrive => 1.05f, CompanionAbility.DefenseMode => DefenseSpeed(ModeRank), _ => 1f };
+		private float ModeDamage => ActiveMode switch { CompanionAbility.AttackMode => 1.25f, CompanionAbility.SpeedMode => 0.9f, CompanionAbility.Overdrive => 1.05f, _ => 1f };
+		internal float ModeIncoming => ActiveMode switch { CompanionAbility.AttackMode => 1.5f, CompanionAbility.SpeedMode => 1.15f, CompanionAbility.Overdrive => 1.1f, CompanionAbility.DefenseMode => DefenseIncoming(ModeRank), _ => 1f };
+		internal static string OperationText(CompanionAbility order, int rank) => order switch
+		{
+			CompanionAbility.Overdrive => "+5% damage, attack and movement speed; +10% damage taken",
+			CompanionAbility.DefenseMode => $"{1f - DefenseIncoming(rank):P0} less damage taken; {1f - DefenseMovement(rank):P0} slower movement; {1f - DefenseSpeed(rank):P0} slower attacks",
+			CompanionAbility.SpeedMode => "+20% movement; -10% damage; +15% damage taken; 2x joint wear and 1.25x other wear",
+			CompanionAbility.AttackMode => "+25% damage; +50% damage taken",
+			CompanionAbility.Recharge => $"5s charge; +{30L + 10L * Math.Max(0, rank - 1)}s per eligible summon in 10 m",
+			CompanionAbility.Discharge => $"6 m fire blast and 5s burn; {CoreCost(rank)}% maximum core durability; {BlastCooldown(rank)}s cooldown",
+			_ => "Standard movement, damage and wear"
+		};
+
+		internal static string OperationBlock(Player player, Construct target, CompanionAbility order)
+		{
+			if (!CompanionNetwork.CanUseAbilities) return CompanionNetwork.AbilityBlockReason ?? "Abilities unavailable";
+			if (!target || !target.CanOrder(player)) return "Select a construct you control in command range";
+			int rank = CompanionAbilities.LocalRank(order);
+			if (rank <= 0) return "Ability locked";
+			var data = target.Data;
+			if (pendingService.ContainsKey(data.m_uid)) return "Waiting for construct control";
+			if (order == CompanionAbility.NormalMode && target.ActiveMode == order) return "Already in Normal mode";
+			if (order == CompanionAbility.Discharge)
+			{
+				if (data.GetLong(BlastReady, 0) > Clock) return $"Ready in {Math.Ceiling((data.GetLong(BlastReady, 0) - Clock) / 1000d)}s";
+				if (target.Condition(ConstructPart.Core) < CoreCost(rank)) return "Insufficient core durability";
+			}
+			if (order == CompanionAbility.Recharge && data.GetLong(ChargeReady, 0) > Clock) return "Charging";
+			if ((order == CompanionAbility.Overdrive && target.ActiveMode != order || order == CompanionAbility.Recharge) && ConstructPockets.Tier(data) == 0) return "Requires Pockets";
+			return null;
+		}
+
+		internal void RequestOperation(Player player, CompanionAbility order)
+		{
+			string issue = OperationBlock(player, this, order);
+			if (issue != null) { Plugin.Notify(issue); return; }
+			if (!Data.IsOwner()) { QueueService(player, null, false, operation: () => RequestOperation(player, order)); return; }
+			int rank = CompanionAbilities.LocalRank(order);
+			if (order == CompanionAbility.Discharge)
+			{
+				Data.Set(BlastReady, Clock + 1000L * BlastCooldown(rank));
+				Data.Set(BurnPoint, transform.position);
+				Data.Set(BurnUntil, Clock + 5000L);
+				ConstructContent.CollapseEffects?.Create(transform.position, Quaternion.identity);
+				Burn(transform.position, Shape.Damage * 2f);
+				var parts = Integrity(Data);
+				parts.y = Mathf.Max(0f, parts.y - CoreCost(rank));
+				CommitCondition(Data, parts);
+				return;
+			}
+			if (order == CompanionAbility.Recharge)
+			{
+				if (!SummonLifetime.Enabled) { Plugin.Notify("Summon lifetime is disabled."); return; }
+				if (!Spend("Coal", 1) && !Spend("Resin", 3)) { Plugin.Notify("Requires one coal or three resin in Pockets."); return; }
+				Data.Set(PreviousCharge, Data.GetLong(ChargeReady, 0L));
+				Data.Set(ChargeReady, Clock + 5000L);
+				ZDOMan.instance.ForceSendZDO(Data.m_uid);
+				SummonLifetime.StartRecharge(Data);
+				return;
+			}
+			if (ActiveMode == order) order = CompanionAbility.NormalMode;
+			if (order == CompanionAbility.Overdrive)
+			{
+				int limit = Mathf.Clamp(Data.GetInt(LimitKey, 10), 1, 100);
+				if (!BurnFuel(limit)) { Plugin.Notify("Requires wood or coal in Pockets."); return; }
+			}
+			SetMode(order, rank);
+		}
+
+		private void SetMode(CompanionAbility order, int rank)
+		{
+			Data.Set(ModeKey, (int)order);
+			Data.Set(RankKey, rank);
+			UpdatePartPerformance(Integrity(Data));
+		}
+
+		private bool Spend(string prefab, int amount)
+		{
+			if (!Data.IsOwner() || ConstructPockets.Tier(Data) == 0) return false;
+			var bag = WardenCargo.Read(Data);
+			if (bag == null) return false;
+			int total = 0;
+			foreach (var item in bag.GetAllItems()) if (Deployment.IsItem(item, prefab)) total += item.m_stack;
+			if (total < amount) return false;
+			foreach (var item in new List<ItemDrop.ItemData>(bag.GetAllItems()))
+			{
+				if (!Deployment.IsItem(item, prefab)) continue;
+				int take = Math.Min(amount, item.m_stack);
+				if (!bag.RemoveItem(item, take)) return false;
+				amount -= take;
+				if (amount == 0) break;
+			}
+			return WardenCargo.Write(Data, bag);
+		}
+
+		private bool BurnFuel(int left)
+		{
+			if (left <= 0) return false;
+			int seconds = Spend("Wood", 1) ? 1 : Spend("Coal", 1) ? 2 : 0;
+			if (seconds == 0) return false;
+			Data.Set(LeftKey, left - 1);
+			Data.Set(FuelUntil, Clock + 1000L * seconds);
+			return true;
+		}
+
+		private void Burn(Vector3 center, float damage)
+		{
+			foreach (var foe in new List<Character>(Character.GetAllCharacters()))
+			{
+				if (!foe || foe.IsDead() || foe.IsPlayer() || foe.IsTamed() || Construct.IsPrefab(GameAccess.Data(foe))
+					|| (foe.transform.position - center).sqrMagnitude > 36f || !BaseAI.IsEnemy(Body, foe)) continue;
+				var hit = new HitData { m_point = foe.GetCenterPoint() };
+				hit.m_damage.m_fire = damage;
+				hit.SetAttacker(Body);
+				foe.Damage(hit);
+			}
+		}
+
+		private void TickOperations(ZDO data)
+		{
+			if (!CompanionNetwork.CanUseAbilities) return;
+			if (ActiveMode == CompanionAbility.Overdrive && Clock >= data.GetLong(FuelUntil, 0) && !BurnFuel(data.GetInt(LeftKey, 0)))
+				SetMode(CompanionAbility.NormalMode, 1);
+			if (data.GetLong(BurnUntil, 0) > Clock) Burn(data.GetVec3(BurnPoint, transform.position), Shape.Damage * 0.25f);
+			int rank = data.GetInt(AutoKey, 0);
+			if (rank <= 0 || ReadRepair(data).Busy || Body.GetHealth() >= Body.GetMaxHealth() * 0.9f) return;
+			long handler = State(data).Handler;
+			if (handler == 0 || handler != data.GetLong(AutoActor, 0L)) return;
+			var character = Specializations.PlayerRecord(handler);
+			if (character != null) rank = CompanionAbilities.Rank(character, CompanionAbility.Repair);
+			if (rank > 0 && Body.GetHealth() < Body.GetMaxHealth() * AutoThreshold(rank) && (Spend("Resin", 1) || Spend("Coal", 1)))
+				StoreRepair(data, RepairProgress.Start(Body.GetMaxHealth()));
+		}
+
+		private float nextHandRepair;
+		private void TryHandRepair(ZDO data)
+		{
+			if (!data.GetBool(HandFuel, false) || ConstructPockets.Tier(data) > 0 || Time.unscaledTime < nextHandRepair) return;
+			var player = Player.m_localPlayer;
+			if (!CanUseHandFuel(player, data)) return;
+			nextHandRepair = Time.unscaledTime + 10f;
+			if (data.IsOwner()) BeginRepair(player, null);
+			else QueueService(player, null, false, operation: () =>
+			{
+				if (Data?.IsOwner() == true && CanUseHandFuel(player, Data)) BeginRepair(player, null);
+			});
+		}
+
+		private bool CanUseHandFuel(Player player, ZDO data)
+		{
+			if (!player || player.IsDead() || player.IsTeleporting() || !data.GetBool(HandFuel, false) || ConstructPockets.Tier(data) > 0
+				|| data.GetInt(AutoKey, 0) <= 0 || data.GetLong(AutoActor, 0L) != player.GetPlayerID()
+				|| (player.transform.position - transform.position).sqrMagnitude > 25f) return false;
+			int rank = CompanionAbilities.LocalRank(CompanionAbility.Repair);
+			return rank > 0 && Body.GetHealth() < Body.GetMaxHealth() * AutoThreshold(rank) && RepairBlock(player, this) == null;
+		}
+
+		internal void DrawOperationSettings(Player player, GUIStyle heading, GUIStyle button, Action<Action> queue)
+		{
+			GUILayout.Label("Operating mode: " + CompanionAbilities.Name(ActiveMode));
+			if (!CompanionNetwork.CanUseAbilities) return;
+			bool pockets = ConstructPockets.Tier(Data) > 0;
+			int rank = CompanionAbilities.LocalRank(CompanionAbility.Repair);
+			bool auto = Data.GetInt(AutoKey, 0) > 0 && Data.GetLong(AutoActor, 0L) == player.GetPlayerID();
+			if (rank > 0)
+			{
+				CompanionMenu.DrawDivider(major: true);
+				GUILayout.Label("Repair", heading);
+				auto = auto && (pockets || Data.GetBool(HandFuel, false));
+				if (GUILayout.Toggle(auto, $"Auto heal below {AutoThreshold(rank):0%} HP") != auto)
+					queue(() => Change(() =>
+					{
+						Data.Set(AutoActor, player.GetPlayerID());
+						Data.Set(AutoKey, auto ? 0 : rank);
+						Data.Set(HandFuel, !auto && !pockets);
+					}));
+				GUILayout.Label(pockets ? "Uses 1 resin or coal from Pockets." : "Uses 1 resin or coal from your inventory while you are within 5 m.");
+			}
+			if (!pockets || CompanionAbilities.LocalRank(CompanionAbility.Overdrive) <= 0) return;
+			int limit = Mathf.Clamp(Data.GetInt(LimitKey, 10), 1, 100);
+			using (new GUILayout.HorizontalScope())
+			{
+				GUILayout.Label($"Overdrive fuel limit per cast: {limit}");
+				if (GUILayout.Button("-1", button)) queue(() => Change(() => Data.Set(LimitKey, Mathf.Max(1, limit - 1))));
+				if (GUILayout.Button("+1", button)) queue(() => Change(() => Data.Set(LimitKey, Mathf.Min(100, limit + 1))));
+			}
+			void Change(Action apply)
+			{
+				if (!CanOrder(player) || pendingService.ContainsKey(Data.m_uid)) return;
+				if (Data.IsOwner()) apply();
+				else QueueService(player, null, false, operation: () => { if (CanService(player)) apply(); });
+			}
+		}
+	}
+}
