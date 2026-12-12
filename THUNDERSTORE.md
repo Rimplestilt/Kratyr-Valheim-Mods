@@ -54,7 +54,7 @@ If the Windows execution policy blocks local scripts, start a session from the w
 .\publish-thunderstore.ps1 -Publish -Platform Hexium -Project KratyrCompanions -Version 0.14.0
 ```
 
-With `-PromptForHexiumToken`, review the displayed versions and submit the masked token to approve those releases on Hexium. Press Enter with a blank prompt to cancel. The token is held in memory for that run. Other live runs require typing the displayed package identities, versions and destinations. The publisher checks the public exact-version record before each upload. An active matching version is skipped. An unavailable registry, an inactive version, or an identity mismatch fails that target. Other selected targets can still complete. After an unconfirmed submission, inspect the listing and any pending moderation before retrying. Keep the reviewed ZIP in `dist` for retries.
+With `-PromptForHexiumToken`, review the displayed versions and submit the masked token to approve those releases on Hexium. Press Enter with a blank prompt to cancel. The token is held in memory for that run. For Thunderstore or Both, entering the masked Thunderstore token approves the displayed versions and destinations. A saved Thunderstore token uses a Y/N prompt instead. A blank response cancels the batch. Hexium-only runs with a saved credential retain the exact release confirmation. The publisher checks the public exact-version record before each upload. An active matching version is skipped. An unavailable registry, an inactive version, or an identity mismatch fails that target. Other selected targets can still complete. After an unconfirmed submission, inspect the listing and any pending moderation before retrying. Keep the reviewed ZIP in `dist` for retries.
 
 **Thunderstore.** Create a service account under **Settings > Teams > LiminalModding > Service Accounts**. The publisher uses the existing TCLI configuration and `TCLI_AUTH_TOKEN` or a masked prompt. [TCLI publishing and authentication](https://github.com/thunderstore-io/thunderstore-cli/wiki)
 
@@ -71,6 +71,10 @@ Thunderstore uses each project's `thunderstore/publish.toml`. Hexium uses the sh
 The publisher checks the pinned dependency strings from the actual ZIP on each selected registry. Hexium supplies BepInExPack for Valheim and documents that it strips that dependency on upload. The original manifest stays in the reviewed ZIP. Optional integrations remain documented in the README. [Hexium packaging and dependencies](https://hexium.gg/packaging)
 
 **FAQ preservation.** First releases use the original ZIP. For subsequent Hexium uploads, the publisher reads the latest public package archive and carries its entire `faq/` tree, including `faq/.order.json`, into a temporary copy when needed. A failed fetch, corrupt archive, identity mismatch or FAQ path conflict stops that upload. The DLL, assets and shared documents come from the reviewed ZIP. The remote dry run performs the same staging and prints its SHA-256. Coordinate web FAQ edits with uploads so changes are saved before staging begins. [Hexium FAQ packaging](https://hexium.gg/packaging)
+
+## GitHub source
+
+For each mod update, commit the release source, tests, and package metadata, including its changelog. Push to the configured GitHub repository and verify the remote branch points to the release commit.
 
 ## Discord announcements
 

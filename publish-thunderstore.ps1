@@ -53,16 +53,6 @@ $selected = if ($Project -eq 'All') { 'KratyrCompanions', 'KratyrLegendarySkills
 $releases = foreach ($name in $selected) { Get-KratyrRelease $name $Version }
 function Publish-ThunderstorePackage($Release) {
     $Cli = (Get-Command tcli -CommandType Application -ErrorAction Stop).Source
-    if ([string]::IsNullOrWhiteSpace($env:TCLI_AUTH_TOKEN)) {
-        $env:TCLI_AUTH_TOKEN = [Environment]::GetEnvironmentVariable('TCLI_AUTH_TOKEN', 'User')
-    }
-    if ([string]::IsNullOrWhiteSpace($env:TCLI_AUTH_TOKEN)) {
-        $prompt = Read-Host 'LiminalModding Thunderstore service-account token' -AsSecureString
-        try {
-            if (-not $prompt -or $prompt.Length -eq 0) { throw 'A Thunderstore service-account token is required.' }
-            $env:TCLI_AUTH_TOKEN = [Net.NetworkCredential]::new('', $prompt).Password
-        } finally { if ($prompt) { $prompt.Dispose() } }
-    }
     # Capture native output because upload diagnostics can include signed URLs.
     $ErrorActionPreference = 'Continue'
     $output = @(& $Cli publish --repository https://thunderstore.io --config-path $Release.ConfigPath --file $Release.PackagePath 2>&1)
@@ -89,7 +79,7 @@ foreach ($release in $releases) {
         Write-Host "Hexium categories: $($cfg.Categories[$release.Package] -join ', ')"
     }
 }
-if ($Publish -and -not $PromptForHexiumToken) {
+if ($Publish -and $Platform -eq 'Hexium' -and -not $PromptForHexiumToken) {
     $approval = (@($releases | ForEach-Object Identity) -join ', ') + " -> $($targets -join ' + ')"
     Write-Host "To authorize these releases, type the following line exactly:"
     Write-Host $approval
@@ -108,6 +98,22 @@ if (-not $Publish -and -not $CheckRemote) {
 $savedToken = $env:TCLI_AUTH_TOKEN
 $hexiumToken = $null
 try {
+    if ($Publish -and 'Thunderstore' -in $targets) {
+        if ([string]::IsNullOrWhiteSpace($env:TCLI_AUTH_TOKEN)) {
+            $env:TCLI_AUTH_TOKEN = [Environment]::GetEnvironmentVariable('TCLI_AUTH_TOKEN', 'User')
+        }
+        if ([string]::IsNullOrWhiteSpace($env:TCLI_AUTH_TOKEN)) {
+            Write-Host "Entering your Thunderstore token approves the releases and destinations listed above."
+            $prompt = Read-Host 'Thunderstore service-account token (blank cancels)' -AsSecureString
+            try {
+                if (-not $prompt -or $prompt.Length -eq 0) { throw 'Publication canceled.' }
+                $env:TCLI_AUTH_TOKEN = [Net.NetworkCredential]::new('', $prompt).Password
+                if ([string]::IsNullOrWhiteSpace($env:TCLI_AUTH_TOKEN)) { throw 'Publication canceled.' }
+            } finally { if ($prompt) { $prompt.Dispose() } }
+        } elseif ((Read-Host 'Publish the listed releases using the saved Thunderstore token? [y/N]') -notin 'y', 'yes') {
+            throw 'Publication canceled.'
+        }
+    }
     if ($PromptForHexiumToken) {
         Write-Host "Entering the LiminalModding team token and pressing Enter approves publishing these versions to Hexium now:"
         foreach ($release in $releases) { Write-Host "  $($release.Identity)" }
