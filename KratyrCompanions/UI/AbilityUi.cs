@@ -51,7 +51,8 @@ namespace Kratyr.Companions
 			"Inspire nearby allied companions, including other players’ followers. Golems gain stagger resistance.",
 			"Toggle an anchor on a summon. Its lifetime drains twice as fast. Each anchor halves the Fading rate of nearby fallen companions.",
 			"Collect golem components and kits in personal storage. Open storage here or use the Parts button on your inventory.",
-			"Add optional Infusion ingredients while fabricating a Core. Each rank allows one more ingredient."
+			"Add optional Infusion ingredients while fabricating a Core. Each rank allows one more ingredient.",
+			"Pack your own golem into a kit. Empty Pockets first. Keeps training and components without awarding Anima Dust."
 		};
 		private static readonly Offer[] offers = new Offer[CompanionAbilities.All.Length];
 		private static bool classesPage = true;
@@ -430,6 +431,8 @@ namespace Kratyr.Companions
 				string issue = Construct.OperationBlock(player, construct, order);
 				offers[(int)order] = new Offer(aimedSummon, Construct.OperationText(order, CompanionAbilities.LocalRank(order), construct), issue ?? "Ready", issue == null, AbilitySwitch.For(order, summon));
 			}
+			string reclaimBlock = Construct.ReclaimBlock(player,construct);
+			offers[(int)CompanionAbility.ReclaimGolem] = new Offer(aimedSummon,"5 min cooldown",reclaimBlock ?? "Ready",reclaimBlock==null);
 			string repairBlock = Construct.RepairBlock(player, construct);
 			offers[(int)CompanionAbility.Repair] = new Offer(aimedSummon, construct && construct.Body ? construct.RepairEstimate(player) + " \u00b7 1 resin or coal" : "1 resin or coal",
 				repairBlock == null ? "Ready" : Localization.instance.Localize(repairBlock), repairBlock == null);
@@ -513,7 +516,7 @@ namespace Kratyr.Companions
 				enrageConfirmUntil = -1f;
 			}
 			if (ability == CompanionAbility.Tinker && WheelOpen) CloseWheel();
-			if (CompanionAbilities.ConstructOrder(ability) || ability is CompanionAbility.Conditioning or CompanionAbility.Repair or CompanionAbility.Tinker || !CommandStaff.Cast(ability, offer.Target))
+			if (CompanionAbilities.ConstructOrder(ability) || ability is CompanionAbility.ReclaimGolem or CompanionAbility.Conditioning or CompanionAbility.Repair or CompanionAbility.Tinker || !CommandStaff.Cast(ability, offer.Target))
 				CompanionNetwork.RequestAbility(ability, offer.Target);
 			nextRefresh = 0f;
 			return true;
@@ -813,7 +816,7 @@ namespace Kratyr.Companions
 			CompanionAbility.SoulLink or CompanionAbility.Repair => "Healing",
 			CompanionAbility.Sustain or CompanionAbility.BindCircle or CompanionAbility.SoulWard => "Sustain",
 			CompanionAbility.Subsume or CompanionAbility.Soulbond or CompanionAbility.Conduit => "Augmentation",
-			CompanionAbility.Tinker or CompanionAbility.StorageModule or CompanionAbility.PersonalGolemStorage or CompanionAbility.CoreInfusion => "Crafting",
+			CompanionAbility.ReclaimGolem or CompanionAbility.Tinker or CompanionAbility.StorageModule or CompanionAbility.PersonalGolemStorage or CompanionAbility.CoreInfusion => "Crafting",
 			_ => "Order"
 		};
 
@@ -885,10 +888,11 @@ namespace Kratyr.Companions
 			}
 			return ability switch
 			{
-				CompanionAbility.Repair => $"Restores {RepairProgress.HealthFraction:P0} max HP (minimum {RepairProgress.MinimumHealth:0}) over {RepairProgress.Duration:0}s. Auto heal below {Percent(ConstructOperationRules.AutoThreshold(rank), ConstructOperationRules.AutoThreshold(previous))} HP. Part repair: {Seconds(ConstructOperationRules.RepairSeconds(rank), ConstructOperationRules.RepairSeconds(previous))}, {Percent(ConstructOperationRules.SaveChance(rank), ConstructOperationRules.SaveChance(previous))} chance to spare materials.",
+				CompanionAbility.Repair => $"Restores {Percent(RepairProgress.Fraction(rank), RepairProgress.Fraction(previous))} max HP (minimum {RepairProgress.MinimumHealth:0}) over {RepairProgress.Duration:0}s. Auto heal below {Percent(ConstructOperationRules.AutoThreshold(rank), ConstructOperationRules.AutoThreshold(previous))} HP. Part repair: {Seconds(ConstructOperationRules.RepairSeconds(rank), ConstructOperationRules.RepairSeconds(previous))}, {Percent(ConstructOperationRules.SaveChance(rank), ConstructOperationRules.SaveChance(previous))} chance to spare materials.",
 				CompanionAbility.Tinker => $"Assemble one kit in {Seconds(ConstructOperationRules.TinkerSeconds(rank), ConstructOperationRules.TinkerSeconds(previous))} from finished parts. {Percent(ConstructOperationRules.SaveChance(rank), ConstructOperationRules.SaveChance(previous))} chance to spare one component.",
 				CompanionAbility.DeployGolem => "Deploy one assembled golem kit",
 				CompanionAbility.MaintainGolem => $"Seek and repair your golems within {GolemDuty.SearchRange:0} m",
+				CompanionAbility.ReclaimGolem => "Component storage first, then inventory or ground.",
 				CompanionAbility.CoreInfusion => $"{Stat(rank, previous)} Infusion slots per Core",
 				CompanionAbility.PersonalGolemStorage => $"{Stat(3 * rank,3 * previous)} component slots",
 				CompanionAbility.StorageModule => $"Tier {Stat(Math.Min(5, rank), Math.Min(5, previous))} · {Stat(ModuleRules.Discount(rank), ModuleRules.Discount(previous))}% material discount · {Stat(ModuleRules.GoldChance(rank), ModuleRules.GoldChance(previous))}% Gilded chance",

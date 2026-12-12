@@ -27,7 +27,7 @@ namespace Kratyr.Companions
 			var tame = TameField(ai);
 			return tame ? tame : ai.GetComponent<Tameable>();
 		}
-		internal static bool Tamed(ZDO zdo) => zdo != null && zdo.GetBool(ZDOVars.s_tamed, false) && !Construct.IsPrefab(zdo);
+		internal static bool Tamed(ZDO zdo) => zdo != null && zdo.GetBool(ZDOVars.s_tamed, false) && !Construct.IsPrefab(zdo) && !Loyalty.BondBroken(zdo);
 		internal static string SavedFollow(ZDO zdo) => zdo.GetString(ZDOVars.s_follow, "");
 		internal static long PlayerId(ZDO zdo) => zdo?.GetLong(ZDOVars.s_playerID, 0L) ?? 0L;
 		internal static long SummonerId(ZDO data)
@@ -214,14 +214,10 @@ namespace Kratyr.Companions
 
 		internal static void InstallInspection()
 		{
-			new Terminal.ConsoleCommand("kratyr_inspect_creature", "Inspect the creature you are looking at. Requires LogCreatureInspection.",
+			new Terminal.ConsoleCommand("kratyr_inspect_creature", "Inspect the creature you are looking at and its combat target.",
 				(Terminal.ConsoleEvent)(args =>
 				{
-					if (!Plugin.Active || !Plugin.Settings.DebugCreatures.Value)
-					{
-						args.Context.AddString("Enable [Compatibility] LogCreatureInspection in the local Companions config.");
-						return;
-					}
+					if (!Plugin.Active) return;
 					string report = Inspect(Player.m_localPlayer ? Target(Player.m_localPlayer) : null);
 					args.Context.AddString(report);
 					Plugin.Log.LogInfo(report);
@@ -236,7 +232,7 @@ namespace Kratyr.Companions
 			return $"Inspect {TamedProgression.PrefabName(creature.gameObject)} ({data.GetPrefab()}, {creature.GetHoverName()}), " +
 				$"level {creature.GetLevel()}, replicated level {(data.GetInt(ZDOVars.s_level, out int replicated) ? replicated.ToString() : "unset")}, owner {CompanionState.Read(data).Owner}, network owner {data.GetOwner()}, " +
 				$"summon={IsSummon(tame, data)}, eligible={Eligible(tame)}, maxInstances={data.GetInt(ZDOVars.s_maxInstances, 0)}, " +
-				$"savedFollow={SavedFollow(data)}. {TamedProgression.Inspect(creature, data)} {BehaviorPatches.CombatInspection(creature, data)}";
+				$"savedFollow={SavedFollow(data)}, playerEnemy={BaseAI.IsEnemy(Player.m_localPlayer, creature)}. {TamedProgression.Inspect(creature, data)} {BehaviorPatches.CombatInspection(creature, data)}";
 		}
 		internal static Player FindPlayer(long id)
 		{
@@ -278,7 +274,7 @@ namespace Kratyr.Companions
 			}
 			if (names.Count == 0) return "Cannot eat dropped food. No foods configured.";
 			string status = CompanionFading.Blocking(data) ? "Cannot eat while Fading"
-				: !tame ? "Can eat dropped food" : tame.IsHungry() ? "Hungry Â· Can eat" : "Fed Â· Can eat again when hungry";
+				: !tame ? "Can eat dropped food" : tame.IsHungry() ? "Hungry \u00b7 Can eat" : "Fed \u00b7 Can eat again when hungry";
 			return status + "\nEats: " + string.Join(", ", names.Distinct());
 		}
 		internal static string Label(Tameable tame)

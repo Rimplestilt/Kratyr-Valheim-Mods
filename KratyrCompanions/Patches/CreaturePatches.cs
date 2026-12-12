@@ -175,6 +175,7 @@ namespace Kratyr.Companions
 		private static bool InteractPrefix(Tameable __instance, Humanoid __0, bool __1, bool __2, ref bool __result, out bool? __state)
 		{
 			__state = null;
+			if (Plugin.Active && Loyalty.BondBroken(GameAccess.Data(__instance))) { __result = false; return false; }
 			if (!Managed(__instance)) return true;
 			if (__2 && __0 is Player) { __result = false; return false; }
 			// Temporarily suppress native E-to-follow while the original pet behavior runs.
@@ -211,7 +212,7 @@ namespace Kratyr.Companions
 		{
 			__state = false;
 			if (CompanionFading.Blocking(__instance)) return false;
-			if (Plugin.Active && Loyalty.RogueSummon(GameAccess.Data(__instance))) return false;
+			if (Plugin.Active && Loyalty.BondBroken(GameAccess.Data(__instance))) return false;
 			if (!Managed(__instance)) return true;
 			var data = GameAccess.Data(__instance);
 			if (data.GetLong(CompanionState.RevisionKey, 0L) != 0) return false;

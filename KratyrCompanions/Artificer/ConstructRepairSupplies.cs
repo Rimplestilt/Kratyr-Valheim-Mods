@@ -23,6 +23,11 @@ namespace Kratyr.Companions
 			internal ConstructPart Part;
 			internal int Slot;
 			internal ModuleKind Module;
+			internal bool Changing;
+			internal Inventory Source;
+			internal ItemDrop.ItemData Incoming;
+			internal string Fingerprint, Installed;
+			internal int Position;
 			internal string Label => Slot >= 0 ? ConstructModules.Name(Module) : ConstructAssembly.Label(Part);
 			internal Dictionary<string, int> Costs() => Slot >= 0 ? ConstructModules.RepairCosts(Creature.Data, Slot, Player.GetPlayerID())
 				: ConstructAssembly.RepairCosts(Creature.Materials, Part, Creature.Condition(Part), Player.GetPlayerID());
@@ -99,28 +104,106 @@ namespace Kratyr.Companions
 			Plugin.Notify("Checking nearby repair supplies…");
 		}
 
+		internal const float SwapSeconds = 5f;
+		internal static void StartChange(Player player, Construct creature, ConstructPart part, int slot, ItemDrop.ItemData item)
+		{
+			if (Pending || !creature || !creature.CanService(player) || player.NoCostCheat()) return;
+			var source = Source(player,item);
+			if (item != null && source == null || slot < 0 && !creature.Replacement(source,part,item,out _)) return;
+			var data = creature.Data;
+			if (slot >= 0 && ConstructModules.CargoBlock(data,slot,item) is string blocked) { Plugin.Notify(blocked); return; }
+			pending = new Job {
+				Changing = true, Player = player, Creature = creature, Part = part, Slot = slot,
+				Materials = creature.Materials.Code, Ready = Time.time + SwapSeconds,
+				Source = source, Position = item == null ? -1 : ConstructStorage.Slot(source,item), Incoming = item, Fingerprint = GolemComponentSnapshot.Capture(item),
+				Module = slot < 0 ? ModuleKind.Empty : ConstructModules.Kind(data,slot),
+				Installed = data.GetString(slot < 0 ? GolemComponentSnapshot.Key(part) : GolemComponentSnapshot.Module(slot))
+			};
+			Plugin.Notify("Changing " + ChangeLabel(pending) + " · 5s");
+		}
+
+		internal static bool Exchange(Player player, ItemDrop.ItemData incoming, ItemDrop.ItemData outgoing)
+		{
+			var source = Source(player,incoming);
+			if (source == null) return false;
+			var items = source.GetAllItems();
+			int index = items.IndexOf(incoming);
+			if (index < 0) return false;
+			if (outgoing == null) items.RemoveAt(index);
+			else
+			{
+				outgoing.m_gridPos = incoming.m_gridPos;
+				items[index] = outgoing;
+			}
+			ConstructStorage.Changed(source,true,false);
+			return true;
+		}
+
+		internal static Inventory Source(Player player, ItemDrop.ItemData item)
+		{
+			if (item == null || item.m_stack != 1 || item.m_equipped) return null;
+			var pack = player.GetInventory();
+			if (pack.ContainsItem(item)) return pack;
+			return PersonalGolemStorage.Bag?.ContainsItem(item) == true ? PersonalGolemStorage.Bag : null;
+		}
+
+		private static string ChangeLabel(Job job) => job.Slot < 0 ? job.Label : "module " + (job.Slot+1);
+		internal static bool Changing(Construct creature) => pending?.Changing == true && pending.Creature == creature;
+		internal static void CancelChange(Construct creature)
+		{
+			if (Changing(creature)) Reset();
+		}
+
+		private static void FinishChange(Job job)
+		{
+			var data = job.Creature.Data;
+			var snapshot = job.Slot < 0 ? GolemComponentSnapshot.Key(job.Part) : GolemComponentSnapshot.Module(job.Slot);
+			if (job.Incoming != null && ConstructStorage.At(job.Source,job.Position) != job.Incoming
+				|| job.Materials != job.Creature.Materials.Code || job.Installed != data.GetString(snapshot)
+				|| job.Slot >= 0 && (job.Slot >= ConstructPockets.Available(data) || ConstructModules.Kind(data,job.Slot) != job.Module)
+				|| Source(job.Player,job.Incoming) != job.Source || GolemComponentSnapshot.Capture(job.Incoming) != job.Fingerprint)
+			{
+				Plugin.Notify("Swap interrupted. The selected components changed.");
+				return;
+			}
+			string result = job.Slot < 0 ? job.Creature.ReplacePart(job.Player,job.Part,job.Incoming)
+				: job.Incoming == null ? ConstructModules.Remove(job.Player,job.Creature,job.Slot)
+				: ConstructModules.Install(job.Player,job.Creature,job.Slot,job.Incoming);
+			job.Creature.LogService(result);
+			Plugin.Notify(result);
+		}
+
 		internal static void Interrupt(Character damaged)
 		{
 			if (pending == null || damaged != pending.Player && (!pending.Creature || damaged != pending.Creature.Body)) return;
+			bool swap = pending.Changing;
 			Reset();
-			Plugin.Notify("Repair interrupted by damage.");
+			Plugin.Notify(swap ? "Swap interrupted by damage." : "Repair interrupted by damage.");
 		}
 
 		internal static string Progress(Construct creature) => pending != null && pending.Creature == creature
-			? $"Repairing {pending.Label}  {Mathf.Max(0f, pending.Ready - Time.time):0.0}s" : null;
+			? (pending.Changing ? "Changing " + ChangeLabel(pending) : "Repairing " + pending.Label) + $"  {Mathf.Max(0f, pending.Ready - Time.time):0.0}s" : null;
 
 		internal static void Tick()
 		{
 			if (!Pending || Time.unscaledTime < pending.Next) return;
 			var job = pending;
 			if (!job.Player || job.Player.IsDead() || job.Player.IsTeleporting() || !job.Creature || job.Player.NoCostCheat()) { Reset(); return; }
-			if (!job.Creature.CanService(job.Player))
+			if (!job.Creature.CanService(job.Player) || !job.Creature.Body || job.Creature.Body.IsDead())
 			{
 				Reset();
-				Plugin.Notify("Repair interrupted: service control or access was lost. No materials spent.");
+				Plugin.Notify("Service interrupted. Control or access was lost.");
+				return;
+			}
+			if (job.Changing && (job.Player != Player.m_localPlayer || PlayerResurrection.Downed(job.Player)
+				|| job.Player.IsStaggering() || job.Creature.Body.IsStaggering()))
+			{
+				Reset();
+				Plugin.Notify("Swap interrupted.");
 				return;
 			}
 			if (Time.time < job.Ready) return;
+			if (job.Changing) { Reset(); FinishChange(job); return; }
 			job.Next = Time.unscaledTime + 0.25f;
 			if (job.Slot >= 0 ? ConstructModules.Kind(job.Creature.Data, job.Slot) != job.Module : job.Creature.PartMissing(job.Part) || job.Creature.Materials.Code != job.Materials)
 			{

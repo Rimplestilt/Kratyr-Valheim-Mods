@@ -4,7 +4,9 @@ namespace Kratyr.Companions
 {
 	internal readonly struct RepairProgress
 	{
-		internal const float Duration = 30f, MinimumHealth = 20f, HealthFraction = 0.08f;
+		internal const float Duration = 30f, MinimumHealth = 20f;
+		internal const int MaxRank = 23;
+		internal static float Fraction(int rank) => (7 + Math.Min(MaxRank, Math.Max(1, rank))) / 100f;
 		internal readonly float Seconds, RemainingHealth, Cooldown;
 		internal bool Active => Seconds > 0f;
 		internal bool Busy => Active || Cooldown > 0f;
@@ -16,16 +18,16 @@ namespace Kratyr.Companions
 			Cooldown = cooldown;
 		}
 
-		internal static float Budget(float maxHealth) => Math.Min(maxHealth, Math.Max(MinimumHealth, maxHealth * HealthFraction));
-		internal static RepairProgress Start(float maxHealth, float factor = 1f) => Restore(Duration, Budget(maxHealth) * factor, Duration, maxHealth, factor);
+		internal static float Budget(float maxHealth, int rank = 1) => Math.Min(maxHealth, Math.Max(MinimumHealth, maxHealth * Fraction(rank)));
+		internal static RepairProgress Start(float maxHealth, float factor = 1f, int rank = 1) => Restore(Duration, Budget(maxHealth, rank) * factor, Duration, maxHealth, factor, rank);
 
-		internal static RepairProgress Restore(float seconds, float remainingHealth, float cooldown, float maxHealth, float factor = 1f)
+		internal static RepairProgress Restore(float seconds, float remainingHealth, float cooldown, float maxHealth, float factor = 1f, int rank = 1)
 		{
 			if (!Finite(maxHealth) || maxHealth <= 0f || !Finite(seconds) || !Finite(remainingHealth) || !Finite(cooldown)) return default;
 			float clock = Math.Min(Duration, Math.Max(0f, cooldown));
 			if (seconds <= 0f || remainingHealth <= 0f) return new RepairProgress(0f, 0f, clock);
 			seconds = Math.Min(Duration, seconds);
-			float limit = Budget(maxHealth) * factor * (seconds / Duration);
+			float limit = Budget(maxHealth, rank) * factor * (seconds / Duration);
 			return new RepairProgress(seconds, Math.Min(limit, remainingHealth), Math.Max(seconds, clock));
 		}
 

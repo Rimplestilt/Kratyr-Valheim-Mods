@@ -439,7 +439,7 @@ namespace Kratyr.Companions
 			float best = 18f * 18f;
 			foreach (var candidate in Character.GetAllCharacters())
 			{
-				if (!candidate || candidate == self || candidate.IsDead() || candidate.m_aiSkipTarget
+				if (!candidate || candidate == self || candidate.IsDead() || candidate.m_aiSkipTarget && BehaviorPatches.SkipCombatTarget(candidate, GameAccess.Data(candidate))
 					|| BehaviorPatches.IgnoresTarget(data, candidate) || CompanionFading.Blocking(candidate)) continue;
 				float distance = (candidate.transform.position - self.transform.position).sqrMagnitude;
 				if (distance > 18f * 18f) continue;

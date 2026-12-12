@@ -25,6 +25,10 @@ namespace Kratyr.Companions
 		private static Player user;
 		private static bool wasAimingUp;
 		private static bool rightClickPending, rightClickUsedForDodge;
+		// Only for retaining existing marks while a client unloads a distant follower.
+		// Orders always resolve the live target again through ValidMark and the host.
+		private static bool rangeChanged;
+		private static readonly Dictionary<ZDOID, (float Range, float Limit, string Name, bool InRange)> markedRanges = new();
 		private static float nextPrune, groundMarkUntil;
 		private static Vector3 groundMark, groundNormal;
 
@@ -93,6 +97,7 @@ namespace Kratyr.Companions
 		{
 			CompanionMenu.CloseStaffMenu();
 			marks.Clear();
+			markedRanges.Clear();
 			user = null;
 			wasAimingUp = false;
 			rightClickPending = rightClickUsedForDodge = false;
@@ -112,7 +117,9 @@ namespace Kratyr.Companions
 			if (Time.unscaledTime >= nextPrune)
 			{
 				nextPrune = Time.unscaledTime + 0.4f;
-				if (marks.RemoveAll(mark => !ValidMark(player, mark.Id, mark.Kind)) > 0) AbilityUi.RefreshTargets();
+				if (marks.RemoveAll(mark => mark.Kind == MarkKind.Companion ? !KeepMark(player, mark.Id) : !ValidMark(player, mark.Id, mark.Kind)) > 0 || rangeChanged)
+					AbilityUi.RefreshTargets();
+				rangeChanged = false;
 			}
 			var input = UnityInput.Current;
 			if (CompanionMenu.StaffMenuOpen)
@@ -147,6 +154,7 @@ namespace Kratyr.Companions
 			if (primary && AimingDown(player))
 			{
 				marks.Clear();
+				markedRanges.Clear();
 				groundMarkUntil = 0f;
 				AbilityUi.RefreshTargets();
 				return;
@@ -155,14 +163,14 @@ namespace Kratyr.Companions
 			var aimed = Aim(player);
 			if (secondary)
 			{
-				var companions = SelectedCompanions();
+				var companions = Marked(MarkKind.Companion, forMenu: true);
 				if (companions.Length == 0 && aimed.Id != ZDOID.None && aimed.Kind == MarkKind.Companion) companions = new[] { aimed.Id };
 				if (companions.Length != 0) CompanionMenu.OpenStaffMenu(companions);
 				return;
 			}
 			if (aimed.Id == ZDOID.None) return;
 			int existing = marks.FindIndex(mark => mark.Id == aimed.Id);
-			if (existing >= 0) { marks.RemoveAt(existing); return; }
+			if (existing >= 0) { markedRanges.Remove(aimed.Id); marks.RemoveAt(existing); return; }
 			int limit = aimed.Kind == MarkKind.Companion ? CompanionNetwork.StaffSelectionLimit : AbilityProgression.StaffObjectMarks;
 			int count = 0;
 			bool replacing = false;
@@ -178,6 +186,7 @@ namespace Kratyr.Companions
 			}
 			if (replacing) marks.RemoveAll(mark => mark.Kind == aimed.Kind);
 			marks.Add(aimed);
+			if (aimed.Kind == MarkKind.Companion) KeepMark(player, aimed.Id);
 		}
 
 		private static void MarkFollowers(Player player)
@@ -199,7 +208,11 @@ namespace Kratyr.Companions
 			}
 			candidates.Sort((a, b) => a.Distance.CompareTo(b.Distance));
 			int added = Math.Min(remaining, candidates.Count);
-			for (int i = 0; i < added; i++) marks.Add((candidates[i].Id, MarkKind.Companion, null));
+			for (int i = 0; i < added; i++)
+			{
+				marks.Add((candidates[i].Id, MarkKind.Companion, null));
+				KeepMark(player, candidates[i].Id);
+			}
 			if (added > 0) AbilityUi.RefreshTargets();
 			player.Message(MessageHud.MessageType.Center, added < candidates.Count
 				? $"Marked {added} more followers (staff limit {CompanionNetwork.StaffSelectionLimit})."
@@ -290,6 +303,71 @@ namespace Kratyr.Companions
 			return ValidMark(player, data.m_uid, kind) ? (data.m_uid, kind, kind == MarkKind.Resource && surface.HasValue ? (Vector3?)obj.transform.InverseTransformPoint(surface.Value) : null) : default;
 		}
 
+		private static bool KeepMark(Player player, ZDOID id)
+		{
+			var data = ZDOMan.instance?.GetZDO(id);
+			if (data != null && !data.GetBool(ZDOVars.s_dead) && !CompanionFading.PermanentlyLost(data))
+			{
+				long actor = player.GetPlayerID();
+				bool construct = Construct.Valid(data);
+				var state = construct ? Construct.State(data) : GameAccess.ControlState(CompanionState.Read(data, readNames: false),
+					GameAccess.IsSummon(data), GameAccess.SavedFollow(data), actor, player.GetPlayerName());
+				if ((construct || GameAccess.Tamed(data)) && !state.AwaitingSlot && state.Handler == actor && state.CanControl(actor))
+				{
+					float range = CompanionNetwork.LocalCommandRange(data);
+					float follow = CompanionNetwork.TryBounds(out var bounds) ? bounds.Effective(data.GetLong(CompanionState.DistanceKey)) / 100f : 0f;
+					float limit = Rules.LostDistance(CompanionNetwork.FollowerLoss.Distance, range, follow);
+					float distanceSquared = (data.GetPosition() - player.transform.position).sqrMagnitude;
+					if (distanceSquared <= limit * limit)
+					{
+						bool inRange = distanceSquared <= range * range;
+						if (!markedRanges.TryGetValue(id, out var saved))
+							saved.Name = construct ? Construct.DisplayName(data) : CompanionNetwork.SummonRosterName(data);
+						if (saved.InRange != inRange) rangeChanged = true;
+						markedRanges[id] = (range, limit, saved.Name, inRange);
+						return true;
+					}
+				}
+			}
+			else if (data == null && !CompanionNetwork.IsHost && markedRanges.TryGetValue(id, out var last)
+				&& RemotePosition(id, out var position)
+				&& (position - player.transform.position).sqrMagnitude <= last.Limit * last.Limit) return true;
+			markedRanges.Remove(id);
+			return false;
+		}
+
+		private static bool RemotePosition(ZDOID id, out Vector3 position)
+		{
+			if (CompanionNetwork.TryRemoteFollower(id, out var remote))
+			{
+				position = remote.Position;
+				return !remote.Lost;
+			}
+			var fading = CompanionFading.Inspect(id);
+			position = fading.Position;
+			return fading.Stage == FadingStage.Fading && fading.Remaining > 0;
+		}
+
+		internal static string MarkName(ZDOID id) => markedRanges.TryGetValue(id, out var last) ? last.Name : null;
+
+		internal static string RangeLabel(Player player, ZDOID id)
+		{
+			var data = ZDOMan.instance?.GetZDO(id);
+			if (data != null) return Format(data.GetPosition(), CompanionNetwork.LocalCommandRange(data));
+			if (RemotePosition(id, out var position))
+			{
+				if (markedRanges.TryGetValue(id, out var last)) return Format(position, last.Range);
+				return $"Outside loaded area ({Vector3.Distance(position, player.transform.position):0.#} m)";
+			}
+			return "Range unavailable";
+
+			string Format(Vector3 position, float range)
+			{
+				float distance = Vector3.Distance(position, player.transform.position);
+				return $"{(distance <= range ? "In range" : "Out of range")} ({distance:0.#}/{range:0.#} m)";
+			}
+		}
+
 		private static bool ValidMark(Player player, ZDOID id, MarkKind kind)
 		{
 			var data = ZDOMan.instance?.GetZDO(id);
@@ -299,7 +377,8 @@ namespace Kratyr.Companions
 			long actor = player.GetPlayerID();
 			int leadership = Leadership.Level(player);
 			var origin = player.transform.position;
-			if (kind == MarkKind.Companion) return CompanionNetwork.StaffTarget(data, actor, player.GetPlayerName(), origin, leadership);
+			if (kind == MarkKind.Companion) return CompanionNetwork.StaffTarget(data, actor, player.GetPlayerName(), origin, leadership)
+				|| RecallNetwork.FallenStaffTarget(data, actor, player.GetPlayerName(), origin, leadership);
 			float range = CompanionNetwork.CommandRangeFor(leadership);
 			if (kind == MarkKind.Resource) return AbilityWork.InWorkRange(data, origin, range);
 			return (data.GetPosition() - origin).sqrMagnitude <= range * range
@@ -337,11 +416,14 @@ namespace Kratyr.Companions
 		internal static ZDOID[] EnemyMarks() => Marked(MarkKind.Enemy);
 		internal static ZDOID[] WorkMarks() => Marked(MarkKind.Resource);
 		internal static void RemoveWorkMarks(HashSet<ZDOID> completed) => marks.RemoveAll(mark => mark.Kind == MarkKind.Resource && completed.Contains(mark.Id));
-		private static ZDOID[] Marked(MarkKind kind)
+		private static ZDOID[] Marked(MarkKind kind, bool forMenu = false)
 		{
 			if (!Equipped(user) || marks.Count == 0) return Array.Empty<ZDOID>();
 			var result = new List<ZDOID>();
-			foreach (var mark in marks) if (mark.Kind == kind && ValidMark(user, mark.Id, kind)) result.Add(mark.Id);
+			foreach (var mark in marks)
+				if (mark.Kind == kind && (forMenu && kind == MarkKind.Companion ? KeepMark(user, mark.Id)
+					: ValidMark(user, mark.Id, kind) && (kind != MarkKind.Companion || !CompanionFading.Blocking(ZDOMan.instance.GetZDO(mark.Id)))))
+					result.Add(mark.Id);
 			return result.ToArray();
 		}
 

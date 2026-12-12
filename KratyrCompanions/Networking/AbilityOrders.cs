@@ -125,7 +125,8 @@ namespace Kratyr.Companions
 			}
 			if (!GameAccess.Tamed(data) || data.GetBool(ZDOVars.s_dead, false) || !GameAccess.Eligible(data)
 				|| (data.GetPosition() - position).sqrMagnitude > range * range || NeedsIdle(ability) && BehaviorPatches.HasRecentThreat(data)
-				|| LeadershipAbilities.Holding(data) || LeadershipAbilities.EnrageRank(data) > 0 || CompanionMood.Current(data) != CreatureMood.Normal
+				|| (ability != CompanionAbility.Rest && LeadershipAbilities.Holding(data))
+				|| LeadershipAbilities.EnrageRank(data) > 0 || CompanionMood.Current(data) != CreatureMood.Normal
 				|| !AbilityApplies(ability, Specializations.Classify(data))) return false;
 			var state = GameAccess.ControlState(CompanionState.Read(data, readNames: false), false, GameAccess.SavedFollow(data), actor, actorName);
 			return (!NeedsEnemy(ability) || CanAttackTactically && !state.IsPassive)
@@ -210,6 +211,11 @@ namespace Kratyr.Companions
 				return;
 			}
 			if (ability == CompanionAbility.Tinker) { ConstructWorkbench.OpenTinker(player); return; }
+			if (ability == CompanionAbility.ReclaimGolem)
+			{
+				Construct.Reclaim(player,Construct.Find(target));
+				return;
+			}
 			if (ability == CompanionAbility.Repair)
 			{
 				var construct = Construct.Find(target);

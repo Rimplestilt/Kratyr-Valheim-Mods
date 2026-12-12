@@ -457,6 +457,80 @@ namespace Kratyr.Companions
 			return "Kit disassembled. Parts returned to your inventory.";
 		}
 
+		// Build the replacement on a copy. Commit only once the outgoing part can be restored.
+		internal static string PreviewRefit(ItemDrop.ItemData kit, ItemDrop.ItemData item, ConstructPart? part, int slot,
+			out ItemDrop.ItemData prior)
+		{
+			prior = null;
+			if (!TryKit(kit,out var materials) || item == null || item.m_stack != 1) return "Selection changed.";
+			if (part is ConstructPart kind)
+			{
+				if (!FinishedPart(item,kind) || !TryPart(item,kind,out var mix)
+					|| !Construct.Refit(materials,kind,item,mix,out var replacement,kind == ConstructPart.Chassis ? FrameShape(item) : null)) return "Choose a compatible finished part.";
+				var condition = KitCondition(kit);
+				int missing = KitMissing(kit), bit = 1 << (int)kind;
+				string snapshot = GolemComponentSnapshot.Key(kind), aug = GolemAugments.KeyFor(kind), integrity = AugmentIntegrity.PartKey(kind);
+				if ((missing & bit) == 0)
+				{
+					if (!CreateRemovedPart(materials,kind,condition[(int)kind],out prior)) return "Could not recover the installed part.";
+					AugmentIntegrity.Write(prior,AugmentIntegrity.Read(kit,integrity));
+					GolemAugments.Write(prior,GolemAugments.Read(kit,aug));
+					if (kit.m_customData.TryGetValue(snapshot,out var raw)) GolemComponentSnapshot.Restore(raw,ref prior);
+				}
+				if (kind == ConstructPart.Chassis)
+				{
+					if (!ConstructContent.Registered(replacement.Chassis)) return "This Form is unavailable.";
+					if (ConstructModules.Occupied(kit).Any(i => i >= ConstructPockets.Total(item,replacement.Chassis)))
+						return "The new Form needs enough slots for every installed module.";
+					if (prior != null) prior.m_customData[ConstructPockets.FormSlots] = ConstructPockets.Purchased(kit,materials.Chassis).ToString();
+					foreach (var pair in kit.m_customData.Where(p => p.Key.StartsWith("KC.Form.Extra.",StringComparison.Ordinal)).ToArray())
+					{
+						if (prior != null) prior.m_customData[pair.Key] = pair.Value;
+						kit.m_customData.Remove(pair.Key);
+					}
+					kit.m_customData[ConstructPockets.FormSlots] = ConstructPockets.Purchased(item,replacement.Chassis).ToString();
+				}
+				kit.m_customData[ConstructMaterials.SavedKey] = replacement.Code;
+				kit.m_customData[Construct.MissingPartsKey] = (missing & ~bit).ToString();
+				kit.m_customData[snapshot] = GolemComponentSnapshot.Capture(item);
+				AugmentIntegrity.Write(kit,AugmentIntegrity.Read(item),integrity);
+				GolemAugments.Write(kit,GolemAugments.Read(item),aug);
+				condition[(int)kind] = PartCondition(item);
+				kit.m_customData[KitConditionKey] = string.Join(",",Parts.Select(p => Mathf.RoundToInt(condition[(int)p]*100f)));
+			}
+			else
+			{
+				var type = ConstructModules.ItemKind(item);
+				if (type == ModuleKind.Empty || slot < 0 || slot >= ConstructPockets.Total(kit,materials.Chassis,true)
+					|| slot >= ConstructPockets.ModuleSlots || (KitMissing(kit) & (1 << (int)ConstructPart.Chassis)) != 0)
+					return "Choose an available module slot.";
+				if (ModuleDefinition.All.TryGetValue(type,out var def) && def.Unique &&
+					ConstructModules.Occupied(kit).Any(i => i != slot && ConstructModules.KitKind(kit,i) == type)) return "Only one of this module is allowed.";
+				if (ConstructModules.KitKind(kit,slot) != ModuleKind.Empty && !ConstructModules.Unpack(kit,out prior,slot))
+					return "Could not recover the installed module.";
+				ConstructModules.PutInKit(item,kit,slot);
+			}
+			return null;
+		}
+
+		internal static bool PayKitRepairs(Player player, Dictionary<string,int> costs)
+			=> costs.Count == 0 || GatherCosts(player.GetInventory(), costs, out var spends, ConstructWorkbench.MaterialBench)
+				&& Exchange(player, spends, null);
+
+		internal static void RestoreKitCondition(ItemDrop.ItemData kit, int index, ItemDrop.ItemData component)
+		{
+			component.m_customData.Remove(ConditionKey);
+			if (index >= 3)
+			{
+				ConstructModules.PutInKit(component, kit, index - 3);
+				return;
+			}
+			var condition = KitCondition(kit);
+			condition[index] = 100f;
+			kit.m_customData[KitConditionKey] = string.Join(",", Parts.Select(p => Mathf.RoundToInt(condition[(int)p]*100f)));
+			kit.m_customData[GolemComponentSnapshot.Key((ConstructPart)index)] = GolemComponentSnapshot.Capture(component);
+		}
+
 		internal static bool UnpackKit(Inventory pack, ItemDrop.ItemData kit, ItemDrop.ItemData[] parts,
 			Func<Inventory, bool, Vector2i> findEmptySlot)
 		{

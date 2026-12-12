@@ -9,6 +9,7 @@ namespace Kratyr.Companions
 	internal static class CreatureTraining
 	{
 		private static readonly int RecordKey = "KratyrCompanions.IndividualTraining".GetStableHashCode();
+		internal static readonly int RecoveredXpKey = "KC.RecoveredWildXP".GetStableHashCode();
 		private static readonly int TestTrainingKey = "KratyrCompanions.TestTraining".GetStableHashCode();
 		private static readonly int InheritedTraitsKey = "KratyrCompanions.ParentTraitCandidates".GetStableHashCode();
 		internal static CreatureTrainingConfig Config;

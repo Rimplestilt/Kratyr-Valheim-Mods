@@ -16,10 +16,22 @@ namespace Kratyr.Companions
 			if (ready > RecallContent.Now) adult.Set(CallReadyKey, ready);
 		}
 		internal static bool CanCallFollower(ZDO data, CompanionState state, long actor)
-			=> RecallRules.CanCall(state, actor) && (Construct.Valid(data) || GameAccess.Eligible(data)) && !data.GetBool(ZDOVars.s_dead, false)
-				&& (!state.IsSummon || CompanionNetwork.TracksSummons) && !CompanionFading.Blocking(data)
-				&& !CompanionNetwork.IsStationed(data, actor) && !LeadershipAbilities.Holding(data, actor)
-				&& !Loyalty.BondBroken(data) && !Loyalty.RefusesFollow(data);
+		{
+			if (data == null || data.GetBool(ZDOVars.s_dead, false) || state.IsSummon && !CompanionNetwork.TracksSummons
+				|| CompanionNetwork.IsStationed(data, actor) || LeadershipAbilities.Holding(data) || Loyalty.BondBroken(data)) return false;
+			if (CompanionFading.Blocking(data))
+				return CompanionFading.CanBeCalled(data) && GameAccess.Tamed(data) && RecallRules.CanCallFallen(state, actor);
+			return RecallRules.CanCall(state, actor) && (Construct.Valid(data) || GameAccess.Eligible(data)) && !Loyalty.RefusesFollow(data);
+		}
+
+		internal static bool FallenStaffTarget(ZDO data, long actor, string name, Vector3 origin, int leadership)
+		{
+			if (!CompanionFading.CanBeCalled(data) || data.GetLong(ZDOVars.s_user, 0L) != 0L
+				|| !CanCallFollower(data, RecallState(data, actor, name), actor)) return false;
+			float range = CompanionNetwork.CommandRangeFor(leadership, data, actor);
+			return (data.GetPosition() - origin).sqrMagnitude <= range * range
+				&& Character.InInterior(data.GetPosition()) == Character.InInterior(origin);
+		}
 
 		internal static string CallBlock(Player player, ZDO data)
 		{
@@ -69,7 +81,8 @@ namespace Kratyr.Companions
 			{
 				if (moves.Count >= CompanionNetwork.StaffSelectionLimit) break;
 				var data = ZDOMan.instance.GetZDO(id);
-				if (!ReadyForStaffCall(player, data) || !CompanionNetwork.StaffTarget(data, player.GetPlayerID(), player.GetPlayerName(), player.transform.position, leadership)
+				if (!ReadyForStaffCall(player, data) || !(CompanionNetwork.StaffTarget(data, player.GetPlayerID(), player.GetPlayerName(), player.transform.position, leadership)
+					|| FallenStaffTarget(data, player.GetPlayerID(), player.GetPlayerName(), player.transform.position, leadership))
 					|| GameAccess.Instance(id)?.GetComponent<Character>() is not Character follower
 					|| !FindCallLanding(player.transform.position, follower, out var point, reserved)) continue;
 				moves.Add((id, point));

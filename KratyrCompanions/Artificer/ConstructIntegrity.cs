@@ -244,7 +244,11 @@ namespace Kratyr.Companions
 			if (!ConstructAssembly.FinishedPart(item, part) || inventory == null || !inventory.ContainsItem(item)
 				|| part == ConstructPart.Chassis && (ConstructAssembly.FrameShape(item) != Shape || ConstructPockets.Total(item, Shape) < ConstructPockets.InstalledExtent(Data))
 				|| !ConstructAssembly.TryPart(item, part, out string next)) return false;
-			var materials = Materials;
+			return Refit(Materials,part,item,next,out replacement);
+		}
+
+		internal static bool Refit(ConstructMaterials materials, ConstructPart part, ItemDrop.ItemData item, string next, out ConstructMaterials replacement, ConstructChassis kitForm = null)
+		{
 			bool fits = ConstructMaterials.TryAssemble(part == ConstructPart.Chassis ? next : materials.Part(ConstructPart.Chassis),
 					part == ConstructPart.Core ? next : materials.Part(ConstructPart.Core),
 					part == ConstructPart.Joints ? next : materials.Part(ConstructPart.Joints), out replacement,
@@ -252,7 +256,7 @@ namespace Kratyr.Companions
 					part == ConstructPart.Chassis ? ConstructAssembly.Plating(item) : materials.Plating,
 					part == ConstructPart.Joints ? ConstructAssembly.ResinJoints(item) : materials.ResinJoints,
 					materials.LegacyPartsExcept(part) | ConstructAssembly.LegacyPartFlags(item, part),
-					materials.Chassis, part == ConstructPart.Chassis ? ConstructAssembly.FrameUnits(item) : materials.FrameUnits,
+					kitForm ?? materials.Chassis, part == ConstructPart.Chassis ? ConstructAssembly.FrameUnits(item) : materials.FrameUnits,
 					part == ConstructPart.Joints ? ConstructAssembly.JointExtras(item) : materials.ResinJoints ? materials.JointBindings + materials.Reinforcement : null);
 			if (fits)
 			{
@@ -285,7 +289,7 @@ namespace Kratyr.Companions
 		internal string ReplacePart(Player player, ConstructPart part, ItemDrop.ItemData item)
 		{
 			if (!CanService(player) || player.NoCostCheat()) return "The current handler must be within reach and simulating the golem.";
-			var pack = player.GetInventory();
+			var pack = ConstructRepairSupplies.Source(player,item);
 			if (!Replacement(pack, part, item, out var plan)) return "Bring a fully fitted part in working condition.";
 			var data = Data;
 			ItemDrop.ItemData old = null;
@@ -297,14 +301,7 @@ namespace Kratyr.Companions
 			GolemComponentSnapshot.Restore(data.GetString(GolemComponentSnapshot.Key(part)),ref old);
 			if (part == ConstructPart.Chassis && old != null) old.m_customData[ConstructPockets.FormSlots] = data.GetInt(ConstructPockets.FormSlots,1).ToString();
 			float conditionOfReplacement = ConstructAssembly.PartCondition(item);
-			var refund = item.Clone();
-			refund.m_stack = 1;
-			if (!pack.RemoveItem(item, 1)) return "The replacement is no longer in your inventory.";
-			if (old != null && !pack.AddItem(old))
-			{
-				if (!pack.AddItem(refund)) ItemDrop.DropItem(refund, 1, player.transform.position + Vector3.up, Quaternion.identity);
-				return "Make room to receive the old part.";
-			}
+			if (!ConstructRepairSupplies.Exchange(player,item,old)) return "The replacement is no longer available.";
 			if (part == ConstructPart.Chassis) data.Set(ConstructPockets.FormSlots, ConstructPockets.Purchased(item, Shape));
 			data.Set(GolemComponentSnapshot.Key(part), GolemComponentSnapshot.Capture(item));
 			data.Set(GolemAugments.KeyFor(part), GolemAugments.Read(item));

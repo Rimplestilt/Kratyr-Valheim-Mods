@@ -25,7 +25,9 @@ namespace Kratyr.Companions
 				var data = construct.Data;
 				string shape = Construct.ShapeOf(data)?.Name ?? Utils.GetPrefabName(construct.gameObject);
 				string identity = Construct.Valid(data) ? "deployed" : Construct.IsEmptyShell(data) ? "empty shell" : "incomplete or inactive";
-				args.Context.AddString($"{shape} | {identity} | {body.GetHealth():0.#}/{body.GetMaxHealth():0.#} HP | owner {Construct.State(data).Owner} | ZDO {data.m_uid}");
+				string report=$"{shape} | {identity} | {body.GetHealth():0.#}/{body.GetMaxHealth():0.#} HP | owner {Construct.State(data).Owner} | ZDO {data.m_uid}";
+				args.Context.AddString(report);
+				Plugin.Log.LogInfo($"Inspected {construct.name} at {construct.transform.position}: {report}");
 				if (identity == "empty shell" && CompanionNetwork.IsHost)
 					args.Context.AddString($"To remove this shell, keep aiming and enter kratyr_artificer_remove_shell {data.m_uid}");
 				if (!construct.CanOrder(player)) return;

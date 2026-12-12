@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 param(
-	[string]$ProfileDir = (Join-Path $env:APPDATA 'r2modmanPlus-local\Valheim\profiles\1.0-modded')
+	[string]$ProfileDir = (Join-Path $env:APPDATA 'com.kesomannen.gale\valheim\profiles\1.0-modded')
 )
 
 $ErrorActionPreference = 'Stop'

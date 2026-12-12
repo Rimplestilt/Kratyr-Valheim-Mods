@@ -141,6 +141,15 @@ namespace Kratyr.Companions
 				&& data.GetLong(MarkerKey, 0L) != 0L;
 		}
 		internal static bool Blocking(Component creature) => creature && Blocking(GameAccess.Data(creature));
+		internal static bool CanBeCalled(ZDO data)
+			=> data != null && Stage(data.m_uid) == FadingStage.Fading && !HasTerminalRecord(data)
+				&& Inspect(data.m_uid).Remaining > 0d;
+
+		internal static void Called(ZDOID id)
+		{
+			// The next roster snapshot must include the new position, even if the clock rate stayed constant.
+			if (Host && Stage(id) == FadingStage.Fading) revision++;
+		}
 		internal static bool PermanentlyLost(ZDO data) => data != null && Stage(data.m_uid) == FadingStage.Lost;
 		private static FadingStage Stage(ZDOID id)
 			=> Host ? entries.TryGetValue(id, out var entry) ? entry.Stage : FadingStage.None

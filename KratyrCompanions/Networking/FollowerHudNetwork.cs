@@ -117,6 +117,7 @@ namespace Kratyr.Companions
 		}
 
 		private static ConditionalWeakTable<ZNetPeer, HudBaseline> hudBaselines = new();
+		internal static bool TryRemoteFollower(ZDOID id, out FollowerHudEntry entry) => receivedHud.TryGetValue(id, out entry);
 		private static readonly Dictionary<ZDOID, FollowerHudEntry> receivedHud = new();
 		private static int remoteHudRevision;
 

@@ -59,6 +59,7 @@ namespace Kratyr.Companions
 				var type = assembly?.GetType("StarLevelSystem.modules.Health.HealthModifications");
 				var cache = assembly?.GetType("StarLevelSystem.common.DataObjects+CharacterCacheEntry");
 				var method = type != null && cache != null ? AccessTools.DeclaredMethod(type, "ApplyHealthModifications", new[] { typeof(Character), cache }) : null;
+				InstallGolemSpawnGuard(harmony, assembly, cache);
 				string version = sls.Metadata.Version.ToString();
 				// The supported builds share the same health read and write contract.
 				if (StarHealthContract.SupportsStarHealthVersion(version)
@@ -168,6 +169,30 @@ namespace Kratyr.Companions
 			epicHealth?.Invoke(creature, ref factor);
 			return factor;
 		}
+		private static void InstallGolemSpawnGuard(Harmony harmony, Assembly assembly, Type cache)
+		{
+			try
+			{
+				var type = assembly?.GetType("StarLevelSystem.modules.Spawnrate");
+				var roll = type != null && cache != null ? AccessTools.DeclaredMethod(type, "CheckSetApplySpawnrate", new[] { typeof(Character), cache }) : null;
+				if (roll?.IsStatic != true || roll.ReturnType != typeof(bool))
+					throw new MissingMethodException("Unexpected StarLevelSystem spawn rate signature.");
+				harmony.Patch(roll, prefix: Patch(nameof(AllowSpawnRoll)));
+				Plugin.Log.LogInfo("Excluded Kratyr golems from StarLevelSystem spawn multiplication.");
+			}
+			catch (Exception ex) { Plugin.Log.LogWarning("Golem spawn guard unavailable. " + ex.Message); }
+		}
+
+		// Spawn multiplication can run before deployment has written a kit or assigned
+		// an owner. A golem has no vanilla Tameable, so identify it by component.
+		private static bool AllowSpawnRoll(Character __0, ref bool __result)
+		{
+			if (!__0 || !__0.TryGetComponent<Construct>(out _)) return true;
+			__result = false;
+			Plugin.Log.LogDebug($"Skipped StarLevelSystem spawn roll for {__0.name} at {__0.transform.position}.");
+			return false;
+		}
+
 		private static HarmonyMethod Patch(string name) => new HarmonyMethod(typeof(ProgressionPatches), name);
 		private static void CharacterAwake(Character __instance) => TamedProgression.Track(__instance);
 

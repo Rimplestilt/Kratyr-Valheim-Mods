@@ -735,6 +735,11 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, recall, "ReadyForTravelMove"), "Kratyr.Companions.RecallRules", "CanRecall", 1);
 		Calls(Method(companions, network, "Apply"), "ZDOMan", "ForceSendZDO", 2);
 		Calls(Method(companions, recall, "CheckCallRange"), network, "CommandRangeFor", 1);
+		Calls(Method(companions, recall, "FallenStaffTarget"), network, "CommandRangeFor", 1);
+		Calls(Method(companions, recall, "CallBlock"), network, "LocalCommandRange", 1);
+		Calls(Method(companions, "Kratyr.Companions.CommandStaff", "KeepMark"), "Kratyr.Companions.Rules", "LostDistance", 1);
+		Calls(Method(companions, "Kratyr.Companions.CommandStaff", "ValidMark"), network, "StaffTarget", 1);
+		Calls(Method(companions, "Kratyr.Companions.CommandStaff", "ValidMark"), "Kratyr.Companions.Rules", "LostDistance", 0);
 		Calls(Method(companions, recall, "Move"), recall, "VerifyCallLanding", 1);
 		Calls(Method(companions, recall, "Move"), network, "ClearStaffGroundOrder", 1);
 		Calls(Method(companions, recall, "ReceiveTravelBegin"), recall, "HeldForTravel", 1);
@@ -812,8 +817,15 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, behaviors, "CharacterDamagePrefix"), behaviors, "CanEngage", 1);
 		Calls(Method(companions, behaviors, "CanEngage"), behaviors, "IsWildCombatTarget", 1);
 		Calls(Method(companions, behaviors, "BlockHeldFollow"), "Kratyr.Companions.LeadershipAbilities", "Holding", 1);
+		Calls(Method(companions, behaviors, "Senses"), behaviors, "CanSeeForCombat", 1);
+		Calls(Method(companions, behaviors, "TargetPostfix"), behaviors, "CanSeeForCombat", 1);
+		Calls(Method(companions, behaviors, "CanSeeForCombat"), "UnityEngine.Physics", "Linecast", 1);
+		Calls(Method(companions, behaviors, "CanSeeForCombat"), "ParticleMist", "IsMistBlocked", 1);
 		var wildTarget = Method(companions, behaviors, "IsWildCombatTarget");
 		Calls(wildTarget, "ZDO", "GetPrefab", 0);
+		Calls(wildTarget, behaviors, "SkipCombatTarget", 1);
+		Calls(Method(companions, "Kratyr.Companions.StaffEnemies", "Eligible"), behaviors, "SkipCombatTarget", 1);
+		Calls(Method(companions, behaviors, "SkipCombatTarget"), "Kratyr.Companions.GameAccess", "IsCompanion", 1);
 		Calls(wildTarget, "Character", "GetFaction", 0);
 		Calls(Method(companions, "Kratyr.Companions.ConstructPatches", "IsAlly"), "Character", "GetFaction", 0);
 		Calls(Method(companions, behaviors, "EnemyPostfix"), "Kratyr.Companions.GameAccess", "IsCompanion", 2);
@@ -969,8 +981,9 @@ internal static class CompatibilityContracts
 			"existing Leadership wire award ID stays reserved");
 		Check(Equals(Method(companions, ns + "CompanionAbilities", "Kind").Invoke(null, new[] { repair }), construct)
 			&& (int)Method(companions, ns + "CompanionAbilities", "UpgradeCost").Invoke(null, new[] { repair, (object)1 }) == 3
-			&& (int)Method(companions, ns + "CompanionAbilities", "UpgradeCost").Invoke(null, new[] { repair, (object)9 }) == 0,
-			"Artificer Repair upgrades from its free starting rank to the 90% threshold");
+			&& (int)Method(companions, ns + "CompanionAbilities", "UpgradeCost").Invoke(null, new[] { repair, (object)22 }) == 3
+			&& (int)Method(companions, ns + "CompanionAbilities", "UpgradeCost").Invoke(null, new[] { repair, (object)23 }) == 0,
+			"Artificer Repair upgrades from its free starting rank through rank 23");
 		var definitions = companions.GetType(ns + "WoodGreydwarf", true);
 		foreach (var (field, id) in new[] { ("SkillIdentifier", "KC_Artificer"), ("Prefab", "KC_Construct_Greydwarf_Wood"),
 			("Kit", "KC_Kit_Greydwarf_Wood"), ("Workbench", "KC_ConstructWorkbench"), ("Core", "KC_AnimationCore") })
@@ -997,6 +1010,17 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, ns + "Deployment", "Spawn"), ns + "ConstructModules", "DeployKit", 1);
 		Calls(Method(companions, ns + "ConstructAssembly", "TryKit"), ns + "Deployment", "IsItem", 1);
 		Calls(Method(companions, ns + "ConstructRepairSupplies", "Pay"), ns + "ConstructRepairSupplies", "Quote", 1);
+		const string service = "Kratyr.Companions.ConstructRepairSupplies";
+		Check((float)companions.GetType(service,true).GetField("SwapSeconds", Members).GetRawConstantValue()==5f,
+			"Live golem changes take five seconds.");
+		Calls(Method(companions, service, "StartChange"), service, "Exchange", 0);
+		Calls(Method(companions, service, "Interrupt"), service, "Reset", 1);
+		Calls(Method(companions, ns+"BehaviorPatches", "HitPostfix"), service, "Interrupt", 1);
+		Calls(Method(companions, service, "Tick"), service, "FinishChange", 1);
+		Calls(Method(companions, service, "FinishChange"), ns+"Construct", "ReplacePart", 1);
+		Calls(Method(companions, service, "FinishChange"), ns+"ConstructModules", "Install", 1);
+		Calls(Method(companions, ns+"ConstructModules", "Install"), ns+"ConstructModules", "CargoBlock", 1);
+		Calls(Method(companions, ns+"ConstructModules", "CargoBlock"), ns+"ConstructPockets", "CapacityAfterSwap", 1);
 		Calls(Method(companions, ns + "Construct", "RepairPart"), ns + "ConstructRepairSupplies", "Pay", 1);
 		Calls(Method(companions, ns + "WardenCargo", "OwnerCapacity"), ns + "ConstructPockets", "Capacity", 1);
 		VerifyKitDisassembly(game, companions);
@@ -1049,6 +1073,11 @@ internal static class CompatibilityContracts
 		Method(companions,ns+"ConstructAssembly","AddPartCosts").Invoke(null,new object[]{repairBill,jointPart,"9999",2,"",true,0,"11111000"});
 		Check(repairBill.Count == jointBill.Count && jointBill.All(entry => repairBill[entry.Key] == entry.Value),
 			"Repair and salvage reconstruct the same Joint bill used during fabrication.");
+		var reclaim = Enum.Parse(companions.GetType(ns+"CompanionAbility", true), "ReclaimGolem");
+		Check(!(bool)Method(companions,ns+"CompanionAbilities","IsPassive").Invoke(null,new[]{reclaim})
+			&& Equals(Method(companions,ns+"CompanionAbilities","Kind").Invoke(null,new[]{reclaim}),construct)
+			&& (int)price.Invoke(null,new[]{reclaim,(object)0}) == 3 && (int)price.Invoke(null,new[]{reclaim,(object)1}) == 0,
+			"Reclaim Golem is a single-rank active Artificer ability");
 		var infusionAbility = Enum.Parse(companions.GetType(ns+"CompanionAbility", true), "CoreInfusion");
 		Check((bool)Method(companions,ns+"CompanionAbilities","IsPassive").Invoke(null,new[]{infusionAbility})
 			&& Equals(Method(companions,ns+"CompanionAbilities","Kind").Invoke(null,new[]{infusionAbility}),construct)
@@ -1127,6 +1156,10 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, constructType, "UpdatePendingService"), constructType, "RepairBlock", 1);
 		Calls(Method(companions, constructType, "BeginRepair"), "Inventory", "RemoveItem", 1);
 		Calls(Method(companions, ns + "RecallNetwork", "CanCallFollower"), constructType, "Valid", 1);
+		Calls(Method(companions, ns + "RecallNetwork", "CanCallFollower"), ns + "CompanionFading", "CanBeCalled", 1);
+		Calls(Method(companions, ns + "RecallNetwork", "CallStaffFollowers"), ns + "RecallNetwork", "FallenStaffTarget", 1);
+		Calls(Method(companions, ns + "CommandStaff", "ValidMark"), ns + "RecallNetwork", "FallenStaffTarget", 1);
+		Calls(Method(companions, ns + "RecallNetwork", "Move"), ns + "RecallNetwork", "CallRemaining", 1);
 		Calls(Method(companions, ns + "RecallNetwork", "Move"), constructType, "State", 1);
 		Calls(Method(companions, ns + "ConstructContent", "Register"), ns + "ConstructAppearance", "MakeGrayscale", 1);
 		Check(!ReadInstructions(Method(companions, ns + "ConstructContent", "Register"), out _)
@@ -1162,6 +1195,10 @@ internal static class CompatibilityContracts
 		bool Expires(int seconds, int elapsed) => (bool)expire.Invoke(null, new object[] { start, start + elapsed * TimeSpan.TicksPerSecond, seconds });
 		Check(!Expires(60, 59) && Expires(60, 60) && !Expires(0, 86400), "one-minute and indefinite companion markers");
 		Calls(Method(companions, ns + "SoulEssence", "TryReward"), ns + "CreatureTrainingRecord", "TrainingXPSince", 1);
+		Calls(Method(companions, ns + "Loyalty", "Break"), ns + "SoulEssence", "BeforeBondBreak", 1);
+		Calls(Method(companions, ns + "SoulEssence", "AfterBondSync"), ns + "SoulEssence", "CreditBond", 1);
+		Calls(Method(companions, ns + "SoulEssence", "TryReward"), ns + "CreatureTrainingRecord", "UnrecoveredXP", 1);
+		Calls(Method(companions, ns + "BehaviorPatches", "EnemyPostfix"), ns + "Loyalty", "BondBroken", 2);
 		Calls(Method(companions, ns + "CreatureTraining", "ApplyEssence"), ns + "CreatureTrainingRecord", "ApplyEssence", 1);
 		System.Console.WriteLine("PASS Artificer migration IDs, class routing, repair, group orders and Call Follower.");
 	}
@@ -1171,6 +1208,36 @@ internal static class CompatibilityContracts
 		const string ns = "Kratyr.Companions.";
 		var inventory = game.GetType("Inventory", true);
 		var item = game.GetType("ItemDrop+ItemData", true);
+		var exchange = Method(companions, ns + "ConstructWorkbench", "ExchangeKit");
+		{
+			object NewItem() => RuntimeHelpers.GetUninitializedObject(item);
+			var original = NewItem();
+			var preview = NewItem();
+			var custom = item.GetField("m_customData",Members);
+			var metadata = new Dictionary<string,string> { ["kit"] = "modified" };
+			custom.SetValue(preview,metadata);
+			var sources = Array.CreateInstance(inventory,2);
+			var incoming = Array.CreateInstance(item,2);
+			var outgoing = Array.CreateInstance(item,2);
+			var lists = new IList[2];
+			for (int i = 0; i < 2; i++)
+			{
+				var source = Activator.CreateInstance(inventory,new object[]{"test",null,1,1});
+				sources.SetValue(source,i);
+				lists[i] = (IList)inventory.GetMethod("GetAllItems",Type.EmptyTypes).Invoke(source,null);
+				incoming.SetValue(NewItem(),i);
+				lists[i].Add(incoming.GetValue(i));
+			}
+			outgoing.SetValue(NewItem(),0);
+			int attempts = 0;
+			bool Swap(bool allow) => (bool)exchange.Invoke(null,new object[]{original,preview,sources,incoming,outgoing,
+				new Func<bool>(()=>{ attempts++; return allow; })});
+			Check(!Swap(false) && custom.GetValue(original)==null && lists[0][0]==incoming.GetValue(0) && lists[1][0]==incoming.GetValue(1),
+				"Missing materials must leave all inventories and the kit unchanged.");
+			Check(Swap(true) && custom.GetValue(original)==metadata && lists[0][0]==outgoing.GetValue(0) && lists[1].Count==0,
+				"Return the old component to its incoming slot and consume the module fitted to an empty slot.");
+			Check(!Swap(true) && attempts==2,"Stale inputs must not charge twice.");
+		}
 		var unpack = Method(companions, ns + "ConstructAssembly", "UnpackKit");
 		var findSlot = inventory.GetMethod("FindEmptySlot", Members).CreateDelegate(unpack.GetParameters()[3].ParameterType);
 		var position = item.GetField("m_gridPos", Members);
@@ -1984,7 +2051,10 @@ internal static class CompatibilityContracts
 			Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", check), "Kratyr.Companions.FollowerNavigation", "DungeonPursuit", 1);
 		Calls(Method(companions, network, "CanTakeStaffGroundOrder"), "Kratyr.Companions.CompanionMood", "Current", 1);
 		Calls(Method(companions, network, "UpdateStaffGroundOrder"), leadershipOrders, "SetHoldPosition", 1);
-		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "UpdatePostfix"), network, "UpdateStaffGroundOrder", 1);
+		var aiUpdate = Method(companions, "Kratyr.Companions.BehaviorPatches", "UpdatePostfix");
+		Calls(aiUpdate, network, "UpdateStaffGroundOrder", 1);
+		Calls(aiUpdate, network, "Resting", 1);
+		Calls(aiUpdate, network, "UpdateAbilityOrder", 2);
 		Calls(Method(companions, leadershipOrders, "DispatchOrders"), leadershipOrders, "BlockOrder", 1);
 		Calls(Method(companions, leadershipOrders, "ReceiveOrderApply"), leadershipOrders, "BlockOrder", 1);
 		Calls(Method(companions, leadershipOrders, "ReceiveOrderResult"), leadershipOrders, "Cooldown", 1);
@@ -2229,6 +2299,13 @@ internal static class CompatibilityContracts
 		Calls(Method(zephyr, sexStats, "NativeHealth"), sexStats, "HealthFactor", 1);
 		foreach (var name in new[] { "GetMaxHealth", "GetHealth", "SetMaxHealth", "SetHealth" })
 			Calls(Method(zephyr, sexStats, "NativeHealth"), "Character", name, 1);
+		var spawnRoll = Method(star, "StarLevelSystem.modules.Spawnrate", "CheckSetApplySpawnrate");
+		var guard = Method(companions, "Kratyr.Companions.ProgressionPatches", "AllowSpawnRoll");
+		Check(spawnRoll.IsStatic && spawnRoll.ReturnType == typeof(bool) && spawnRoll.GetParameters().Length == 2
+			&& spawnRoll.GetParameters()[0].ParameterType == guard.GetParameters()[0].ParameterType
+			&& spawnRoll.GetParameters()[1].ParameterType.FullName == "StarLevelSystem.common.DataObjects+CharacterCacheEntry"
+			&& guard.GetParameters()[1].ParameterType == typeof(bool).MakeByRefType(),
+			"StarLevelSystem golem spawn guard matches the installed spawn multiplier");
 		const string starHealth = "StarLevelSystem.modules.Health.HealthModifications";
 		const string progression = "Kratyr.Companions.StarHealthContract";
 		var versionCheck = Method(companions, progression, "SupportsStarHealthVersion");

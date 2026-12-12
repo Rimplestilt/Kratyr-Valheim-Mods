@@ -28,6 +28,7 @@ namespace Kratyr.Companions
 		private const string ThreatKey = "KratyrCompanions.GuardAttacker", ThreatExpiryKey = "KratyrCompanions.GuardThreatExpiry";
 		private static readonly ConditionalWeakTable<HitData, object> staggeredHits = new ConditionalWeakTable<HitData, object>();
 		private static readonly object staggered = new object();
+		private static readonly int LoxPrefab = "Lox".GetStableHashCode();
 		private static readonly int DeerPrefab = "Deer".GetStableHashCode();
 		private static readonly HashSet<int> SmallPreyPrefabs = Prefabs("Boar", "Deer", "Hare", "Neck");
 
@@ -317,7 +318,24 @@ namespace Kratyr.Companions
 		internal static bool Senses(BaseAI ai, Character target)
 		{
 			PerformanceTrace.Sense();
-			return (ai.CanHearTarget(target) || ai.CanSeeTarget(target)) && FollowerNavigation.DungeonPursuit(ai, target);
+			return (ai.CanHearTarget(target) || CanSeeForCombat(ai, target)) && FollowerNavigation.DungeonPursuit(ai, target);
+		}
+
+		// Native sight aims at the eyes. A large animal can have its head behind
+		// cover while its body is in plain view. Keep native range, angle and mist checks.
+		private static int sightMask;
+		private static bool CanSeeForCombat(BaseAI ai, Character target)
+		{
+			if (ai.CanSeeTarget(target)) return true;
+			if (!target || target.IsPlayer() || target.GetRadius() < 1f || target.IsCrouching()
+				|| !GameAccess.IsCompanion(GameAccess.Data(ai)) || !IsWildCombatTarget(target, GameAccess.Data(target))) return false;
+			Vector3 delta = target.transform.position - ai.transform.position;
+			float range = ai.m_viewRange * Mathf.Clamp01(target.GetStealthFactor());
+			if (delta.sqrMagnitude > range * range || !ai.IsAlerted() && Vector3.Angle(delta, ai.transform.forward) > ai.m_viewAngle) return false;
+			if (sightMask == 0) sightMask = LayerMask.GetMask("Default", "static_solid", "Default_small", "piece", "terrain", "viewblock", "vehicle");
+			Vector3 eye = ai.GetComponent<Character>().GetEyePoint(), center = target.GetCenterPoint();
+			return sightMask != 0 && !Physics.Linecast(eye, center, sightMask)
+				&& (ai.m_mistVision || !ParticleMist.IsMistBlocked(eye, center));
 		}
 
 		private static Character ChooseAggressive(MonsterAI __instance, ZDO data)
@@ -349,8 +367,7 @@ namespace Kratyr.Companions
 			for (int index = -1; index < characters.Count; index++)
 			{
 				var target = index < 0 ? current : characters[index];
-				if (!target || index >= 0 && target == current || target == companion || target.IsPlayer() || target.IsTamed() || target.IsDead()
-					|| target.m_aiSkipTarget) continue;
+				if (!target || index >= 0 && target == current || target == companion || target.IsPlayer() || target.IsTamed() || target.IsDead()) continue;
 				Vector3 position = target.transform.position;
 				float distance = (position - origin).sqrMagnitude;
 				if (distance > senseRangeSquared || leashed && (position - handlerPosition).sqrMagnitude > leashSquared) continue;
@@ -434,7 +451,7 @@ namespace Kratyr.Companions
 			if (target && (IgnoresTarget(data, target) || !WithinHold(data, target)
 				|| GameAccess.IsCompanion(data) && !FollowerNavigation.DungeonPursuit(__instance, target))) target = null;
 			__2 = target && __instance.CanHearTarget(target);
-			__3 = target && __instance.CanSeeTarget(target);
+			__3 = target && CanSeeForCombat(__instance, target);
 			if (!target)
 			{
 				ClearTargets(__instance);
@@ -463,6 +480,12 @@ namespace Kratyr.Companions
 			return TryAggressiveLeash(ai, data, out var origin, out float leash)
 				&& (target.transform.position - origin).sqrMagnitude > leash * leash;
 		}
+		internal static void ReleaseToWild(MonsterAI ai)
+		{
+			ClearTargets(ai);
+			if (!ProviderCompatibility.UsesPassiveAnimalAi(ai)) SetAlerted.Invoke(ai, new object[] { true });
+		}
+
 		internal static void ClearTargets(MonsterAI ai)
 		{
 			TargetCreature(ai) = null;
@@ -550,10 +573,16 @@ namespace Kratyr.Companions
 		private static void EnemyPostfix(Character __0, Character __1, ref bool __result)
 		{
 			if (!Plugin.Active || !__0 || !__1 || __0 == __1) return;
+			// HUD and player attacks ask in the opposite direction from monster targeting.
+			if (__0.IsPlayer() && !__1.IsPlayer() && Loyalty.BondBroken(GameAccess.Data(__1)))
+			{
+				__result = !__1.IsDead() && !CompanionFading.Blocking(__1);
+				return;
+			}
 			if (CombatCompanion(__0, out var ai, out var data)) __result = CanEngage(ai, data, __1);
 			else if (GameAccess.IsCompanion(data))
 				__result = !IgnoresTarget(data, __1) && IsWildCombatTarget(__1, GameAccess.Data(__1));
-			else if (__1.IsPlayer() && Loyalty.BondBroken(data) && !Loyalty.RogueSummon(data) && !__0.IsTamed()
+			else if (__1.IsPlayer() && Loyalty.BondBroken(data)
 				&& __0.GetBaseAI() is MonsterAI wild && !ProviderCompatibility.UsesPassiveAnimalAi(wild))
 				__result = !__1.IsDead() && !__1.m_aiSkipTarget && !CompanionFading.Blocking(__1);
 			else if (!__1.IsPlayer() && GameAccess.IsCompanion(GameAccess.Data(__1)))
@@ -566,9 +595,10 @@ namespace Kratyr.Companions
 			if (creature.GetBaseAI() is not MonsterAI ai) return "No MonsterAI.";
 			var target = ai.GetTargetCreature();
 			string report = $"Combat mode={(CombatMode)data.GetLong(CompanionState.CombatKey, 0)}, managed={Managed(ai, data)}, " +
-				$"simulationLocal={data.IsOwner()}, registeredSummon={RegisteredSummon(data)}, nativeTamed={creature.IsTamed()}, " +
+				$"simulationLocal={data.IsOwner()}, registeredSummon={RegisteredSummon(data)}, nativeTamed={creature.IsTamed()}, savedTamed={GameAccess.Tamed(data)}, bondBroken={Loyalty.BondBroken(data)}, " +
 				$"mood={CompanionMood.Current(data)}, target={(target ? target.name : "none")}.";
 			if (!data.IsOwner()) return report + " Inspect on the simulation owner for local AI decisions.";
+			if (target) report += CombatCandidate(ai, data, target);
 			Character nearest = null;
 			float squared = float.PositiveInfinity;
 			foreach (var other in Character.GetAllCharacters())
@@ -578,10 +608,18 @@ namespace Kratyr.Companions
 				if (distance < squared) { nearest = other; squared = distance; }
 			}
 			if (!nearest) return report;
+			return nearest == target ? report : report + CombatCandidate(ai, data, nearest);
+		}
+
+		private static string CombatCandidate(MonsterAI ai, ZDO data, Character other)
+		{
 			bool leashed = TryAggressiveLeash(ai, data, out var origin, out var range);
-			return report + $" Nearest wild candidate={nearest.name}, faction={nearest.GetFaction()}, distance={Mathf.Sqrt(squared):0.0}m, " +
-				$"orderAllows={CanEngage(ai, data, nearest)}, sees={ai.CanSeeTarget(nearest)}, hears={ai.CanHearTarget(nearest)}, " +
-				$"insideLeash={!leashed || (nearest.transform.position - origin).sqrMagnitude <= range * range}, " +
+			float distance = Vector3.Distance(ai.transform.position, other.transform.position);
+			var weapon = ai.GetComponent<Humanoid>()?.GetCurrentWeapon()?.m_shared;
+			return $" Candidate={other.name}, distance={distance:0.0}m, edge={distance-other.GetRadius():0.0}m, attackRange={weapon?.m_aiAttackRange:0.0}, " +
+				$"wild={IsWildCombatTarget(other, GameAccess.Data(other))}, skip={other.m_aiSkipTarget}, orderAllows={CanEngage(ai, data, other)}, " +
+				$"sees={CanSeeForCombat(ai, other)}, hears={ai.CanHearTarget(other)}, " +
+				$"insideLeash={!leashed || (other.transform.position - origin).sqrMagnitude <= range * range}, " +
 				$"staffTravel={CompanionNetwork.StaffGroundActive(data)}, fading={CompanionFading.Blocking(data)}.";
 		}
 
@@ -599,9 +637,14 @@ namespace Kratyr.Companions
 			return Vector3.Dot(creature.GetVelocity(), handler.transform.position - creature.transform.position) > 0f ? "Following" : null;
 		}
 
+		// A wild Lox remains hostile to any companion whose orders allow engagement.
+		// Override only the generic skip flag, never ownership or the fading/death checks.
+		internal static bool SkipCombatTarget(Character target, ZDO data)
+			=> target.m_aiSkipTarget && (data == null || data.GetPrefab() != LoxPrefab || GameAccess.IsCompanion(data));
+
 		internal static bool IsWildCombatTarget(Character target, ZDO data)
 		{
-			if (!target || target.IsPlayer() || target.IsDead() || target.IsTamed() || target.m_aiSkipTarget
+			if (!target || target.IsPlayer() || target.IsDead() || (target.IsTamed() && !Loyalty.BondBroken(data)) || SkipCombatTarget(target, data)
 				|| data == null || GameAccess.IsCompanion(data) || Construct.IsPrefab(data) || CompanionFading.Blocking(data)) return false;
 			return target.GetBaseAI();
 		}
@@ -692,6 +735,8 @@ namespace Kratyr.Companions
 			if (holding)
 			{
 				if (__instance.GetFollowTarget()) __instance.SetFollowTarget(null);
+				// A resting beast keeps its post. Process only Rest before Hold takes over movement.
+				if (tamed && CompanionNetwork.Resting(data) && CompanionNetwork.UpdateAbilityOrder(__instance, data, __0)) return;
 				var target = __instance.GetTargetCreature();
 				if (!target || !WithinHold(data, target)
 					|| (__instance.transform.position - LeadershipAbilities.HeldPosition(data)).sqrMagnitude
@@ -852,20 +897,35 @@ namespace Kratyr.Companions
 		}
 		private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Tameable, object> reportedHoldOffsets = new();
 
+		private static readonly AccessTools.FieldRef<Character, bool> CachedTamed = AccessTools.FieldRefAccess<Character, bool>("m_tamed");
+
 		private static bool RestorePrefix(Tameable __instance, ref float ___m_unsummonTime)
 		{
 			if (!Plugin.Active) return true;
 			var view = GameAccess.View(__instance);
-			if (!view || !view.IsValid() || !view.IsOwner()) return true;
+			if (!view || !view.IsValid()) return true;
 			var data = view.GetZDO();
-			if (Loyalty.RogueSummon(data))
+			if (!view.IsOwner())
 			{
-				if (GameAccess.Tamed(data)) __instance.GetComponent<Character>()?.SetTamed(false);
+				// IsTamed falls back to its local cache when a replicated false flag is absent.
+				if (Loyalty.BondBroken(data) && __instance.GetComponent<Character>() is Character remote)
+					CachedTamed(remote) = false;
+				return true;
+			}
+			if (Loyalty.BondBroken(data))
+			{
+				Loyalty.RestoreWild(__instance, data);
+				if (!Loyalty.RogueSummon(data))
+				{
+					Loyalty.Update(__instance, data);
+					return false;
+				}
 				if (Loyalty.OriginalSummoner(data)) ___m_unsummonTime = 0f;
 				else AdvanceSummonerLogout(__instance, ref ___m_unsummonTime);
 				return false;
 			}
 			Loyalty.Update(__instance, data);
+			if (Loyalty.BondBroken(data)) return false;
 			if (data.GetLong(CompanionState.RevisionKey, 0L) == 0 || !GameAccess.Tamed(data) || !GameAccess.Eligible(__instance)) return true;
 			bool summon = data.GetLong(CompanionState.SummonKey, 0L) == 1;
 			if (!summon && GameAccess.IsSummon(__instance, data)) return true;

@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal enum CompanionAbility { SoulLink, Rest, WorkDetail, BindCircle, SoulWard, Trailblaze, PackHunt, Haul, Intimidate, Sustain, Subsume, Stockpile, Hold, Enrage, Guardian, Rations, TreasureHunter, IronClimb, CallFollower, RevivalDuty, Repair, Tinker, StorageModule, DeployGolem, MaintainGolem, Overdrive, Discharge, DefenseMode, SpeedMode, AttackMode, NormalMode, Recharge, Soulbond, Conduit, Conditioning, Cripple, BloodScent, Rally, SoulAnchor, PersonalGolemStorage, CoreInfusion }
+	internal enum CompanionAbility { SoulLink, Rest, WorkDetail, BindCircle, SoulWard, Trailblaze, PackHunt, Haul, Intimidate, Sustain, Subsume, Stockpile, Hold, Enrage, Guardian, Rations, TreasureHunter, IronClimb, CallFollower, RevivalDuty, Repair, Tinker, StorageModule, DeployGolem, MaintainGolem, Overdrive, Discharge, DefenseMode, SpeedMode, AttackMode, NormalMode, Recharge, Soulbond, Conduit, Conditioning, Cripple, BloodScent, Rally, SoulAnchor, PersonalGolemStorage, CoreInfusion, ReclaimGolem }
 
 	internal static class CompanionAbilities
 	{
@@ -22,12 +22,12 @@ namespace Kratyr.Companions
 		private static readonly int SubsumeRankKey = "KratyrCompanions.SubsumeRank".GetStableHashCode();
 		private const string RationsSaveKey = "Kratyr.RationsRank", RationsRankKey = "KratyrCompanions.RationsRank";
 		private const string DutyRankKey = "KratyrCompanions.RevivalDutyRank";
-		private static readonly string[] Names = { "Soul Link", "Rest", "Work Detail", "Bind Circle", "Soul Ward", "Trailblaze", "Pack Hunt", "Haul", "Intimidate", "Sustain", "Subsume", "Stockpile", "Hold", "Enrage", "Guardian", "Rations", "Treasure Hunter", "Iron Climb", "Call Follower", "Revival Duty", "Repair", "Tinker", "Module Crafting", "Animate Golem", "Maintain Golem", "Overdrive", "Discharge", "Defense mode", "Speed mode", "Attack mode", "Normal mode", "Recharge", "Soulbond", "Conduit", "Conditioning", "Cripple", "Blood Scent", "Rally", "Soul Anchor", "Personal golem storage", "Core Infusion" };
+		private static readonly string[] Names = { "Soul Link", "Rest", "Work Detail", "Bind Circle", "Soul Ward", "Trailblaze", "Pack Hunt", "Haul", "Intimidate", "Sustain", "Subsume", "Stockpile", "Hold", "Enrage", "Guardian", "Rations", "Treasure Hunter", "Iron Climb", "Call Follower", "Revival Duty", "Repair", "Tinker", "Module Crafting", "Animate Golem", "Maintain Golem", "Overdrive", "Discharge", "Defense mode", "Speed mode", "Attack mode", "Normal mode", "Recharge", "Soulbond", "Conduit", "Conditioning", "Cripple", "Blood Scent", "Rally", "Soul Anchor", "Personal golem storage", "Core Infusion", "Reclaim Golem" };
 		private static readonly CompanionAbility[] BeastExtras = { CompanionAbility.Conditioning, CompanionAbility.Cripple, CompanionAbility.BloodScent, CompanionAbility.TreasureHunter, CompanionAbility.IronClimb };
 		internal static readonly CompanionAbility[] GolemOrders = { CompanionAbility.DeployGolem, CompanionAbility.MaintainGolem };
 		internal static readonly CompanionAbility[] ConstructOrders = { CompanionAbility.Overdrive, CompanionAbility.Discharge, CompanionAbility.DefenseMode, CompanionAbility.SpeedMode, CompanionAbility.AttackMode, CompanionAbility.NormalMode, CompanionAbility.Recharge };
 		internal static bool ConstructOrder(CompanionAbility a) => a >= CompanionAbility.Overdrive && a <= CompanionAbility.Recharge;
-		private static readonly CompanionAbility[] SavedExtras = { CompanionAbility.Soulbond, CompanionAbility.Conduit, CompanionAbility.TreasureHunter, CompanionAbility.IronClimb, CompanionAbility.DeployGolem, CompanionAbility.MaintainGolem, CompanionAbility.Repair, CompanionAbility.Overdrive, CompanionAbility.Discharge, CompanionAbility.DefenseMode, CompanionAbility.SpeedMode, CompanionAbility.AttackMode, CompanionAbility.NormalMode, CompanionAbility.Recharge, CompanionAbility.Conditioning, CompanionAbility.Cripple, CompanionAbility.BloodScent, CompanionAbility.Rally, CompanionAbility.SoulAnchor, CompanionAbility.PersonalGolemStorage, CompanionAbility.CoreInfusion };
+		private static readonly CompanionAbility[] SavedExtras = { CompanionAbility.Soulbond, CompanionAbility.Conduit, CompanionAbility.TreasureHunter, CompanionAbility.IronClimb, CompanionAbility.DeployGolem, CompanionAbility.MaintainGolem, CompanionAbility.Repair, CompanionAbility.Overdrive, CompanionAbility.Discharge, CompanionAbility.DefenseMode, CompanionAbility.SpeedMode, CompanionAbility.AttackMode, CompanionAbility.NormalMode, CompanionAbility.Recharge, CompanionAbility.Conditioning, CompanionAbility.Cripple, CompanionAbility.BloodScent, CompanionAbility.Rally, CompanionAbility.SoulAnchor, CompanionAbility.PersonalGolemStorage, CompanionAbility.CoreInfusion, CompanionAbility.ReclaimGolem };
 		internal static bool Aura(CompanionAbility ability) => ability is CompanionAbility.Soulbond or CompanionAbility.Conduit;
 		internal static bool SummonAura(CompanionAbility ability) => Aura(ability) || ability == CompanionAbility.SoulAnchor;
 		internal static bool GolemOrder(CompanionAbility ability) => ability is CompanionAbility.DeployGolem or CompanionAbility.MaintainGolem;
@@ -41,9 +41,9 @@ namespace Kratyr.Companions
 
 		internal static bool IsLeadership(CompanionAbility ability) => ability is CompanionAbility.Hold or CompanionAbility.Enrage or CompanionAbility.Guardian or CompanionAbility.CallFollower;
 		internal static bool IsPassive(CompanionAbility ability) => ability is CompanionAbility.StorageModule or CompanionAbility.PersonalGolemStorage or CompanionAbility.CoreInfusion;
-		internal static int Slot(CompanionAbility ability) => ability is CompanionAbility.CoreInfusion or CompanionAbility.PersonalGolemStorage or CompanionAbility.Rally || SummonAura(ability) || ConstructOrder(ability) || GolemOrder(ability) || Array.IndexOf(BeastExtras, ability) >= 0 || ability is CompanionAbility.Rations or CompanionAbility.RevivalDuty ? 5
+		internal static int Slot(CompanionAbility ability) => ability is CompanionAbility.ReclaimGolem or CompanionAbility.CoreInfusion or CompanionAbility.PersonalGolemStorage or CompanionAbility.Rally || SummonAura(ability) || ConstructOrder(ability) || GolemOrder(ability) || Array.IndexOf(BeastExtras, ability) >= 0 || ability is CompanionAbility.Rations or CompanionAbility.RevivalDuty ? 5
 			: ability is CompanionAbility.Subsume or CompanionAbility.Stockpile ? 4 : ability == CompanionAbility.Sustain ? 3 : (int)ability < 3 ? 0 : ((int)ability - 3) % 2 + 1;
-		internal static CompanionKind Kind(CompanionAbility ability) => ConstructOrder(ability) || ability is CompanionAbility.Repair or CompanionAbility.Tinker or CompanionAbility.StorageModule or CompanionAbility.PersonalGolemStorage or CompanionAbility.CoreInfusion ? CompanionKind.Construct
+		internal static CompanionKind Kind(CompanionAbility ability) => ConstructOrder(ability) || ability is CompanionAbility.Repair or CompanionAbility.Tinker or CompanionAbility.StorageModule or CompanionAbility.PersonalGolemStorage or CompanionAbility.CoreInfusion or CompanionAbility.ReclaimGolem ? CompanionKind.Construct
 			: SummonAura(ability) || ability is CompanionAbility.Sustain or CompanionAbility.Subsume ? CompanionKind.Summon
 			: GolemOrder(ability) || ability is CompanionAbility.Rally or CompanionAbility.Stockpile or CompanionAbility.Rations or CompanionAbility.RevivalDuty ? CompanionKind.Enemy
 			: Array.IndexOf(BeastExtras, ability) >= 0 ? CompanionKind.Beast
@@ -56,7 +56,7 @@ namespace Kratyr.Companions
 			int branch = (int)kind;
 			if (kind == CompanionKind.Construct)
 			{
-				long left = Budget(branch) - 3L * (LocalRank(CompanionAbility.Tinker) + LocalRank(CompanionAbility.StorageModule) + LocalRank(CompanionAbility.PersonalGolemStorage) + ranks[(int)CompanionAbility.CoreInfusion] + ranks[(int)CompanionAbility.Repair]);
+				long left = Budget(branch) - 3L * (LocalRank(CompanionAbility.Tinker) + LocalRank(CompanionAbility.StorageModule) + LocalRank(CompanionAbility.PersonalGolemStorage) + ranks[(int)CompanionAbility.ReclaimGolem] + ranks[(int)CompanionAbility.CoreInfusion] + ranks[(int)CompanionAbility.Repair]);
 				foreach (var order in ConstructOrders) left -= 3L * ranks[(int)order];
 				return (int)Math.Max(0L, left);
 			}
@@ -90,7 +90,9 @@ namespace Kratyr.Companions
 				if (storageRank is < 0 or > 50) return 0;
 				int infusionUpgrades = player.GetInt(ExtraKey(CompanionAbility.CoreInfusion));
 				if (infusionUpgrades < 0 || infusionUpgrades >= CoreFabrication.MaxInfusions) return 0;
-				spent += (storageRank + infusionUpgrades) * 3L;
+				int reclaim = player.GetInt(ExtraKey(CompanionAbility.ReclaimGolem));
+				if (reclaim is < 0 or > 1) return 0;
+				spent += (storageRank + infusionUpgrades + reclaim) * 3L;
 				foreach (var order in ConstructOrders) spent += AbilityProgression.Spent(5, player.GetInt(ExtraKey(order), 0));
 				spent += AbilityProgression.Spent(5, player.GetInt(ExtraKey(CompanionAbility.Repair), 0));
 				if (spent > branch.Budget) return 0;
@@ -220,7 +222,7 @@ namespace Kratyr.Companions
 					ranks[(int)CompanionAbility.RevivalDuty] = duty;
 				foreach (var extra in SavedExtras)
 					if (player.m_customData.TryGetValue(ExtraKey(extra), out var savedExtra) && AbilityProgression.TryReadWhole(savedExtra, out int extraRank)
-						&& extraRank > 0 && (extra != CompanionAbility.PersonalGolemStorage || extraRank <= 50) && (extra != CompanionAbility.CoreInfusion || extraRank < CoreFabrication.MaxInfusions) && (!GolemOrder(extra) || extraRank == 1) && AbilityProgression.Spent(5, extraRank) <= Points(Kind(extra)))
+						&& extraRank > 0 && (extra != CompanionAbility.Repair || extraRank < RepairProgress.MaxRank) && (extra != CompanionAbility.PersonalGolemStorage || extraRank <= 50) && (extra != CompanionAbility.CoreInfusion || extraRank < CoreFabrication.MaxInfusions) && ((!GolemOrder(extra) && extra != CompanionAbility.ReclaimGolem) || extraRank == 1) && AbilityProgression.Spent(5, extraRank) <= Points(Kind(extra)))
 						ranks[(int)extra] = extraRank;
 			}
 			for (int i = 0; i < highest.Length; i++)
@@ -246,17 +248,18 @@ namespace Kratyr.Companions
 			else if (ability == CompanionAbility.Stockpile) player.m_customData["Kratyr.StockpileUnlocked"] = "1";
 			else if (ability == CompanionAbility.Rations) player.m_customData[RationsSaveKey] = ranks[index].ToString(CultureInfo.InvariantCulture);
 			else if (ability == CompanionAbility.RevivalDuty) player.m_customData[DutyRankKey] = ranks[index].ToString(CultureInfo.InvariantCulture);
-			else if (ability is CompanionAbility.CoreInfusion or CompanionAbility.PersonalGolemStorage or CompanionAbility.Rally || SummonAura(ability) || ConstructOrder(ability) || ability == CompanionAbility.Repair || GolemOrder(ability) || Array.IndexOf(BeastExtras, ability) >= 0)
+			else if (ability is CompanionAbility.ReclaimGolem or CompanionAbility.CoreInfusion or CompanionAbility.PersonalGolemStorage or CompanionAbility.Rally || SummonAura(ability) || ConstructOrder(ability) || ability == CompanionAbility.Repair || GolemOrder(ability) || Array.IndexOf(BeastExtras, ability) >= 0)
 				player.m_customData[ExtraKey(ability)] = ranks[index].ToString(CultureInfo.InvariantCulture);
 			else Save(player, (int)Kind(ability));
 			Sync(player);
 		}
 		internal static int UpgradeCost(CompanionAbility ability, int rank) => ability switch
 		{
+			CompanionAbility.ReclaimGolem => rank == 0 ? 3 : 0,
 			CompanionAbility.CoreInfusion => rank >= 1 && rank < CoreFabrication.MaxInfusions ? 3 : 0,
 			CompanionAbility.PersonalGolemStorage => rank < 50 ? 3 : 0,
 			CompanionAbility.NormalMode => 0,
-			CompanionAbility.Repair when rank >= 9 => 0,
+			CompanionAbility.Repair when rank >= RepairProgress.MaxRank => 0,
 			CompanionAbility.Overdrive or CompanionAbility.SpeedMode or CompanionAbility.AttackMode when rank > 0 => 0,
 			CompanionAbility.DefenseMode when rank >= 21 => 0,
 			CompanionAbility.Discharge when rank >= 58 => 0,

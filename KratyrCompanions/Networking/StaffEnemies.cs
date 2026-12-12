@@ -18,7 +18,7 @@ namespace Kratyr.Companions
 				|| GameAccess.Tamed(enemy) || Construct.IsPrefab(enemy) || CompanionFading.Blocking(enemy) || !InReach(caster, enemy.GetPosition())) return null;
 			var instance = GameAccess.Instance(id);
 			var body = (instance ? instance : GameAccess.Prefab(enemy))?.GetComponent<Character>();
-			if (!body || body is Player || body.m_aiSkipTarget || !body.GetComponent<BaseAI>() || (instance && body.IsDead())
+			if (!body || body is Player || BehaviorPatches.SkipCombatTarget(body, enemy) || !body.GetComponent<BaseAI>() || (instance && body.IsDead())
 				|| ability == CompanionAbility.Intimidate && body.IsBoss()) return null;
 			return enemy;
 		}

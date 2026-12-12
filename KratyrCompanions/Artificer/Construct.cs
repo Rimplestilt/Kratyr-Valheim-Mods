@@ -108,8 +108,14 @@ namespace Kratyr.Companions
 			return state;
 		}
 
+		private string creationTrace;
+
 		private void Awake()
 		{
+			// Capture the creator while the Instantiate caller is still on the stack.
+			// Normal deployments initialize before Start. A late network snapshot can take longer.
+			if (GameAccess.Data(this) is not ZDO existing || !HasIdentity(existing))
+				creationTrace = new System.Diagnostics.StackTrace(1,false).ToString();
 			view = GetComponent<ZNetView>();
 			ai = GetComponent<MonsterAI>();
 			Body = GetComponent<Character>();
@@ -128,7 +134,16 @@ namespace Kratyr.Companions
 			// BaseAI.Awake schedules the wild prefab's idle call on every peer.
 			ai.CancelInvoke("DoIdleSound");
 			if (view && view.IsValid()) view.Register(PurifyRpc, ReceivePurification);
-			if (HasIdentity(Data)) ApplyMaterials();
+			if (HasIdentity(Data)) { creationTrace=null; ApplyMaterials(); }
+			else Invoke(nameof(CheckIdentity),5f);
+		}
+
+		private void CheckIdentity()
+		{
+			var data=Data;
+			if (!HasIdentity(data) && (data==null || IsEmptyShell(data)))
+				Plugin.Log.LogWarning($"Uninitialized golem {name} at {transform.position}, ZDO={data?.m_uid.ToString() ?? "none"}, local owner={data?.IsOwner()}, prefab={data?.GetPrefab()}. Creation path: {creationTrace}");
+			creationTrace=null;
 		}
 
 		private void ApplyMaterials()
@@ -303,8 +318,59 @@ namespace Kratyr.Companions
 			kit = null;
 			if (data.GetBool(CoreCollapseKey) || !Working(ConstructPart.Core)
 				|| !GolemAugments.Decode(data.GetString(GolemAugments.KeyFor(ConstructPart.Core)), out var rolls)
-				|| !rolls.Any(roll => roll.Def.Id == "wellknit")
-				|| !ConstructAssembly.TryCreate(WoodGreydwarf.Kit, ConstructMaterials.SavedKey, materials.Code, out kit)) return false;
+				|| !rolls.Any(roll => roll.Def.Id == "wellknit")) return false;
+			return CaptureKit(data,materials,out kit);
+		}
+
+		internal const string PaidTrainingKey = "KC.Golem.PaidTraining";
+		private const string ReclaimReady = "KC.Golem.ReclaimReady";
+
+		internal static string ReclaimBlock(Player player, Construct golem)
+		{
+			if (!player || !CompanionNetwork.CanUseAbilities || CompanionAbilities.LocalRank(CompanionAbility.ReclaimGolem)!=1) return "Reclaim Golem locked";
+			if (player.m_customData.TryGetValue(ReclaimReady,out var raw) && long.TryParse(raw,out long until))
+			{
+				long seconds=(until-System.DateTime.UtcNow.Ticks+9999999)/10000000;
+				if (seconds>0) return $"Ready in {seconds/60}:{seconds%60:00}";
+			}
+			if (!golem || !golem.CanInspect(player)) return "Aim at a nearby golem";
+			var data=golem.Data;
+			var state=State(data);
+			if (state.Owner!=player.GetPlayerID() || state.Borrower!=0L) return "Requires your own unloaned golem";
+			if (!golem.CanOrder(player)) return "You must control this golem";
+			if (pendingService.ContainsKey(data.m_uid)) return "Service in progress";
+			if (data.GetBool(CoreCollapseKey) || !golem.Working(ConstructPart.Core)) return "Core failure";
+			if (WardenCargo.Count(data)!=0) return "Empty Pockets first";
+			return null;
+		}
+
+		internal static void Reclaim(Player player, Construct golem)
+		{
+			string blocked=ReclaimBlock(player,golem);
+			if (blocked!=null) { Plugin.Notify(blocked); return; }
+			var data=golem.Data;
+			if (!data.IsOwner())
+			{
+				golem.QueueService(player,null,false,operation:()=>Reclaim(player,golem));
+				return;
+			}
+			if (WardenCargo.Read(data)?.NrOfItems()!=0) { Plugin.Notify("Check Pockets first."); return; }
+			if (!ZNetScene.instance || !CaptureKit(data,golem.Materials,out var kit)) { Plugin.Notify("Kit unavailable."); return; }
+			// Repacking is not a death. Carry the previous reward baseline, even if empty.
+			kit.m_customData[PaidTrainingKey]=data.GetString(KitTrainingKey,"");
+			string name=DisplayName(data);
+			bool stored=PersonalGolemStorage.AddGround(player.GetInventory(),kit);
+			if (!stored && !ItemDrop.DropItem(kit,1,player.transform.position+Vector3.up,Quaternion.identity))
+			{ Plugin.Notify("Could not place the kit."); return; }
+			data.Set(DestroyedKey,true);
+			player.m_customData[ReclaimReady]=System.DateTime.UtcNow.AddMinutes(5).Ticks.ToString();
+			ZNetScene.instance.Destroy(golem.gameObject);
+			Plugin.Notify(name+(stored ? " reclaimed." : " reclaimed. Kit dropped at your feet."));
+		}
+
+		private static bool CaptureKit(ZDO data, ConstructMaterials materials, out ItemDrop.ItemData kit)
+		{
+			if (!ConstructAssembly.TryCreate(WoodGreydwarf.Kit, ConstructMaterials.SavedKey, materials.Code, out kit)) return false;
 			var condition = Integrity(data);
 			kit.m_customData[ConstructAssembly.KitConditionKey] = string.Join(",", ConstructAssembly.Parts.Select(part => Mathf.RoundToInt(condition[(int)part] * 100f)));
 			kit.m_customData[MissingPartsKey] = data.GetInt(MissingPartsKey).ToString();
@@ -390,7 +456,7 @@ namespace Kratyr.Companions
 		}
 
 		public string GetHoverName()
-			=> DisplayName(Data);
+			=> IsEmptyShell(Data) ? $"Uninitialized {Shape.Name} golem" : DisplayName(Data);
 
 		internal static string DisplayName(ZDO data)
 		{

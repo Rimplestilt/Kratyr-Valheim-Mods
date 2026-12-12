@@ -105,7 +105,7 @@ namespace Kratyr.Companions
 
 		private static string Fingerprint(ItemDrop.ItemData item) => GolemComponentSnapshot.Capture(item);
 
-		private static string QueueWrite(Func<Inventory,string> write)
+		internal static string QueueWrite(Func<Inventory,string> write)
 		{
 			if (!container || view == null) return "Open Bench Storage first.";
 			if (pendingWrite != null) return "Finishing the previous bench action.";

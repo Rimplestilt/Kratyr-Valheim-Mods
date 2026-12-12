@@ -99,10 +99,10 @@ namespace Kratyr.Companions
 			return -1;
 		}
 		private static bool CanPickUp(Inventory pack,Item item,int count) => Free(pack,item)>=0 || pack.CanAddItem(item,count);
-		private static bool AddGround(Inventory pack,Item item)
+		internal static bool AddGround(Inventory pack,Item item)
 		{
 			int slot=Free(pack,item);
-			return slot>=0 ? Bag.AddItem(item,new Vector2i(slot%Columns,slot/Columns)) : pack.AddItem(item);
+			return slot>=0 && Bag.AddItem(item,new Vector2i(slot%Columns,slot/Columns)) || pack.AddItem(item);
 		}
 
 		// Filter positions are per item. Its native inventory coordinates always describe the All view.

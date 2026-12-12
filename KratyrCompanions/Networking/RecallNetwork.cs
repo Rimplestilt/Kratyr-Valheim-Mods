@@ -479,7 +479,7 @@ namespace Kratyr.Companions
 		{
 			bool construct = (action is Request.Travel or Request.Call) && Construct.Valid(data);
 			if (!data.IsOwner() || !construct && !GameAccess.Tamed(data) || data.GetLong(CompanionState.RevisionKey, 0L) != revision
-				|| CompanionFading.Blocking(data) || Loyalty.BondBroken(data) || LeadershipAbilities.Holding(data)
+				|| (action != Request.Call && CompanionFading.Blocking(data)) || Loyalty.BondBroken(data) || LeadershipAbilities.Holding(data)
 				|| action == Request.Travel && (HeldForTravel(data) || !construct && Loyalty.RefusesFollow(data) && LeadershipAbilities.EnrageRank(data) == 0)) return false;
 			var state = construct ? Construct.State(data) : action == Request.Travel ? CompanionState.Read(data, readNames: false)
 				: RecallState(data, actor, GameAccess.PlayerName(actor, ""));
@@ -521,7 +521,7 @@ namespace Kratyr.Companions
 			}
 			if (action == Request.Call) data.Set(CallReadyKey, RecallContent.Now + callCooldown);
 			data.Set(MoveKey, id);
-			if (action == Request.Travel && obj) obj.GetComponent<ZSyncTransform>()?.SyncNow();
+			if (obj && (action == Request.Travel || action == Request.Call && CompanionFading.Blocking(data))) obj.GetComponent<ZSyncTransform>()?.SyncNow();
 			ZDOMan.instance.ForceSendZDO(data.m_uid);
 			return true;
 		}
@@ -607,6 +607,8 @@ namespace Kratyr.Companions
 			}
 			if (recall.Action == Request.Call)
 			{
+				foreach (var arrival in recall.Arrivals)
+					if (arrival.Moved) CompanionFading.Called(arrival.Id);
 				Result(recall.Peer, recall.Id, recall.Actor, moved > 0, 0, 0,
 					moved == 1 ? "Follower called to you." : moved > 1 ? $"Called {moved} followers to you."
 						: "Could not call any follower. Check their range and the space beside you.");

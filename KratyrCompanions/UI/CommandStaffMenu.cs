@@ -12,6 +12,8 @@ namespace Kratyr.Companions
 		private static readonly string[] staffAbilityFilters = { "All", "Leadership", "Summoner", "Beastmaster", "Warden", "Artificer" };
 		private static ZDOID[] staffSelection;
 		private static string staffNames;
+		private static string[] staffLabels;
+		private static bool staffUsesMarks;
 		private static ZDOID staffAimedResource;
 		private static Rect staffWindow;
 		private static GUILayoutOption[] staffWindowSize;
@@ -23,6 +25,7 @@ namespace Kratyr.Companions
 		private static int staffCategories, staffAvailableMask;
 		private static string staffStatus;
 		private static float nextStaffRefresh;
+		private static readonly List<ZDO> staffFallen = new List<ZDO>();
 		private static readonly List<ZDO> staffAvailable = new List<ZDO>();
 		private static readonly List<CreatureAbilityUi.Tile> groupTiles = new List<CreatureAbilityUi.Tile>();
 		internal static int StaffOpenedFrame { get; private set; }
@@ -32,6 +35,7 @@ namespace Kratyr.Companions
 		{
 			if (StaffMenuOpen || IsOpen || companions.Length == 0) return;
 			staffSelection = companions;
+			staffUsesMarks = CommandStaff.IsCompanionMarked(companions[0]);
 			var names = new List<string>(companions.Length);
 			foreach (var id in companions)
 			{
@@ -39,8 +43,9 @@ namespace Kratyr.Companions
 				var data = ZDOMan.instance.GetZDO(id);
 				if (creature && data != null) names.Add(Construct.Valid(data) ? Construct.DisplayName(data)
 					: GameAccess.CommandLabel(creature.GetComponent<Tameable>(), data));
+				else names.Add(CommandStaff.MarkName(id) ?? "Companion");
 			}
-			staffNames = string.Join("  ·  ", names);
+			staffLabels = names.ToArray();
 			staffScroll = Vector2.zero;
 			staffDistance = null;
 			staffFilter = StaffAbilityFilter.All;
@@ -64,6 +69,8 @@ namespace Kratyr.Companions
 		{
 			if (!StaffMenuOpen) return;
 			staffSelection = null;
+			staffLabels = null;
+			staffFallen.Clear();
 			staffAction = null;
 			staffAvailable.Clear();
 			groupTiles.Clear();
@@ -102,12 +109,25 @@ namespace Kratyr.Companions
 				int leadership = Leadership.Level(player);
 				nextStaffRefresh = Time.unscaledTime + 0.25f;
 				staffAvailable.Clear();
+				staffFallen.Clear();
 				staffCategories = 1 << (int)StaffAbilityFilter.All;
 				int availableMask = 0;
 				string playerName = player.GetPlayerName();
+				var names = new List<string>(staffSelection.Length);
 				for (int i = 0; i < staffSelection.Length; i++)
 				{
-					var data = ZDOMan.instance.GetZDO(staffSelection[i]);
+					var target = staffSelection[i];
+					if (staffUsesMarks && !CommandStaff.IsCompanionMarked(target)) continue;
+					var data = ZDOMan.instance.GetZDO(target);
+					string status = CommandStaff.RangeLabel(player, target);
+					if (CompanionFading.Inspect(target).Stage == FadingStage.Fading) status = "Fading · " + status;
+					names.Add($"{staffLabels[i]} · {status}");
+					if (RecallNetwork.FallenStaffTarget(data, actor, playerName, origin, leadership))
+					{
+						staffFallen.Add(data);
+						staffCategories |= 1 << (int)StaffAbilityFilter.Leadership;
+						continue;
+					}
 					if (!CompanionNetwork.StaffTarget(data, actor, playerName, origin, leadership)) continue;
 					staffAvailable.Add(data);
 					var filter = FilterFor(Specializations.Classify(data));
@@ -115,6 +135,7 @@ namespace Kratyr.Companions
 					staffCategories |= 1 << (int)StaffAbilityFilter.Leadership;
 					availableMask |= 1 << i;
 				}
+				staffNames = names.Count == 0 ? "No companions marked" : string.Join("\n", names);
 				if (availableMask != staffAvailableMask)
 				{
 					staffAvailableMask = availableMask;
@@ -126,14 +147,14 @@ namespace Kratyr.Companions
 				staffStatus = Status;
 			}
 			GUILayout.Label("Command Staff", sectionStyle);
-			GUILayout.Label(staffNames, insetStyle, SliderWidth);
 			DrawDivider(major: true);
 			staffScroll = GUILayout.BeginScrollView(staffScroll, Grow);
-			if (staffAvailable.Count == 0) GUILayout.Label("Selected companions are unavailable or out of command range.", labelStyle);
+			GUILayout.Label(staffNames, labelStyle);
+			if (staffAvailable.Count + staffFallen.Count == 0) GUILayout.Label("Selected companions are unavailable or out of command range.", labelStyle);
 			else
 			{
-				if (staffAvailable.Count != staffSelection.Length) GUILayout.Label($"{staffAvailable.Count} of {staffSelection.Length} in command range", labelStyle);
-				DrawStaffControls();
+				if (staffFallen.Count > 0) GUILayout.Label($"{staffFallen.Count} fallen · Call Followers moves them without reviving them.", labelStyle);
+				if (staffAvailable.Count > 0) DrawStaffControls();
 				DrawDivider(major: true);
 				DrawStaffFilters();
 				GUILayout.Label("Red target · Can use marked enemies", labelStyle);
@@ -206,7 +227,7 @@ namespace Kratyr.Companions
 
 		private static void QueueStaffCommand(Command command, int argument = 0)
 		{
-			var selection = staffSelection;
+			var selection = staffAvailable.Count == staffSelection.Length ? staffSelection : staffAvailable.Select(d => d.m_uid).ToArray();
 			staffAction = () =>
 			{
 				staffDistance = null;
@@ -217,9 +238,9 @@ namespace Kratyr.Companions
 		private static void BuildStaffAbilities(Player player)
 		{
 			groupTiles.Clear();
-			if (staffAvailable.Count == 0) return;
+			if (staffAvailable.Count + staffFallen.Count == 0) return;
 			var playerData = GameAccess.Data(player);
-			var selection = staffSelection;
+			var selection = staffAvailable.Count == staffSelection.Length ? staffSelection : staffAvailable.Select(d => d.m_uid).ToArray();
 			long actor = player.GetPlayerID();
 			Vector3 origin = player.transform.position;
 			bool abilities = CompanionNetwork.CanUseAbilities;
@@ -276,10 +297,13 @@ namespace Kratyr.Companions
 			}
 			if (Shows(StaffAbilityFilter.Leadership) && (staffCategories & (1 << (int)StaffAbilityFilter.Leadership)) != 0)
 			{
-				int callReady = staffAvailable.Count(data => RecallNetwork.ReadyForStaffCall(player, data));
-				Add((int)CompanionAbility.CallFollower, "Call Followers", $"Move followers beside you\n{CountText(callReady)}",
-					CompanionPalette.Leadership, () => RecallNetwork.CallStaffFollowers(selection),
-					blocked: !abilities ? "Abilities unavailable" : callReady == 0 ? "No follower ready to call" : null);
+				var callSelection = staffAvailable.Concat(staffFallen).Select(d => d.m_uid).ToArray();
+				int callReady = staffAvailable.Concat(staffFallen).Count(data => RecallNetwork.ReadyForStaffCall(player, data));
+				string callBlock = !abilities ? "Abilities unavailable" : callReady > 0 ? null
+					: staffFallen.Count == 1 ? RecallNetwork.CallBlock(player, staffFallen[0]) : "No follower ready to call";
+				Add((int)CompanionAbility.CallFollower, "Call Followers", $"Move followers beside you\n{callReady} of {callSelection.Length} ready",
+					CompanionPalette.Leadership, () => RecallNetwork.CallStaffFollowers(callSelection), blocked: callBlock);
+				if (staffAvailable.Count == 0) return;
 				var marked = CommandStaff.SelectedCompanions();
 				bool resumeHold = LeadershipAbilities.ShouldResumeHold(playerData, staffAvailable.Where(data => Array.IndexOf(marked, data.m_uid) >= 0 && Available(data)));
 				Leadership(CompanionAbility.Hold, (int)CompanionAbility.Hold, CompanionAbilities.Name(CompanionAbility.Hold), resumeHold,
@@ -546,7 +570,7 @@ namespace Kratyr.Companions
 			}
 			void Add(int key, string label, string detail, CompanionPalette palette, Action execute, string confirm = null, string blocked = null, SwitchState toggle = SwitchState.None)
 			{
-				if (staffShowAll || blocked == null)
+				if (staffShowAll || blocked == null || key == (int)CompanionAbility.CallFollower && staffFallen.Count > 0)
 					groupTiles.Add(new CreatureAbilityUi.Tile(key, label, detail, blocked, palette, execute, confirm, toggle: toggle));
 			}
 		}

@@ -6,8 +6,8 @@ namespace Kratyr.Companions
 		internal const string StaffCastLimitKey = "KratyrCompanions.StaffCastLimit";
 
 		// Faction numbers and creature groups are configurable and do not identify a player companion.
-		internal static bool IsCompanion(ZDO data) => Tamed(data) || Construct.Valid(data)
-			|| IsPlayerSummon(data) && !Loyalty.RogueSummon(data);
+		internal static bool IsCompanion(ZDO data) => (Tamed(data) || Construct.Valid(data)
+			|| IsPlayerSummon(data)) && !Loyalty.BondBroken(data);
 
 		// An absent level on an incoming record must not overwrite an existing visual level.
 		internal static bool TryGetRemoteLevel(ZDO data, int current, out int level) =>

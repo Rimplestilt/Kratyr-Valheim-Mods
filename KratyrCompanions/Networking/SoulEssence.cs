@@ -103,6 +103,9 @@ namespace Kratyr.Companions
 				postfix: new HarmonyMethod(typeof(SoulEssence), nameof(EnsureJournalPrefab)) { priority = Priority.Last });
 			harmony.Patch(AccessTools.DeclaredMethod(typeof(ZDOMan), "HandleDestroyedZDO"),
 				prefix: new HarmonyMethod(typeof(SoulEssence), nameof(BeforeDestroyed)), postfix: new HarmonyMethod(typeof(SoulEssence), nameof(Destroyed)));
+			harmony.Patch(AccessTools.DeclaredMethod(typeof(ZDO), "Deserialize", new[] { typeof(ZPackage) }),
+				prefix: new HarmonyMethod(typeof(SoulEssence), nameof(BeforeBondSync)),
+				postfix: new HarmonyMethod(typeof(SoulEssence), nameof(AfterBondSync)));
 			var death = AccessTools.DeclaredMethod(typeof(Character), nameof(Character.OnDeath), Type.EmptyTypes);
 			if (death != null) harmony.Patch(death, prefix: new HarmonyMethod(typeof(SoulEssence), nameof(BeforeNativeDeath)) { priority = Priority.Last });
 		}
@@ -314,7 +317,9 @@ namespace Kratyr.Companions
 				|| SummonActions.IsRetiring(data.m_uid) || Loyalty.BondBroken(data)) return false;
 			var record = CreatureTraining.Read(data);
 			string baseline = Construct.IsPrefab(data) ? data.GetString(Construct.KitTrainingKey) : "";
-			double xp = record?.TrainingXPSince(CreatureTraining.Settings.LevelCurve, baseline) ?? 0d;
+			double xp = Construct.IsPrefab(data)
+				? record?.TrainingXPSince(CreatureTraining.Settings.LevelCurve, baseline) ?? 0d
+				: record?.UnrecoveredXP(CreatureTraining.Settings.LevelCurve, RecoveredXP(data)) ?? 0d;
 			int amount = CreatureTrainingRecord.SoulEssenceReward(xp, Plugin.Settings.SoulEssenceFraction.Value);
 			if (amount <= 0) return false;
 			long borrower = data.GetLong(CompanionState.BorrowerKey, 0L);
@@ -322,9 +327,59 @@ namespace Kratyr.Companions
 			return true;
 		}
 
-		private static bool Credit(ZDOID id, Reward reward, long fadingToken = 0L)
+		private static double RecoveredXP(ZDO data) => BitConverter.Int64BitsToDouble(data.GetLong(CreatureTraining.RecoveredXpKey));
+
+		// Capture recipients before the incoming wild record clears ownership. Only the
+		// host credits wallets, using the replicated training record, never a client amount.
+		private struct BondSnapshot
 		{
-			string identity = id.ToString();
+			internal long Owner, Borrower, Revision;
+			internal float Bond;
+			internal double Previous;
+		}
+
+		private static void BeforeBondSync(ZDO __instance, out BondSnapshot __state)
+		{
+			__state = default;
+			if (!Ready || !GameAccess.Tamed(__instance) || !Host || !Enabled || !__instance.Persistent
+				|| Loyalty.BondBroken(__instance) || Owner(__instance) == 0L) return;
+			__state.Owner = Owner(__instance);
+			__state.Borrower = __instance.GetLong(CompanionState.BorrowerKey);
+			__state.Revision = __instance.GetLong(CompanionState.RevisionKey);
+			__state.Bond = CompanionBond.Value(__instance, __state.Borrower);
+			__state.Previous = RecoveredXP(__instance);
+		}
+
+		private static void AfterBondSync(ZDO __instance, BondSnapshot __state)
+		{
+			if (__state.Owner == 0L || !Loyalty.BondBroken(__instance)) return;
+			Plugin.Log.LogInfo($"Received broken bond for {__instance.m_uid}, savedTamed={GameAccess.Tamed(__instance)}.");
+			CreditBond(__instance, __state);
+		}
+
+		internal static void BeforeBondBreak(ZDO data)
+		{
+			var record = CreatureTraining.Read(data);
+			if (record == null) return;
+			BeforeBondSync(data, out var snapshot);
+			if (snapshot.Owner != 0L) CreditBond(data, snapshot);
+			double earned = record.TotalTrainingXP(CreatureTraining.Settings.LevelCurve);
+			if (earned > RecoveredXP(data)) data.Set(CreatureTraining.RecoveredXpKey, BitConverter.DoubleToInt64Bits(earned));
+		}
+
+		private static void CreditBond(ZDO data, BondSnapshot prior)
+		{
+			double xp = CreatureTraining.Read(data)?.UnrecoveredXP(CreatureTraining.Settings.LevelCurve, prior.Previous) ?? 0d;
+			int amount = CreatureTrainingRecord.SoulEssenceReward(xp, Plugin.Settings.SoulEssenceFraction.Value);
+			if (amount <= 0) return;
+			var reward = new Reward(prior.Owner, prior.Borrower, amount, prior.Bond, false);
+			if (!Credit(data.m_uid, reward, bondReceipt: $"wild.{data.m_uid}.{prior.Revision}"))
+				Plugin.Log.LogWarning($"Unable to credit broken bond for {data.m_uid}.");
+		}
+
+		private static bool Credit(ZDOID id, Reward reward, long fadingToken = 0L, string bondReceipt = null)
+		{
+			string identity = bondReceipt ?? id.ToString();
 			string receipt = fadingToken == 0L ? identity : "f." + fadingToken;
 			if (creditedDeaths.Contains(receipt)) return true;
 			var wallet = Wallet(reward.Owner, true);
@@ -334,8 +389,9 @@ namespace Kratyr.Companions
 			int borrowerCredit = borrower == null ? 0 : Credit(borrower, receipt, identity, reward.BorrowerAmount, reward.Dust);
 			creditedDeaths.Add(receipt);
 			creditedDeaths.Add(identity);
-			if (ownerCredit > 0) Notify(reward.Owner, $"Recovered {ownerCredit:N0} {(reward.Dust ? "Anima Dust" : "Soul Essence")} from a fallen companion.");
-			if (borrowerCredit > 0) Notify(reward.Borrower, $"Recovered {borrowerCredit:N0} {(reward.Dust ? "Anima Dust" : "Soul Essence")} from a fallen companion.");
+			string reason = bondReceipt == null ? "a fallen companion" : "a broken bond";
+			if (ownerCredit > 0) Notify(reward.Owner, $"Recovered {ownerCredit:N0} {(reward.Dust ? "Anima Dust" : "Soul Essence")} from {reason}.");
+			if (borrowerCredit > 0) Notify(reward.Borrower, $"Recovered {borrowerCredit:N0} {(reward.Dust ? "Anima Dust" : "Soul Essence")} from {reason}.");
 			return true;
 		}
 

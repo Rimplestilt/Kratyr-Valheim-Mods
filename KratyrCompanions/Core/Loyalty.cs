@@ -40,6 +40,7 @@ namespace Kratyr.Companions
 			if (WildAge(data) < LoyaltyRules.WildMemorySeconds) return;
 			CompanionBond.Clear(data);
 			CreatureTraining.ForgetTraining(data);
+			data.Set(CreatureTraining.RecoveredXpKey, 0L);
 			data.Set(WildSince, -1L);
 		}
 		private sealed class Runtime { internal float NextUpdate; }
@@ -124,7 +125,7 @@ namespace Kratyr.Companions
 
 		internal static void OnTamed(Tameable tame, ZDO data)
 		{
-			if (!GameAccess.Tamed(data) || RogueSummon(data)) return;
+			if (data == null || !data.GetBool(ZDOVars.s_tamed, false) || Construct.IsPrefab(data) || RogueSummon(data)) return;
 			if (BondBroken(data))
 			{
 				ExpireWildMemory(data);
@@ -410,6 +411,18 @@ namespace Kratyr.Companions
 			Notify(tame, state, handler.GetPlayerID(), GameAccess.CommandLabel(tame, data) + " " + CompanionMood.Text(creature, data) + ".");
 		}
 
+		// Ownership can migrate while Character still caches the previous owner's tame flag.
+		internal static void RestoreWild(Tameable tame, ZDO data)
+		{
+			var creature = tame.GetComponent<Character>();
+			if (!creature) return;
+			tame.m_startsTamed = false;
+			if (creature.IsTamed()) creature.SetTamed(false);
+			if (data.GetBool(ZDOVars.s_tamed, false)) data.Set(ZDOVars.s_tamed, false);
+			if (creature.GetBaseAI() is MonsterAI ai && ai.GetFollowTarget())
+				GameAccess.ApplyMovement(tame, null, RogueSummon(data), patrol: false);
+		}
+
 		private static void Break(Tameable tame, Character creature, ZDO data, CompanionState state)
 		{
 			if (tame.HaveRider() || BondBroken(data)) return;
@@ -426,13 +439,13 @@ namespace Kratyr.Companions
 			}
 			LeadershipAbilities.ClearHold(data);
 			CompanionNetwork.ClearStaffGroundOrder(data);
-			if (creature.GetBaseAI() is MonsterAI brain) BehaviorPatches.ClearTargets(brain);
 			if (!summon)
 			{
 				data.Set(WildSince, Now);
 				data.Set(RetameStarted, false);
 				data.Set(ZDOVars.s_tameLastFeeding, 0L);
 			}
+			SoulEssence.BeforeBondBreak(data);
 			data.Set(BrokenKey, true);
 			CompanionMood.ResetBond(data);
 			if (summon)
@@ -442,9 +455,10 @@ namespace Kratyr.Companions
 				data.Set(GameAccess.OriginalSummonerKey, original);
 			}
 			data.Set(ZDOVars.s_tameTimeLeft, tame.m_tamingTime);
-			tame.m_startsTamed = false;
-			creature.SetTamed(false);
+			RestoreWild(tame, data);
+			if (creature.GetBaseAI() is MonsterAI brain) BehaviorPatches.ReleaseToWild(brain);
 			new CompanionState { Revision = state.Revision + 1, Summon = summon ? 1L : 0L }.Write(data);
+			Plugin.Log.LogInfo($"Bond broken for {name} ({creature.name}, {data.m_uid}), summon={summon}, nativeTamed={creature.IsTamed()}, savedTamed={GameAccess.Tamed(data)}.");
 			Notify(tame, state, 0, name + " broke its bond and went wild.");
 		}
 

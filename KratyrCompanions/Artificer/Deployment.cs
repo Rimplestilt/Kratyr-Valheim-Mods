@@ -384,7 +384,7 @@ namespace Kratyr.Companions
 				if (kit.m_customData.TryGetValue(Construct.KitTrainingKey, out var training) && !string.IsNullOrEmpty(training))
 				{
 					CreatureTraining.TransferGrowth((training, false, ""), construct.Data);
-					construct.Data.Set(Construct.KitTrainingKey, training);
+					construct.Data.Set(Construct.KitTrainingKey, kit.m_customData.TryGetValue(Construct.PaidTrainingKey,out var paid) ? paid : training);
 				}
 				if (!construct.Initialize(permit.Actor, name, skill, materials, condition, storageTier, follow)) throw new InvalidOperationException("Could not initialize golem.");
 				construct.Data.Set(ConstructPockets.FormSlots, ConstructPockets.Purchased(kit, materials.Chassis));

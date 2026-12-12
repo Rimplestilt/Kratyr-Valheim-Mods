@@ -16,10 +16,10 @@ Extract this folder. Open PowerShell in it. Use a **copied mod profile, copied w
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Defaults use the Steam Valheim installation and r2modman `1.0-modded`. Use a copied profile/world for testing. Override paths as needed:
+Defaults use the Steam Valheim installation and Gale `1.0-modded`. Use a copied profile/world for testing. Override paths as needed:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -GameDir 'D:\SteamLibrary\steamapps\common\Valheim' -ProfileDir "$env:APPDATA\r2modmanPlus-local\Valheim\profiles\1.0-TEST" -Install
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -GameDir 'D:\SteamLibrary\steamapps\common\Valheim' -ProfileDir "$env:APPDATA\com.kesomannen.gale\valheim\profiles\1.0-TEST" -Install
 ```
 
 The build uses Jotunn from the profile's plugins directory and writes `bin\Release\net48\KratyrCompanions.dll` by default. Use the same build on the host and clients.

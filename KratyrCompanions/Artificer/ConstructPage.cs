@@ -20,6 +20,11 @@ namespace Kratyr.Companions
 		internal static void ResetModifications()
 		{
 			inventoryOpen = false;
+			filter = 0;
+			revision = -1;
+			storageScroll = Vector2.zero;
+			cells = null;
+			Array.Clear(moduleChoices,0,moduleChoices.Length);
 			held = null;
 			viewport = default;
 			Array.Clear(targets, 0, targets.Length);
@@ -27,83 +32,160 @@ namespace Kratyr.Companions
 			Array.Clear(replacements, 0, replacements.Length);
 		}
 
-		internal static void DrawInventory(Rect parent, Construct creature, GUIStyle heading, GUIStyle close, GUIStyle button, GUIStyle count,
+		private static Vector2 storageScroll;
+		private static float statsWidth;
+		private static int filter, revision = -1;
+		private static ItemDrop.ItemData[] cells;
+		private static readonly string[] Filters = { "All", "Form", "Joints", "Core", "Modules" };
+		private static readonly ItemDrop.ItemData[] moduleChoices = new ItemDrop.ItemData[ConstructPockets.ModuleSlots];
+
+		internal static void DrawInventory(ref Rect parent, Construct creature, GUIStyle heading, GUIStyle close, GUIStyle button, GUIStyle count,
 			Action<Action> queue)
 		{
 			hoveredPart = null;
+			statsWidth = parent.width - 134f;
 			if (!inventoryOpen || !creature) return;
-			var pack = Player.m_localPlayer.GetInventory();
+			var player = Player.m_localPlayer;
+			var pack = player.GetInventory();
 			int columns = pack.GetWidth(), rows = pack.GetHeight();
 			if (columns < 1 || rows < 1) return;
+			bool storage = PersonalGolemStorage.Open(player) && PersonalGolemStorage.Visible > 0;
 			var safe = WardenCargoUi.GuiSafeArea();
-			float side = WardenCargoUi.FitCells(safe, safe.xMax - parent.xMin, columns, rows);
-			if (side < 18f)
-				side = Mathf.Min(34f, WardenCargoUi.FitCells(safe, 0f, columns, rows));
-			var panel = WardenCargoUi.InventoryBounds(parent, safe, columns, rows, side);
+			parent.width = WardenCargoUi.FitParentWidth(safe,parent.width,columns);
+			statsWidth = parent.width - 134f;
+			var area = safe;
+			area.height = Mathf.Max(1f,Mathf.Min(parent.height,safe.yMax-parent.y) - (storage ? 134f : 0));
+			float side = WardenCargoUi.FitCells(area,parent.width,columns,rows);
+			var panel = WardenCargoUi.InventoryBounds(parent,safe,columns,rows,side);
+			parent.x = Mathf.Min(safe.xMax-parent.width,Mathf.Max(parent.x,safe.xMin+panel.width+WardenCargoUi.PanelGap));
+			panel.x = parent.x - WardenCargoUi.PanelGap - panel.width;
+			panel.y = Mathf.Max(safe.yMin,parent.y);
 			var theme = CompanionPalette.For(CompanionKind.Construct);
 			slotStyle ??= WardenCargoUi.InventorySlotStyle(button);
 			countStyle ??= WardenCargoUi.InventoryCountStyle(count);
+			var input = Event.current;
+			bool repaint = input.type == EventType.Repaint;
+			bool start = input.type == EventType.MouseDown && input.button == 0;
 			int depth = GUI.depth;
 			GUI.depth = depth - 1;
 			try
 			{
 				CompanionPalette.Fill(panel, theme.Dark);
 				CompanionPalette.Outline(panel, theme.Light);
-				GUI.Label(new Rect(panel.x + WardenCargoUi.PanelPadding, panel.y, panel.width - 46f, WardenCargoUi.PanelHeader), "Player inventory", heading);
-				if (GUI.Button(new Rect(panel.xMax - 33f, panel.y + Gap, 24f, 24f), "×", close))
+				GUI.Label(new Rect(panel.x+10,panel.y,panel.width-46,32),"Player inventory",heading);
+				if (GUI.Button(new Rect(panel.xMax-33,panel.y+Gap,24,24),"\u00d7",close))
 					queue(() => { inventoryOpen = false; held = null; });
-				var input = Event.current;
-				bool repaint = input.type == EventType.Repaint;
-				bool start = input.type == EventType.MouseDown && input.button == 0;
 				for (int row = 0; row < rows; row++)
 					for (int column = 0; column < columns; column++)
+						Cell(new Rect(panel.x+WardenCargoUi.PanelPadding+column*(side+Gap),
+							panel.y+WardenCargoUi.PanelHeader+row*(side+Gap),side,side),pack.GetItemAt(column,row),true);
+
+				if (storage)
+				{
+					float top = panel.yMax+Gap;
+					int visible = PersonalGolemStorage.Visible;
+					if (revision != PersonalGolemStorage.Revision || cells?.Length != visible)
 					{
-						var item = pack.GetItemAt(column, row);
-						var cell = new Rect(panel.x + WardenCargoUi.PanelPadding + column * (side + Gap),
-							panel.y + WardenCargoUi.PanelHeader + row * (side + Gap), side, side);
-						WardenCargoUi.DrawInventoryItem(cell, item == held ? null : item, slotStyle, countStyle);
-						if ((!repaint && !start) || item == null) continue;
-						if (repaint && cell.Contains(input.mousePosition) && ConstructAssembly.PartType(item).HasValue) hoveredPart = item;
-						bool eligible = ConstructModules.ItemKind(item) != ModuleKind.Empty
-							? ConstructModules.Fits(creature.Data, ConstructModules.ItemKind(item))
-							: ConstructAssembly.PartType(item) is ConstructPart partType && creature.Replacement(pack, partType, item, out _);
-						if (!eligible) continue;
-						if (repaint) CompanionPalette.Outline(cell, ConstructWorkbench.Eligible, 1f);
-						if (start && cell.Contains(input.mousePosition))
-						{
-							held = item;
-							dragFrame = Time.frameCount;
-							input.Use();
-						}
+						cells = PersonalGolemStorage.View(filter);
+						revision = PersonalGolemStorage.Revision;
 					}
+					int across = Mathf.Clamp((int)((panel.width-18)/32),4,10);
+					int lines = (visible+across-1)/across;
+					float height = Mathf.Max(1,Mathf.Min(parent.yMax,safe.yMax)-top-70);
+					float pitch = (panel.width-16)/across;
+					if (lines*pitch > height) pitch -= 22f/across;
+					height = Mathf.Min(height,lines*pitch);
+					var frame = new Rect(panel.x,top,panel.width,height+70);
+					CompanionPalette.Fill(frame,theme.Dark);
+					CompanionPalette.Outline(frame,theme.Light);
+					GUI.Label(new Rect(panel.x+8,top,panel.width-16,30),
+						$"Component storage   {PersonalGolemStorage.Bag.NrOfItems()}/{PersonalGolemStorage.Capacity}",heading);
+					float w = (panel.width-14)/Filters.Length;
+					for (int f=0; f<Filters.Length; f++)
+					{
+						var tab = new Rect(panel.x+7+f*w,top+30,w-2,26);
+						if (GUI.Button(tab,Filters[f],button))
+						{
+							int selected = f;
+							queue(() => { filter=selected; revision=-1; storageScroll=Vector2.zero; });
+						}
+						if (filter==f) CompanionPalette.Outline(tab,theme.Light,2);
+					}
+					var bounds = new Rect(panel.x+8,top+62,panel.width-16,height);
+					bool over = bounds.Contains(input.mousePosition);
+					storageScroll = GUI.BeginScrollView(bounds,storageScroll,new Rect(0,0,across*pitch-1,lines*pitch));
+					try
+					{
+						int first = Mathf.Max(0,Mathf.FloorToInt(storageScroll.y/pitch))*across;
+						int last = Mathf.Min(visible,Mathf.CeilToInt((storageScroll.y+height)/pitch)*across);
+						for (int i=first; i<last; i++)
+							Cell(new Rect(i%across*pitch,i/across*pitch,pitch-2,pitch-2),cells[i],over);
+					}
+					finally { GUI.EndScrollView(); }
+				}
+				if (held == null) return;
 				bool released = input.rawType == EventType.MouseUp && input.button == 0
 					|| repaint && dragFrame != Time.frameCount && !UnityInput.Current.GetMouseButton(0);
-				if (held == null || !released) return;
-				Vector2 point = GUIUtility.GUIToScreenPoint(input.mousePosition);
-				if (viewport.Contains(point) && ConstructModules.ItemKind(held) != ModuleKind.Empty)
+				if (!released) return;
+				var point = GUIUtility.GUIToScreenPoint(input.mousePosition);
+				if (viewport.Contains(point))
 				{
-					for (int i = 0; i < ConstructPockets.Available(creature.Data); i++)
+					if (ConstructModules.ItemKind(held) != ModuleKind.Empty)
 					{
-						if (!moduleTargets[i].Contains(point) || ConstructModules.Kind(creature.Data, i) != ModuleKind.Empty) continue;
-						int slot = i;
-						var module = held;
-						queue(() => Plugin.Notify(ConstructModules.Install(Player.m_localPlayer, creature, slot, module)));
-						if (input.type == EventType.MouseUp) input.Use();
-						break;
+						for (int i=0;i<ConstructPockets.Available(creature.Data);i++)
+							if (moduleTargets[i].Contains(point)) { Choose(held,i); break; }
 					}
+					else if (ConstructAssembly.PartType(held) is ConstructPart part && targets[(int)part].Contains(point))
+						Choose(held,-1);
+					if (input.type == EventType.MouseUp) input.Use();
 				}
-				else if (viewport.Contains(point))
-					foreach (var part in ConstructAssembly.Parts)
-						if (targets[(int)part].Contains(point) && creature.Replacement(pack, part, held, out _))
-						{
-							var candidate = held;
-							queue(() => replacements[(int)part] = candidate);
-							if (input.type == EventType.MouseUp) input.Use();
-							break;
-						}
 				held = null;
 			}
 			finally { GUI.depth = depth; }
+
+			void Cell(Rect rect, ItemDrop.ItemData item, bool over)
+			{
+				if (repaint) WardenCargoUi.DrawInventoryItem(rect,item == held ? null : item,slotStyle,countStyle);
+				bool clicked = start && over && rect.Contains(input.mousePosition);
+				if (item == null || !repaint && !clicked) return;
+				var kind = ConstructModules.ItemKind(item);
+				var part = ConstructAssembly.PartType(item);
+				if (kind == ModuleKind.Empty && !part.HasValue) return;
+				if (repaint && over && rect.Contains(input.mousePosition)) hoveredPart = item;
+				if (ConstructRepairSupplies.Pending) return;
+				if (part.HasValue && !creature.Replacement(ConstructRepairSupplies.Source(player,item),part.Value,item,out _)) return;
+				if (repaint) CompanionPalette.Outline(rect,ConstructWorkbench.Eligible,1);
+				if (!clicked) return;
+				if (input.control) Choose(item,-1);
+				else { held = item; dragFrame = Time.frameCount; }
+				input.Use();
+			}
+
+			void Choose(ItemDrop.ItemData item,int slot)
+			{
+				var kind = ConstructModules.ItemKind(item);
+				if (kind == ModuleKind.Empty)
+				{
+					if (ConstructAssembly.PartType(item) is ConstructPart part)
+						queue(() => replacements[(int)part] = item);
+					return;
+				}
+				if (slot < 0 && ModuleDefinition.All.TryGetValue(kind,out var def) && def.Unique)
+					for (int i=0;i<ConstructPockets.Available(creature.Data);i++)
+						if (ConstructModules.Kind(creature.Data,i)==kind) { slot=i; break; }
+				if (slot < 0)
+					for (int i=0;i<ConstructPockets.Available(creature.Data);i++)
+						if (moduleChoices[i] == null && ConstructModules.Kind(creature.Data,i)==ModuleKind.Empty) { slot=i; break; }
+				if (slot < 0)
+					for (int i=0;i<ConstructPockets.Available(creature.Data);i++)
+						if (ConstructModules.Kind(creature.Data,i)==kind) { slot=i; break; }
+				if (!ConstructModules.Fits(creature.Data,kind,slot)) { Plugin.Notify("Drop onto a compatible module slot."); return; }
+				queue(() => {
+					int previous = Array.IndexOf(moduleChoices,item);
+					if (previous >= 0) moduleChoices[previous] = null;
+					moduleChoices[slot] = item;
+				});
+			}
 		}
 
 		internal static void DrawDraggedPart()
@@ -145,6 +227,29 @@ namespace Kratyr.Companions
 			if (training.HasEffects)
 				lines.Add("Training · " + string.Join(" · ", GolemStatText.Percent("HP", training.Health), GolemStatText.Percent("damage", training.Damage),
 					GolemStatText.Percent("movement", training.Movement), GolemStatText.Percent("attack speed", training.AttackSpeed)));
+			void Group(string title, params (string Name,float Value)[] entries)
+			{
+				var text=string.Join(" · ",entries.Where(e=>Mathf.Abs(e.Value)>.00001f).Select(e=>GolemStatText.Percent(e.Name,e.Value)));
+				if (text.Length>0) lines.Add(title+" · "+text);
+			}
+			lines.Add(GolemStatText.Percent("critical chance",creature.CriticalChance)+" · "+GolemStatText.Factor("critical damage",creature.CriticalFactor));
+			Group("Extra damage",("physical",creature.ExtraPhysical),("fire",creature.ExtraFire),("frost",creature.ExtraFrost),
+				("poison",creature.ExtraPoison),("lightning",creature.ExtraLightning),("spirit",creature.ExtraSpirit),("stagger",creature.OutgoingStagger));
+			Group("Resistance",("blunt",creature.BluntResistance),("pierce",creature.PierceResistance),("fire",creature.FireResistance),
+				("frost",creature.FrostResistance),("poison",creature.PoisonResistance),("lightning",creature.LightningResistance),
+				("spirit",creature.SpiritResistance),("stagger",creature.StaggerResistance),("knockback",creature.KnockbackResistance));
+			Group("Defense",("dodge",creature.DodgeChance),("direct hit reduction",creature.CoreEffect(CoreStat.Direct)));
+			Group("Recovery",("life steal",Mathf.Min(.5f,creature.Bonus("vampiric")+creature.CoreEffect(CoreStat.Steal))),
+				("out-of-combat HP/min",ConstructModules.Stat(data,ModuleKind.Recovery)+creature.CoreEffect(CoreStat.Regen)));
+			Group("Abilities",("power",creature.CoreEffect(CoreStat.Power)),("duration",creature.CoreEffect(CoreStat.Duration)),("range",creature.CoreEffect(CoreStat.Range)));
+			return string.Join("\n",lines);
+		}
+
+		internal static string ComponentStats(Construct creature)
+		{
+			var materials=creature.Materials;
+			var data=creature.Data;
+			var lines=new List<string>();
 			foreach (var part in ConstructAssembly.Parts)
 			{
 				string label = ConstructAssembly.Label(part);
@@ -234,108 +339,164 @@ namespace Kratyr.Companions
 		internal static void DrawModifications(Construct creature, GUIStyle label, GUIStyle heading, GUIStyle button, Action<Action> queue)
 		{
 			var player = Player.m_localPlayer;
-			var pack = player.GetInventory();
-			bool service = creature.CanService(player) && !player.NoCostCheat();
+			var data = creature.Data;
+			bool service = creature.CanService(player) && !player.NoCostCheat() && !ConstructRepairSupplies.Pending;
 			var materials = creature.Materials;
-			GUILayout.Label($"{creature.Shape.Name} Form · {ConstructPockets.Available(creature.Data)} module slots", heading);
-			for (int i = 0; i < ConstructPockets.Available(creature.Data); i++)
+			var theme = CompanionPalette.For(CompanionKind.Construct);
+			slotStyle ??= WardenCargoUi.InventorySlotStyle(button);
+			countStyle ??= WardenCargoUi.InventoryCountStyle(label);
+			using (new GUILayout.HorizontalScope())
 			{
-				int slot = i;
-				var kind = ConstructModules.Kind(creature.Data, slot);
-				GUILayout.Label($"Slot {slot + 1}  " + (kind != ModuleKind.Empty ? ConstructModules.Label(creature.Data, slot) + " · " + ConstructAssembly.DurabilityText(ConstructModules.Condition(creature.Data, slot)) : "Empty · drop a module here"), label);
-				if (Event.current.type == EventType.Repaint) moduleTargets[slot] = WardenCargoUi.ToScreen(GUILayoutUtility.GetLastRect());
-				if (kind != ModuleKind.Empty)
+				if (Button(inventoryOpen ? "Hide player inventory" : "Show player inventory",true,button))
+					queue(() => { inventoryOpen = !inventoryOpen; held = null; });
+				DrawServiceControl(creature,player,button,queue);
+			}
+			if (ConstructRepairSupplies.Progress(creature) is string progress)
+			{
+				using (new GUILayout.HorizontalScope())
 				{
-					if (ModuleDefinition.All.TryGetValue(kind,out var def) && def.Toggle)
-						if (Button(creature.Data.GetBool(ConstructModules.OffKey+slot) ? "Disabled · enable" : "Enabled · disable", service,button))
-							queue(() => ConstructModules.Toggle(player,creature,slot));
-					if (kind is ModuleKind.Excavation or ModuleKind.Logging)
-					{
-						if (Button("Work marked resource", service, button)) queue(() => Plugin.Notify(creature.SetModuleTask(player,false)));
-						if (Button("Cancel resource task",service,button)) queue(() => Plugin.Notify(creature.SetModuleTask(player,true)));
-					}
-					if (kind == ModuleKind.Safeguard) GUILayout.Label($"Charges: {creature.Data.GetInt(ConstructModules.ItemTier+slot,3)-2-creature.Data.GetInt(ConstructModules.UsedKey+slot)}",label);
-					if (Button("Remove module", service, button)) queue(() => Plugin.Notify(ConstructModules.Remove(player, creature, slot)));
-					continue;
-				}
-				foreach (var module in pack.GetAllItems())
-				{
-					var candidate = ConstructModules.ItemKind(module);
-					if (candidate != ModuleKind.Empty && Button("Install " + ConstructModules.Name(candidate) + (candidate == ModuleKind.Storage ? $" (tier {ConstructPockets.ItemTier(module)})" : ""), service && ConstructModules.Fits(creature.Data, candidate), button))
-						queue(() => Plugin.Notify(ConstructModules.Install(player, creature, slot, module)));
+					GUILayout.Label(progress,heading);
+					if (ConstructRepairSupplies.Changing(creature) && Button("Cancel swap",true,button))
+						queue(() => ConstructRepairSupplies.CancelChange(creature));
 				}
 			}
-			if (Button(inventoryOpen ? "Hide player inventory" : "Show player inventory", true, button))
-				queue(() => { inventoryOpen = !inventoryOpen; held = null; });
+			else if (inventoryOpen) GUILayout.Label("Drag onto a row or Ctrl-click to preview. Damage to you or the golem interrupts a swap.",label);
+
 			foreach (var part in ConstructAssembly.Parts)
 			{
 				int index = (int)part;
 				var item = replacements[index];
-				bool available = creature.Replacement(pack, part, item, out var plan);
+				var source = ConstructRepairSupplies.Source(player,item);
+				bool available = creature.Replacement(source,part,item,out var plan);
 				if (!available) replacements[index] = null;
 				bool missing = creature.PartMissing(part);
 				float current = creature.Condition(part);
-				var originalStats = materials.PartStats(part).ToArray();
-				var newStats = available ? plan.PartStats(part).ToArray() : null;
-				if (part == ConstructPart.Joints || part == ConstructPart.Core)
-				{
-					var visible = Enumerable.Range(0, originalStats.Length).Where(i => !originalStats[i].Percent || originalStats[i].Value != 0f || newStats != null && newStats[i].Value != 0f).ToArray();
-					originalStats = visible.Select(i => originalStats[i]).ToArray();
-					if (newStats != null) newStats = visible.Select(i => newStats[i]).ToArray();
-				}
 				CompanionMenu.DrawDivider();
-				GUILayout.Label(ConstructAssembly.Label(part), heading);
-				const float TitleHeight = 28f, MaterialsHeight = 40f, HeaderHeight = TitleHeight + MaterialsHeight, LineHeight = 20f;
-				var row = GUILayoutUtility.GetRect(0f, HeaderHeight + LineHeight * (originalStats.Length + 1), GUILayout.ExpandWidth(true));
-				float width = (row.width - Gap) / 2f;
-				var left = new Rect(row.x, row.y, width, row.height);
-				var right = new Rect(row.x + width + Gap, row.y, width, row.height);
-				var theme = CompanionPalette.For(CompanionKind.Construct);
-				CompanionPalette.Fill(left, theme.Dark);
-				CompanionPalette.Fill(right, theme.Dark);
-				bool accepts = held != null && creature.Replacement(pack, part, held, out _);
-				CompanionPalette.Outline(right, accepts ? theme.Light : theme.Medium);
-				if (Event.current.type == EventType.Repaint) targets[index] = WardenCargoUi.ToScreen(right);
-				DrawSide(left, missing ? "Current · Missing" : "Current", missing ? "" : DescribeFitted(materials, part),
-					missing ? -1f : current, missing ? null : originalStats, false);
-				DrawSide(right, available ? "Replacement" : "Drag a finished part here", available ? DescribeFitted(plan, part)
-					: part == ConstructPart.Chassis ? $"Fits {creature.Shape.Name} form" : "",
-					available ? ConstructAssembly.PartCondition(item) : -1f, newStats, available && !missing);
-				if (!missing && creature.Data.GetString(GolemAugments.KeyFor(part)).Length>0) GUILayout.Label("Installed"+GolemAugments.Details(creature.Data.GetString(GolemAugments.KeyFor(part))),label);
-				if (available && GolemAugments.Read(item).Length>0) GUILayout.Label("Replacement"+GolemAugments.Details(GolemAugments.Read(item)),label);
+				DrawPart(materials,missing ? null : Icon(ConstructAssembly.Prefab(part)),current,missing,false);
 				if (available)
+				{
+					DrawPart(plan,item,ConstructAssembly.PartCondition(item),false,true);
+					Controls(index,-1,item,missing);
+				}
+
+				void DrawPart(ConstructMaterials spec, ItemDrop.ItemData icon, float condition, bool empty, bool preview)
+				{
+					var stats = spec.PartStats(part).ToArray();
+					var original = preview && !missing ? materials.PartStats(part).ToArray() : null;
+					using (new GUILayout.HorizontalScope())
+					{
+						var rect = GUILayoutUtility.GetRect(46,46,GUILayout.Width(46),GUILayout.Height(46));
+						DrawSlot(rect,icon,held != null && ConstructAssembly.PartType(held) == part);
+						using (new GUILayout.VerticalScope())
+						{
+							var title = (preview ? "Replacement \u00b7 " : "") + ConstructAssembly.Label(part);
+							GUILayout.Label(title + (empty ? " \u00b7 Missing" : " \u00b7 " + ConstructAssembly.DurabilityText(condition)),heading);
+							if (!empty)
+							{
+								GUILayout.Label(DescribeFitted(spec,part),label);
+								int column = 0;
+								int across = statsWidth >= 530 ? 3 : 2;
+								for (int i=0;i<stats.Length;i++)
+								{
+									var stat = stats[i];
+									float baseline = original == null ? stat.Value : original[i].Value;
+									if (stat.Percent && stat.Value == 0 && baseline == 0) continue;
+									if (column == 0) GUILayout.BeginHorizontal();
+									float neutral = stat.Percent ? 0f : 1f;
+									string text = GolemStatText.Comparison(stat.Label,stat.Value,baseline,!stat.Percent,stat.LowerIsBetter);
+									if (Mathf.Abs(stat.Value-neutral)<.000001f) text = "<color=#B4BFCB>"+text+"</color>";
+									GUILayout.Label(text,label,GUILayout.Width(statsWidth / across));
+									if (++column == across) { GUILayout.EndHorizontal(); column=0; }
+								}
+								if (column != 0)
+								{
+									GUILayout.FlexibleSpace();
+									GUILayout.EndHorizontal();
+								}
+								string code = preview ? GolemAugments.Read(item) : data.GetString(GolemAugments.KeyFor(part));
+								if (code.Length > 0) GUILayout.Label("Augments"+GolemAugments.Details(code),label);
+							}
+						}
+					}
+					if (Event.current.type == EventType.Repaint && !preview)
+						targets[index] = WardenCargoUi.ToScreen(GUILayoutUtility.GetLastRect());
+				}
+			}
+
+			CompanionMenu.DrawDivider();
+			int capacity = ConstructPockets.Available(data);
+			GUILayout.Label($"Modules \u00b7 {capacity} " + (capacity==1 ? "slot" : "slots"),heading);
+			for (int i=0; i<capacity; ++i)
+			{
+				int slot = i;
+				var kind = ConstructModules.Kind(data,slot);
+				var candidate = moduleChoices[slot];
+				if (ConstructRepairSupplies.Source(player,candidate)==null) candidate=moduleChoices[slot]=null;
+				using (new GUILayout.HorizontalScope())
+				{
+					var rect = GUILayoutUtility.GetRect(46,46,GUILayout.Width(46),GUILayout.Height(46));
+					bool empty = kind == ModuleKind.Empty;
+					DrawSlot(rect,empty ? null : Icon(ConstructModules.Prefab(kind)),held!=null && ConstructModules.Fits(data,ConstructModules.ItemKind(held),slot));
+					if (!empty && ConstructModules.IsGilded(data,slot)) CompanionPalette.Outline(rect,new Color32(255,215,0,255),3);
+					using (new GUILayout.VerticalScope())
+					{
+						GUILayout.Label($"Slot {slot+1} \u00b7 " + (empty ? "Empty" : ConstructModules.Name(kind)+" \u00b7 "+ConstructAssembly.DurabilityText(ConstructModules.Condition(data,slot))),heading);
+						if (empty) GUILayout.Label("Drop a module here",label);
+						else
+						{
+							int tier = kind == ModuleKind.Storage ? ConstructPockets.SlotTier(data,slot) : data.GetInt(ConstructModules.ItemTier+slot,1);
+							GUILayout.Label(Effect(kind,tier,ConstructModules.IsGilded(data,slot)),label);
+							if (kind == ModuleKind.Safeguard) GUILayout.Label($"Charges remaining {tier-2-data.GetInt(ConstructModules.UsedKey+slot)}",label);
+						}
+					}
+				}
+				if (Event.current.type==EventType.Repaint) moduleTargets[slot] = WardenCargoUi.ToScreen(GUILayoutUtility.GetLastRect());
+				if (candidate != null)
+				{
+					var next = ConstructModules.ItemKind(candidate);
+					using (new GUILayout.HorizontalScope())
+					{
+						DrawSlot(GUILayoutUtility.GetRect(46,46,GUILayout.Width(46),GUILayout.Height(46)),candidate,false);
+						GUILayout.Label("Replacement \u00b7 "+ConstructModules.Name(next)+" \u00b7 "+ConstructAssembly.DurabilityText(ConstructAssembly.PartCondition(candidate))
+							+"\n"+Effect(next,ConstructModules.Tier(candidate),ConstructModules.IsGilded(candidate)),label);
+					}
+					Controls(-1,slot,candidate,kind==ModuleKind.Empty);
+				}
+				else if (kind != ModuleKind.Empty)
 				{
 					using (new GUILayout.HorizontalScope())
 					{
-						GUILayout.Space(width + Gap);
-						if (Button("Clear", true, button)) queue(() => replacements[index] = null);
-						if (Button(missing ? "Install part" : "Replace part", service, button))
-							queue(() =>
-							{
-								Plugin.Notify(creature.ReplacePart(player, part, item));
-								if (!pack.ContainsItem(item)) replacements[index] = null;
-							});
-					}
-				}
-
-				void DrawSide(Rect panel, string title, string fitted, float condition,
-					(string Label, float Value, bool Percent, bool LowerIsBetter)[] stats, bool compare)
-				{
-					GUI.Label(new Rect(panel.x + Gap, panel.y, panel.width - 2f * Gap, TitleHeight), title, heading);
-					GUI.Label(new Rect(panel.x + Gap, panel.y + TitleHeight, panel.width - 2f * Gap, MaterialsHeight), new GUIContent(fitted, fitted), label);
-					if (stats == null) return;
-					var line = new Rect(panel.x + Gap, panel.y + HeaderHeight, panel.width - 2f * Gap, LineHeight);
-					GUI.Label(line, "Durability " + ConstructAssembly.DurabilityText(condition) + (compare ? Delta((condition - current) / 100f, true, false) : ""), label);
-					for (int i = 0; i < stats.Length; i++)
-					{
-						line.y += LineHeight;
-						var stat = stats[i];
-						string value = stat.Percent ? $"{stat.Value:0.##%}" : $"{stat.Value:0.###}×";
-						GUI.Label(line, $"{stat.Label} {value}" + (compare ? Delta(stat.Value - originalStats[i].Value, stat.Percent, stat.LowerIsBetter) : ""), label);
+						if (ModuleDefinition.All.TryGetValue(kind,out var def) && def.Toggle &&
+							Button(data.GetBool(ConstructModules.OffKey+slot) ? "Enable" : "Disable",service,button))
+							queue(() => ConstructModules.Toggle(player,creature,slot));
+						if (kind is ModuleKind.Excavation or ModuleKind.Logging)
+						{
+							if (Button("Work marked resource",service,button)) queue(() => Plugin.Notify(creature.SetModuleTask(player,false)));
+							if (Button("Cancel task",service,button)) queue(() => Plugin.Notify(creature.SetModuleTask(player,true)));
+						}
+						if (Button("Remove \u00b7 5s",service,button)) queue(() => ConstructRepairSupplies.StartChange(player,creature,default,slot,null));
 					}
 				}
 			}
-			DrawServiceControl(creature, player, button, queue);
+
+			void Controls(int index,int slot,ItemDrop.ItemData incoming,bool empty)
+			{
+				using (new GUILayout.HorizontalScope())
+				{
+					if (Button("Clear",!ConstructRepairSupplies.Pending,button))
+						queue(() => { if (slot < 0) replacements[index]=null; else moduleChoices[slot]=null; });
+					if (Button(empty ? "Install \u00b7 5s" : "Swap \u00b7 5s",service,button))
+						queue(() => ConstructRepairSupplies.StartChange(player,creature,slot < 0 ? (ConstructPart)index : default,slot,incoming));
+				}
+			}
+			void DrawSlot(Rect rect, ItemDrop.ItemData item, bool highlight)
+			{
+				WardenCargoUi.DrawInventoryItem(rect,item,slotStyle,countStyle);
+				CompanionPalette.Outline(rect,highlight ? ConstructWorkbench.Eligible : theme.Medium,2);
+			}
+			ItemDrop.ItemData Icon(string id) => ObjectDB.instance.GetItemPrefab(id)?.GetComponent<ItemDrop>()?.m_itemData;
+			string Effect(ModuleKind type, int tier, bool gilded) => ModuleDefinition.All.TryGetValue(type,out var def)
+				? $"Tier {tier} \u00b7 " + GolemStatText.Color(def.Effect(tier,gilded),1f) : ConstructModules.Effect(type);
 		}
 
 		private static string DescribeFitted(ConstructMaterials materials, ConstructPart part)
@@ -350,14 +511,6 @@ namespace Kratyr.Companions
 			return ConstructWorkbench.MaterialSummary(fitted);
 		}
 
-
-		private static string Delta(float change, bool percent, bool lowerIsBetter)
-		{
-			if (Mathf.Abs(change) < 0.0001f) return " <color=#a8adb4>(=)</color>";
-			string color = (change > 0f) != lowerIsBetter ? "#a3e394" : "#ff9e96";
-			string value = percent ? $"{change * 100f:+0.##;-0.##}%" : $"{change:+0.###;-0.###}×";
-			return $" <color={color}>({value})</color>";
-		}
 
 		private static string DescribeCosts(Dictionary<string, int> costs)
 		{

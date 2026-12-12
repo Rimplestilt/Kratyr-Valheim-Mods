@@ -24,17 +24,19 @@ namespace Kratyr.Companions
 		private static float RepairMultiplier(ZDO data, Specializations.Handling handling) =>
 			CreatureTraining.HealingMultiplier(data) * (1f + handling[HandlingEffect.Recovery]);
 
-		private void StartRepairCycle(ZDO data, long actor)
+		private const string RepairRankKey = "KC_Construct.HealingRank";
+		private void StartRepairCycle(ZDO data, long actor, int rank = 1)
 		{
 			float power = RepairPower(actor);
 			data.Set(RepairPowerKey, power);
-			StoreRepair(data, RepairProgress.Start(Body.GetMaxHealth(), power));
+			data.Set(RepairRankKey, rank);
+			StoreRepair(data, RepairProgress.Start(Body.GetMaxHealth(), power, rank));
 		}
 		private RepairProgress ReadRepair(ZDO data)
 		{
 			if (data == null || !Body) return default;
 			var saved = data.GetVec3(RepairKey, Vector3.zero);
-			return RepairProgress.Restore(saved.x, saved.y, saved.z, Body.GetMaxHealth(), data.GetFloat(RepairPowerKey, 1f));
+			return RepairProgress.Restore(saved.x, saved.y, saved.z, Body.GetMaxHealth(), data.GetFloat(RepairPowerKey, 1f), data.GetInt(RepairRankKey, 1));
 		}
 
 		private static void StoreRepair(ZDO data, RepairProgress state) => data.Set(RepairKey, new Vector3(state.Seconds, state.RemainingHealth, state.Cooldown));
@@ -43,7 +45,7 @@ namespace Kratyr.Companions
 		{
 			var data = Data;
 			var state = ReadRepair(data);
-			if (!state.Active) state = RepairProgress.Start(Body.GetMaxHealth(), RepairPower(player.GetPlayerID()));
+			if (!state.Active) state = RepairProgress.Start(Body.GetMaxHealth(), RepairPower(player.GetPlayerID()), CompanionAbilities.LocalRank(CompanionAbility.Repair));
 			float possible = state.RemainingHealth * RepairMultiplier(data, Specializations.BenefitsFor(data));
 			float missing = Mathf.Max(0f, Body.GetMaxHealth() - Body.GetHealth());
 			return (Mathf.Min(possible, missing), Mathf.CeilToInt(state.Seconds));
@@ -170,7 +172,7 @@ namespace Kratyr.Companions
 			var stack = Fuel(pack, fuel);
 			if (stack == null || !pack.RemoveItem(stack, 1)) { Deployment.Tell(player, "Carry resin or coal."); return false; }
 			repairElapsed = 0f;
-			StartRepairCycle(data, player.GetPlayerID());
+			StartRepairCycle(data, player.GetPlayerID(), CompanionAbilities.LocalRank(CompanionAbility.Repair));
 			LogService("HP repair started");
 			if (!CompanionNetwork.IsHost) ZDOMan.instance.ForceSendZDO(data.m_uid);
 			Deployment.Tell(player, "$kc_artificer_repair_started");

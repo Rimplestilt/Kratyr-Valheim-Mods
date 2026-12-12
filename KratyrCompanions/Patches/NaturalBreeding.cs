@@ -60,6 +60,7 @@ namespace Kratyr.Companions
 			internal float Fraction;
 			internal (float Value, float Effectiveness, long LastCare) Loyalty;
 			internal ZDO Source;
+			internal long RecoveredXp;
 			internal (string Record, bool TestTraining, string Candidates) Training;
 			internal string ParentTraits;
 			internal Character Child;
@@ -428,6 +429,7 @@ namespace Kratyr.Companions
 					Owner = data.GetLong(CompanionState.OwnerKey, 0L), Feeder = data.GetLong(Beastmaster.Raiser), Growth = true, Origin = origin,
 					Level = data.GetInt(InheritedLevelKey, 0) > 0 ? child.GetLevel() : 0,
 					Fraction = TamedStatRules.HealthFraction(child.GetHealth(), child.GetMaxHealth()), Loyalty = Loyalty.GrowthSnapshot(data),
+					RecoveredXp = data.GetLong(CreatureTraining.RecoveredXpKey),
 					Training = CreatureTraining.SnapshotForGrowth(data)
 				};
 			}
@@ -489,6 +491,7 @@ namespace Kratyr.Companions
 						var data = GameAccess.Data(character);
 						TamedProgression.RecordRaisedBeast(data, birth.Source, birth.Feeder);
 						CreatureTraining.TransferGrowth(birth.Training, data);
+						if (birth.RecoveredXp != 0) data.Set(CreatureTraining.RecoveredXpKey, birth.RecoveredXp);
 						CompanionBond.Copy(birth.Source, data);
 						RecallNetwork.TransferCallCooldown(birth.Source, data);
 						if (state.Lost && state.Controller != 0)

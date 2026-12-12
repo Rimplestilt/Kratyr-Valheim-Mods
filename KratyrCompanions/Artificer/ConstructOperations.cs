@@ -161,7 +161,7 @@ namespace Kratyr.Companions
 			var character = Specializations.PlayerRecord(handler);
 			if (character != null) rank = CompanionAbilities.Rank(character, CompanionAbility.Repair);
 			if (rank > 0 && Body.GetHealth() < Body.GetMaxHealth() * AutoThreshold(rank) && (Spend("Resin", 1) || Spend("Coal", 1)))
-				StartRepairCycle(data, handler);
+				StartRepairCycle(data, handler, rank);
 		}
 
 		private float nextHandRepair;

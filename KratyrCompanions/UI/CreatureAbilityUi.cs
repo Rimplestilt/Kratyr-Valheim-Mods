@@ -58,6 +58,10 @@ namespace Kratyr.Companions
 				Add((int)CompanionAbility.Repair, "Repair", estimate + "\n1 resin or coal",
 					blocked == null ? null : Localization.instance.Localize(blocked) + "\n" + estimate, CompanionPalette.For(CompanionKind.Construct),
 					() => CompanionNetwork.RequestAbility(CompanionAbility.Repair, data.m_uid));
+				if (CompanionAbilities.LocalRank(CompanionAbility.ReclaimGolem)>0 && state.Owner==actor)
+					Add((int)CompanionAbility.ReclaimGolem,"Reclaim Golem","Return to kit · 5 min cooldown",
+						Construct.ReclaimBlock(player,construct),CompanionPalette.For(CompanionKind.Construct),
+						()=>CompanionNetwork.RequestAbility(CompanionAbility.ReclaimGolem,data.m_uid));
 				foreach (var order in CompanionAbilities.ConstructOrders)
 				{
 					int rank = CompanionAbilities.LocalRank(order);

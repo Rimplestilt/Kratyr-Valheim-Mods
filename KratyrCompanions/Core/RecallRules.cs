@@ -12,6 +12,8 @@ namespace Kratyr.Companions
 		internal static int CallCooldown(int rank) => BaseCallCooldown - (Math.Max(1, Math.Min(MaxCallRank, rank)) - 1) * CallRankReduction;
 		internal static bool CanCall(CompanionState state, long actor)
 			=> state.Controller == actor && !state.AwaitingSlot && state.CanControl(actor);
+		internal static bool CanCallFallen(CompanionState state, long actor)
+			=> state.Handler == actor && !state.AwaitingSlot && state.CanControl(actor);
 		internal static int Cooldown(int quality, float reduction = 0f) =>
 			Math.Max(30, (int)Math.Ceiling((600 - (Quality(quality) - 1) * 30) * (1d - reduction)));
 		internal static int Sickness(int quality) => Math.Max(0, 180 - (Quality(quality) - 1) * 10);

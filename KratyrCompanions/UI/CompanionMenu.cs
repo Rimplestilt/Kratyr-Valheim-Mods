@@ -72,7 +72,7 @@ namespace Kratyr.Companions
 			internal CompanionKind Kind;
 			internal Construct Construct;
 			internal long Actor;
-			internal string Name, Species, Stats, Attacks, Distance, Feeding, Ownership, Loan, Movement, Trust, Bond, Reliability, MoodText, Progression;
+			internal string Name, Species, Stats, Attacks, Distance, Feeding, Ownership, Loan, Movement, Trust, Bond, Reliability, MoodText, Progression, ComponentStats;
 			internal string MoodTooltip;
 			internal string Origin, Sex, Training, TrainingStatus, History, Handling;
 			internal float CommandRange;
@@ -107,6 +107,7 @@ namespace Kratyr.Companions
 		private static List<RecallNetwork.Entry> monumentRows;
 		private static readonly HashSet<ZDOID> recallSelection = new HashSet<ZDOID>();
 		private static Character selected;
+		private static bool showGolemParts;
 		private static GUIStyle essenceCaption;
 		private static bool editingEssence, buyingPoints, converting;
 		private static string essenceAmount = "";
@@ -619,6 +620,7 @@ namespace Kratyr.Companions
 					CanRename = CreatureNames.CanEdit(player, selected),
 					Attacks = creatureTab == CreatureTab.Details ? $"Melee damage {construct.Shape.Damage * construct.DamageFactor:0.##} per hit" : null,
 					Progression = creatureTab == CreatureTab.Details ? ConstructPage.Stats(construct) : null,
+					ComponentStats = showGolemParts && creatureTab == CreatureTab.Details ? ConstructPage.ComponentStats(construct) : null,
 					Handling = creatureTab == CreatureTab.Details ? Specializations.DescribeHandling(data) : null
 				};
 				RefreshTraining(details, data, selected);
@@ -824,7 +826,7 @@ namespace Kratyr.Companions
 				WardenCargoUi.BeginDraw(ref window, CargoPanelTarget(), preferredWindowWidth);
 				var construct = creatureTab == CreatureTab.Modifications && !ShowsPlayer ? details?.Construct : null;
 				var constructButton = creaturePageStyles[(int)CompanionKind.Construct].Button;
-				ConstructPage.DrawInventory(window, construct, sectionStyle, closeHeaderStyle, constructButton, labelStyle,
+				ConstructPage.DrawInventory(ref window, construct, sectionStyle, closeHeaderStyle, constructButton, labelStyle,
 					action => queuedAction = action);
 				if (window.width != previousWidth)
 				{
@@ -1542,6 +1544,9 @@ namespace Kratyr.Companions
 						DrawDivider();
 						GUILayout.Label("Golem stats and bonuses", sectionStyle);
 						GUILayout.Label(detail.Progression, attributeStyle);
+						if (GUILayout.Button(showGolemParts ? "− Component breakdown" : "+ Component breakdown",theme.Button))
+							queuedAction=()=>showGolemParts=!showGolemParts;
+						if (showGolemParts && detail.ComponentStats!=null) GUILayout.Label(detail.ComponentStats,attributeStyle);
 					}
 					else if (detail.Progression != null) GUILayout.Label(detail.Progression, statsStyle);
 					if (detail.Handling != null) GUILayout.Label(detail.Handling, statsStyle);
@@ -1563,10 +1568,10 @@ namespace Kratyr.Companions
 					GUILayout.Label(detail.History ?? "No training history available.", labelStyle);
 					break;
 				case CreatureTab.Repair:
-					if (detail.Construct) ConstructPage.DrawRepair(detail.Construct, labelStyle, conditionHeadingStyle, theme.Button, action => queuedAction = action);
+					if (detail.Construct) ConstructPage.DrawRepair(detail.Construct, attributeStyle, conditionHeadingStyle, theme.Button, action => queuedAction = action);
 					break;
 				case CreatureTab.Modifications:
-					if (detail.Construct) ConstructPage.DrawModifications(detail.Construct, attributeStyle, sectionStyle, theme.Button, action => queuedAction = action);
+					if (detail.Construct) ConstructPage.DrawModifications(detail.Construct, attributeStyle, conditionHeadingStyle, theme.Button, action => queuedAction = action);
 					break;
 			}
 			GUILayout.EndScrollView();
@@ -1727,6 +1732,8 @@ namespace Kratyr.Companions
 					}
 				};
 			if (fading.Stage != FadingStage.Fading) return;
+			if (Player.m_localPlayer)
+				GUILayout.Label("Call Follower · " + CommandStaff.RangeLabel(Player.m_localPlayer, id), labelStyle);
 			var profile = fading.Parameters;
 			GUILayout.Label($"Restores {fading.PotentialHealth:0.#} HP ({profile.HealthAt(fading.Remaining):0.#%}) now", labelStyle);
 			GUILayout.Label($"Fading window  ·  {profile.Base:0.#}s base  ·  +{profile.Skill:0.#}s skill  ·  +{profile.Bond:0.#}s Bond", labelStyle);

@@ -60,6 +60,8 @@ namespace Kratyr.Companions
 			kit.m_customData[GolemComponentSnapshot.Module(slot)] = GolemComponentSnapshot.Capture(module);
 			kit.m_customData[slot==0 ? KitKindKey : KitKindKey+slot] = ItemKind(module).ToString();
 			if(slot!=0) return;
+			foreach (string key in new[] { Receipt, Gilded, ItemTier, InstanceId, ReadyKey, UsedKey, OffKey, "KC_Construct.PartCondition" })
+				kit.m_customData.Remove(key);
 			ConstructPockets.SetKitTier(kit, ConstructPockets.ItemTier(module));
 			CopyReceipt(module, kit);
 		}
@@ -168,23 +170,32 @@ namespace Kratyr.Companions
 		internal static void ActivationWear(ZDO data,int slot,float wear) => data.Set(HpKey(slot),Mathf.Max(0,Condition(data,slot)-wear));
 		internal static void Restore(ZDO data, int slot) => data.Set(HpKey(slot), 100f);
 		internal static string Label(ZDO data, int slot) => ModuleDefinition.All.TryGetValue(Kind(data,slot), out var def) ? $"{(IsGilded(data,slot) ? "Gilded " : "")}{Name(def.Kind)} { (def.Kind == ModuleKind.Storage ? ConstructPockets.SlotTier(data,slot) : data.GetInt(ItemTier + slot,1))} · {def.Effect(def.Kind == ModuleKind.Storage ? ConstructPockets.SlotTier(data,slot) : data.GetInt(ItemTier + slot,1),IsGilded(data,slot))}" : (IsGilded(data, slot) ? "Gilded " : "") + Name(Kind(data, slot)) + (Kind(data, slot) == ModuleKind.Storage ? $" (tier {ConstructPockets.SlotTier(data, slot)})" : "");
-		internal static bool Fits(ZDO data, ModuleKind kind) => kind != ModuleKind.Empty && Enumerable.Range(0, ConstructPockets.Available(data)).Any(slot => Kind(data, slot) == ModuleKind.Empty)
-			&& (!ModuleDefinition.All.TryGetValue(kind,out var def) || !def.Unique || Count(data,kind,true) == 0)
-			&& (kind != ModuleKind.Storage || ConstructPockets.Capacity(data) < ConstructPockets.CargoLimit);
+		internal static bool Fits(ZDO data, ModuleKind kind, int slot)
+		{
+			if (kind == ModuleKind.Empty || (uint)slot >= ConstructPockets.Available(data)) return false;
+			if (kind == ModuleKind.Storage && Kind(data,slot) != kind && ConstructPockets.Capacity(data) >= ConstructPockets.CargoLimit) return false;
+			if (ModuleDefinition.All.TryGetValue(kind,out var def) && def.Unique)
+				for (int i=0; i<ConstructPockets.Available(data); ++i)
+					if (i != slot && Kind(data,i) == kind) return false;
+			return true;
+		}
 
 		internal static string Install(Player player, Construct creature, int slot, ItemDrop.ItemData item)
 		{
 			if (!creature || !creature.CanService(player) || player.NoCostCheat()) return "Take service control first.";
 			var data = creature.Data;
 			var kind = ItemKind(item);
-			if ((uint)slot >= ConstructPockets.Available(data) || Kind(data, slot) != ModuleKind.Empty || !Fits(data, kind)) return "Module or slot unavailable.";
+			if (!Fits(data,kind,slot)) return "Module or slot unavailable.";
 			int tier = ConstructPockets.ItemTier(item);
-			if (!player.GetInventory().RemoveItem(item, 1)) return "Module unavailable.";
-			if (kind == ModuleKind.Storage)
+			ItemDrop.ItemData old = null;
+			if (Kind(data,slot) != ModuleKind.Empty)
 			{
-				
-				ConstructPockets.SetSlot(data, slot, tier);
+				if (!Recover(data,slot,out old)) return "Module unavailable.";
+				if (CargoBlock(data,slot,item) is string reason) return reason;
 			}
+			if (!ConstructRepairSupplies.Exchange(player,item,old)) return "Module unavailable.";
+			ClearSlot(data,slot);
+			if (kind == ModuleKind.Storage) ConstructPockets.SetSlot(data, slot, tier);
 			else data.Set(KindKey(slot), (int)kind);
 			if (!item.m_customData.ContainsKey(InstanceId)) item.m_customData[InstanceId] = Guid.NewGuid().ToString("N");
 			CopyToSlot(item, data, slot);
@@ -283,19 +294,24 @@ namespace Kratyr.Companions
 			}
 		}
 
+		internal static string CargoBlock(ZDO data, int slot, ItemDrop.ItemData incoming)
+		{
+			if (Kind(data,slot)==ModuleKind.Storage && WardenCargo.Count(data)>0)
+			{
+				var cargo=WardenCargo.Read(data);
+				int limit = ConstructPockets.CapacityAfterSwap(data,slot,incoming);
+				if(cargo==null || cargo.GetAllItems().Any(entry=>entry.m_gridPos.x>=limit))
+					return $"Move items out of Pockets slots above {limit} before removing this module.";
+			}
+			return null;
+		}
+
 		internal static string Remove(Player player, Construct creature, int slot)
 		{
 			if (!creature || !creature.CanService(player) || player.NoCostCheat()) return "Take service control first.";
 			var data = creature.Data;
 			if ((uint)slot >= ConstructPockets.Available(data) || !Recover(data, slot, out var item)) return "Module unavailable.";
-			if (Kind(data,slot)==ModuleKind.Storage && WardenCargo.Count(data)>0)
-			{
-				var cargo=WardenCargo.Read(data);
-				int slots=ConstructPockets.Slots(ConstructPockets.SlotTier(data,slot));
-				int limit=ConstructPockets.Capacity(data)-(IsGilded(data,slot) ? (3*slots+1)/2 : slots);
-				if(cargo==null || cargo.GetAllItems().Any(entry=>entry.m_gridPos.x>=limit))
-					return $"Move items out of Pockets slots above {limit} before removing this module.";
-			}
+			if (CargoBlock(data,slot,null) is string reason) return reason;
 			if (!player.GetInventory().AddItem(item)) return "Make room in your inventory.";
 			ConstructPockets.SetSlot(data, slot, 0);
 			data.Set(KindKey(slot), 0);
@@ -304,40 +320,58 @@ namespace Kratyr.Companions
 			return "Module removed.";
 		}
 
-		internal static string Recipe(ModuleKind kind) => kind switch
-		{
-			ModuleKind.Armor => "10 metal · 5 wood · 10 leather",
-			ModuleKind.Attack => "10 bone fragments · 2 trophies · 10 greydwarf eyes · 1 surtling core",
-			_ => "10 leather · 5 resin · 5 dandelions · 1 surtling core"
-		};
-		internal static bool Ingredients(Inventory pack, ModuleKind kind, out Dictionary<string,int> costs)
+		internal static bool Ingredients(Inventory pack, ModuleKind kind, out Dictionary<string,int> costs,
+			List<(string Name,int Have,int Need)> rows=null)
 		{
 			var selected = new Dictionary<string,int>();
 			costs = selected;
-			bool Take(int count, Func<ItemDrop.ItemData,string,bool> accepts)
+			int rank=CompanionAbilities.LocalRank(CompanionAbility.StorageModule);
+			var stock=NearbyBenchCraft.Supplies(pack,ConstructWorkbench.MaterialBench,false)
+				.SelectMany(inv=>inv.GetAllItems()).Where(i=>i.m_dropPrefab)
+				.GroupBy(i=>Utils.GetPrefabName(i.m_dropPrefab)).ToArray();
+			bool ready=true;
+			void Take(string name,int count,Func<ItemDrop.ItemData,string,bool> accepts)
 			{
-				foreach(var inventory in NearbyBenchCraft.Supplies(pack,ConstructWorkbench.MaterialBench,false))
-				foreach (var item in inventory.GetAllItems())
+				int have=0,need=0;
+				foreach(var group in stock)
 				{
-					if (!item.m_dropPrefab) continue;
-					string id = Utils.GetPrefabName(item.m_dropPrefab);
-					if (!accepts(item,id)) continue;
-					int take = Math.Min(count,item.m_stack);
-					selected.TryGetValue(id,out int prior);
-					selected[id] = prior + take;
-					if ((count -= take) == 0) return true;
+					if (!accepts(group.First(),group.Key)) continue;
+					int available=group.Sum(i=>i.m_stack);
+					have+=available;
+					if (count<=0) continue;
+					int take=Math.Min(count,available);
+					if (ModuleRules.Quantity(count,rank)<=available) take=count;
+					selected[group.Key]=take;
+					need+=ModuleRules.Quantity(take,rank);
+					count-=take;
 				}
-				return false;
+				if(count>0) { ready=false; need+=ModuleRules.Quantity(count,rank); }
+				rows?.Add((name,have,need));
 			}
-			bool Raw(int count,string name) => Take(count, (_,id) => id == name);
-			bool Group(int count,ConstructMaterialGroup group) => Take(count, (_,id) => Array.Exists(ConstructMaterial.All, m => m.Prefab == id && m.Group == group));
-			return kind switch
+			void Raw(string name,int count,string key) => Take(name,count,(_,id)=>id==key);
+			void Group(string name,int count,ConstructMaterialGroup group) => Take(name,count,(_,id)=>Array.Exists(ConstructMaterial.All,m=>m.Prefab==id && m.Group==group));
+			if (kind==ModuleKind.Armor)
 			{
-				ModuleKind.Armor => Group(10,ConstructMaterialGroup.Metal) && Take(5, (_,id) => ConstructPockets.IsWood(id)) && Group(10,ConstructMaterialGroup.Hide),
-				ModuleKind.Attack => Raw(10,"BoneFragments") && Take(2,(item,_) => item.m_shared.m_itemType == ItemDrop.ItemData.ItemType.Trophy) && Raw(10,"GreydwarfEye") && Raw(1,"SurtlingCore"),
-				ModuleKind.Speed => Group(10,ConstructMaterialGroup.Hide) && Raw(5,"Resin") && Raw(5,"Dandelion") && Raw(1,"SurtlingCore"),
-				_ => false
-			};
+				Group("Metal",10,ConstructMaterialGroup.Metal);
+				Take("Wood",5,(_,id)=>ConstructPockets.IsWood(id));
+				Group("Leather",10,ConstructMaterialGroup.Hide);
+			}
+			else if (kind==ModuleKind.Attack)
+			{
+				Raw("Bone fragments",10,"BoneFragments");
+				Take("Trophies",2,(item,_)=>item.m_shared.m_itemType==ItemDrop.ItemData.ItemType.Trophy);
+				Raw("Greydwarf eyes",10,"GreydwarfEye");
+				Raw("Surtling Core",1,"SurtlingCore");
+			}
+			else if (kind==ModuleKind.Speed)
+			{
+				Group("Leather",10,ConstructMaterialGroup.Hide);
+				Raw("Resin",5,"Resin");
+				Raw("Dandelion",5,"Dandelion");
+				Raw("Surtling Core",1,"SurtlingCore");
+			}
+			else return false;
+			return ready;
 		}
 		internal static string Craft(Player player, CraftingStation bench, ModuleKind kind)
 		{

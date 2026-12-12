@@ -1,6 +1,6 @@
 param(
 	[string]$GameDir = 'C:\Program Files (x86)\Steam\steamapps\common\Valheim',
-	[string]$ProfileDir = "$env:APPDATA\r2modmanPlus-local\Valheim\profiles\1.0-modded",
+	[string]$ProfileDir = "$env:APPDATA\com.kesomannen.gale\valheim\profiles\1.0-modded",
 	[switch]$Install
 )
 $ErrorActionPreference = 'Stop'

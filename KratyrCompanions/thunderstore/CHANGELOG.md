@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.22.7
+
+- **Golem Workbench** — Preview kit swaps and repairs in Repair / Mod, compare yellow stat changes, then Confirm or Cancel. Drag or Ctrl-click from your inventory, component storage or Bench Storage. Use nearby draws repair materials from accessible chests within 10 m. Finished Forms can gain module slots.
+- **Golem Modifications** — Compare parts in a compact, color-coded grid with personal component storage alongside. Installing or swapping parts and removing modules takes five seconds. Damage to you or the golem interrupts the change. Assembly highlights usable parts, module recipes are clearer and Details breaks down bonuses by component.
+- **Artificer** — Reclaim your golem as a kit every five minutes after emptying Pockets. Training carries over and reclaiming grants no Anima Dust. Repair heals 8% of max HP at rank 1, rising to 30% at rank 23, with a 20 HP minimum. Fixed wear colors and addressed duplicate golem spawns with StarLevelSystem.
+- **Command Staff** — Call fading companions without reviving them or resetting their timers. Normal cooldowns and command range apply. Marks persist until the lost-distance boundary. Out-of-range followers show their distance and skip orders.
+- **Companions** — Idle beasts can Rest while holding position. Followers can target wild Lox and spot large enemies whose heads are obscured. Fixed the feeding status separator.
+- **Broken bonds** — Former companions stop accepting orders and become wild targets across clients. Bond loss returns Soul Essence under the usual training and loan rules. Retaming only allows newly earned XP to pay out again. Temporary anger and disobedience give no reward.
+
 ## 0.22.0
 
 - Hold Position keeps followers at their post across reloads, portals and dungeon travel. Angry, Rebellious and Vicious followers can refuse the order. Followers now have at least 150 m or twice command range, whichever is greater, to catch up.

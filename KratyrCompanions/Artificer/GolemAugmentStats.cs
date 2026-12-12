@@ -44,6 +44,26 @@ namespace Kratyr.Companions
             if (part == ConstructPart.Joints) reduction -= appliedMaterials.Joint(JointStat.Wear);
             return 1f - Mathf.Min((float)AugmentBalance.WearCap, reduction);
         }
+        internal float ExtraPhysical => (Bonus("powerful") + JointEffect(JointStat.Physical));
+        internal float ExtraFire => (Bonus("burning") + CoreEffect(CoreStat.Fire));
+        internal float ExtraFrost => (Bonus("frozen") + CoreEffect(CoreStat.Frost));
+        internal float ExtraPoison => (Bonus("venomous") + CoreEffect(CoreStat.Poison));
+        internal float ExtraLightning => (Bonus("galvanic") + CoreEffect(CoreStat.Lightning));
+        internal float ExtraSpirit => ((Bonus("spiritual") + CoreEffect(CoreStat.Spirit)) + JointEffect(JointStat.Spirit));
+        internal float OutgoingStagger => JointEffect(JointStat.Stagger) + ConstructModules.Stat(Data,ModuleKind.Impact);
+        internal float CriticalChance => Mathf.Min(.95f, Bonus("precise") + CoreEffect(CoreStat.CritChance) + ConstructModules.Stat(Data,ModuleKind.Precision) + .05f);
+        internal float CriticalFactor => Mathf.Min(10, (float)AugmentBalance.CritMultiplier + ((Bonus("lethal") + CoreEffect(CoreStat.CritDamage)) + JointEffect(JointStat.Crit)));
+        internal float DodgeChance => Mathf.Min((float)AugmentBalance.DodgeCap, ((Bonus("evasive") + CoreEffect(CoreStat.Dodge)) + JointEffect(JointStat.Dodge)));
+        internal float KnockbackResistance => Mathf.Min(.95f, ((Bonus("anchored") + CoreEffect(CoreStat.KnockRes)) + JointEffect(JointStat.Knockback)));
+        internal float StaggerResistance => Mathf.Min(.95f, JointEffect(JointStat.StaggerResist) + CoreEffect(CoreStat.StaggerRes));
+        internal float FireResistance => Mathf.Min((float)AugmentBalance.ResistCap, Bonus("fireward") + JointEffect(JointStat.Fire) + CoreEffect(CoreStat.FireRes));
+        internal float BluntResistance => Mathf.Min((float)AugmentBalance.ResistCap, CoreEffect(CoreStat.BluntRes));
+        internal float PierceResistance => Mathf.Min((float)AugmentBalance.ResistCap, JointEffect(JointStat.Pierce) + CoreEffect(CoreStat.PierceRes));
+        internal float LightningResistance => Mathf.Min((float)AugmentBalance.ResistCap, Bonus("stormward"));
+        internal float FrostResistance => Mathf.Min((float)AugmentBalance.ResistCap, Bonus("frostward") + CoreEffect(CoreStat.FrostRes));
+        internal float PoisonResistance => Mathf.Min((float)AugmentBalance.ResistCap, Bonus("venomward") + CoreEffect(CoreStat.PoisonRes));
+        internal float SpiritResistance => Mathf.Min((float)AugmentBalance.ResistCap, Bonus("spiritward") + CoreEffect(CoreStat.SpiritRes));
+
         internal static bool DirectHit(HitData hit) => hit != null && hit.GetAttacker() && hit.m_hitType != HitData.HitType.Fall
             && hit.m_hitType != HitData.HitType.Burning && hit.m_hitType != HitData.HitType.Poisoned
             && hit.m_hitType != HitData.HitType.Freezing && hit.m_hitType != HitData.HitType.Smoke;
@@ -51,35 +71,33 @@ namespace Kratyr.Companions
         {
             float reference = hit.GetTotalDamage();
             if (!(reference > 0)) return;
-            float physical = (Bonus("powerful") + JointEffect(JointStat.Physical));
+            float physical = ExtraPhysical;
             float general = DamageFactor;
             float physicalFactor = Mathf.Max(0, general + physical);
             hit.m_damage.m_blunt *= physicalFactor; hit.m_damage.m_slash *= physicalFactor; hit.m_damage.m_pierce *= physicalFactor;
             hit.m_damage.m_damage *= general;
-            hit.m_damage.m_fire = hit.m_damage.m_fire * general + reference * (Bonus("burning") + CoreEffect(CoreStat.Fire));
-            hit.m_damage.m_frost = hit.m_damage.m_frost * general + reference * (Bonus("frozen") + CoreEffect(CoreStat.Frost));
-            hit.m_damage.m_poison = hit.m_damage.m_poison * general + reference * (Bonus("venomous") + CoreEffect(CoreStat.Poison));
-            hit.m_damage.m_lightning = hit.m_damage.m_lightning * general + reference * (Bonus("galvanic") + CoreEffect(CoreStat.Lightning));
-            hit.m_damage.m_spirit = hit.m_damage.m_spirit * general + reference * ((Bonus("spiritual") + CoreEffect(CoreStat.Spirit)) + JointEffect(JointStat.Spirit));
+            hit.m_damage.m_fire = hit.m_damage.m_fire * general + reference * ExtraFire;
+            hit.m_damage.m_frost = hit.m_damage.m_frost * general + reference * ExtraFrost;
+            hit.m_damage.m_poison = hit.m_damage.m_poison * general + reference * ExtraPoison;
+            hit.m_damage.m_lightning = hit.m_damage.m_lightning * general + reference * ExtraLightning;
+            hit.m_damage.m_spirit = hit.m_damage.m_spirit * general + reference * ExtraSpirit;
             hit.m_damage.m_chop *= general; hit.m_damage.m_pickaxe *= general;
-            hit.m_staggerMultiplier *= 1f + JointEffect(JointStat.Stagger) + ConstructModules.Stat(Data,ModuleKind.Impact);
-            float chance = (Bonus("precise") + CoreEffect(CoreStat.CritChance)) + ConstructModules.Stat(Data,ModuleKind.Precision);
-            if (UnityEngine.Random.value < Mathf.Min(.95f, chance + .05f))
-                hit.m_damage.Modify(Mathf.Min(10, (float)AugmentBalance.CritMultiplier + ((Bonus("lethal") + CoreEffect(CoreStat.CritDamage)) + JointEffect(JointStat.Crit))));
+            hit.m_staggerMultiplier *= 1f + OutgoingStagger;
+            if (UnityEngine.Random.value < CriticalChance)
+                hit.m_damage.Modify(CriticalFactor);
         }
         internal bool Defend(HitData hit)
         {
             if (DirectHit(hit))
             {
-                if (UnityEngine.Random.value < Mathf.Min((float)AugmentBalance.DodgeCap, ((Bonus("evasive") + CoreEffect(CoreStat.Dodge)) + JointEffect(JointStat.Dodge)))) return false;
-                hit.m_pushForce *= 1f - Mathf.Min(.95f, ((Bonus("anchored") + CoreEffect(CoreStat.KnockRes)) + JointEffect(JointStat.Knockback)));
+                if (UnityEngine.Random.value < DodgeChance) return false;
+                hit.m_pushForce *= 1f - KnockbackResistance;
             }
-            float Retained(string id, CoreStat stat) => 1f - Mathf.Min((float)AugmentBalance.ResistCap, Bonus(id) + CoreEffect(stat));
-            hit.m_staggerMultiplier *= 1f - Mathf.Min(.95f, JointEffect(JointStat.StaggerResist) + CoreEffect(CoreStat.StaggerRes));
-            hit.m_damage.m_blunt *= 1f - Mathf.Min((float)AugmentBalance.ResistCap, CoreEffect(CoreStat.BluntRes));
-            hit.m_damage.m_pierce *= 1f - Mathf.Min((float)AugmentBalance.ResistCap, JointEffect(JointStat.Pierce) + CoreEffect(CoreStat.PierceRes));
-            hit.m_damage.m_fire *= 1f - Mathf.Min((float)AugmentBalance.ResistCap, Bonus("fireward") + JointEffect(JointStat.Fire) + CoreEffect(CoreStat.FireRes)); hit.m_damage.m_frost *= Retained("frostward", CoreStat.FrostRes);
-            hit.m_damage.m_poison *= Retained("venomward", CoreStat.PoisonRes); hit.m_damage.m_lightning *= (1f - Mathf.Min((float)AugmentBalance.ResistCap, Bonus("stormward"))); hit.m_damage.m_spirit *= Retained("spiritward", CoreStat.SpiritRes);
+            hit.m_staggerMultiplier *= 1f - StaggerResistance;
+            hit.m_damage.m_blunt *= 1f - BluntResistance;
+            hit.m_damage.m_pierce *= 1f - PierceResistance;
+            hit.m_damage.m_fire *= 1f - FireResistance; hit.m_damage.m_frost *= 1f - FrostResistance;
+            hit.m_damage.m_poison *= 1f - PoisonResistance; hit.m_damage.m_lightning *= (1f - LightningResistance); hit.m_damage.m_spirit *= 1f - SpiritResistance;
             return true;
         }
     }

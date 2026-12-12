@@ -27,7 +27,7 @@ internal sealed class EnvMan
 	internal long m_dayLengthSec = 1800;
 	public static implicit operator bool(EnvMan env) => env != null;
 }
-internal static class Loyalty { internal static long Now; internal static float RememberedBond(ZDO data) => 1f; internal static bool RogueSummon(ZDO data) => data.Rogue; }
+internal static class Loyalty { internal static long Now; internal static float RememberedBond(ZDO data) => 1f; internal static bool RogueSummon(ZDO data) => data.Rogue; internal static bool BondBroken(ZDO data) => data?.Rogue == true; }
 internal static class Construct { internal static bool Valid(ZDO data) => data?.Construct == true; internal static bool IsPrefab(ZDO data) => Valid(data); }
 internal static class ZDOVars { internal static readonly int s_maxInstances = "MaxInstances".GetStableHashCode(), s_level = "level".GetStableHashCode(); }
 namespace Kratyr.Companions
@@ -182,6 +182,13 @@ internal static class Program
 		redeployed.Award(new TrainingAward(20f, 15f, TrainingActivity.Travel), curve, curve, 1, 100);
 		Check(redeployed.TrainingXPSince(curve, recovered) > 0 && redeployed.TrainingXPSince(curve, recovered) ==
 			redeployed.TotalTrainingXP(curve) - record.TotalTrainingXP(curve), "only additional training earns Dust on redeployment");
+		double paid = record.TotalTrainingXP(curve);
+		Check(record.UnrecoveredXP(curve, paid) == 0 && redeployed.UnrecoveredXP(curve, paid) == redeployed.TrainingXPSince(curve, recovered)
+			&& redeployed.UnrecoveredXP(curve, redeployed.TotalTrainingXP(curve)) == 0, "retaming only pays for new training after each broken bond");
+		Check(GolemStatText.Comparison("HP",1.5f,1.25f,true).Contains("#A3E394>1.50× HP</color> <color=#FFD45A>(+0.25×)")
+			&& GolemStatText.Comparison("wear",.8f,1f,true,true).Contains("#A3E394")
+			&& GolemStatText.Comparison("resistance",0,.1f,false).Contains("(-10%)")
+			&& !GolemStatText.Comparison("damage",1f,1f,true).Contains("#FFD45A"), "kit changes use signed yellow deltas independently of stat color");
 		var batch = new CreatureTrainingRecord { Points = 4, Revision = 19 };
 		var allocation = new int[CreatureTrainingRecord.AttributeCount];
 		allocation[(int)CreatureAttribute.Vitality] = 2;
@@ -278,6 +285,9 @@ internal static class Program
 			&& Nearly(AbilityProgression.RallyResistance(1, true), .225f) && Nearly(AbilityProgression.RallyResistance(2, true), .24f) && Nearly(AbilityProgression.RallyRadius(2), 10.5f)
 			&& Nearly(AbilityProgression.RallyResistance(2), .16f) && Nearly(AbilityProgression.RallyRecovery(2), .27f)
 			&& Nearly(AbilityProgression.RallyDiscipline(2), .21f), "Rally scaling and cooldown floor");
+		Check(Nearly(RepairProgress.Start(500f, rank: 2).RemainingHealth, 45f)
+			&& Nearly(RepairProgress.Start(500f, rank: 23).RemainingHealth, 150f)
+			&& Nearly(RepairProgress.Restore(15f, 150f, 15f, 500f, rank: 99).RemainingHealth, 75f), "Repair gains one percent per rank and caps at 30% through reload");
 		Check(Nearly(RepairProgress.Start(500f, 1.1f).RemainingHealth, 44f)
 			&& Nearly(RepairProgress.Restore(15f, 22f, 15f, 500f, 1.1f).RemainingHealth, 22f), "Quartermaster repair survives a save with a single 10% bonus");
 		var rankedRolls = new Random(77);
@@ -527,6 +537,11 @@ internal static class Program
 		Check(GameAccess.TryGetRemoteLevel(summonedBear, 8, out level) && level == 1, "An explicit authoritative level decrease propagates");
 		wildBear.Set(ZDOVars.s_level, 8L);
 		Check(!GameAccess.TryGetRemoteLevel(wildBear, 1, out _), "Wild creatures retain provider level handling");
+		wildBear.Tamed = true;
+		wildBear.Rogue = true;
+		Check(!GameAccess.IsCompanion(wildBear), "A broken bond overrides stale tame state");
+		wildBear.Rogue = false;
+		Check(GameAccess.IsCompanion(wildBear), "Retaming restores ally status");
 		summonedBear.Rogue = true;
 		Check(!GameAccess.IsCompanion(summonedBear), "Broken-bond rogue summons are not player allies");
 	}
@@ -1108,6 +1123,12 @@ internal static class Program
 		Check(RecallRules.CanRecall(borrowedRecall, 2, true) && !RecallRules.CanRecall(borrowedRecall, 2, false)
 			&& !RecallRules.CanRecall(borrowedRecall, 1, false) && !RecallRules.CanRecall(borrowedRecall, 1, true),
 			"borrowers can call their active followers with the staff and the monument preserves active loans");
+		Check(RecallRules.CanCallFallen(following, 1) && RecallRules.CanCallFallen(stay, 1)
+			&& !RecallRules.CanCallFallen(stay, 2) && !RecallRules.CanCallFallen(empty, 1)
+			&& RecallRules.CanCallFallen(borrowedRecall, 2) && !RecallRules.CanCallFallen(borrowedRecall, 1)
+			&& !RecallRules.CanCallFallen(new CompanionState { Owner = 1, Lost = true }, 1)
+			&& !RecallRules.CanCallFallen(new CompanionState { Owner = 1, AwaitingSlot = true }, 1),
+			"only the current handler can call a fallen companion even if following stopped");
 		Check(RecallRules.CanCall(following, 1) && RecallRules.CanCall(borrowedRecall, 2)
 			&& !RecallRules.CanCall(borrowedRecall, 1) && !RecallRules.CanCall(stay, 1) && !RecallRules.CanCall(empty, 0)
 			&& !RecallRules.CanCall(new CompanionState { Controller = 1, Lost = true }, 1)

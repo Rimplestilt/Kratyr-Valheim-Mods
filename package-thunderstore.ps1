@@ -3,7 +3,7 @@ param(
     [ValidateSet('All', 'KratyrCompanions', 'KratyrLegendarySkills', 'KratyrTweaks')]
     [string]$Project = 'All',
     [string]$GameDir = 'C:\Program Files (x86)\Steam\steamapps\common\Valheim',
-    [string]$ProfileDir = (Join-Path $env:APPDATA 'r2modmanPlus-local\Valheim\profiles\1.0-modded')
+    [string]$ProfileDir = (Join-Path $env:APPDATA 'com.kesomannen.gale\valheim\profiles\1.0-modded')
 )
 
 $ErrorActionPreference = 'Stop'
