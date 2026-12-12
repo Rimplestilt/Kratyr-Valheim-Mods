@@ -32,6 +32,9 @@ namespace Kratyr.Companions
 		private RectTransform[] cells;
 		private TMP_Text title;
 		private Button sort;
+		private Image smallButton;
+		private bool small;
+		private const string SmallKey = "Kratyr.ComponentPanel.Small";
 		private int filter, revision=-1, lastCapacity=-1, shown;
 		private Vector2 bounds;
 		private Vector2? attachedPosition, abilityPosition, backpackPosition;
@@ -183,7 +186,10 @@ namespace Kratyr.Companions
 			var r=Child(parent,"Label");
 			r.anchorMin=Vector2.zero; r.anchorMax=Vector2.one;
 			r.offsetMin=new Vector2(3,0); r.offsetMax=new Vector2(-3,0);
-			var t=r.gameObject.AddComponent<TextMeshProUGUI>(); t.font=InventoryGui.instance.m_playerName.font;
+			r.gameObject.SetActive(false);
+			var t=r.gameObject.AddComponent<TextMeshProUGUI>();
+			t.font=InventoryGui.instance.m_playerName.font;
+			r.gameObject.SetActive(true);
 			t.text=value; t.fontSize=size; t.alignment=TextAlignmentOptions.Center; t.raycastTarget=false; t.textWrappingMode=TextWrappingModes.NoWrap;
 			return t;
 		}
@@ -212,6 +218,20 @@ namespace Kratyr.Companions
 			header.gameObject.AddComponent<Image>().color=Face;
 			header.gameObject.AddComponent<ComponentStorageHandle>().Panel=this;
 			title=Text(header,"Component storage",16);
+			title.enableAutoSizing = true;
+			title.fontSizeMin = 11;
+			title.fontSizeMax = 16;
+			small = !p.m_customData.TryGetValue(SmallKey, out var mode) || mode != "0";
+			var smallRect = Child(root, "Small");
+			Place(smallRect, 4, 3, 42, 23);
+			smallButton = (Image)MakeButton(smallRect, () =>
+			{
+				small = !small;
+				Player.m_localPlayer.m_customData[SmallKey] = small ? "1" : "0";
+				revision = -1;
+				ClearHover();
+			}).targetGraphic;
+			Text(smallRect, "Small", 13);
 			packToggle=Child(root,"Toggle player inventory");
 			MakeButton(packToggle,()=>{ packOpen=!packOpen; Player.m_localPlayer.m_customData["Kratyr.ComponentPanel.BackpackOpen"]=packOpen ? "1" : "0"; packDirty=true; revision=-1; ClearHover(); });
 			packToggleLabel=Text(packToggle,"Show inventory",13);
@@ -254,7 +274,7 @@ namespace Kratyr.Companions
 			items=PersonalGolemStorage.View(filter);
 			int cols=Math.Min(15,Math.Max(1,items.Length));
 			int rows=(items.Length+cols-1)/cols;
-			float step=Mathf.Min(34f,(bounds.x-12f)/cols,(bounds.y-67f)/Math.Max(rows,1));
+			float step=Mathf.Min(Standalone || small ? 34f : 66f,(bounds.x-12f)/cols,(bounds.y-67f)/Math.Max(rows,1));
 			float width=Mathf.Min(bounds.x,Mathf.Max(Standalone ? 405f : 280f,cols*step+10f));
 			root.sizeDelta=new Vector2(width,62+rows*step);
 			closeButton.gameObject.SetActive(Standalone);
@@ -264,7 +284,9 @@ namespace Kratyr.Companions
 			Place(packToggle,4,3,108,23);
 			packToggleLabel.text=packOpen ? "Hide inventory" : "Show inventory";
 			if(packRoot) packRoot.gameObject.SetActive(Standalone && packOpen);
-			int titleLeft=Standalone ? 115 : 4;
+			smallButton.gameObject.SetActive(!Standalone);
+			smallButton.color = small ? ActiveFilterColor : Face;
+			int titleLeft=Standalone ? 115 : 48;
 			Place((RectTransform)title.transform.parent,titleLeft,2,right-titleLeft-48,26);
 			title.text=$"Component storage   {PersonalGolemStorage.Bag.NrOfItems()}/{cap}";
 			Place((RectTransform)sort.transform,right-46,3,42,23);

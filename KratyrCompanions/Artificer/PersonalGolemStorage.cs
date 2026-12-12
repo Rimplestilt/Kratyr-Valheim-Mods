@@ -17,7 +17,17 @@ namespace Kratyr.Companions
 		private static Player owner;
 		internal static int Revision { get; private set; }
 		internal static int Capacity => CompanionNetwork.CanUseAbilities ? Mathf.Clamp(CompanionAbilities.LocalRank(CompanionAbility.PersonalGolemStorage)*3,0,Limit) : 0;
-		internal static int Visible => Mathf.Max(Capacity, Bag?.GetAllItems().Select(i => ConstructStorage.Slot(Bag,i)+1).DefaultIfEmpty(0).Max() ?? 0);
+		internal static int Visible
+		{
+			get
+			{
+				int count = Capacity;
+				if (Bag != null && count < Limit)
+					foreach (var item in Bag.GetAllItems())
+						count = Math.Max(count, ConstructStorage.Slot(Bag, item) + 1);
+				return count;
+			}
+		}
 		internal static bool Control => UnityInput.Current.GetKey(KeyCode.LeftControl) || UnityInput.Current.GetKey(KeyCode.RightControl);
 		internal static readonly AccessTools.FieldRef<InventoryGui,Item> Drag = AccessTools.FieldRefAccess<InventoryGui,Item>("m_dragItem");
 		internal static readonly AccessTools.FieldRef<InventoryGui,Inventory> Source = AccessTools.FieldRefAccess<InventoryGui,Inventory>("m_dragInventory");

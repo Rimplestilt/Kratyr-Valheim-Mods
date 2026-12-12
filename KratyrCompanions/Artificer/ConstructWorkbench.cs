@@ -72,7 +72,7 @@ namespace Kratyr.Companions
 		private static float repeatStarted, repeatAt;
 		private static ItemDrop.ItemData serviceItem, selectedKit, held;
 		private static bool inventoryOpen, confirmScrap, storagePicker;
-		private static Vector2 pickerScroll;
+		private static Vector2 pickerScroll, personalScroll;
 		private static readonly Dictionary<string, Action> craftInputs = new();
 		private static float TinkerSeconds => ConstructOperationRules.TinkerSeconds(CompanionAbilities.LocalRank(CompanionAbility.Tinker));
 		private static bool tinkering;
@@ -270,7 +270,7 @@ namespace Kratyr.Companions
 			page = value;
 			craftViewport = default;
 			selectedKit = null;
-			scroll = Vector2.zero;
+			scroll = personalScroll = Vector2.zero;
 			status = !tinkering && (page is Page.Storage or Page.Augment or Page.Repair or Page.Assemble) ? ConstructStorage.Open(Player.m_localPlayer, bench) : "";
 			held = null;
 			personalHeld = null;
@@ -363,15 +363,15 @@ namespace Kratyr.Companions
 							NearbyBenchCraft.Reset();
 						}
 					}
-					GUILayout.FlexibleSpace();
-					var titleArea = GUILayoutUtility.GetRect(0f, 29f, GUILayout.ExpandWidth(false));
+					var titleArea = GUILayoutUtility.GetRect(0f, 29f, GUILayout.ExpandWidth(true));
 					if (evt.type == EventType.Repaint)
 					{
 						var title = new GUIContent(tinkering ? "Tinker" : "Golem Workbench");
-						float titleWidth = heading.CalcSize(title).x;
-						GUI.Label(new Rect((width - 24f - titleWidth) / 2f, titleArea.y, titleWidth, 29f), title, heading);
+						float titleWidth = Mathf.Min(titleArea.width, Mathf.Ceil(heading.CalcSize(title).x) + 6f);
+						float centered = (width - 24f - titleWidth) * .5f;
+						float left = Mathf.Clamp(centered, titleArea.x + 4f, titleArea.xMax - titleWidth);
+						GUI.Label(new Rect(left, titleArea.y, titleWidth, 29f), title, heading);
 					}
-					GUILayout.FlexibleSpace();
 					if (Button("×", true, GUILayout.Width(30f))) { Close(); return; }
 				}
 				if (!tinkering)
@@ -1646,10 +1646,10 @@ namespace Kratyr.Companions
 						evt.Use();
 					}
 				}
-			if(personal) DrawPersonalBenchStorage(pack,workbench,panel,available);
+			if(personal) DrawPersonalBenchStorage(pack,workbench,panel);
 		}
 
-		private static void DrawPersonalBenchStorage(Inventory pack, Rect benchFrame, Rect inventory, float available)
+		private static void DrawPersonalBenchStorage(Inventory pack, Rect benchFrame, Rect inventory)
 		{
 			int count=PersonalGolemStorage.Visible;
 			if(count<=0) return;
@@ -1659,13 +1659,20 @@ namespace Kratyr.Companions
 				personalRevision=PersonalGolemStorage.Revision;
 				personalVisible=count;
 			}
-			int cols=Math.Min(count,PersonalGolemStorage.Columns), rows=(count+cols-1)/cols;
-			float top=inventory.yMax+Gap;
-			float maxHeight=benchFrame.yMax-top-(storagePicker ? benchFrame.height*.27f : 0);
-			float size=Mathf.Min(32f,(available-16)/cols,(maxHeight-71)/rows);
-			if(size<6) return;
-			float width=Mathf.Min(available,Mathf.Max(inventory.width,cols*size+16));
-			var frame=new Rect(inventory.xMax-width,top,width,71+rows*size);
+			const int columns = 10;
+			const float header = 66f, padding = 8f;
+			int rows = (count + columns - 1) / columns;
+			float top = inventory.yMax + Gap;
+			float maxHeight = benchFrame.yMax - top - (storagePicker ? benchFrame.height * .27f : 0);
+			float width = inventory.width;
+			float viewportHeight = maxHeight - header - padding;
+			if (viewportHeight <= 0f) return;
+			float gridWidth = width - 2 * padding;
+			float size = gridWidth / columns;
+			if (rows * size > viewportHeight) size = Mathf.Min(size, (gridWidth - 22f) / columns);
+			float contentHeight = rows * size;
+			viewportHeight = Mathf.Min(viewportHeight, contentHeight);
+			var frame = new Rect(inventory.x, top, width, header + viewportHeight + padding);
 			inventoryPanelBottom=frame.yMax;
 			DrawFrame(frame);
 			GUI.Label(new Rect(frame.x+8,top+3,width-72,24),$"Component storage   {PersonalGolemStorage.Bag.NrOfItems()}/{PersonalGolemStorage.Capacity}",heading);
@@ -1675,30 +1682,40 @@ namespace Kratyr.Companions
 			{
 				float w=(width-16)/PersonalFilters.Length;
 				if(GridButton(new Rect(frame.x+8+f*w,top+30,w-2,21),PersonalFilters[f],personalFilter==f))
-				{ int selected=f; pending=()=>{personalFilter=selected;personalRevision=-1;}; }
+				{ int selected=f; pending=()=>{personalFilter=selected;personalRevision=-1;personalScroll=Vector2.zero;}; }
 			}
-			var evt=Event.current;
-			for(int i=0;i<count;i++)
+			var evt = Event.current;
+			var viewport = new Rect(frame.x + padding, top + header, gridWidth, viewportHeight);
+			bool overGrid = viewport.Contains(evt.mousePosition);
+			personalScroll.y = Mathf.Clamp(personalScroll.y, 0f, contentHeight - viewportHeight);
+			personalScroll = GUI.BeginScrollView(viewport, personalScroll, new Rect(0, 0, columns * size - 1f, contentHeight));
+			try
 			{
-				var item=personalCells[i];
-				var rect=new Rect(frame.x+8+(i%cols)*size,top+66+(i/cols)*size,size-2,size-2);
-				if(evt.type==EventType.Repaint) WardenCargoUi.DrawInventoryItem(rect,item==personalHeld || Staged(item) ? null : item,itemSlot,itemCount);
-				if(!rect.Contains(evt.mousePosition) || Staged(item)) continue;
-				if(evt.type==EventType.Repaint) hoveredItem=item;
-				bool sharedMode = page is Page.Assemble or Page.Storage;
-				if(sharedMode ? InventoryPress(evt) : evt.type==EventType.MouseDown && evt.button==0)
+				int firstRow = Mathf.FloorToInt(personalScroll.y / size);
+				int lastRow = Mathf.CeilToInt((personalScroll.y + viewportHeight) / size);
+				for (int i = firstRow * columns; i < Mathf.Min(count, lastRow * columns); i++)
 				{
-					if(sharedMode)
+					var item = personalCells[i];
+					var rect = new Rect(i % columns * size, i / columns * size, size - 2, size - 2);
+					if(evt.type==EventType.Repaint) WardenCargoUi.DrawInventoryItem(rect,item==personalHeld || Staged(item) ? null : item,itemSlot,itemCount);
+					if(!overGrid || !rect.Contains(evt.mousePosition) || Staged(item)) continue;
+					if(evt.type==EventType.Repaint) hoveredItem=item;
+					bool sharedMode = page is Page.Assemble or Page.Storage;
+					if(sharedMode ? InventoryPress(evt) : evt.type==EventType.MouseDown && evt.button==0)
 					{
-						ClickInventory(pack,PersonalGolemStorage.Bag,i,item,evt.control);
+						if(sharedMode)
+						{
+							ClickInventory(pack,PersonalGolemStorage.Bag,i,item,evt.control);
+							evt.Use();
+							continue;
+						}
+						var source=personalHeld!=null && pack.ContainsItem(personalHeld) ? pack : PersonalGolemStorage.Bag;
+						personalHeld=PersonalGolemStorage.ClickStorageSlot(pack,personalFilter,i,personalHeld,source,evt.control);
 						evt.Use();
-						continue;
 					}
-					var source=personalHeld!=null && pack.ContainsItem(personalHeld) ? pack : PersonalGolemStorage.Bag;
-					personalHeld=PersonalGolemStorage.ClickStorageSlot(pack,personalFilter,i,personalHeld,source,evt.control);
-					evt.Use();
 				}
 			}
+			finally { GUI.EndScrollView(); }
 		}
 
 		private static bool Accepts(ItemDrop.ItemData item, ConstructPart? part)

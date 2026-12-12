@@ -17,7 +17,7 @@ namespace Kratyr.Companions
 		private static readonly Dictionary<ZDOID, Minimap.PinData> local = new();
 		private static readonly FieldInfo visibleTypes = typeof(Minimap).GetField("m_visibleIconTypes", Fields);
 		private static readonly FieldInfo pinUpdate = typeof(Minimap).GetField("m_pinUpdateRequired", Fields);
-		private static readonly HashSet<Minimap.PinData> hidden = new();
+		private static HashSet<Minimap.PinData> hidden = new(), previousHidden = new();
 		internal static void RefreshSoon() => nextRefresh = 0f;
 
 		internal static void Install(Harmony harmony)
@@ -119,7 +119,7 @@ namespace Kratyr.Companions
 			var tracked = trackedPin == null ? null : trackers?.GetValue(null) as IDictionary;
 			long actor = player.GetPlayerID();
 			wanted.Clear();
-			bool hadHidden = hidden.Count > 0;
+			(previousHidden, hidden) = (hidden, previousHidden);
 			hidden.Clear();
 			bool moved = false;
 			const Minimap.PinType fallbackType = Minimap.PinType.Icon3;
@@ -130,7 +130,7 @@ namespace Kratyr.Companions
 				foreach (var creature in Character.GetAllCharacters())
 					if (creature && !creature.IsPlayer()) Consider(GameAccess.Data(creature));
 
-			if (moved || hadHidden || hidden.Count > 0) pinUpdate?.SetValue(map, true);
+			if (moved || !hidden.SetEquals(previousHidden)) pinUpdate?.SetValue(map, true);
 			foreach (var pair in local)
 				if (!wanted.Contains(pair.Value)) removed.Add(pair.Key);
 			foreach (var id in removed) { map.RemovePin(local[id]); local.Remove(id); }
@@ -180,6 +180,7 @@ namespace Kratyr.Companions
 		{
 			if (map) foreach (var marker in local.Values) map.RemovePin(marker);
 			local.Clear();
+			previousHidden.Clear();
 			hidden.Clear();
 			wanted.Clear();
 			removed.Clear();

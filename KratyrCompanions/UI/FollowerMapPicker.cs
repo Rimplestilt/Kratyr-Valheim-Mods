@@ -188,12 +188,15 @@ namespace Kratyr.Companions
 					}
 					Stroke(-11f, -9f, 6f, -45f);
 					Stroke(-6f, -8f, 11f, 52f);
-					var captionText = Rect("Label", link, -4, 0, 236, 28).gameObject.AddComponent<TextMeshProUGUI>();
+					var caption = Rect("Label", link, -4, 0, 236, 28).gameObject;
+					caption.SetActive(false);
+					var captionText = caption.AddComponent<TextMeshProUGUI>();
 					if (map.m_biomeNameLarge && map.m_biomeNameLarge.font) captionText.font = map.m_biomeNameLarge.font;
 					captionText.fontSize = 15;
 					captionText.alignment = TextAlignmentOptions.MidlineLeft;
 					captionText.text = title;
 					captionText.raycastTarget = false;
+					caption.SetActive(true);
 					check.gameObject.SetActive(setting.Value);
 					button.onClick.AddListener(() =>
 					{
@@ -290,12 +293,15 @@ namespace Kratyr.Companions
 			button.onClick.AddListener(click);
 			var swatch = Rect("Swatch", rect, -122, -7, 14, 14).gameObject.AddComponent<Image>();
 			swatch.raycastTarget = false;
-			var text = Rect("Label", rect, -4, 0, 110, 28).gameObject.AddComponent<TextMeshProUGUI>();
+			var labelObject = Rect("Label", rect, -4, 0, 110, 28).gameObject;
+			labelObject.SetActive(false);
+			var text = labelObject.AddComponent<TextMeshProUGUI>();
 			if (sample && sample.font) text.font = sample.font;
 			text.fontSize = 17;
 			text.alignment = TextAlignmentOptions.MidlineLeft;
 			text.raycastTarget = false;
 			text.text = label;
+			labelObject.SetActive(true);
 			return swatch;
 		}
 

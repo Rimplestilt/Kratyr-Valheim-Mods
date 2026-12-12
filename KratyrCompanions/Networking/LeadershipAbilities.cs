@@ -201,6 +201,8 @@ namespace Kratyr.Companions
 				if (creature && !creature.IsPlayer())
 				{
 					var data = GameAccess.Data(creature);
+					// Portal unloading can detach the network record before the character is removed.
+					if (data == null) continue;
 					ApplySize(creature, data);
 					if (GuardianRank(data) > 0 && !creature.IsDead()) Guardians.Add(creature);
 				}
@@ -320,7 +322,8 @@ namespace Kratyr.Companions
 					bool hasStars = TryStarScale(creature,data,out var trueScale);
 					if (sexBody != null && creature.GetComponent(sexBody) is Component body)
 					{
-						var native = hasStars ? trueScale : data.GetVec3(BodyBaseKey,(Vector3)bodyBase.GetValue(body));
+						var fallback = bodyBase.GetValue(body) is Vector3 baseline ? baseline : previous.True;
+						var native = hasStars ? trueScale : data.GetVec3(BodyBaseKey, fallback);
 						receiveBodyScale.Invoke(body,new object[]{native});
 					}
 					else creature.transform.localScale = hasStars ? trueScale : previous.True;
