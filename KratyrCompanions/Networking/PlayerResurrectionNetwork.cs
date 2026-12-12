@@ -339,7 +339,7 @@ namespace Kratyr.Companions
 			var policy = HostPolicy();
 			var packet = new ZPackage();
 			packet.Write(patient.m_uid); packet.Write(generation); packet.Write(ticket); packet.Write(actor);
-			packet.Write(allowed && policy.Enabled && policy.Ally ? policy.Health : 0f); packet.Write(policy.Cooldown);
+			packet.Write(allowed && policy.Enabled && policy.Ally ? Mathf.Min(1f, policy.Health * Warden.Support(actor)) : 0f); packet.Write(policy.Cooldown);
 			ZRoutedRpc.instance.InvokeRoutedRPC(patient.GetOwner(), ApplyRpc, packet);
 		}
 

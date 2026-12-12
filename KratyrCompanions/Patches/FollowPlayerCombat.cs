@@ -30,8 +30,10 @@ namespace Kratyr.Companions
 				|| BehaviorPatches.IgnoresTarget(companion, target)) return false;
 			long owner = AttackOwner(companion);
 			var data = GameAccess.Data(target);
-			return owner != 0L && data != null && PlayerAttackMarks.Contains(data.GetByteArray(HitByKey, (byte[])null), owner)
-				&& BehaviorPatches.IsWildCombatTarget(target, data);
+			if (owner == 0L || !BehaviorPatches.IsWildCombatTarget(target, data)) return false;
+			if (PlayerAttackMarks.Contains(data.GetByteArray(HitByKey, (byte[])null), owner)) return true;
+			var ai = GameAccess.Instance(companion.m_uid)?.GetComponent<MonsterAI>();
+			return ai && CompanionNetwork.DirectedEnemy(ai, companion) == target;
 		}
 
 		internal static Character Target(MonsterAI ai, Character creature, ZDO companion)

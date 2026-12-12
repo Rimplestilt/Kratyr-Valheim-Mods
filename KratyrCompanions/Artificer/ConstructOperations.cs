@@ -14,36 +14,48 @@ namespace Kratyr.Companions
 			BurnPoint = "KC.Construct.BurnPoint";
 		internal const string ChargeReady = "KC.Construct.ChargeReady", PreviousCharge = "KC.Construct.PreviousCharge";
 		private static long Clock => (long)(1000d * ZNet.instance.GetTimeSeconds());
-		internal CompanionAbility ActiveMode => (CompanionAbility)(Data?.GetInt(ModeKey, (int)CompanionAbility.NormalMode) ?? (int)CompanionAbility.NormalMode);
+		internal CompanionAbility ActiveMode => ModeFor(Data);
+		internal static CompanionAbility ModeFor(ZDO data) => (CompanionAbility)(data?.GetInt(ModeKey, (int)CompanionAbility.NormalMode) ?? (int)CompanionAbility.NormalMode);
 		private int ModeRank => Mathf.Clamp(Data.GetInt(RankKey, 1), 1, 21);
-		private float ModeMovement => ActiveMode switch { CompanionAbility.SpeedMode => 1.20f, CompanionAbility.Overdrive => 1.05f, CompanionAbility.DefenseMode => DefenseMovement(ModeRank), _ => 1f };
+		private float ModeMovement => ActiveMode switch { CompanionAbility.SpeedMode => 1.20f + .02f * Mechanist, CompanionAbility.Overdrive => 1.05f, CompanionAbility.DefenseMode => DefenseMovement(ModeRank), _ => 1f };
 		private float ModeAttackSpeed => ActiveMode switch { CompanionAbility.Overdrive => 1.05f, CompanionAbility.DefenseMode => DefenseSpeed(ModeRank), _ => 1f };
-		private float ModeDamage => ActiveMode switch { CompanionAbility.AttackMode => 1.25f, CompanionAbility.SpeedMode => 0.9f, CompanionAbility.Overdrive => 1.05f, _ => 1f };
-		internal float ModeIncoming => ActiveMode switch { CompanionAbility.AttackMode => 1.5f, CompanionAbility.SpeedMode => 1.15f, CompanionAbility.Overdrive => 1.1f, CompanionAbility.DefenseMode => DefenseIncoming(ModeRank), _ => 1f };
-		internal static string OperationText(CompanionAbility order, int rank) => order switch
+		private float ModeDamage => ActiveMode switch { CompanionAbility.AttackMode => 1.25f + .025f * Mechanist, CompanionAbility.SpeedMode => 0.9f, CompanionAbility.Overdrive => 1.05f, _ => 1f };
+		internal float ModeIncoming => ActiveMode switch { CompanionAbility.AttackMode => 1.5f, CompanionAbility.SpeedMode => 1.15f, CompanionAbility.Overdrive => 1.1f, CompanionAbility.DefenseMode => 1f - (1f - DefenseIncoming(ModeRank)) * (1f + .1f * Mechanist), _ => 1f };
+		private float DischargeWear => WearFactor(ConstructPart.Core, ability: true) / appliedMaterials.CoreDurability;
+		internal float AbilityCooldown => 1f - Mathf.Min((float)AugmentBalance.CooldownCap, Bonus("accelerated") - CoreEffect(CoreStat.Cooldown));
+		private float BlastRadius => 6f * (1f + CoreEffect(CoreStat.Range));
+		private float BurnSeconds => 5f * (1f + CoreEffect(CoreStat.Duration));
+		internal static string OperationText(CompanionAbility order, int rank, Construct target = null, int previous = 0)
 		{
-			CompanionAbility.Overdrive => "+5% damage, attack and movement speed; +10% damage taken",
-			CompanionAbility.DefenseMode => $"{1f - DefenseIncoming(rank):P0} less damage taken; {1f - DefenseMovement(rank):P0} slower movement; {1f - DefenseSpeed(rank):P0} slower attacks",
-			CompanionAbility.SpeedMode => "+20% movement; -10% damage; +15% damage taken; 2x joint wear and 1.25x other wear",
-			CompanionAbility.AttackMode => "+25% damage; +50% damage taken",
-			CompanionAbility.Recharge => $"5s charge; +{30L + 10L * Math.Max(0, rank - 1)}s per eligible summon in 10 m",
-			CompanionAbility.Discharge => $"6 m fire blast and 5s burn; {CoreCost(rank)}% maximum core durability; {BlastCooldown(rank)}s cooldown",
-			_ => "Standard movement, damage and wear"
-		};
+			float mechanist = target ? target.Mechanist : SubclassProgress.Strength(GameAccess.Data(Player.m_localPlayer), Subclass.Mechanist);
+			float modePower = 1f + .1f * mechanist;
+			var stat = new RankStat(target ? target.EffectiveRank(order,rank) : rank, target ? target.EffectiveRank(order,previous) : previous);
+			float cooldown = target ? target.AbilityCooldown : 1f;
+			return order switch
+			{
+				CompanionAbility.Overdrive => "+5% damage, attack and movement speed; +10% damage taken",
+				CompanionAbility.DefenseMode => $"{stat.Show(r => 100f * ((1f - DefenseIncoming(r)) * modePower), "%")} less damage taken; {stat.Show(r => 100f * (1f - DefenseMovement(r)), "%")} slower movement; {stat.Show(r => 100f * (1f - DefenseSpeed(r)), "%")} slower attacks",
+				CompanionAbility.SpeedMode => $"+{20f * modePower:0.#}% movement; -10% damage; +15% damage taken; 2x joint wear and 1.25x other wear",
+				CompanionAbility.AttackMode => $"+{25f * modePower:0.#}% damage; +50% damage taken",
+				CompanionAbility.Recharge => $"5s charge; +{stat.Show(r => (30f + 10f * Math.Max(0, r - 1)) * (1f + (target ? target.CoreEffect(CoreStat.Power) : 0f)), "s")} per eligible summon in {(10f * (1f + (target ? target.CoreEffect(CoreStat.Range) : 0f))):0.##} m",
+				CompanionAbility.Discharge => $"{(target ? target.BlastRadius : 6f):0.##} m fire blast and {(target ? target.BurnSeconds : 5f):0.##}s burn; {stat.Show(r => CoreCost(r) * (target ? target.DischargeWear : 1f - .1f * mechanist), "%")} maximum core durability; {stat.Show(r => BlastCooldown(r)*cooldown, "s")} cooldown",
+				_ => "Standard movement, damage and wear"
+			};
+		}
 
 		internal static string OperationBlock(Player player, Construct target, CompanionAbility order)
 		{
 			if (!CompanionNetwork.CanUseAbilities) return CompanionNetwork.AbilityBlockReason ?? "Abilities unavailable";
-			if (!target || !target.CanOrder(player)) return "Select a construct you control in command range";
-			int rank = CompanionAbilities.LocalRank(order);
+			if (!target || !target.CanOrder(player)) return "Select a golem you control in command range";
+			int rank = target.EffectiveRank(order,CompanionAbilities.LocalRank(order));
 			if (rank <= 0) return "Ability locked";
 			var data = target.Data;
-			if (pendingService.ContainsKey(data.m_uid)) return "Waiting for construct control";
+			if (pendingService.ContainsKey(data.m_uid)) return "Waiting for golem control";
 			if (order == CompanionAbility.NormalMode && target.ActiveMode == order) return "Already in Normal mode";
 			if (order == CompanionAbility.Discharge)
 			{
 				if (data.GetLong(BlastReady, 0) > Clock) return $"Ready in {Math.Ceiling((data.GetLong(BlastReady, 0) - Clock) / 1000d)}s";
-				if (target.Condition(ConstructPart.Core) < CoreCost(rank)) return "Insufficient core durability";
+				if (target.Condition(ConstructPart.Core) < CoreCost(rank) * target.DischargeWear) return "Insufficient core durability";
 			}
 			if (order == CompanionAbility.Recharge && data.GetLong(ChargeReady, 0) > Clock) return "Charging";
 			if ((order == CompanionAbility.Overdrive && target.ActiveMode != order || order == CompanionAbility.Recharge) && ConstructPockets.Tier(data) == 0) return "Requires Pockets";
@@ -55,16 +67,16 @@ namespace Kratyr.Companions
 			string issue = OperationBlock(player, this, order);
 			if (issue != null) { Plugin.Notify(issue); return; }
 			if (!Data.IsOwner()) { QueueService(player, null, false, operation: () => RequestOperation(player, order)); return; }
-			int rank = CompanionAbilities.LocalRank(order);
+			int rank = EffectiveRank(order,CompanionAbilities.LocalRank(order));
 			if (order == CompanionAbility.Discharge)
 			{
-				Data.Set(BlastReady, Clock + 1000L * BlastCooldown(rank));
+				Data.Set(BlastReady, Clock + (long)(1000d * BlastCooldown(rank) * AbilityCooldown));
 				Data.Set(BurnPoint, transform.position);
-				Data.Set(BurnUntil, Clock + 5000L);
+				Data.Set(BurnUntil, Clock + (long)(1000f * BurnSeconds));
 				ConstructContent.CollapseEffects?.Create(transform.position, Quaternion.identity);
 				Burn(transform.position, Shape.Damage * 2f);
 				var parts = Integrity(Data);
-				parts.y = Mathf.Max(0f, parts.y - CoreCost(rank));
+				parts.y = Mathf.Max(0f, parts.y - CoreCost(rank) * DischargeWear);
 				CommitCondition(Data, parts);
 				return;
 			}
@@ -128,9 +140,9 @@ namespace Kratyr.Companions
 			foreach (var foe in new List<Character>(Character.GetAllCharacters()))
 			{
 				if (!foe || foe.IsDead() || foe.IsPlayer() || foe.IsTamed() || Construct.IsPrefab(GameAccess.Data(foe))
-					|| (foe.transform.position - center).sqrMagnitude > 36f || !BaseAI.IsEnemy(Body, foe)) continue;
+					|| (foe.transform.position - center).sqrMagnitude > BlastRadius * BlastRadius || !BaseAI.IsEnemy(Body, foe)) continue;
 				var hit = new HitData { m_point = foe.GetCenterPoint() };
-				hit.m_damage.m_fire = damage;
+				hit.m_damage.m_fire = damage * (1f + CoreEffect(CoreStat.Power));
 				hit.SetAttacker(Body);
 				foe.Damage(hit);
 			}
@@ -149,7 +161,7 @@ namespace Kratyr.Companions
 			var character = Specializations.PlayerRecord(handler);
 			if (character != null) rank = CompanionAbilities.Rank(character, CompanionAbility.Repair);
 			if (rank > 0 && Body.GetHealth() < Body.GetMaxHealth() * AutoThreshold(rank) && (Spend("Resin", 1) || Spend("Coal", 1)))
-				StoreRepair(data, RepairProgress.Start(Body.GetMaxHealth()));
+				StartRepairCycle(data, handler);
 		}
 
 		private float nextHandRepair;
@@ -182,10 +194,9 @@ namespace Kratyr.Companions
 			bool pockets = ConstructPockets.Tier(Data) > 0;
 			int rank = CompanionAbilities.LocalRank(CompanionAbility.Repair);
 			bool auto = Data.GetInt(AutoKey, 0) > 0 && Data.GetLong(AutoActor, 0L) == player.GetPlayerID();
-			if (rank > 0)
+			if (rank > 0 && CreatureAbilityUi.Section("Repair", button, queue))
 			{
 				CompanionMenu.DrawDivider(major: true);
-				GUILayout.Label("Repair", heading);
 				auto = auto && (pockets || Data.GetBool(HandFuel, false));
 				if (GUILayout.Toggle(auto, $"Auto heal below {AutoThreshold(rank):0%} HP") != auto)
 					queue(() => Change(() =>
@@ -196,7 +207,7 @@ namespace Kratyr.Companions
 					}));
 				GUILayout.Label(pockets ? "Uses 1 resin or coal from Pockets." : "Uses 1 resin or coal from your inventory while you are within 5 m.");
 			}
-			if (!pockets || CompanionAbilities.LocalRank(CompanionAbility.Overdrive) <= 0) return;
+			if (!pockets || CompanionAbilities.LocalRank(CompanionAbility.Overdrive) <= 0 || !CreatureAbilityUi.Section("Overdrive", button, queue)) return;
 			int limit = Mathf.Clamp(Data.GetInt(LimitKey, 10), 1, 100);
 			using (new GUILayout.HorizontalScope())
 			{

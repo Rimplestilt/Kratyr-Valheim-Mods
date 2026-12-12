@@ -28,6 +28,12 @@ namespace Kratyr.Companions
 
 		internal static void Install(Harmony harmony)
 		{
+			harmony.Patch(AccessTools.Method(typeof(Attack), "GetAttackEitr", new[] { typeof(Character), typeof(ItemDrop.ItemData) }),
+				postfix: new HarmonyMethod(typeof(StaffCastingPatches), nameof(EitrCost)));
+			harmony.Patch(AccessTools.Method(typeof(Attack), "GetAttackHealth", Type.EmptyTypes),
+				postfix: new HarmonyMethod(typeof(StaffCastingPatches), nameof(HealthCost)));
+			harmony.Patch(AccessTools.Method(typeof(SEMan), "ModifyEitrRegen"),
+				postfix: new HarmonyMethod(typeof(SummonAuras), nameof(SummonAuras.EitrRegen)));
 			var spawn = AccessTools.DeclaredMethod(typeof(SpawnAbility), "Spawn", Type.EmptyTypes);
 			var command = AccessTools.DeclaredMethod(typeof(Tameable), nameof(Tameable.Command), new[] { typeof(Humanoid), typeof(bool) });
 			var addEffect = AccessTools.DeclaredMethod(typeof(SEMan), nameof(SEMan.AddStatusEffect),
@@ -56,6 +62,14 @@ namespace Kratyr.Companions
 				try { harmony.Patch(update, transpiler: new HarmonyMethod(typeof(StaffCastingPatches), nameof(MagicDismissTranspiler))); }
 				catch (Exception ex) { Plugin.Log.LogWarning("MagicPlugin dismissal shortcut: " + ex.Message); }
 			}
+		}
+
+		private static void EitrCost(Character __0, ItemDrop.ItemData __1, ref float __result) => AdjustCost(__0, __1, ref __result);
+		private static void HealthCost(Humanoid ___m_character, ItemDrop.ItemData ___m_weapon, ref float __result) => AdjustCost(___m_character, ___m_weapon, ref __result);
+		private static void AdjustCost(Character caster, ItemDrop.ItemData weapon, ref float cost)
+		{
+			if (cost > 0f && caster is Player && weapon?.m_shared != null
+				&& SummonStaffCatalog.Find(weapon.m_shared.m_name.GetStableHashCode()) != null) cost *= SubclassProgress.Factor(GameAccess.Data(caster), Subclass.Conjurer, -.05f);
 		}
 
 		private static bool SpawnPrefix(SpawnAbility __instance, Character ___m_owner, ItemDrop.ItemData ___m_weapon,
@@ -234,6 +248,7 @@ namespace Kratyr.Companions
 			var data = view.GetZDO();
 			if (!GameAccess.Eligible(__instance) || GameAccess.SummonerId(data) != 0 || GameAccess.SavedFollow(data).Length != 0) return;
 			data.Set(GameAccess.OriginalSummonerKey, activeCast.Caster.GetPlayerID());
+			SubclassProgress.PersonalPractice(activeCast.Caster, CompanionKind.Summon, Subclass.Conjurer);
 			data.Set(GameAccess.StaffCastLimitKey, activeCast.Limit);
 			if (activeCast.Family?.PrefabHash != data.GetPrefab()) return;
 			data.Set(SummonStaffCatalog.FamilyKey, activeCast.Family.Id);
@@ -246,7 +261,7 @@ namespace Kratyr.Companions
 		{
 			if (!Plugin.Active || !__0 || !__result || __0.name != NeckCooldown || !(___m_character is Player player)) return;
 			float skill = player.GetSkills().GetSkillLevel(Skills.SkillType.BloodMagic);
-			__result.m_ttl *= Rules.NeckCooldownFactor(skill);
+			__result.m_ttl *= Rules.NeckCooldownFactor(skill) * SubclassProgress.Factor(GameAccess.Data(player), Subclass.Conjurer, -.05f);
 		}
 	}
 }

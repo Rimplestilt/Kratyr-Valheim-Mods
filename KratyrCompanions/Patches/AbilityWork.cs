@@ -104,6 +104,25 @@ namespace Kratyr.Companions
 			var tool = humanoid ? humanoid.GetCurrentWeapon()?.m_shared : null;
 			var small = resource is Destructible or WearNTear ? ClassifySmall(resource.gameObject) : SmallResource.None;
 			bool tree = resource is TreeBase or TreeLog || small is SmallResource.WildSapling or SmallResource.PlantedSapling;
+			if (Construct.IsPrefab(worker))
+			{
+				var body = obj ? obj.GetComponent<Construct>() : null;
+				var kind = tree ? ModuleKind.Logging : ModuleKind.Excavation;
+				if(!body || resource is WearNTear || resource.GetComponentInParent<Piece>() || !tree && !(resource is MineRock or MineRock5)) return false;
+				int slot=body.ActiveSlot(kind);
+				if(slot<0) return false;
+				int moduleTier=worker.GetInt(ConstructModules.ItemTier+slot,1);
+				string toolName=tree ? moduleTier switch {1=>"AxeBronze",2=>"AxeIron",3=>"AxeBlackMetal",4=>"AxeJotunBane",_=>"AxeBerzerkr"}
+					: moduleTier==2 ? "PickaxeIron" : "PickaxeBlackMetal";
+				var nativeTool=ObjectDB.instance?.GetItemPrefab(toolName)?.GetComponent<ItemDrop>()?.m_itemData.m_shared;
+				if(nativeTool==null) return false;
+				tier=(short)nativeTool.m_toolTier;
+				float scale=body.Value(kind,slot);
+				if(tree) damage.m_chop=nativeTool.m_damages.m_chop*scale;
+				else damage.m_pickaxe=nativeTool.m_damages.m_pickaxe*scale;
+				return (tree ? damage.m_chop : damage.m_pickaxe)>0 && tier>= (resource switch
+				{TreeBase t=>t.m_minToolTier,TreeLog log=>log.m_minToolTier,MineRock5 rock=>rock.m_minToolTier,MineRock rock=>rock.m_minToolTier,_=>int.MaxValue});
+			}
 			float typed = tool == null ? 0f : tree ? tool.m_damages.m_chop : tool.m_damages.m_pickaxe;
 			tier = (short)Mathf.Clamp(typed > 0f ? Mathf.Max(tool.m_toolTier, WorkTier(rank)) : WorkTier(rank), 0, short.MaxValue);
 			float strength = Mathf.Clamp(typed, 10f, 50f);
@@ -209,7 +228,7 @@ namespace Kratyr.Companions
 				string animation = humanoid.GetCurrentWeapon()?.m_shared?.m_attack?.m_attackAnimation;
 				if (!string.IsNullOrEmpty(animation)) creature.GetComponent<ZSyncAnimation>()?.SetTrigger(animation);
 			}
-			damage.Modify(AbilityProgression.WorkMultiplier(rank) * CreatureTraining.TaskMultiplier(worker));
+			if (!Construct.IsPrefab(worker)) damage.Modify(AbilityProgression.WorkMultiplier(rank) * CreatureTraining.TaskMultiplier(worker) * Warden.Industry(actor));
 			var hit = new HitData { m_damage = damage, m_toolTier = tier, m_point = point, m_hitCollider = targetCollider, m_dir = horizontal.normalized };
 			hit.SetAttacker(resource is WearNTear ? GameAccess.FindPlayer(actor) : creature);
 			((IDestructible)resource).Damage(hit);

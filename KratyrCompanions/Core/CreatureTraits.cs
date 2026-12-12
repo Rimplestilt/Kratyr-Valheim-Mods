@@ -124,7 +124,7 @@ namespace Kratyr.Companions
 			=> mask < 0 ? null : definitions.Where(t => (int)t.Id < LegacyCount && (mask & 1 << (int)t.Id) != 0).Select(t => t.Id).ToArray();
 
 		internal static CreatureTrait[] Roll(int seed, int legacyMask, int count, string prefab, MountProfile profile, bool mobilityTraits,
-			CreatureTrait[] candidates = null, float inheritanceChance = 0f, bool amphibious = true)
+			CreatureTrait[] candidates = null, float inheritanceChance = 0f, bool amphibious = true, float trainer = 0f)
 		{
 			if (count == 0) return Empty;
 			var pool = Pool(legacyMask, prefab, profile, mobilityTraits, amphibious);
@@ -133,9 +133,9 @@ namespace Kratyr.Companions
 			if (candidates?.Length > 0 && inheritanceChance > 0f && random.NextDouble() < inheritanceChance)
 			{
 				var inherited = pool.Where(t => Array.IndexOf(candidates, t.Id) >= 0).ToArray();
-				if (inherited.Length > 0) Pick(inherited[random.Next(inherited.Length)]);
+				if (inherited.Length > 0) Pick(trainer > 0f ? Weighted(inherited.ToList(), prefab, random, trainer, true) : inherited[random.Next(inherited.Length)]);
 			}
-			while (result.Count < count && pool.Count > 0) Pick(Weighted(pool, prefab, random));
+			while (result.Count < count && pool.Count > 0) Pick(Weighted(pool, prefab, random, trainer));
 			result.Sort();
 			return result.ToArray();
 
@@ -150,16 +150,28 @@ namespace Kratyr.Companions
 			=> definitions.Where(t => ((int)t.Id < LegacyCount ? (mask & 1 << (int)t.Id) != 0
 				: t.Id == CreatureTrait.Amphibious ? amphibious : mobility) && t.Fits(profile, prefab)).ToList();
 
-		private static TraitDefinition Weighted(List<TraitDefinition> pool, string prefab, Random random)
+		private static TraitDefinition Weighted(List<TraitDefinition> pool, string prefab, Random random, float trainer, bool equalWeight = false)
 		{
-			int roll = random.Next(pool.Sum(trait => trait.Weight(prefab)));
+			int Weight(TraitDefinition trait) => equalWeight ? 1 : trait.Weight(prefab);
+			bool Positive(TraitDefinition trait) => trait.Id is not (CreatureTrait.Frail or CreatureTrait.SlowLearner or CreatureTrait.HeavyFooted or CreatureTrait.PoorSwimmer);
+			if (trainer > 0f)
+			{
+				int positive = pool.Where(Positive).Sum(Weight);
+				int total = pool.Sum(Weight);
+				if (positive > 0 && positive < total)
+				{
+					bool selectPositive = random.NextDouble() < Math.Min(1d, (1d + .1d * trainer) * positive / total);
+					pool = pool.Where(trait => Positive(trait) == selectPositive).ToList();
+				}
+			}
+			int roll = random.Next(pool.Sum(Weight));
 			foreach (var trait in pool)
-				if ((roll -= trait.Weight(prefab)) < 0) return trait;
+				if ((roll -= Weight(trait)) < 0) return trait;
 			throw new InvalidOperationException("Invalid trait weights.");
 		}
 
 		internal static TraitDefinition Reroll(int mask, string prefab, MountProfile profile, bool mobility, bool amphibious,
-			CreatureTrait[] previous, int index, Random random)
+			CreatureTrait[] previous, int index, Random random, float trainer = 0f)
 		{
 			var pool = Pool(mask, prefab, profile, mobility, amphibious);
 			pool.RemoveAll(trait => Array.IndexOf(previous, trait.Id) >= 0);
@@ -169,9 +181,15 @@ namespace Kratyr.Companions
 				var group = Find(previous[i])?.Group ?? TraitGroup.None;
 				if (group != TraitGroup.None) pool.RemoveAll(trait => trait.Group == group);
 			}
-			return pool.Count > 0 ? Weighted(pool, prefab, random) : null;
+			return pool.Count > 0 ? Weighted(pool, prefab, random, trainer) : null;
 		}
 
+		internal static byte RollRank(CreatureTrait id, Random random, float trainer)
+		{
+			if (trainer <= 0f) return Rank(id, random.Next(100));
+			int roll = random.Next(1000);
+			return Find(id)?.Ranked != true || roll < 800 - 20 * trainer ? (byte)1 : roll < 970 - 3 * trainer ? (byte)2 : (byte)3;
+		}
 		internal static byte Rank(CreatureTrait id, int percentile)
 			=> Find(id)?.Ranked != true || percentile < 80 ? (byte)1 : percentile < 97 ? (byte)2 : (byte)3;
 

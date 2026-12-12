@@ -175,6 +175,13 @@ internal static class Program
 		record.Award(new TrainingAward(20f, 15f, TrainingActivity.Travel), curve, curve, 1, 100, levels: false);
 		Check(record.Level == startingLevel && record.LifetimeXP == 50f && record.Attributes[(int)CreatureAttribute.Agility].XP > 0f,
 			"overall levels can be disabled while attributes and history continue");
+		string recovered = record.Encode();
+		var redeployed = CreatureTrainingRecord.Decode(recovered);
+		Check(redeployed.TrainingXPSince(curve, recovered) == 0 && redeployed.XP == record.XP,
+			"a recovered kit preserves fractional XP and cannot pay twice for previous training");
+		redeployed.Award(new TrainingAward(20f, 15f, TrainingActivity.Travel), curve, curve, 1, 100);
+		Check(redeployed.TrainingXPSince(curve, recovered) > 0 && redeployed.TrainingXPSince(curve, recovered) ==
+			redeployed.TotalTrainingXP(curve) - record.TotalTrainingXP(curve), "only additional training earns Dust on redeployment");
 		var batch = new CreatureTrainingRecord { Points = 4, Revision = 19 };
 		var allocation = new int[CreatureTrainingRecord.AttributeCount];
 		allocation[(int)CreatureAttribute.Vitality] = 2;
@@ -253,6 +260,40 @@ internal static class Program
 			&& Nearly(MountProfiles.For("Ulv", tuned).ForwardLimit(4.95f, 0.02f), 2.5f)
 			&& MountProfiles.For("Ulv", tuned).ForwardLimit(5f, 0.02f) == 0f
 			&& !MountProfiles.TryParse("Tick=1,0,3", out _), "forward speed is limited separately from reach");
+		Check(AbilityProgression.ConditioningCooldown(1) == 1800 && AbilityProgression.ConditioningCooldown(2) == 1785
+			&& AbilityProgression.ConditioningDuration(2) == 630L && Nearly(AbilityProgression.ConditioningBonus(2), .11f),
+			"Conditioning rank one and first upgrade");
+		Check(Nearly(AbilityProgression.CrippleMovementSlow(1, 1f), .4f) && Nearly(AbilityProgression.CrippleMovementSlow(2, 1.1f), .451f)
+			&& Nearly(AbilityProgression.CrippleMovementSlow(int.MaxValue, 1.2f), 1f) && AbilityProgression.CrippleCooldown(2) == 225 && AbilityProgression.CrippleDuration(2) == 8L
+			&& AbilityProgression.BloodScentCooldown(2) == 290 && AbilityProgression.BloodScentDuration(2) == 35L
+			&& Nearly(AbilityProgression.BloodScentBonus(2), .21f), "Hunting ability rank scaling");
+		Check(AbilityProgression.CrippleCooldown(int.MaxValue) == 60 && AbilityProgression.BloodScentCooldown(int.MaxValue) == 60
+			&& AbilityProgression.ConditioningCooldown(int.MaxValue) == 60 && AbilityProgression.HuntCooldown(60, 60, 1f) == 60
+			&& AbilityProgression.HuntCooldown(240, 60, 1f) == 228 && AbilityProgression.HuntCooldown(40, 1, 1f) == 38, "Huntmaster and cooldown floors");
+		Check(Nearly(AbilityProgression.HaulWeight(1, 0f), 300f) && Nearly(AbilityProgression.HaulWeight(2, 0f), 350f)
+			&& Nearly(AbilityProgression.HaulWeight(2, 1f), 420f), "Haul weight and Industrialist capacity");
+		Check(AbilityProgression.RallyCooldown(1) == 300 && AbilityProgression.RallyCooldown(2) == 295
+			&& AbilityProgression.RallyCooldown(48) == 65 && AbilityProgression.RallyCooldown(49) == 60 && AbilityProgression.RallyCooldown(int.MaxValue) == 60
+			&& AbilityProgression.RallyDuration(1) == 60 && AbilityProgression.RallyDuration(2) == 65
+			&& Nearly(AbilityProgression.RallyResistance(1, true), .225f) && Nearly(AbilityProgression.RallyResistance(2, true), .24f) && Nearly(AbilityProgression.RallyRadius(2), 10.5f)
+			&& Nearly(AbilityProgression.RallyResistance(2), .16f) && Nearly(AbilityProgression.RallyRecovery(2), .27f)
+			&& Nearly(AbilityProgression.RallyDiscipline(2), .21f), "Rally scaling and cooldown floor");
+		Check(Nearly(RepairProgress.Start(500f, 1.1f).RemainingHealth, 44f)
+			&& Nearly(RepairProgress.Restore(15f, 22f, 15f, 500f, 1.1f).RemainingHealth, 22f), "Quartermaster repair survives a save with a single 10% bonus");
+		var rankedRolls = new Random(77);
+		int high = 0, highest = 0;
+		for (int i = 0; i < 100000; i++)
+		{
+			byte rank = CreatureTraits.RollRank(CreatureTrait.MountainClimber, rankedRolls, 1f);
+			if (rank >= 2) high++;
+			if (rank == 3) highest++;
+		}
+		Check(Math.Abs(high - 22000) < 500 && Math.Abs(highest - 3300) < 200, "Trainer increases upper-tier probabilities relatively");
+		int positive = 0;
+		for (int seed = 0; seed < 10000; seed++)
+			if (CreatureTraits.Roll(seed, (1 << (int)CreatureTrait.Powerful) | (1 << (int)CreatureTrait.Frail), 1,
+				"Wolf", wolf, false, amphibious: false, trainer: 1f)[0] == CreatureTrait.Powerful) positive++;
+		Check(Math.Abs(positive - 5500) < 80, "Trainer changes a 50% positive trait chance to 55%");
 		var parent = new[] { CreatureTrait.SpringLegged, CreatureTrait.WebFooted };
 		Check(CreatureTraits.DecodeCandidates(CreatureTraits.EncodeCandidates(parent.Reverse())).SequenceEqual(parent),
 			"parent candidates use a stable ordering for egg and birth metadata");
@@ -489,6 +530,19 @@ internal static class Program
 
 	private static void Main()
 	{
+		if (ModuleDefinition.All.Count!=34 || ModuleRules.GoldChance(10)!=0 || ModuleRules.GoldChance(30)!=20 || ModuleRules.Discount(10)!=25
+			|| ModuleRules.Quantity(1,30)!=1 || ModuleRules.Quantity(10,10)!=8
+			|| 5*ModuleRules.Capacity(5,true)!=60 || ModuleRules.Capacity(30,false)!=32)
+			throw new Exception("Module crafting, storage or slot price regression.");
+		var purification = ModuleDefinition.All[ModuleKind.Purification];
+		var chances = new[] { 2,5,10,15,25 };
+		var radii = new[] { 3,5,8,12,16 };
+		for (int i=0;i<5;i++)
+			Check(purification.Value(i+1,false)==chances[i] && ModuleRules.PurificationRadius(i+1)==radii[i] && purification.Unique && purification.Toggle, "Purification tier " + (i+1));
+		foreach(var def in ModuleDefinition.All.Values)
+			for(int tier=def.FirstTier;tier<=5;tier++)
+				if(string.IsNullOrWhiteSpace(def.Description(tier)) || def.Effect(tier,false)==def.Effect(tier,true) || def.Value(tier,false)<=0 || Math.Abs(def.Value(tier,true)-1.5*def.Value(tier,false))>.001 || def.Recipe(tier).Count<3)
+					throw new Exception("Invalid module tier: "+def.Kind);
 		CheckCompanionAllegiance();
 		var legacyTraining = new CreatureTrainingRecord();
 		var essenceCurve = new TrainingCurve(200f, 4f, 1f);
@@ -556,7 +610,7 @@ internal static class Program
 					plates, resinJoints: true, shape: shape, frameUnits: shape.Materials)
 				&& ConstructMaterials.TryDecode(specimen.Code, out var restoredChassis) && restoredChassis.Chassis == shape && restoredChassis.UsesImage
 				&& restoredChassis.FrameUnits == shape.Materials && restoredChassis.Part(ConstructPart.Chassis) == frame
-				&& restoredChassis.Plating == plates && Nearly(restoredChassis.HealthFactor, 1.5f)
+				&& restoredChassis.Plating == plates && Nearly(restoredChassis.HealthFactor, 1.5f + .18f + .05f)
 				&& Nearly(restoredChassis.PlatingArmor, 0.18f), $"{shape.Name} saves its recipe, type, and fitted armor");
 			Check(!ConstructMaterials.TryAssemble(frame.Substring(1), "1444", "9999", out _, AnimationCoreMaterials.RecipeVersion,
 					plates, shape: shape, frameUnits: shape.Materials)
@@ -569,9 +623,36 @@ internal static class Program
 			&& Nearly(ConstructOperationRules.DefenseMovement(21), 0.9f) && Nearly(ConstructOperationRules.DefenseSpeed(2), 0.9f)
 			&& Nearly(ConstructOperationRules.DefenseSpeed(3), 0.91f) && Nearly(ConstructOperationRules.DefenseSpeed(21), 0.95f)
 			&& Nearly(ConstructOperationRules.AutoThreshold(1), 0.5f) && Nearly(ConstructOperationRules.AutoThreshold(9), 0.9f), "defense and auto-repair progression");
+		Check(ConstructOperationRules.SlotAfterStorageBreak(0, 0, 3) == -1
+			&& ConstructOperationRules.SlotAfterStorageBreak(2, 0, 3) == -1
+			&& ConstructOperationRules.SlotAfterStorageBreak(3, 0, 3) == 0
+			&& ConstructOperationRules.SlotAfterStorageBreak(5, 0, 3) == 2
+			&& ConstructOperationRules.SlotAfterStorageBreak(2, 3, 4) == 2
+			&& ConstructOperationRules.SlotAfterStorageBreak(3, 3, 4) == -1
+			&& ConstructOperationRules.SlotAfterStorageBreak(6, 3, 4) == -1,
+			"breaking either Storage Module spills only its slots and keeps surviving cargo in order");
 		Check(Nearly(ConstructConditionRules.SizeFactor(1, false), 1f)
 			&& Nearly(ConstructConditionRules.SizeFactor(6, false), 1.35f)
 			&& Nearly(ConstructConditionRules.SizeFactor(6, true), 1f), "trained construct stars grow true size and preserve its original size for Resize");
+		foreach (var (recipe, resistance) in new[] { ("2222222211112222", .50f), ("2222000011112222", .25f), ("0000000011112222", 0f) })
+		{
+			Check(ConstructMaterials.TryDecode(recipe,out var existing) && Nearly(existing.FormWearResistance,resistance),"legacy Form reads saved stone fraction");
+			float form=75f,core=100f,joint=100f;
+			ConstructConditionRules.ApplyHitWear(.25f,false,1f,ref form,ref core,ref joint,materials:existing);
+			Check(Nearly(form,75f-3.2f*(1f-resistance)),"stone reduces future wear on a damaged Form");
+		}
+		Check(ConstructMaterials.TryAssemble(new string('2',10)+new string('0',10),"0000","9999",out var mixedStone)
+			&& Nearly(mixedStone.FormWearResistance,.25f),"modern mixed Form uses proportional stone resistance");
+		foreach (var (name, resistance) in new[]{("Iron",.50f),("Copper",.20f),("Bronze",.30f),("Tin",.10f),("Flint",-.20f)})
+		{
+			char code = ConstructMaterial.Code(Array.FindIndex(ConstructMaterial.All, entry => entry.Prefab == name));
+			Check(ConstructMaterials.TryAssemble(new string(code,20),"0000","9999",out var metalForm)
+				&& Nearly(metalForm.FormWearResistance,resistance), name + " Form wear resistance");
+			Check(ConstructMaterials.TryAssemble(new string(code,10)+new string('2',10),"0000","9999",out var mixedForm)
+				&& Nearly(mixedForm.FormWearResistance,(resistance+.5f)/2f),name + " and Stone mixed Form wear resistance");
+		}
+		char flint = ConstructMaterial.Code(Array.FindIndex(ConstructMaterial.All, entry => entry.Prefab == "Flint"));
+		Check(ConstructMaterials.PreviewPart(new string(flint, 5), ConstructPart.Chassis, frameUnits: 25).Contains(ConstructMaterials.WearText(1.04f)), "partial Flint recipe previews weighted wear");
 		foreach (var (prefab, weight) in new[] { ("Wood", 0.5f), ("FineWood", 0.6f), ("RoundLog", 0.8f), ("ElderBark", 0.8f),
 			("YggdrasilWood", 0.8f), ("Blackwood", 0.8f), ("Frostwood", 0.8f) })
 		{
@@ -586,16 +667,26 @@ internal static class Program
 		foreach (bool ownerPvp in new[] { false, true })
 			Check(ConstructOperationRules.AllowsPlayerHit(1L, 2L, attackerPvp, _ => ownerPvp) == (attackerPvp && ownerPvp),
 				"damage to another player's construct requires mutual PvP");
-		Check(!ConstructOperationRules.AllowsPlayerHit(1L, 1L, true, _ => true)
+		Check(ConstructOperationRules.ConditionText(80, 81, 80) == ""
+			&& ConstructOperationRules.ConditionText(60, 81, 80) == "Slightly damaged"
+			&& ConstructOperationRules.ConditionText(40, 81, 60) == "Damaged"
+			&& ConstructOperationRules.ConditionText(20, 81, 40) == "Very Damaged"
+			&& ConstructOperationRules.ConditionText(5, 81, 5) == "Critical"
+			&& ConstructOperationRules.ConditionText(100, 5, 100) == "Critical"
+			&& ConstructOperationRules.ConditionText(100, 4.99f, 100) == "WARNING: Catastrophic failure imminent!", "part thresholds and core warning");
+		Check(Nearly(ConstructOperationRules.RepairSeconds(1), 5f) && Nearly(ConstructOperationRules.RepairSeconds(9), 4.2f)
+			&& Nearly(ConstructOperationRules.TinkerSeconds(9), 8.4f) && Nearly(ConstructOperationRules.SaveChance(9), 0.09f), "field service rank scaling");
+		Check(ConstructOperationRules.AllowsPlayerHit(1L, 1L, true, _ => false)
+			&& !ConstructOperationRules.AllowsPlayerHit(1L, 1L, false, _ => true)
 			&& !ConstructOperationRules.AllowsPlayerHit(1L, 0L, true, _ => true)
-			&& !ConstructOperationRules.AllowsPlayerHit(0L, 1L, true, _ => true), "owner, unclaimed and unidentified player hits are blocked");
+			&& !ConstructOperationRules.AllowsPlayerHit(0L, 1L, true, _ => true), "owner opts in to friendly fire; unknown owners and attackers are blocked");
 		float chassisCondition = 100f, coreCondition = 100f, joints = 100f;
 		ConstructConditionRules.ApplyHitWear(0.25f, false, 1f, ref chassisCondition, ref coreCondition, ref joints);
-		Check(Nearly(chassisCondition, 96f) && Nearly(joints, 99.5f) && Nearly(coreCondition, 100f - ConstructConditionRules.CoreWear(2f, 96f, 1f)),
-			"a hit taking a quarter of maximum HP costs four chassis points and half a joint point");
+		Check(Nearly(chassisCondition, 96.8f) && Nearly(joints, 99.6f) && Nearly(coreCondition, 100f - ConstructConditionRules.CoreWear(1.6f, 96.8f, 1f)),
+			"a hit taking a quarter of maximum HP uses the reduced base wear rate");
 		chassisCondition = joints = 1f;
 		ConstructConditionRules.ApplyHitWear(0.25f, true, 1f, ref chassisCondition, ref coreCondition, ref joints);
-		Check(Nearly(chassisCondition, 0f) && Nearly(joints, 0f), "Speed mode doubles joint wear and broken parts stop at zero");
+		Check(Nearly(chassisCondition, 0f) && Nearly(joints, .2f), "Speed mode doubles joint wear and broken parts stop at zero");
 		Check(Nearly(ConstructConditionRules.Movement(100f, 0f), 0.10f)
 			&& Nearly(ConstructConditionRules.Movement(0f, 100f), 0.70f)
 			&& Nearly(ConstructConditionRules.IncomingDamage(0f, 0f), 2f)
@@ -603,7 +694,131 @@ internal static class Program
 			&& Nearly(ConstructConditionRules.CoreWear(1f, 100f, 1f), 0.1f)
 			&& Nearly(ConstructConditionRules.CoreWear(1f, 0f, 2f), 1.5f),
 			"part failures affect movement, chassis damage exposure and protected core wear independently");
+		int attempts = 0;
+		Check(ConstructOperationRules.MaterialsSaved(30, () => { attempts++; return 0f; }) == 2 && attempts == 30
+			&& ConstructOperationRules.MaterialsSaved(5, () => 0f) == 1 && ConstructOperationRules.MaterialsSaved(20, () => 0f) == 1
+			&& ConstructOperationRules.MaterialsSaved(21, () => 0f) == 2 && ConstructOperationRules.MaterialsSaved(5, () => .05f) == 0,
+			"Tinkerer rolls each raw unit and rounds each ingredient cap up");
+		Check(ConstructMaterials.TryAssemble(new string('0', 20), "0000", "9999", out var plainParts), "normal construct for component quality");
+		for (int mask = 0; mask <= 7; mask++)
+		{
+			var kit = plainParts.WithQuality(mask);
+			Check(ConstructMaterials.TryDecode(kit.Code, out var loadedKit) && loadedKit.QualityMask == mask
+				&& loadedKit.WithQuality(0).Code == plainParts.Code && Nearly(kit.WeightFactor, plainParts.WeightFactor)
+				&& Nearly(loadedKit.DamageFactor, plainParts.DamageFactor + ((mask & 1) != 0 ? .05f : 0f) + ((mask & 2) != 0 ? .05f : 0f))
+				&& loadedKit.Part(ConstructPart.Joints) == plainParts.Part(ConstructPart.Joints), "mixed component quality round trip");
+		}
+		var preview = new RankStat(2, 1);
+		Check(preview.Show(r => 1.15 + .1 * r, "%") == "1.35% (+0.1%)"
+			&& preview.Show(r => 65 - 5 * r, "s") == "55s (-5s)"
+			&& preview.Show(r => 60, "s") == "60s" && new RankStat(1, 0).Show(r => r) == "1", "signed rank-preview changes and capped stats");
+		var masterwork = plainParts.WithRank(ConstructPart.Core, 100).WithRank(ConstructPart.Joints, 37);
+		Check(ConstructMaterials.TryDecode(masterwork.Code, out var loadedMasterwork) && loadedMasterwork.QualityRank(ConstructPart.Joints) == 37
+			&& loadedMasterwork.QualityRank(ConstructPart.Core) == 100 && ConstructMaterials.TryDecode(plainParts.Code + "!2", out var oldKit)
+			&& oldKit.QualityRank(ConstructPart.Core) == 1, "per-component crafting ranks and legacy components");
+		Check(SubclassRules.FollowerXpMultiplier(0) == 1d && SubclassRules.FollowerXpMultiplier(1) == 1d
+			&& SubclassRules.FollowerXpMultiplier(2) == 1.05d && SubclassRules.FollowerXpMultiplier(3) == 1.08d
+			&& SubclassRules.FollowerXpMultiplier(4) == 1.10d && SubclassRules.FollowerXpMultiplier(100) == 1.10d,
+			"nearby follower XP bonus diminishes and caps at ten percent");
+		for (int subclassIndex = 0; subclassIndex < 12; subclassIndex++)
+		{
+			int group = subclassIndex / 3, matching = 1 << group, other = 1 << ((group + 1) % 4);
+			Check(SubclassRules.ExperiencePerHour(0, group, false) == 5
+				&& SubclassRules.ExperiencePerHour(other, group, false) == 12
+				&& SubclassRules.ExperiencePerHour(other | matching, group, false) == 40
+				&& SubclassRules.ExperiencePerHour(0, group, true) == 156, "shared XP tiers for subclass " + subclassIndex);
+		}
+		Check(SubclassRules.ExperiencePerHour(0, 3, false) == 5
+			&& SubclassRules.ExperiencePerHour(2, 3, false) == 12
+			&& SubclassRules.ExperiencePerHour(8, 3, false) == 40
+			&& SubclassRules.ExperiencePerHour(10, 3, false) == 40
+			&& SubclassRules.ExperiencePerHour(10, 3, true) == 156
+			&& Nearly((float)SubclassRules.Earn(1d, SubclassRules.AugmentExperience), 1.05f), "follower group rates and completed augmentation XP");
+		Check(Math.Abs(SubclassRules.Grant(30.45, 1) - 31.45) < .000001 && SubclassRules.Grant(99.7, 1) == 100
+			&& Math.Abs(SubclassRules.Earn(1.5, 101.5) - 2.5) < .000001 && SubclassRules.Earn(99, 999) == 100
+			&& SubclassRules.Strength(1) == 1 && SubclassRules.Strength(100) == 2, "subclass XP overflow, purchase fraction, cap and power");
+		Check(!ConstructMaterials.TryDecode(plainParts.Code + "!8", out _) && !ConstructMaterials.TryDecode(plainParts.Code + "!1!1", out _)
+			&& Nearly(ConstructConditionRules.WearFactor(1f, 1), .9f / 1.1f)
+			&& Nearly(ConstructConditionRules.WearFactor(0f, 0), 1f), "quality decoding and independent Mechanist wear reduction");
 		string mixedCore = "1" + ConstructMaterial.Code(20) + "47";
+		Check(CoreFabrication.Categories.Select(c => c.Options.Length).SequenceEqual(new[]{10,16,14,33}), "Core material catalog sizes");
+		for (int count = 0; count <= 6; count++)
+		{
+			string selection = CoreFabrication.Encode(new[]{new string('5',count),"000","000",""});
+			Check(CoreFabrication.Valid(selection) == (count >= 1 && count <= 5), "Heart minimum and maximum");
+			if (count >= 1 && count <= 5)
+			{
+				var stats = CoreFabrication.Stats(selection);
+				Check(Nearly(stats[(int)CoreStat.Damage], .08f*count) && Nearly(stats[(int)CoreStat.Health], .03f*count)
+					&& Nearly(stats[(int)CoreStat.Durability], .12f*count) && Nearly(stats[(int)CoreStat.Wear], -.02f*count)
+					&& Nearly(stats[(int)CoreStat.Cooldown], -.03f*count), "each Black Core gives its full five properties");
+			}
+		}
+		float CoreValue(string code, CoreStat stat) => CoreFabrication.Stats(code)[(int)stat];
+		Check(Nearly(CoreValue("H22222.000.000.", CoreStat.Damage), .05f)
+			&& Nearly(CoreValue("H22222.000.000.", CoreStat.Fire), .05f)
+			&& Nearly(CoreValue("H33333.000.222.", CoreStat.Lightning), .10f)
+			&& Nearly(CoreValue("H0.000.222.", CoreStat.Lightning), 0f), "Heart elemental balance and copper casing");
+		Check(Nearly(CoreValue("H11111.000.000.", CoreStat.FireRes), -.05f)
+			&& Nearly(CoreValue("H0.000.000.EEE", CoreStat.Regen), .0099f)
+			&& Nearly(CoreValue("H0.000.000.E", CoreStat.Regen), .0033f)
+			&& Nearly(CoreValue("H1.000.000.", CoreStat.Regen), .01f), "Ancient Seed Heart and Infusion have independent effects");
+		Check(ConstructMaterials.TryAssemble(new string('0',20), "H12.000.000.", "9999", out var coloredKit, 3)
+			&& coloredKit.KitPreview().Contains("<color=#A3E394>+1% bonus fire damage</color>")
+			&& coloredKit.KitPreview().Contains("<color=#FF9E96>-1% fire resistance</color>")
+			&& GolemStatText.Factor("wear", .8f, true).Contains("#A3E394")
+			&& !GolemStatText.Factor("wear", 1f, true).Contains("<color"), "kit preview distinguishes benefits, penalties, and neutral values");
+		for (int rank = 1; rank <= CoreFabrication.MaxInfusions; rank++)
+		{
+			string coal = "H0.000.000." + new string('0',rank);
+			Check(Nearly(CoreValue(coal,CoreStat.Fire), .01f*rank) && Nearly(CoreValue(coal,CoreStat.Wear), 0f), "per-Coal Infusion fire and wear");
+			string surtling = "H0.000.000." + new string('W',rank);
+			Check(CoreFabrication.Valid(surtling) && Nearly(CoreValue(surtling,CoreStat.Fire), .02f*rank) && Nearly(CoreValue(surtling,CoreStat.Wear), .02f*rank), "per-Surtling Core Infusion fire and wear");
+			string freezeGland = "H0.000.000." + new string('4',rank);
+			Check(Nearly(CoreValue(freezeGland,CoreStat.FrostRes), .05f*rank) && Nearly(CoreValue(freezeGland,CoreStat.FireRes), -.05f*rank) && Nearly(CoreValue(freezeGland,CoreStat.Frost), .02f*rank), "per-Freeze Gland Infusion resistance tradeoff and frost damage");
+			string ooze = "H0.000.000." + new string('2',rank);
+			Check(Nearly(CoreValue(ooze,CoreStat.Poison), .02f*rank) && Nearly(CoreValue(ooze,CoreStat.Wear), .02f*rank), "per-Ooze Infusion poison and wear");
+			string bloodbags = "H0.000.000." + new string('H', rank);
+			Check(Nearly(CoreValue(bloodbags, CoreStat.Steal), .005f * rank), "Bloodbag Infusion grants 0.5% life steal per item");
+			string fangs = CoreFabrication.Encode(new[]{"22222","000","000",new string('I',rank)});
+			Check(CoreFabrication.WithinInfusionRank(fangs,rank) && !CoreFabrication.WithinInfusionRank(fangs,rank-1)
+				&& Nearly(CoreValue(fangs,CoreStat.CritChance), .01f*rank) && Nearly(CoreValue(fangs,CoreStat.CritDamage), .02f*rank)
+				&& ConstructMaterials.TryAssemble(new string('0',20), fangs,"9999",out var fangKit,3)
+				&& ConstructMaterials.TryDecode(fangKit.Code,out var restoredFangs) && restoredFangs.Part(ConstructPart.Core)==fangs,
+				"Infusion rank, per-Fang scaling, and saved Core capacity");
+		}
+		foreach (int count in new[]{1, 3})
+		{
+			string infusionMix = "H0.000.000." + string.Concat(Enumerable.Repeat("5FG", count));
+			Check(CoreFabrication.Valid(infusionMix) && Nearly(CoreValue(infusionMix, CoreStat.Cooldown), -.02f * count)
+				&& Nearly(CoreValue(infusionMix, CoreStat.Spirit), .0267f * count) && Nearly(CoreValue(infusionMix, CoreStat.SpiritRes), .0333f * count)
+				&& Nearly(CoreValue(infusionMix, CoreStat.Damage) - CoreValue("H0.000.000.", CoreStat.Damage), .02f * count) && Nearly(CoreValue(infusionMix, CoreStat.Wear), .02f * count)
+				&& Nearly(CoreValue(infusionMix, CoreStat.Durability) - CoreValue("H0.000.000.", CoreStat.Durability), -.02f * count), "mixed Silver, Amber Pearl, and Ruby Infusions scale per item");
+		}
+		Check(Nearly(CoreValue("H0.770.000.", CoreStat.Durability), -.07f)
+			&& Nearly(CoreValue("H0.770.000.", CoreStat.Damage), .0866f)
+			&& Nearly(CoreValue("H0.770.000.", CoreStat.Wear), -.0666f)
+			&& Nearly(CoreValue("H0.770.000.", CoreStat.Power), .04f), "two Crystal Structure units and a Greydwarf Eye Heart");
+		Check(Nearly(CoreValue("H0.000.000.CCCCCCCC", CoreStat.Lightning), .48f)
+			&& Nearly(CoreValue("H0.000.000.CCCCCCCC", CoreStat.Wear), .40f), "eight Thunderblood Essence Infusions stack linearly");
+		string heartMix = "H88556.000.000.";
+		var combinedHeart = CoreFabrication.Stats(heartMix);
+		Check(Nearly(combinedHeart[(int)CoreStat.Damage],.37f) && Nearly(combinedHeart[(int)CoreStat.Health],.14f)
+			&& Nearly(combinedHeart[(int)CoreStat.Durability],.80f) && Nearly(combinedHeart[(int)CoreStat.Wear],.12f)
+			&& Nearly(combinedHeart[(int)CoreStat.Fire],.14f) && Nearly(combinedHeart[(int)CoreStat.FireRes],.16f)
+			&& Nearly(combinedHeart[(int)CoreStat.FrostRes],-.14f) && Nearly(combinedHeart[(int)CoreStat.Direct],.015f)
+			&& Nearly(combinedHeart[(int)CoreStat.Cooldown],-.06f), "mixed Heart acceptance example");
+		Check(ConstructMaterials.TryAssemble(new string('0',20), heartMix+"0", "9999", out var infused, 3, resinJoints:true, jointExtras:"666664")
+			&& ConstructMaterials.TryDecode(infused.WithRank(ConstructPart.Core,45).Code,out var savedInfused)
+			&& savedInfused.Part(ConstructPart.Core)==heartMix+"0" && savedInfused.JointBindings=="66666" && savedInfused.Reinforcement=="4"
+			&& savedInfused.QualityRank(ConstructPart.Core)==45 && Nearly(savedInfused.Core(CoreStat.Fire),.14f+.01f)
+			&& Nearly(savedInfused.CoreDurability,1.8f), "Core, partial Infusion, Joint extras and crafting rank round trip");
+		Check(!CoreFabrication.Valid("H0.00.000.") && !CoreFabrication.Valid("H0.000.00.") && !CoreFabrication.Valid("H0.000.000.00000000000")
+			&& !CoreFabrication.Valid("H0.000.000.!"), "reject incomplete, overfull and unknown category selections");
+		string migratedCore = AnimationCoreMaterials.Migrate(mixedCore);
+		Check(AnimationCoreMaterials.Valid(migratedCore) && AnimationCoreMaterials.Migrated(migratedCore)
+			&& AnimationCoreMaterials.Costs(migratedCore).SequenceEqual(AnimationCoreMaterials.Costs(mixedCore))
+			&& AnimationCoreMaterials.Stats(migratedCore)==AnimationCoreMaterials.Stats(mixedCore), "legacy Core retains its complete bill and original power");
 		var coreStats = AnimationCoreMaterials.Stats(mixedCore);
 		var coreCosts = AnimationCoreMaterials.Costs(mixedCore).ToDictionary(cost => cost.Prefab, cost => cost.Count);
 		Check(AnimationCoreMaterials.Valid(mixedCore) && !AnimationCoreMaterials.Valid("1000") && !AnimationCoreMaterials.Valid("7444")
@@ -641,7 +856,7 @@ internal static class Program
 		Check(ConstructMaterials.TryAssemble("00000" + new string('2', 15), "1111", "89AB", out var mixed)
 			&& mixed.Count(0) == 5 && mixed.Count(2) == 15 && mixed.Majority.Prefab == "Stone"
 			&& Nearly(mixed.HealthFactor, 1.375f) && Nearly(mixed.WeightFactor, 1.2875f)
-			&& Nearly(mixed.DamageFactor, 1.09f * 1.015f) && Nearly(mixed.AttackSpeedFactor, 1.0475f),
+			&& Nearly(mixed.DamageFactor, 1.09f + .015f) && Nearly(mixed.AttackSpeedFactor, 1.0475f),
 			"chassis fittings alone name the construct and contribute to HP, damage and mass");
 		Check(ConstructMaterials.TryAssemble(woodChassis, "7777", "BBBB", out var modified)
 			&& Nearly(modified.HealthFactor, 1f) && Nearly(modified.DamageFactor, 1.126f) && Nearly(modified.SpeedFactor, 1.08f)
@@ -662,17 +877,39 @@ internal static class Program
 		Check(ConstructMaterials.RepairUnits(20, 50f) == 10 && ConstructMaterials.RepairUnits(3, 99f) == 1
 			&& ConstructMaterials.RepairUnits(20, 0f) == 20 && ConstructMaterials.RepairUnits(20, 100f) == 0,
 			"repairs scale up to the full recipe");
+		Check(JointMaterials.Bindings.Length == 13 && JointMaterials.Hides.Length == 12 && JointMaterials.Reinforcements.Length == 15, "complete Joint catalogs");
+		string linen = new string(ConstructMaterial.Code(Array.FindIndex(JointMaterials.Bindings, m => m.Prefab == "LinenThread")), 5);
+		char spring = ConstructMaterial.Code(Array.FindIndex(JointMaterials.Reinforcements, m => m.Prefab == "MechanicalSpring"));
+		string wolfHides = new string(ConstructMaterial.Code(Array.FindIndex(ConstructMaterial.All, m => m.Prefab == "WolfPelt")), 4);
+		string mix = linen + new string(spring, 3);
+		Check(ConstructMaterials.TryAssemble(woodChassis, "1111", wolfHides, out var expanded, resinJoints: true, jointExtras: mix)
+			&& ConstructMaterials.TryDecode(expanded.WithRank(ConstructPart.Joints, 19).Code, out var savedJoint) && savedJoint.QualityRank(ConstructPart.Joints) == 19
+			&& savedJoint.JointBindings + savedJoint.Reinforcement == mix && Nearly(expanded.SpeedFactor, 1.33f) && Nearly(expanded.AttackSpeedFactor, 1.35f)
+			&& Nearly(expanded.HealthFactor, 1.08f) && Nearly(expanded.JointArmor, .02f) && Nearly(expanded.Joint(JointStat.Crit), .05f)
+			&& Nearly(expanded.Joint(JointStat.Dodge), .05f) && Nearly(expanded.JointConditionCost, .8f / 1.4f), "fabricated Joint mix survives save with exact material properties");
+		for (int nails = 0; nails <= 3; nails++)
+		{
+			string extras = linen + new string('4', nails);
+			Check(ConstructMaterials.TryAssemble(woodChassis, "1111", wolfHides, out var partial, resinJoints:true, jointExtras:extras)
+				&& Nearly(partial.Joint(JointStat.Durability), .20f*nails), "partial reinforcement uses full denominator");
+		}
+		Check(!ConstructMaterials.ValidJointExtras("00000!") && !ConstructMaterials.ValidJointExtras("000000000"), "malformed Joint materials rejected");
 		string trollJoints = new string(ConstructMaterial.Code(Array.FindIndex(ConstructMaterial.All, material => material.Prefab == "TrollHide")), 4);
 		Check(ConstructMaterials.TryAssemble(woodChassis, "1111", trollJoints, out var plated, plating: "44444", resinJoints: true)
 			&& ConstructMaterials.TryDecode(plated.Code, out var platedSave) && platedSave.Plating == "44444" && platedSave.ResinJoints
-			&& platedSave.ChassisName == "Copper plated Wood Greydwarf" && Nearly(platedSave.HealthFactor, 1.10f)
+			&& platedSave.ChassisName == "Copper plated Wood Greydwarf" && Nearly(platedSave.HealthFactor, 1.20f)
 			&& platedSave.DisplayName("Bobby", false) == "Copper plated Wood Bobby" && platedSave.DisplayName("Bobby", true) == "Bobby"
 			&& platedSave.DisplayName("", true) == "Greydwarf"
-			&& Nearly(platedSave.Armor, 0.16f) && platedSave.WeightFactor > 0.5f && platedSave.SpeedFactor < 1f
+			&& Nearly(platedSave.Armor, 0.13f) && platedSave.WeightFactor > 0.5f && platedSave.SpeedFactor < 1f
 			&& !ConstructMaterials.TryAssemble(woodChassis, "1111", trollJoints, out _, plating: "4444")
 			&& !ConstructMaterials.TryAssemble(woodChassis, "1111", trollJoints, out _, plating: "40000")
 			&& !ConstructMaterials.TryAssemble(woodChassis, "1111", "8888", out _, resinJoints: true),
 			"plating and hides keep their separate materials, recipe, name, and stats in the saved construct");
+		Check(ConstructMaterials.TryAssemble(woodChassis, "1111", trollJoints, out var bare, resinJoints: true)
+			&& ConstructMaterials.TryAssemble(woodChassis, "1111", trollJoints, out var mixedPlates, plating: "44666", resinJoints: true)
+			&& Nearly(bare.PlatingHealthBonus, 0f) && Nearly(bare.HealthFactor, 1.10f)
+			&& Nearly(mixedPlates.PlatingHealthBonus, .148f) && Nearly(mixedPlates.HealthFactor, bare.HealthFactor + .148f)
+			&& Nearly(mixedPlates.Armor, bare.Armor + .148f), "mixed plates add HP and defense in proportion to each fitted metal");
 		var partSupplies = new Dictionary<string, int> { ["Wood"] = 20, ["Copper"] = 5 };
 		var fullSalvage = ConstructMaterials.Salvage(partSupplies, 100f);
 		var brokenSalvage = ConstructMaterials.Salvage(partSupplies, 0f);
@@ -1039,6 +1276,11 @@ internal static class Program
 			&& detours.All(step => Math.Abs(step.Side) <= FollowRecovery.MaximumDetour && step.Forward <= 0f)
 			&& FollowRecovery.Detour(0, -1, 0.5f).Side == -3f,
 			"blocked followers widen their search on either side and stay within the recovery budget");
+		Check(FollowRecovery.WalkableStep(5000f, 5000f, 4999.5f)
+			&& FollowRecovery.WalkableStep(5000f, 4999.5f, 4999.1f)
+			&& !FollowRecovery.WalkableStep(5000f, 5000f, 4999f)
+			&& !FollowRecovery.WalkableStep(5000f, 4999.2f, 4998.8f)
+			&& !FollowRecovery.WalkableStep(5000f, 4999.5f, 4999.9f), "dungeon step-down bounds");
 		Check(FollowRecovery.HasProgress(1f) && !FollowRecovery.HasProgress(0.01f),
 			"a native path can make progress in any direction, while a stationary follower stalls");
 		Check(!FollowRecovery.RestartForMovedGoal(3.99f) && FollowRecovery.RestartForMovedGoal(4f),
@@ -1087,6 +1329,10 @@ internal static class Program
 		Check(Decide(Command.Guard, 1, following, out var guarding) == null && guarding.Mode == CombatMode.Guard
 			&& guarding.Owner == following.Owner && guarding.Controller == following.Controller, "Guard preserves ownership and follow state");
 		Check(Decide(Command.Guard, 2, following, out _) != null, "Guard respects control permissions");
+		Check(Decide(Command.GuardFollowers, 1, following, out var groupGuard) == null && groupGuard.Mode == CombatMode.GuardFollowers
+			&& groupGuard.Controller == following.Controller && Rules.IsCombatOrder(Command.GuardFollowers)
+			&& !Rules.NeedsFollowerOrder(Command.GuardFollowers, 1, groupGuard) && Decide(Command.GuardFollowers, 2, following, out _) != null,
+			"Guard Followers preserves the handler and honors control permissions");
 		Check(Decide(Command.FollowPlayerCombat, 1, following, out var assisting) == null && assisting.Mode == CombatMode.FollowPlayer
 			&& assisting.Controller == following.Controller && Rules.NeedsFollowerOrder(Command.FollowPlayerCombat, 1, following)
 			&& !Rules.NeedsFollowerOrder(Command.FollowPlayerCombat, 1, assisting)
@@ -1278,6 +1524,14 @@ internal static class Program
 		Check(RecallRules.Cooldown(1, 0.5f) == 300 && RecallRules.Cooldown(20, 0.5f) == 30,
 			"summon recall discount preserves the existing cooldown floor");
 		var profile = TamedStatProfile.Default;
+		var beast21 = TamedStatRules.Calculate(profile, 0, 0, 0, beastmaster: 21).Beastmaster;
+		Check(Nearly(beast21.Health, .105f) && Nearly(beast21.Damage, .042f)
+			&& Nearly(TamedStatRules.Calculate(profile, 0, 0, 0, beastmaster: 100).Beastmaster.Health, .5f)
+			&& Nearly(TamedStatRules.Calculate(profile, 0, 0, 0, beastmaster: 100).Beastmaster.Damage, .2f)
+			&& Nearly(TamedStatRules.Calculate(profile, 0, 0, 0, beastmaster: 500).Beastmaster.Health, 2.5f)
+			&& Nearly(TamedStatRules.Calculate(profile, 0, 0, 0, beastmaster: 500).Beastmaster.Damage, 1f)
+			&& !TamedStatRules.Calculate(profile, 0, 0, 0, socialOnly: true, beastmaster: 100).Beastmaster.HasEffects,
+			"domestication Beastmaster scales through legendary level 500 and excludes summons");
 		var troll = TamedStatRules.WardenDomestication(profile, "Troll").Domestication;
 		var greyling = TamedStatRules.WardenDomestication(profile, "Greyling").Domestication;
 		profile.Domestication.Health = 0f;
@@ -1312,6 +1566,14 @@ internal static class Program
 			&& profile.Refresh(995d, 100f, 100f) == 1000d && profile.Revived(100f, 100f) == 1000d
 			&& SummonLifetimeProfile.Default.Refresh(2095d, 100f) == 2100d
 			&& profile.Refresh(1300d, 100f) == 1000d, "prefab overrides inherit provider settings and enforce the hard maximum");
+		var anchorClock = new SummonClock { Remaining = 60d };
+		anchorClock.Change(10d, true, 2f);
+		anchorClock.Change(15d, true, .5f);
+		Check(anchorClock.At(19d) == 48d, "rate transitions bank elapsed time at the previous rate");
+		anchorClock.Change(19d, true, .25f);
+		Check(anchorClock.At(23d) == 47d, "two Soul Anchors quarter the Fading drain");
+		anchorClock.Change(23d, false);
+		Check(anchorClock.Snapshot(90d) == 47000L, "offline and saved anchored timers preserve remaining time");
 		var clock = new SummonClock { Remaining = 600d };
 		clock.Change(10d, true);
 		Check(clock.At(90d) == 520d, "online elapsed time reduces the countdown");

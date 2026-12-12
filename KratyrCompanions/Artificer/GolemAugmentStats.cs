@@ -1,0 +1,86 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Kratyr.Companions
+{
+    internal sealed partial class Construct
+    {
+        private readonly Dictionary<string, float> augmentValues = new(StringComparer.Ordinal);
+        private readonly string[] augmentCodes = new string[3];
+        private int augmentGeneration = -1;
+        private static readonly string[] augmentKeys = { GolemAugments.KeyFor(ConstructPart.Chassis), GolemAugments.KeyFor(ConstructPart.Core), GolemAugments.KeyFor(ConstructPart.Joints) };
+        private void RefreshAugments()
+        {
+            bool changed = augmentGeneration != AugmentBalance.Generation;
+            foreach (var part in ConstructAssembly.Parts)
+            {
+                int i = (int)part;
+                string value = !Working(part) ? "" : Data.GetString(augmentKeys[i], "");
+                if (augmentCodes[i] != value) { changed = true; augmentCodes[i] = value; }
+            }
+            if (!changed) return;
+            augmentGeneration = AugmentBalance.Generation;
+            augmentValues.Clear();
+            foreach (var code in augmentCodes)
+            {
+                if (!GolemAugments.Decode(code, out var rolls)) continue;
+                foreach (var roll in rolls)
+                {
+                    string id = roll.Def.Id + roll.Binding;
+                    augmentValues.TryGetValue(id, out float total);
+                    augmentValues[id] = total + (float)roll.Def.Values[roll.Tier - 1];
+                }
+            }
+        }
+        internal float Bonus(string id) => augmentValues.TryGetValue(id, out float value) ? value * .01f : 0f;
+        private int EffectiveRank(CompanionAbility ability, int learned)
+            => learned <= 0 ? 0 : Mathf.Min(64, learned + Mathf.RoundToInt(Bonus("attuned" + ability) * 100));
+        private float WearReduction(ConstructPart part, bool ability = false)
+        {
+            float reduction = ConstructModules.Stat(Data, ModuleKind.Preservation) + ModuleAuras.Value(Body, ModuleKind.Tempering)
+                + Bonus(part switch { ConstructPart.Chassis => "resilient", ConstructPart.Core => "stabilized", _ => "fluid" });
+            if (part == ConstructPart.Core) reduction -= CoreEffect(CoreStat.Wear) + (ability ? CoreEffect(CoreStat.AbilityWear) : 0f);
+            if (part == ConstructPart.Joints) reduction -= appliedMaterials.Joint(JointStat.Wear);
+            return 1f - Mathf.Min((float)AugmentBalance.WearCap, reduction);
+        }
+        internal static bool DirectHit(HitData hit) => hit != null && hit.GetAttacker() && hit.m_hitType != HitData.HitType.Fall
+            && hit.m_hitType != HitData.HitType.Burning && hit.m_hitType != HitData.HitType.Poisoned
+            && hit.m_hitType != HitData.HitType.Freezing && hit.m_hitType != HitData.HitType.Smoke;
+        internal void ModifyAttack(HitData hit)
+        {
+            float reference = hit.GetTotalDamage();
+            if (!(reference > 0)) return;
+            float physical = (Bonus("powerful") + JointEffect(JointStat.Physical));
+            float general = DamageFactor;
+            float physicalFactor = Mathf.Max(0, general + physical);
+            hit.m_damage.m_blunt *= physicalFactor; hit.m_damage.m_slash *= physicalFactor; hit.m_damage.m_pierce *= physicalFactor;
+            hit.m_damage.m_damage *= general;
+            hit.m_damage.m_fire = hit.m_damage.m_fire * general + reference * (Bonus("burning") + CoreEffect(CoreStat.Fire));
+            hit.m_damage.m_frost = hit.m_damage.m_frost * general + reference * (Bonus("frozen") + CoreEffect(CoreStat.Frost));
+            hit.m_damage.m_poison = hit.m_damage.m_poison * general + reference * (Bonus("venomous") + CoreEffect(CoreStat.Poison));
+            hit.m_damage.m_lightning = hit.m_damage.m_lightning * general + reference * (Bonus("galvanic") + CoreEffect(CoreStat.Lightning));
+            hit.m_damage.m_spirit = hit.m_damage.m_spirit * general + reference * ((Bonus("spiritual") + CoreEffect(CoreStat.Spirit)) + JointEffect(JointStat.Spirit));
+            hit.m_damage.m_chop *= general; hit.m_damage.m_pickaxe *= general;
+            hit.m_staggerMultiplier *= 1f + JointEffect(JointStat.Stagger) + ConstructModules.Stat(Data,ModuleKind.Impact);
+            float chance = (Bonus("precise") + CoreEffect(CoreStat.CritChance)) + ConstructModules.Stat(Data,ModuleKind.Precision);
+            if (UnityEngine.Random.value < Mathf.Min(.95f, chance + .05f))
+                hit.m_damage.Modify(Mathf.Min(10, (float)AugmentBalance.CritMultiplier + ((Bonus("lethal") + CoreEffect(CoreStat.CritDamage)) + JointEffect(JointStat.Crit))));
+        }
+        internal bool Defend(HitData hit)
+        {
+            if (DirectHit(hit))
+            {
+                if (UnityEngine.Random.value < Mathf.Min((float)AugmentBalance.DodgeCap, ((Bonus("evasive") + CoreEffect(CoreStat.Dodge)) + JointEffect(JointStat.Dodge)))) return false;
+                hit.m_pushForce *= 1f - Mathf.Min(.95f, ((Bonus("anchored") + CoreEffect(CoreStat.KnockRes)) + JointEffect(JointStat.Knockback)));
+            }
+            float Retained(string id, CoreStat stat) => 1f - Mathf.Min((float)AugmentBalance.ResistCap, Bonus(id) + CoreEffect(stat));
+            hit.m_staggerMultiplier *= 1f - Mathf.Min(.95f, JointEffect(JointStat.StaggerResist) + CoreEffect(CoreStat.StaggerRes));
+            hit.m_damage.m_blunt *= 1f - Mathf.Min((float)AugmentBalance.ResistCap, CoreEffect(CoreStat.BluntRes));
+            hit.m_damage.m_pierce *= 1f - Mathf.Min((float)AugmentBalance.ResistCap, JointEffect(JointStat.Pierce) + CoreEffect(CoreStat.PierceRes));
+            hit.m_damage.m_fire *= 1f - Mathf.Min((float)AugmentBalance.ResistCap, Bonus("fireward") + JointEffect(JointStat.Fire) + CoreEffect(CoreStat.FireRes)); hit.m_damage.m_frost *= Retained("frostward", CoreStat.FrostRes);
+            hit.m_damage.m_poison *= Retained("venomward", CoreStat.PoisonRes); hit.m_damage.m_lightning *= (1f - Mathf.Min((float)AugmentBalance.ResistCap, Bonus("stormward"))); hit.m_damage.m_spirit *= Retained("spiritward", CoreStat.SpiritRes);
+            return true;
+        }
+    }
+}

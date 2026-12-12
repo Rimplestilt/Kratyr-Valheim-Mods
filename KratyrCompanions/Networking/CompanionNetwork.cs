@@ -29,7 +29,7 @@ namespace Kratyr.Companions
 			}
 		}
 		private const string RequestRpc = "KC_Request_v12", ApplyRpc = "KC_Apply_v12", ResultRpc = "KC_Result_v12";
-		private const int Protocol = 72;
+		private const int Protocol = 82;
 		private const string ProtocolMismatch = "Companions version mismatch.";
 		internal const float DefaultBackstabLimit = 2f;
 		private const string BoundsRequestRpc = "KC_BoundsRequest_v12", BoundsResultRpc = "KC_BoundsResult_v12", SpawnRpc = "KC_Summon_v12";
@@ -148,6 +148,7 @@ namespace Kratyr.Companions
 			packet.Write(SummonLifetime.ActiveSustain);
 			packet.Write(remoteTacticalRevision);
 			packet.Write(remoteHudRevision);
+			packet.Write(AugmentBalance.Fingerprint);
 			registered.InvokeRoutedRPC(server.m_uid, BoundsRequestRpc, packet);
 		}
 		private static void ReceiveBoundsRequest(long sender, ZPackage packet)
@@ -188,6 +189,7 @@ namespace Kratyr.Companions
 				int knownTraining = packet.ReadInt();
 				long sustainCast = packet.ReadLong();
 				int knownTactics = packet.ReadInt(), knownHud = packet.ReadInt();
+				if (packet.Size() - packet.GetPos() >= sizeof(long)) SoulEssence.NoteBalance(peer, packet.ReadLong());
 				if (progressionClient) TamedProgression.NotePeer(peer, knownProgression);
 				var bounds = HostBounds;
 				var reply = new ZPackage(); reply.Write(Protocol); reply.Write(bounds.Min); reply.Write(bounds.Max); reply.Write(bounds.Default); reply.Write(bounds.Enabled);
@@ -412,7 +414,10 @@ namespace Kratyr.Companions
 			AbilityEffects.Register(rpc);
 			WardenCargo.Register(rpc);
 			ConstructRepairSupplies.Register(rpc);
+			NearbyBenchCraft.Register(rpc);
 			WardenRations.Register(rpc);
+			BeastConditioning.Register(rpc);
+			Warden.Register(rpc);
 			WardenRevivalDuty.Register(rpc);
 			LeadershipAbilities.Register(rpc);
 			RegisterTraining(rpc);
@@ -933,7 +938,7 @@ namespace Kratyr.Companions
 					or Command.OfferLoan or Command.ReturnLoan or Command.RecallLoan or Command.Transfer or Command.ConstructService
 					or Command.SetDistance or Command.PrioritizeClosest or Command.PrioritizeWeak or Command.PrioritizeStrong
 					or Command.IgnoreDeer or Command.TargetDeer))
-				{ Reply(sender, "That command is unavailable for constructs."); return; }
+				{ Reply(sender, "That command is unavailable for golems."); return; }
 				if (!construct && command == Command.ConstructService) return;
 				int leadership = sender == 0 ? Leadership.Level(Player.m_localPlayer) : Leadership.Level(player);
 				float range = CommandRangeFor(leadership, zdo, actor);
@@ -951,11 +956,11 @@ namespace Kratyr.Companions
 				{
 					if (sender != 0L && player.GetOwner() != sender || PlayerResurrection.IsDownedRecord(player)
 						|| current.Handler != actor || !current.CanControl(actor))
-					{ Reply(sender, "Only the current construct handler can service it."); return; }
+					{ Reply(sender, "Only the current golem handler can service it."); return; }
 					long peer = sender == 0L ? ZDOMan.GetSessionID() : sender;
 					if (zdo.GetOwner() != peer) zdo.SetOwner(peer);
 					ZDOMan.instance.ForceSendZDO(id);
-					Reply(sender, "Construct service control granted.");
+					Reply(sender, "Golem service control granted.");
 					return;
 				}
 				if (summon && !Plugin.Settings.Summons.Value && command != Command.RemoveLost) { Reply(sender, "Summon commands are disabled."); return; }
@@ -1099,14 +1104,14 @@ namespace Kratyr.Companions
 			if (Construct.Valid(zdo))
 			{
 				if (!zdo.IsOwner() || state.IsSummon || state.Lost || zdo.GetLong(CompanionState.RevisionKey, 0L) != previous)
-					throw new InvalidOperationException("Construct state or simulation ownership changed.");
+					throw new InvalidOperationException("Golem state or simulation ownership changed.");
 				var before = Construct.State(zdo);
 				if (tactical.Order != 0)
 				{
 					var handler = GameAccess.FindPlayer(tactical.Actor);
 					if (tactical.Order != TacticalOrder.Haul || tactical.Rank != ConstructPockets.Tier(zdo) || !handler
 						|| !obj || !obj.TryGetComponent<MonsterAI>(out var brain) || brain.GetTargetCreature())
-						throw new InvalidOperationException("Construct is no longer ready to collect items.");
+						throw new InvalidOperationException("Golem is no longer ready to collect items.");
 					ValidateAbilityOrder(null, zdo, handler, tactical);
 					StartAbilityOrder(zdo, tactical);
 				}
@@ -1209,6 +1214,7 @@ namespace Kratyr.Companions
 				case Command.Passive: return name + " is passive.";
 				case Command.Aggressive: return name + " is aggressive.";
 				case Command.Defensive: return name + " is defensive.";
+				case Command.GuardFollowers: return name + " will defend your other followers.";
 				case Command.Guard: return name + " will defend the player it follows.";
 				case Command.FollowPlayerCombat: return name + " will only attack enemies its owner has hit.";
 				case Command.PrioritizeClosest: return name + " prioritizes nearby enemies.";

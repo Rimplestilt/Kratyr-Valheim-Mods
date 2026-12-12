@@ -1,0 +1,14 @@
+# Golem module playtest for 0.20.36
+
+Use a copy of an existing world with an occupied two-slot golem, a loaded Storage Module and an augmented Form. Use matching builds on the host and guest. Repeat the persistence checks after reconnecting and after exchanging network ownership.
+
+| Phase | Implementation and migration | In-game check |
+| --- | --- | --- |
+| 1. Form slots | ConstructPockets, ConstructAssembly and ConstructWorkbench track slots on individual Forms and carry them through kits. Occupied legacy slots count toward migrated capacity. | Compare slot prices on each Form. Expand a damaged, augmented Form and compare its condition, Integrity and augments before and after. Deploy, unbind and reassemble. |
+| 2. Crafting and appearance | ModuleCatalog, ConstructContent and ModuleSlotBorder define tier progression, receipts and Gilded variants. Existing Module ability ranks and legacy prefab IDs carry over. Modules use a Black Core housing, Joints use Chain, and Cores use a Surtling Core model. | Check ranks 1, 5, 10, 11 and 30. Compare quote with materials spent. Drop a Gilded item, pass it to another player and inspect its model, inventory border and tooltip. Compare vanilla items. |
+| 3. Storage and combat | ConstructModules and InstalledModuleEffects aggregate fitted stats. Golem Pockets sum installed capacity independently of Warden cargo. | Load the last cargo slot. Remove and shatter modules. Count all items after each operation. Test stagger, maximum HP, out-of-combat recovery and a Safeguard charge across kit conversion. |
+| 4. Elemental and maintenance | InstalledModuleEffects records activation state on the fitted module. Host settings under Golem Modules control elemental activation wear, maximum barrier HP and the Restoration Core reserve. | Toggle each vessel. Compare native damage types, wear and cooldowns. Remove, reinstall and reconnect during a cooldown. Observe lantern lighting on both peers. |
+| 5. Support | ModuleAuras chooses eligible nearby effects. Maintenance and Sacrificial currently require the relevant entities to share a simulation owner. | Overlap identical runes and measure one ally, move it out of range and compare. Repeat across network owners. Check Storm charge accumulation with a remote attacker and victim. |
+| 6. Utility | Treasure detection and staff-marked harvesting use existing world objects and tool requirements. Riding Harness is unavailable pending a compatible mount. | Mark wood, ore and a resource above the tool tier. Check damage, drops, ownership and protected objects. Approach and leave buried treasure with detection toggled. |
+
+The automated checks cover pricing, rank boundaries, storage capacity, module definitions and compatibility with the installed game assemblies. Multiplayer behavior, migration of real world saves and visual appearance require playtesting.

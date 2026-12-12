@@ -183,3 +183,15 @@ Use 0.8.1, protocol 26 and Jötunn on the host and every client. Run the special
 | Reload a YAML file with an invalid Soul Link fraction or inverted Fading health limits | The host keeps the last valid settings. A valid reload applies to new actions. Existing durations, revival cooldowns, reservations, traits and summons keep their saved state. |
 | Two players with mixed followers and high star summons, including animals and tamed enemies | Compare handler XP isolation, travel, custody transfers and recall. Enable and disable each feature independently. Include permanent tames, verified summons, temporary combat summons, and an unsupported provider. |
 | Repeat with a large mixed group in the full profile and record frame time while the roster and HUD are open and closed | Countdowns advance between network messages. Only state changes or a new inspected creature require fresh timing data. Check host, remote client and simulation-owner handoff. |
+
+## Golem augmentation
+
+Use a copied world and two characters running the same build.
+
+1. Record both balances. Give two companions equal Training XP, defeat a golem and an ordinary companion, and compare the Dust and Essence payouts. Repeat with a loaned golem. Die, reconnect, and reload the world. Check the balance exactly once for each loss.
+2. Deposit a legacy Form and two visually identical Cores. Convert 10 Essence to 9 Dust. Confirm the reverse preview shows 8 Essence for 9 Dust. Try 1, 0, a negative number, and more than the balance.
+3. Augment one Core, close the bench, move it to the second player and compare both Core tooltips. Reaugment and cancel, then refine a selected property. Check the other properties and any Attuned binding.
+4. With two players at one bench, try to select the same part. Disconnect during a roll, then reopen storage. Verify the item, result and debit after a world restart.
+5. Assemble, animate, replace and recover parts. Inspect installed and recovered properties. Verify a maximum-HP increase leaves absolute current HP intact during replacement.
+6. On a test host, isolate one augment by setting the other selection weights to zero and forcing one count and tier. Check physical and elemental damage against differently resistant targets, Discharge cooldown and wear, direct-hit dodging, knockback, attack animation timing, and post-mitigation life steal. Repeat from the second client.
+7. Set lucky crafting to 100% for one new part, then return it to zero. Compare the new part with a legacy part and verify the free roll cannot be repeated.

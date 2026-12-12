@@ -29,6 +29,12 @@ namespace Kratyr.Companions
 		private static GUIStyle slotStyle, countStyle;
 		private static float gridCell, cellLimit = SlotSize;
 
+		internal static void CloseInventory()
+		{
+			if (Player.m_localPlayer) playerViews.GetOrCreateValue(Player.m_localPlayer).InventoryOpen = false;
+			Reset();
+		}
+
 		internal static void Reset()
 		{
 			open = visible = pickupOpen = pendingPickup = ZDOID.None;
@@ -145,7 +151,7 @@ namespace Kratyr.Companions
 				bool expand = open != data.m_uid;
 				queue(() =>
 				{
-					Reset();
+					CloseInventory();
 					if (expand) open = data.m_uid;
 				});
 			}
@@ -157,6 +163,11 @@ namespace Kratyr.Companions
 				snapshot = current;
 			}
 			if (contents == null) { GUILayout.Label("Cargo data unavailable", label); return; }
+			if (Warden.IsWarden(data))
+			{
+				float weight = WardenCargo.Weight(data), limit = WardenCargo.WeightLimit(data);
+				GUILayout.Label($"Haul weight: {weight:0.#} / {limit:0.#} lb" + (weight > limit ? " · Overweight (−80% movement)" : ""), label);
+			}
 			if (GUILayout.Button(ShowInventory ? "Hide player inventory" : "Show player inventory", button))
 				queue(TogglePlayerInventory);
 			int shown = Math.Max(1, capacity);
@@ -278,6 +289,7 @@ namespace Kratyr.Companions
 			var icon = item?.GetIcon();
 			bool hasIcon = icon && (!icon.packed || icon.packingMode == SpritePackingMode.Rectangle && icon.packingRotation == SpritePackingRotation.None);
 			GUI.Box(rect, new GUIContent(hasIcon ? "" : text, text), boxStyle);
+			if (item != null && ConstructModules.IsGilded(item)) CompanionPalette.Outline(rect, new Color32(255,215,0,255),4f);
 			if (!hasIcon || Event.current.type != EventType.Repaint) return;
 			var texture = icon.texture;
 			var uv = icon.textureRect;

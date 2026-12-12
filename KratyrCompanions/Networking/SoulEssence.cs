@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal static class SoulEssence
+	internal static partial class SoulEssence
 	{
 		internal const string LedgerPrefab = "KC_SoulEssenceLedger";
 		internal static readonly int LedgerHash = LedgerPrefab.GetStableHashCode();
@@ -27,10 +27,12 @@ namespace Kratyr.Companions
 		private static readonly Dictionary<long, Spend> spends = new Dictionary<long, Spend>();
 		private readonly struct Reward
 		{
+			internal readonly bool Dust;
 			internal readonly long Owner, Borrower;
 			internal readonly int OwnerAmount, BorrowerAmount;
-			internal Reward(long owner, long borrower, int total, float bond)
+			internal Reward(long owner, long borrower, int total, float bond, bool dust)
 			{
+				Dust = dust;
 				Owner = owner;
 				Borrower = borrower != owner ? borrower : 0L;
 				BorrowerAmount = Borrower == 0L ? 0 : CreatureTrainingRecord.BorrowerEssence(total, bond);
@@ -69,6 +71,8 @@ namespace Kratyr.Companions
 		private static long remoteRevision;
 		private static int remotePrice;
 		private static int remoteBalance = -1;
+		private static bool remoteRankShop;
+		internal static bool RankShop => Host || remoteRankShop;
 		internal static int PointPrice => Host ? Plugin.Settings.EssencePointPrice.Value : remotePrice;
 
 		internal static int Purchased(Player player, int branch) =>
@@ -128,6 +132,8 @@ namespace Kratyr.Companions
 		{
 			rpc = network;
 			CompanionLoss.Register(network);
+			RegisterBench(network);
+			network.Register<ZPackage>(EditRpc,ReceiveEdit);
 			network.Register(QueryRpc, ReceiveQuery);
 			network.Register<ZPackage>(WalletRpc, ReceiveWallet);
 			network.Register<int, int, long>(BuyRpc, ReceiveBuy);
@@ -148,8 +154,13 @@ namespace Kratyr.Companions
 			nextQuery.Clear();
 			settledDeaths.Clear();
 			settledSpends.Clear();
+			editSessions.Clear(); endedEdits.Clear(); editSession=0; nextEditCleanup=0;
+			benchRequests.Clear(); finishedRequests.Clear();
+			remoteDust = -1;
+			AugmentBalance.Reload();
 			remoteBalance = -1;
 			remotePrice = 0;
+			remoteRankShop = false;
 			remoteRevision = 0;
 			remotePending = receivedWallet = false;
 			queryAt = 0f;
@@ -171,30 +182,54 @@ namespace Kratyr.Companions
 
 		private static long Revision => Host ? Wallet(Player.m_localPlayer.GetPlayerID(), false)?.GetLong(RevisionKey, 0L) ?? 0L : remoteRevision;
 
-		internal static void Buy(int branch)
+		internal static int SubclassBranch(Subclass s) => LeadershipBranch + (int)s;
+		private static bool RankBranch(int branch) => branch > LeadershipBranch && branch <= SubclassBranch(Subclass.Runesmith);
+		private static Subclass Choice(int branch) => (Subclass)(branch - LeadershipBranch);
+		private static string GrantKey(int branch) => RankBranch(branch) ? "KC.Essence.Rank." + Choice(branch) : PurchasedKeys[branch];
+		internal static int Price(int branch) => RankBranch(branch) ? SubclassRules.Price : PointPrice;
+		private static string RankReceipt(long world, int branch) => GrantKey(branch) + "." + world.ToString(System.Globalization.CultureInfo.InvariantCulture);
+		private static void AcceptRank(Player player, long world, int branch, int count)
+		{
+			string key = RankReceipt(world, branch);
+			int claimed = player.m_customData.TryGetValue(key, out string text) && int.TryParse(text, out int value) ? value : 0;
+			if (count > claimed)
+			{
+				var choice = Choice(branch);
+				SubclassProgress.Save(player, choice, SubclassRules.Grant(SubclassProgress.Read(player, choice), count - claimed));
+				player.m_customData[key] = count.ToString();
+			}
+			var data = GameAccess.Data(player);
+			if (data?.IsOwner() == true && data.GetInt(key) != Math.Max(count, claimed)) data.Set(key, Math.Max(count, claimed));
+		}
+		internal static void Buy(int branch, int quotedPrice)
 		{
 			if (rpc == null) return;
-			if (Host) ReceiveBuy(ZNet.GetUID(), branch, PointPrice, Revision);
+			if (Host) ReceiveBuy(ZNet.GetUID(), branch, quotedPrice, Revision);
 			else if (ZNet.instance?.GetServerPeer() is ZNetPeer host)
-				rpc.InvokeRoutedRPC(host.m_uid, BuyRpc, branch, PointPrice, Revision);
+				rpc.InvokeRoutedRPC(host.m_uid, BuyRpc, branch, quotedPrice, Revision);
 		}
 
 		private static void ReceiveBuy(long sender, int branch, int quotedPrice, long revision)
 		{
-			if (!Host || !Enabled || !CompanionNetwork.CanUseAbilities || (uint)branch >= PurchasedKeys.Length
+			if (!Host || !Enabled || !CompanionNetwork.CanUseAbilities || (uint)branch > SubclassBranch(Subclass.Runesmith)
 				|| PlayerAt(sender) is not ZDO player || player.GetBool(ZDOVars.s_dead, false) || PlayerResurrection.IsDownedRecord(player)) return;
 			long actor = GameAccess.PlayerId(player);
 			var wallet = Wallet(actor, false);
-			int price = PointPrice, balance = wallet?.GetInt(BalanceKey, 0) ?? 0;
-			if (wallet == null || balance < price || price != quotedPrice || spends.ContainsKey(actor) || wallet.GetLong(RevisionKey, 0L) != revision)
+			int price = Price(branch), balance = wallet?.GetInt(BalanceKey, 0) ?? 0;
+			if (wallet == null || price <= 0 || balance < price || price != quotedPrice || spends.ContainsKey(actor) || wallet.GetLong(RevisionKey, 0L) != revision)
 			{ Notify(actor, "Wallet changed. Check your balance and try again."); return; }
-			string key = PurchasedKeys[branch];
+			string key = GrantKey(branch);
+			if (RankBranch(branch) && (!CompanionNetwork.SpecializationEnabled || Leadership.Level(player) < 10
+				|| SubclassProgress.Rank(player, Choice(branch)) >= SubclassRules.MaxRank
+				|| wallet.GetInt(key) != player.GetInt(RankReceipt(ZNet.instance.GetWorldUID(), branch))))
+			{ Notify(actor, "Subclass rank changed or is unavailable. Check the Classes page."); return; }
 			int count = wallet.GetInt(key, 0);
 			if (count >= int.MaxValue - 500) return;
 			wallet.Set(BalanceKey, balance - price);
 			wallet.Set(key, count + 1);
 			wallet.Set(RevisionKey, revision + 1);
 			if (sender == ZNet.GetUID()) SyncLocalPurchases(wallet);
+			if (RankBranch(branch)) { Notify(actor, $"Purchased one {Choice(branch)} rank."); return; }
 			Notify(actor, "Purchased one " + (branch == LeadershipBranch ? "Leadership" : Specializations.Name((CompanionKind)branch)) + " ability point.");
 		}
 
@@ -203,6 +238,9 @@ namespace Kratyr.Companions
 			bool changed = false;
 			for (int i = 0; i < PurchasedKeys.Length; i++)
 				changed |= AcceptPoints(Player.m_localPlayer, ZNet.instance.GetWorldUID(), i, wallet.GetInt(PurchasedKeys[i], 0));
+			for (int i = LeadershipBranch + 1; RankBranch(i); i++)
+				AcceptRank(Player.m_localPlayer, ZNet.instance.GetWorldUID(), i, wallet.GetInt(GrantKey(i)));
+			AcceptRuneRolls(Player.m_localPlayer, ZNet.instance.GetWorldUID(), wallet.GetInt(RuneRollsKey));
 			if (changed) { CompanionAbilities.RefreshPurchasedPoints(); LeadershipAbilities.SyncPoints(); }
 		}
 
@@ -240,8 +278,9 @@ namespace Kratyr.Companions
 
 		private static void BeforeNativeDeath(Character __instance, bool __runOriginal)
 		{
-			if (!__runOriginal || !Plugin.Active || rpc == null || __instance.IsPlayer() || __instance.GetHealth() > 0f) return;
+			if (!__runOriginal || !Plugin.Active || rpc == null || __instance.IsPlayer()) return;
 			var data = GameAccess.Data(__instance);
+			if (__instance.GetHealth() > 0f && !Construct.IsPrefab(data)) return;
 			if (data?.IsOwner() != true || CompanionFading.Blocking(data) || CompanionFading.HasTerminalRecord(data)) return;
 			if (Host)
 			{
@@ -274,10 +313,12 @@ namespace Kratyr.Companions
 			if (!Enabled || owner == 0L || data?.Persistent != true || !(GameAccess.Tamed(data) || Construct.IsPrefab(data))
 				|| SummonActions.IsRetiring(data.m_uid) || Loyalty.BondBroken(data)) return false;
 			var record = CreatureTraining.Read(data);
-			int amount = CreatureTrainingRecord.SoulEssenceReward(record?.TotalTrainingXP(CreatureTraining.Settings.LevelCurve) ?? 0d, Plugin.Settings.SoulEssenceFraction.Value);
+			string baseline = Construct.IsPrefab(data) ? data.GetString(Construct.KitTrainingKey) : "";
+			double xp = record?.TrainingXPSince(CreatureTraining.Settings.LevelCurve, baseline) ?? 0d;
+			int amount = CreatureTrainingRecord.SoulEssenceReward(xp, Plugin.Settings.SoulEssenceFraction.Value);
 			if (amount <= 0) return false;
 			long borrower = data.GetLong(CompanionState.BorrowerKey, 0L);
-			reward = new Reward(owner, borrower, amount, borrower == 0L ? 0f : CompanionBond.Value(data, borrower));
+			reward = new Reward(owner, borrower, amount, borrower == 0L ? 0f : CompanionBond.Value(data, borrower), Construct.IsPrefab(data));
 			return true;
 		}
 
@@ -289,24 +330,26 @@ namespace Kratyr.Companions
 			var wallet = Wallet(reward.Owner, true);
 			var borrower = reward.BorrowerAmount > 0 ? Wallet(reward.Borrower, true) : null;
 			if (wallet == null || reward.BorrowerAmount > 0 && borrower == null) return false;
-			int ownerCredit = Credit(wallet, receipt, identity, reward.OwnerAmount);
-			int borrowerCredit = borrower == null ? 0 : Credit(borrower, receipt, identity, reward.BorrowerAmount);
+			int ownerCredit = Credit(wallet, receipt, identity, reward.OwnerAmount, reward.Dust);
+			int borrowerCredit = borrower == null ? 0 : Credit(borrower, receipt, identity, reward.BorrowerAmount, reward.Dust);
 			creditedDeaths.Add(receipt);
 			creditedDeaths.Add(identity);
-			if (ownerCredit > 0) Notify(reward.Owner, $"Recovered {ownerCredit:N0} Soul Essence from a fallen companion.");
-			if (borrowerCredit > 0) Notify(reward.Borrower, $"Recovered {borrowerCredit:N0} Soul Essence from a fallen companion.");
+			if (ownerCredit > 0) Notify(reward.Owner, $"Recovered {ownerCredit:N0} {(reward.Dust ? "Anima Dust" : "Soul Essence")} from a fallen companion.");
+			if (borrowerCredit > 0) Notify(reward.Borrower, $"Recovered {borrowerCredit:N0} {(reward.Dust ? "Anima Dust" : "Soul Essence")} from a fallen companion.");
 			return true;
 		}
 
-		private static int Credit(ZDO wallet, string receipt, string identity, int amount)
+		private static int Credit(ZDO wallet, string receipt, string identity, int amount, bool dust)
 		{
 			string recorded = wallet.GetString(CreditKey, "|");
 			if (HasDeathReceipt(recorded, receipt, identity)) return 0;
 			int delimiters = 0;
 			foreach (char c in recorded) if (c == '|') delimiters++;
 			if (delimiters > RetainedDeaths) recorded = recorded.Substring(recorded.IndexOf('|', 1));
-			int credited = Math.Min(amount, MaximumBalance - wallet.GetInt(BalanceKey, 0));
-			if (credited > 0) AddBalance(wallet, credited);
+			string key = dust ? DustKey : BalanceKey;
+			int previous = wallet.GetInt(key);
+			int credited = Math.Min(amount, MaximumBalance - previous);
+			if (credited > 0) wallet.Set(key, previous + credited);
 			wallet.Set(CreditKey, recorded + (receipt == identity ? identity : identity + "~" + receipt) + "|");
 			return credited;
 		}
@@ -361,6 +404,8 @@ namespace Kratyr.Companions
 			float now = Time.unscaledTime;
 			if (nextQuery.TryGetValue(sender, out float next) && now < next) return;
 			nextQuery[sender] = now + 1f;
+			if (player.GetBool("KC.SubclassEdit.Ready") && Wallet(GameAccess.PlayerId(player),true) is ZDO ledger && ledger.GetInt(ConfirmedKey,-1)<0)
+				ledger.Set(ConfirmedKey,player.GetInt(PlayerClasses.SlotsKey));
 			Send(sender, GameAccess.PlayerId(player));
 		}
 
@@ -405,6 +450,8 @@ namespace Kratyr.Companions
 			}
 			if (!Host) return;
 			Index();
+			ExpireDisconnectedEdits();
+			ProcessBenchRequests();
 			CompanionLoss.PollLocal();
 			float now = Time.unscaledTime;
 			foreach (var pair in removed) if (now >= pair.Value.Until) settledDeaths.Add(pair.Key);
@@ -473,10 +520,14 @@ namespace Kratyr.Companions
 			if (player != null && player.GetOwner() != 0L) Send(player.GetOwner(), actor, message);
 		}
 
-		private static void Send(long peer, long actor, string message = "")
+		private sealed class BalanceAck { internal long Fingerprint; }
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ZNetPeer, BalanceAck> balanceAcks = new();
+        internal static void NoteBalance(ZNetPeer peer, long fingerprint) => balanceAcks.GetOrCreateValue(peer).Fingerprint = fingerprint;
+
+        private static void Send(long peer, long actor, string message = "")
 		{
 			if (rpc != null && ReferenceEquals(rpc, ZRoutedRpc.instance) && peer != ZNet.GetUID()
-				&& ZNet.instance?.GetPeer(peer)?.IsReady() == true)
+				&& ZNet.instance?.GetPeer(peer) is ZNetPeer recipient && recipient.IsReady())
 			{
 				var wallet = Wallet(actor, false);
 				var packet = new ZPackage();
@@ -488,6 +539,13 @@ namespace Kratyr.Companions
 				packet.Write(PointPrice);
 				foreach (string key in PurchasedKeys) packet.Write(wallet?.GetInt(key, 0) ?? 0);
 				packet.Write(message);
+				for (int i = LeadershipBranch + 1; i < SubclassBranch(Subclass.Runesmith); i++) packet.Write(wallet?.GetInt(GrantKey(i)) ?? 0);
+				packet.Write(wallet?.GetInt(DustKey) ?? 0);
+				bool known = balanceAcks.TryGetValue(recipient, out var ack) && ack.Fingerprint == AugmentBalance.Fingerprint;
+				packet.Write(known ? "" : AugmentBalance.Wire ?? "");
+				packet.Write(wallet?.GetInt(GrantKey(SubclassBranch(Subclass.Runesmith))) ?? 0);
+				packet.Write(wallet?.GetInt(ConfirmedKey,-1) ?? -1);
+				packet.Write(wallet?.GetInt(RuneRollsKey) ?? 0);
 				rpc.InvokeRoutedRPC(peer, WalletRpc, packet);
 			}
 		}
@@ -507,6 +565,14 @@ namespace Kratyr.Companions
 				changed |= AcceptPoints(player, ZNet.instance.GetWorldUID(), i, packet.ReadInt());
 			if (changed) { CompanionAbilities.RefreshPurchasedPoints(); LeadershipAbilities.SyncPoints(); }
 			string message = packet.ReadString();
+			remoteRankShop = packet.Size() - packet.GetPos() >= ((int)Subclass.Runesmith - 1) * sizeof(int);
+			for (int i = LeadershipBranch + 1; i < SubclassBranch(Subclass.Runesmith) && packet.Size() - packet.GetPos() >= sizeof(int); i++)
+				AcceptRank(player, ZNet.instance.GetWorldUID(), i, packet.ReadInt());
+			if (packet.Size() - packet.GetPos() >= sizeof(int)) remoteDust = packet.ReadInt();
+			if (packet.Size() > packet.GetPos()) AugmentBalance.Apply(packet.ReadString());
+			if (packet.Size()-packet.GetPos() >= sizeof(int)) AcceptRank(player,ZNet.instance.GetWorldUID(),SubclassBranch(Subclass.Runesmith),packet.ReadInt());
+			if (packet.Size()-packet.GetPos() >= sizeof(int)) PlayerClasses.Accept(player,packet.ReadInt());
+			if (packet.Size()-packet.GetPos() >= sizeof(int)) AcceptRuneRolls(player, ZNet.instance.GetWorldUID(), packet.ReadInt());
 			if (!string.IsNullOrEmpty(message)) Plugin.Notify(message);
 		}
 	}

@@ -21,8 +21,14 @@ namespace Kratyr.Companions
 			internal Player Player;
 			internal Construct Creature;
 			internal ConstructPart Part;
+			internal int Slot;
+			internal ModuleKind Module;
+			internal string Label => Slot >= 0 ? ConstructModules.Name(Module) : ConstructAssembly.Label(Part);
+			internal Dictionary<string, int> Costs() => Slot >= 0 ? ConstructModules.RepairCosts(Creature.Data, Slot, Player.GetPlayerID())
+				: ConstructAssembly.RepairCosts(Creature.Materials, Part, Creature.Condition(Part), Player.GetPlayerID());
+			internal string Materials;
 			internal List<Component> Sources;
-			internal float Next, Expires;
+			internal float Next, Ready, Expires;
 		}
 		private readonly struct Payment
 		{
@@ -35,12 +41,23 @@ namespace Kratyr.Companions
 		internal static void Register(ZRoutedRpc rpc) => rpc.Register<ZDOID, ZDOID, ZDOID>(ChestRpc, ShareChest);
 		internal static void Reset() => pending = null;
 
-		internal static void Request(Player player, Construct creature, ConstructPart part)
+		internal static void Request(Player player, Construct creature, ConstructPart part, bool nearby = true, int slot = -1)
 		{
 			if (Pending || !creature || !creature.CanService(player) || player.NoCostCheat()) return;
 			var data = creature.Data;
-			var costs = ConstructAssembly.RepairCosts(creature.Materials, part, creature.Condition(part));
-			if (costs.Count == 0 || creature.PartMissing(part)) return;
+			if (slot >= 0 ? ConstructModules.Kind(data, slot) == ModuleKind.Empty : creature.PartMissing(part)) return;
+			float ready = Time.time + ConstructOperationRules.RepairSeconds(CompanionAbilities.LocalRank(CompanionAbility.Repair));
+			var job = new Job { Player = player, Creature = creature, Part = part, Materials = creature.Materials.Code, Ready = ready, Expires = ready + 4f, Slot = slot, Module = slot >= 0 ? ConstructModules.Kind(data, slot) : ModuleKind.Empty };
+			var costs = job.Costs();
+			if (costs.Count == 0) return;
+			creature.LogService("requested repair of " + job.Label);
+			if (!nearby)
+			{
+				if (!ConstructAssembly.CanAfford(player.GetInventory(), costs)) { Plugin.Notify("You need the listed materials."); return; }
+				pending = job;
+				Plugin.Notify("Repairing " + job.Label);
+				return;
+			}
 			var sources = new List<Component>();
 			var seen = new HashSet<Component>();
 			foreach (var collider in Physics.OverlapSphere(data.GetPosition(), Range, Layers, QueryTriggerInteraction.Ignore))
@@ -66,7 +83,9 @@ namespace Kratyr.Companions
 				Plugin.Notify(MissingSupplies);
 				return;
 			}
-			pending = new Job { Player = player, Creature = creature, Part = part, Sources = sources, Expires = Time.unscaledTime + 4f };
+			job.Sources = sources;
+			pending = job;
+			Plugin.Notify("Repairing " + job.Label);
 			if (Quote(player, creature, costs, sources, ownedOnly: true, out _)) { Tick(); return; }
 			var playerData = GameAccess.Data(player);
 			foreach (var source in sources)
@@ -80,16 +99,41 @@ namespace Kratyr.Companions
 			Plugin.Notify("Checking nearby repair supplies…");
 		}
 
+		internal static void Interrupt(Character damaged)
+		{
+			if (pending == null || damaged != pending.Player && (!pending.Creature || damaged != pending.Creature.Body)) return;
+			Reset();
+			Plugin.Notify("Repair interrupted by damage.");
+		}
+
+		internal static string Progress(Construct creature) => pending != null && pending.Creature == creature
+			? $"Repairing {pending.Label}  {Mathf.Max(0f, pending.Ready - Time.time):0.0}s" : null;
+
 		internal static void Tick()
 		{
 			if (!Pending || Time.unscaledTime < pending.Next) return;
 			var job = pending;
-			if (!job.Creature || !job.Creature.CanService(job.Player) || job.Player.NoCostCheat()) { Reset(); return; }
+			if (!job.Player || job.Player.IsDead() || job.Player.IsTeleporting() || !job.Creature || job.Player.NoCostCheat()) { Reset(); return; }
+			if (!job.Creature.CanService(job.Player))
+			{
+				Reset();
+				Plugin.Notify("Repair interrupted: service control or access was lost. No materials spent.");
+				return;
+			}
+			if (Time.time < job.Ready) return;
 			job.Next = Time.unscaledTime + 0.25f;
-			var costs = ConstructAssembly.RepairCosts(job.Creature.Materials, job.Part, job.Creature.Condition(job.Part));
-			if (Time.unscaledTime < job.Expires && !Quote(job.Player, job.Creature, costs, job.Sources, ownedOnly: true, out _)) return;
+			if (job.Slot >= 0 ? ConstructModules.Kind(job.Creature.Data, job.Slot) != job.Module : job.Creature.PartMissing(job.Part) || job.Creature.Materials.Code != job.Materials)
+			{
+				Reset();
+				Plugin.Notify("Repair interrupted by a component change.");
+				return;
+			}
+			var costs = job.Costs();
+			if (job.Sources != null && Time.time < job.Expires && !Quote(job.Player, job.Creature, costs, job.Sources, ownedOnly: true, out _)) return;
 			Reset();
-			Plugin.Notify(job.Creature.RepairPart(job.Player, job.Part, job.Sources));
+			string result = job.Creature.RepairPart(job.Player, job.Part, job.Sources, job.Slot);
+			job.Creature.LogService(result);
+			Plugin.Notify(result);
 		}
 
 		private static bool Accessible(Component source, ZDO creature, long actor)
@@ -159,9 +203,10 @@ namespace Kratyr.Companions
 			return needed.Count == 0;
 		}
 
-		internal static bool Pay(Player player, Construct creature, Dictionary<string, int> costs, IReadOnlyList<Component> sources)
+		internal static bool Pay(Player player, Construct creature, Dictionary<string, int> costs, IReadOnlyList<Component> sources, bool save)
 		{
 			if (!Quote(player, creature, costs, sources, ownedOnly: true, out var payments)) return false;
+			if (save) return true;
 			int spent = 0;
 			bool committed = false;
 			try

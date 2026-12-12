@@ -59,7 +59,7 @@ namespace Kratyr.Companions
 				dead.Add(loss);
 			Save();
 			Refresh();
-			Plugin.Notify(LocalName(loss.Name) + " has died.");
+			Plugin.Notify(LocalName(loss.Name) + " has died.", MessageHud.MessageType.TopLeft);
 		}
 
 		private static string LocalName(string name) => string.IsNullOrEmpty(name) ? "Companion" : Localization.instance?.Localize(name) ?? name;

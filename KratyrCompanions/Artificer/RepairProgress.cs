@@ -17,15 +17,15 @@ namespace Kratyr.Companions
 		}
 
 		internal static float Budget(float maxHealth) => Math.Min(maxHealth, Math.Max(MinimumHealth, maxHealth * HealthFraction));
-		internal static RepairProgress Start(float maxHealth) => Restore(Duration, Budget(maxHealth), Duration, maxHealth);
+		internal static RepairProgress Start(float maxHealth, float factor = 1f) => Restore(Duration, Budget(maxHealth) * factor, Duration, maxHealth, factor);
 
-		internal static RepairProgress Restore(float seconds, float remainingHealth, float cooldown, float maxHealth)
+		internal static RepairProgress Restore(float seconds, float remainingHealth, float cooldown, float maxHealth, float factor = 1f)
 		{
 			if (!Finite(maxHealth) || maxHealth <= 0f || !Finite(seconds) || !Finite(remainingHealth) || !Finite(cooldown)) return default;
 			float clock = Math.Min(Duration, Math.Max(0f, cooldown));
 			if (seconds <= 0f || remainingHealth <= 0f) return new RepairProgress(0f, 0f, clock);
 			seconds = Math.Min(Duration, seconds);
-			float limit = Budget(maxHealth) * (seconds / Duration);
+			float limit = Budget(maxHealth) * factor * (seconds / Duration);
 			return new RepairProgress(seconds, Math.Min(limit, remainingHealth), Math.Max(seconds, clock));
 		}
 

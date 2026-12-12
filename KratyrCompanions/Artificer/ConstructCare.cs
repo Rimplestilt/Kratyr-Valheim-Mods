@@ -5,7 +5,13 @@ namespace Kratyr.Companions
 		private const string OilKey = "KC_Construct.OiledUntil";
 		private const long OilDuration = 300L;
 
-		internal static long OilRemaining(ZDO data) => CompanionDeadlines.CooldownRemaining(data, OilKey.GetStableHashCode(), Loyalty.Now, OilDuration);
+		internal static long OilRemaining(ZDO data) => CompanionDeadlines.CooldownRemaining(data, OilKey.GetStableHashCode(), Loyalty.Now, (long)System.Math.Ceiling(OilDuration * 1.5d * 1.1d * 1.9d));
+
+		internal static long OilSeconds(long actor, bool wardenMaintenance)
+		{
+			float support = wardenMaintenance ? Warden.Support(actor) : 1f;
+			return UnityEngine.Mathf.RoundToInt(OilDuration * support * ((1f + .25f * Beastmaster.Strength(actor, Subclass.Mechanist))));
+		}
 
 		private bool CheckCondition(Player player)
 		{
@@ -23,18 +29,18 @@ namespace Kratyr.Companions
 
 		private bool RequestOil(Player player)
 		{
-			if (!CanOrder(player)) { Deployment.Tell(player, "Only the current handler can oil this construct."); return false; }
+			if (!CanOrder(player)) { Deployment.Tell(player, "Only the current handler can oil this golem."); return false; }
 			var data = Data;
 			long left = OilRemaining(data);
 			if (left > 0) { Deployment.Tell(player, $"Still oiled for {left / 60}:{left % 60:D2}."); return false; }
-			if (pendingService.ContainsKey(data.m_uid)) { Deployment.Tell(player, "Waiting for construct service control."); return false; }
+			if (pendingService.ContainsKey(data.m_uid)) { Deployment.Tell(player, "Waiting for golem service control."); return false; }
 			var pack = player.GetInventory();
 			var resin = FindMaterial(pack, "Resin");
-			if (resin == null) { Deployment.Tell(player, "Carry one resin to oil the construct."); return false; }
+			if (resin == null) { Deployment.Tell(player, "Carry one resin to oil the golem."); return false; }
 			if (!data.IsOwner()) return QueueService(player, "Resin", oil: true);
 			long now = Loyalty.Now;
 			if (now <= 0L || !pack.RemoveItem(resin, 1)) return false;
-			data.Set(OilKey, now + OilDuration);
+			data.Set(OilKey, now + OilSeconds(player.GetPlayerID(), false));
 			CompanionBond.Gain(data, State(data), player.GetPlayerID(), 0.5f, now);
 			UpdatePartPerformance(Integrity(data));
 			if (!CompanionNetwork.IsHost) ZDOMan.instance.ForceSendZDO(data.m_uid);

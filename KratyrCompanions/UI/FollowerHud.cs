@@ -35,13 +35,13 @@ namespace Kratyr.Companions
 					: Color.Lerp(MidHealth, FullHealth, (Fraction - 0.5f) * 2f);
 				OutOfRange = follower.Lost || (follower.Position - origin).sqrMagnitude > rangeSquared;
 				Effects = follower.Effects;
-				Context = CompanionContext.Read(Id, creature, data, Effects, follower.Mood, follower.Lost, IsConstruct);
+				Context = CompanionContext.Read(Id, creature, data, Effects, follower.Mood, follower.Lost, follower.Kind);
 			}
 		}
 
 		internal static string TaskName(TacticalOrder task) => task switch
 		{
-			TacticalOrder.Rest => "Resting", TacticalOrder.WorkDetail => "Work Detail", TacticalOrder.PackHunt => "Pack Hunt",
+			TacticalOrder.Rest => "Resting", TacticalOrder.WorkDetail => "Work Detail", TacticalOrder.PackHunt => "Pack Hunt", TacticalOrder.Cripple => "Crippling",
 			TacticalOrder.Haul => "Haul", TacticalOrder.Stockpile => "Stockpile", TacticalOrder.Attack => "Attack", TacticalOrder.Retreat => "Retreat",
 			TacticalOrder.TreasureHunter => "Searching",
 			_ => null
@@ -52,8 +52,9 @@ namespace Kratyr.Companions
 			CombatMode.Aggressive => "A",
 			CombatMode.Defensive => "D",
 			CombatMode.Passive => "P",
-			CombatMode.Guard => "G",
-			CombatMode.FollowPlayer => "F",
+			CombatMode.Guard => "GP",
+			CombatMode.GuardFollowers => "GF",
+			CombatMode.FollowPlayer => "AS",
 			_ => null
 		};
 
@@ -143,7 +144,11 @@ namespace Kratyr.Companions
 		internal static void Draw()
 		{
 			if (!Plugin.Settings.ShowFollowerHud.Value || rows.Count == 0
-				|| !Hud.instance || Hud.IsUserHidden() || !Hud.instance.IsVisible()) return;
+				|| !Hud.instance || Hud.IsUserHidden() || !Hud.instance.IsVisible()
+				|| CompanionMenu.BlockInput || CompanionMenu.NativeUiOpen()
+				|| Menu.IsActive() || UnifiedPopup.IsVisible() || ZNet.IsPasswordDialogShowing()
+				|| PlayerCustomizaton.BarberBlocksLook() || TextViewer.instance && TextViewer.instance.IsVisible()
+				|| Cursor.visible && Cursor.lockState != CursorLockMode.Locked) return;
 			var safe = Screen.safeArea;
 			float scale = Mathf.Clamp(safe.height / 1080f, 0.8f, 1.5f);
 			float modeGutter = Plugin.Settings.SimpleFollowerHud.Value ? 0f : 28f * scale;
@@ -153,20 +158,29 @@ namespace Kratyr.Companions
 			float bottom = Screen.height - safe.yMin - 96f * scale;
 			float right = safe.xMax - 12f * scale;
 			long now = Loyalty.Now;
-			float lineHeight = 14f * scale;
+			EnsureStyles(Mathf.RoundToInt(13f * scale));
+			float RowHeight(Row row, float rowWidth)
+			{
+				float total = height;
+				for (int i = 0; i < row.Context.Count; i++) total += StatusHeight(row.Context[i], rowWidth - 14f * scale, scale);
+				return total;
+			}
 			float contentHeight = -gap;
-			foreach (var row in rows) contentHeight += height + gap + row.Context.Count * lineHeight;
+			foreach (var row in rows) contentHeight += gap + RowHeight(row, width);
 			float visibleHeight = Mathf.Min(contentHeight, safe.height * 0.62f);
 			bool overflow = contentHeight > visibleHeight;
 			bool repaint = Event.current.type == EventType.Repaint;
 			if (!overflow && !repaint) return;
-			EnsureStyles(Mathf.RoundToInt(13f * scale));
+			if (overflow)
+			{
+				float narrow = width - GUI.skin.verticalScrollbar.fixedWidth - 5f;
+				contentHeight = -gap;
+				foreach (var row in rows) contentHeight += gap + RowHeight(row, narrow);
+			}
 			var previousColor = GUI.color;
 			var previousContent = GUI.contentColor;
-			int previousDepth = GUI.depth;
 			try
 			{
-				if (CompanionMenu.IsOpen) GUI.depth = Math.Min(previousDepth, -1);
 				GUI.color = Color.white;
 				GUI.contentColor = Color.white;
 				if (!overflow)
@@ -187,14 +201,13 @@ namespace Kratyr.Companions
 			{
 				GUI.color = previousColor;
 				GUI.contentColor = previousContent;
-				GUI.depth = previousDepth;
 			}
 			void DrawRows(float x, float y, float rowWidth, float top, float end)
 			{
 				foreach (var row in rows)
 				{
 					if (y >= end) break;
-					float rowHeight = height + row.Context.Count * lineHeight;
+					float rowHeight = RowHeight(row, rowWidth);
 					if (y + rowHeight > top) DrawRow(row, new Rect(x, y, rowWidth, rowHeight), scale, modeGutter, now);
 					y += rowHeight + gap;
 				}
@@ -230,11 +243,6 @@ namespace Kratyr.Companions
 			summonTimeContent.text = lifetime ?? "";
 			float timeWidth = lifetime == null ? 0f : Mathf.Min(available, Mathf.Ceil(timeStyle.CalcSize(summonTimeContent).x));
 			float y = bounds.y;
-			for (int i = 0; i < row.Context.Count; i++)
-			{
-				GUI.Label(new Rect(bar.x, y, bar.width, 14f * scale), row.Context[i], effectStyle);
-				y += 14f * scale;
-			}
 			GUI.Label(new Rect(bar.x, y, available, 18f * scale), row.Name, fading.Blocked || row.Effects.Enrage > now
 				? fadingNameStyle : timer.Sustained ? sustainingNameStyle : row.Effects.Guardian > now ? guardianNameStyle
 				: row.IsConstruct ? constructNameStyle : nameStyle);
@@ -244,6 +252,20 @@ namespace Kratyr.Companions
 			GUI.Label(detail, row.Health, healthStyle);
 			if (lifetime != null)
 				GUI.Label(new Rect(detail.x, detail.y, timeWidth, detail.height), summonTimeContent, timeStyle);
+			y += 31f * scale;
+			for (int i = 0; i < row.Context.Count; i++)
+			{
+				float lineHeight = StatusHeight(row.Context[i], bar.width, scale);
+				GUI.Label(new Rect(bar.x, y, bar.width, lineHeight), row.Context[i], effectStyle);
+				y += lineHeight;
+			}
+		}
+
+		private static readonly GUIContent statusText = new GUIContent();
+		private static float StatusHeight(string text, float width, float scale)
+		{
+			statusText.text = text;
+			return Mathf.Max(14f * scale, effectStyle.CalcHeight(statusText, Mathf.Max(1f, width)));
 		}
 
 		private static void Fill(Rect rect, Color color)
@@ -276,11 +298,11 @@ namespace Kratyr.Companions
 			summonTimeStyle.normal.textColor = SummonTimeColor;
 			lowSummonTimeStyle = new GUIStyle(summonTimeStyle);
 			lowSummonTimeStyle.normal.textColor = FadingPatches.FadingNameColor;
-			effectStyle = new GUIStyle(nameStyle) { fontSize = fontSize - 1, richText = true };
+			effectStyle = new GUIStyle(nameStyle) { fontSize = fontSize - 1, richText = true, wordWrap = true };
 			effectStyle.normal.textColor = Color.white;
 			iconStyle = new GUIStyle(nameStyle) { alignment = TextAnchor.MiddleRight, fontSize = fontSize + 2 };
 			iconStyle.normal.textColor = Alert;
-			modeStyle = new GUIStyle(nameStyle) { alignment = TextAnchor.MiddleCenter, fontSize = fontSize + 4 };
+			modeStyle = new GUIStyle(nameStyle) { alignment = TextAnchor.MiddleCenter, fontSize = fontSize };
 			modeShadowStyle = new GUIStyle(modeStyle);
 			modeShadowStyle.normal.textColor = new Color32(18, 12, 9, 240);
 		}

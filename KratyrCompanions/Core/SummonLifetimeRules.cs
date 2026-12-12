@@ -40,14 +40,17 @@ namespace Kratyr.Companions
 	{
 		internal double Remaining, Anchor;
 		internal bool Running;
-		internal double At(double now) => Math.Max(0d, Remaining - (Running ? Math.Max(0d, now - Anchor) : 0d));
+		private float rate;
+		internal float Rate => rate > 0f ? rate : 1f;
+		internal double At(double now) => Math.Max(0d, Remaining - (Running ? Math.Max(0d, now - Anchor) * Rate : 0d));
 		internal long Snapshot(double now) => (long)Math.Ceiling(At(now) * 1000d);
 		internal static SummonClock FromSnapshot(long milliseconds) => new SummonClock { Remaining = Math.Max(0L, milliseconds) / 1000d };
-		internal void Change(double now, bool running)
+		internal void Change(double now, bool running, float newRate = 1f)
 		{
 			Remaining = At(now);
 			Anchor = now;
 			Running = running;
+			rate = newRate;
 		}
 	}
 

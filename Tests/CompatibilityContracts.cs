@@ -110,6 +110,8 @@ internal static class CompatibilityContracts
 		VerifyFollowerMap(game, zephyr);
 		VerifyHealth(game, zephyr, star, companions);
 		VerifyDomesticationBalance(companions);
+		VerifyAugmentIntegrity(game, companions);
+		VerifyGolemAugments(companions);
 		VerifyNames(game, zephyr, star, companions);
 		VerifyFollowerTravelAndGrowth(game, companions);
 		VerifyCompanionEnemyTargeting(game, zephyr, companions);
@@ -121,7 +123,7 @@ internal static class CompatibilityContracts
 		VerifySummonSustain(game, star, companions, legendary);
 		VerifyFading(game, zephyr, companions);
 		VerifySummonActions(game, companions);
-		VerifyScaleWriters(game, star, companions);
+		VerifyScaleWriters(game, star, zephyr, companions);
 		VerifyAbilityOrders(game, companions);
 		VerifyRations(companions);
 		VerifyCargoEdits(companions);
@@ -188,6 +190,15 @@ internal static class CompatibilityContracts
 	{
 		const string ns = "Kratyr.Companions.";
 		var storage = Method(companions, ns + "ConstructStorage", "AddTo");
+		var shelfType = companions.GetType(ns+"ConstructStorage",true);
+		var openShelf = shelfType.GetMethod("Open",Members);
+		Calls(openShelf,ns+"ConstructStorage","RefreshView",1);
+		Check(!ReadInstructions(openShelf,out _).Any(i => i.operand is MethodInfo m && m.Name=="InvokeRPC"),"browsing does not acquire native container ownership");
+		var updateShelf = ReadInstructions(shelfType.GetMethod("Update",Members),out _);
+		int loadShelf = updateShelf.FindIndex(i => i.operand is FieldInfo f && f.Name=="Load");
+		int lockShelf = updateShelf.FindIndex(i => i.operand is MethodInfo m && m.Name=="SetInUse");
+		Check(loadShelf>=0 && lockShelf>loadShelf,"refresh native inventory before claiming its in-use flag");
+		Calls(shelfType.GetMethod("Augment",Members),ns+"ConstructStorage","QueueWrite",1);
 		var setup = ReadInstructions(storage, out _);
 		int root = setup.FindIndex(i => i.opcode == OpCodes.Stfld && i.operand is FieldInfo f && f.Name == "m_rootObjectOverride");
 		int activate = setup.FindLastIndex(i => i.operand is MethodInfo m && m.Name == "SetActive");
@@ -417,6 +428,14 @@ internal static class CompatibilityContracts
 		Calls(apply, cargo, "Snapshot", 1);
 		Calls(apply, cargo, "Write", 1);
 		Calls(apply, "Inventory", "RemoveItem", 1);
+		Calls(apply, rations, "PayFromHand", 1);
+		var hand = Method(companions, rations, "PayFromHand");
+		Calls(hand, "Inventory", "ContainsItem", 1);
+		Calls(hand, "Inventory", "RemoveItem", 1);
+		Calls(Method(companions, rations, "NewRequest"), rations, "Select", 1);
+		Calls(Method(companions, network, "RequestAbility"), rations, "NewRequest", 1);
+		Calls(Method(companions, network, "RequestStaffOrder"), rations, "NewRequest", 1);
+		Calls(Method(companions, rations, "ReceiveAutoEat"), rations, "NewRequest", 0);
 		Calls(Method(companions, rations, "Heal"), "Character", "SetHealth", 1);
 		Calls(Method(companions, rations, "Heal"), "Kratyr.Companions.CreatureTraining", "Recover", 1);
 		Calls(Method(companions, fading, "Health"), rations, "Interrupt", 1);
@@ -433,7 +452,8 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, deploy, "ThrowFromCargo"), deploy, "Launch", 1);
 		Calls(Method(companions, duty, "Tick"), "Kratyr.Companions.Construct", "PerformMaintenance", 2);
 		Calls(Method(companions, duty, "Tick"), "Kratyr.Companions.BehaviorPatches", "MoveForMood", 1);
-		Calls(Method(companions, "Kratyr.Companions.Construct", "PerformMaintenance"), "Kratyr.Companions.Construct", "StoreRepair", 1);
+		Calls(Method(companions, "Kratyr.Companions.Construct", "PerformMaintenance"), "Kratyr.Companions.Construct", "StartRepairCycle", 1);
+		Calls(Method(companions, "Kratyr.Companions.Construct", "StartRepairCycle"), "Kratyr.Companions.Construct", "StoreRepair", 1);
 		Calls(Method(companions, "Kratyr.Companions.Construct", "PerformMaintenance"), "Kratyr.Companions.ConstructAssembly", "RepairCosts", 1);
 		System.Console.WriteLine("PASS Rations host dispatch, cargo transaction, interruption and effective-healing XP paths");
 	}
@@ -958,12 +978,84 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, ns + "Deployment", "Finish"), ns + "ConstructAssembly", "KitCondition", 1);
 		Calls(Method(companions, ns + "Deployment", "Finish"), ns + "ConstructPockets", "KitTier", 1);
 		Calls(Method(companions, ns + "Construct", "Initialize"), ns + "ConstructPockets", "SetTier", 1);
-		Calls(Method(companions, ns + "ConstructAssembly", "CommitKit"), ns + "ConstructPockets", "SetKitTier", 1);
+		Calls(Method(companions, ns + "ConstructAssembly", "CommitKit"), ns + "ConstructModules", "PutInKit", 1);
+		Calls(Method(companions, ns + "ConstructModules", "PutInKit"), ns + "ConstructPockets", "SetKitTier", 1);
+		Calls(Method(companions, ns + "Deployment", "Spawn"), ns + "ConstructModules", "DeployKit", 1);
 		Calls(Method(companions, ns + "ConstructAssembly", "TryKit"), ns + "Deployment", "IsItem", 1);
 		Calls(Method(companions, ns + "ConstructRepairSupplies", "Pay"), ns + "ConstructRepairSupplies", "Quote", 1);
 		Calls(Method(companions, ns + "Construct", "RepairPart"), ns + "ConstructRepairSupplies", "Pay", 1);
-		Calls(Method(companions, ns + "WardenCargo", "OwnerCapacity"), ns + "ConstructPockets", "Slots", 1);
+		Calls(Method(companions, ns + "WardenCargo", "OwnerCapacity"), ns + "ConstructPockets", "Capacity", 1);
 		VerifyKitDisassembly(game, companions);
+		Calls(Method(game, "Humanoid", "Pickup"), "Inventory", "AddItem", 1);
+		Calls(Method(game, "Player", "AutoPickup"), "Inventory", "CanAddItem", 1);
+		var storageAbility = Enum.Parse(companions.GetType(ns+"CompanionAbility",true),"PersonalGolemStorage");
+		var price = Method(companions, ns+"CompanionAbilities","UpgradeCost");
+		Check((int)price.Invoke(null,new object[]{storageAbility,0})==3 &&
+			(int)price.Invoke(null,new object[]{storageAbility,49})==3 && (int)price.Invoke(null,new object[]{storageAbility,50})==0,
+			"Personal golem storage costs three points per rank and caps at 50.");
+		var partType = game.GetType("ItemDrop+ItemData",true);
+		var input = Array.CreateInstance(partType,3);
+		for(int i=0;i<input.Length;i++)
+		{
+			var part = RuntimeHelpers.GetUninitializedObject(partType);
+			var custom = new Dictionary<string,string>();
+			if(i<2) custom["KC.PersonalFilterSlot"]="4";
+			partType.GetField("m_customData").SetValue(part,custom);
+			input.SetValue(part,i);
+		}
+		var filtered=(Array)Method(companions,ns+"PersonalGolemStorage","FilteredCells").Invoke(null,new object[]{6,input});
+		Check(ReferenceEquals(filtered.GetValue(4),input.GetValue(0)) && ReferenceEquals(filtered.GetValue(0),input.GetValue(1))
+			&& ReferenceEquals(filtered.GetValue(1),input.GetValue(2)) && filtered.GetValue(2)==null,
+			"A filter preserves custom placement and retains every item when saved positions collide.");
+		var clickPack=Method(companions,ns+"PersonalGolemStorage","ClickPackSlot");
+		var testInventory=game.GetType("Inventory",true);
+		var backpack=Activator.CreateInstance(testInventory,new object[]{"backpack",null,3,1});
+		testInventory.GetField("m_temoraryInventory",Members).SetValue(backpack,true);
+		var contents=(IList)testInventory.GetMethod("GetAllItems",Type.EmptyTypes).Invoke(backpack,null);
+		var carried=input.GetValue(0);
+		var sharedData=partType.GetField("m_shared",Members);
+		sharedData.SetValue(carried,RuntimeHelpers.GetUninitializedObject(sharedData.FieldType));
+		partType.GetField("m_stack",Members).SetValue(carried,3);
+		contents.Add(carried);
+		object ClickPack(int index,object hand)=>clickPack.Invoke(null,new object[]{backpack,index,hand,false});
+		Check(ReferenceEquals(ClickPack(0,null),carried) && ClickPack(0,carried)==null &&
+			ReferenceEquals(ClickPack(3,carried),carried) && ClickPack(2,null)==null && contents.Count==1,
+			"Backpack click selection holds ordinary stacks, cancels on the source slot and rejects invalid destinations.");
+		Calls(clickPack,ns+"WardenCargo","MovePlayerItem",1);
+		Calls(Method(companions,ns+"ConstructWorkbench","DrawInventory"),ns+"PersonalGolemStorage","ClickPackSlot",1);
+		Calls(Method(companions,ns+"PersonalGolemStorage","ClickAbilityPack"),ns+"PersonalGolemStorage","ClickPackSlot",1);
+		var assemblyInput=companions.GetType(ns+"ConstructAssembly+PartInput",true);
+		var jointRecipe = assemblyInput.GetConstructors(Members).Single().Invoke(new object[]{null,"9999","",null,0,null,"11111000"});
+		var jointPart = Enum.Parse(companions.GetType(ns+"ConstructPart",true),"Joints");
+		var jointBill = new Dictionary<string,int>();
+		Check((bool)Method(companions,ns+"ConstructAssembly","QuotePart").Invoke(null,new object[]{backpack,jointPart,jointRecipe,jointBill,null,null,true})
+			&& jointBill.Count == 2 && jointBill["BoneFragments"] == 8 && jointBill["DeerHide"] == 4,
+			"Five bone bindings and three bone reinforcements require eight distinct units.");
+		var repairBill = new Dictionary<string,int>();
+		Method(companions,ns+"ConstructAssembly","AddPartCosts").Invoke(null,new object[]{repairBill,jointPart,"9999",2,"",true,0,"11111000"});
+		Check(repairBill.Count == jointBill.Count && jointBill.All(entry => repairBill[entry.Key] == entry.Value),
+			"Repair and salvage reconstruct the same Joint bill used during fabrication.");
+		var infusionAbility = Enum.Parse(companions.GetType(ns+"CompanionAbility", true), "CoreInfusion");
+		Check((bool)Method(companions,ns+"CompanionAbilities","IsPassive").Invoke(null,new[]{infusionAbility})
+			&& Equals(Method(companions,ns+"CompanionAbilities","Kind").Invoke(null,new[]{infusionAbility}),construct)
+			&& (int)price.Invoke(null,new[]{infusionAbility,(object)1}) == 3 && (int)price.Invoke(null,new[]{infusionAbility,(object)10}) == 0,
+			"Core Infusion uses Artificer points, is passive, and caps at rank ten.");
+		var corePart = Enum.Parse(companions.GetType(ns+"ConstructPart",true),"Core");
+		// Heart and Infusion share Thunder Stones; Structure and Infusion share Crystal.
+		var coreRecipe = assemblyInput.GetConstructors(Members).Single().Invoke(new object[]{null,"H33.777.666.6KK","",null,0,null,null});
+		var coreBill = new Dictionary<string,int>();
+		Check((bool)Method(companions,ns+"ConstructAssembly","QuotePart").Invoke(null,new object[]{backpack,corePart,coreRecipe,coreBill,null,null,true})
+			&& coreBill.Count == 3 && coreBill["Thunderstone"] == 3 && coreBill["Crystal"] == 5 && coreBill["Silver"] == 3,
+			"Core fabrication charges combined quantities across all four selections.");
+		var repairCoreBill = new Dictionary<string,int>();
+		Method(companions,ns+"ConstructAssembly","AddPartCosts").Invoke(null,new object[]{repairCoreBill,corePart,"H33.777.666.6KK",3,"",false,0,null});
+		Check(coreBill.OrderBy(x=>x.Key).SequenceEqual(repairCoreBill.OrderBy(x=>x.Key)), "Core repair and salvage reconstruct the fabrication bill.");
+		var externalPart=assemblyInput.GetConstructors(Members).Single().Invoke(new object[]{carried,"","",null,1,backpack,null});
+		Check(ReferenceEquals(assemblyInput.GetField("Source",Members).GetValue(externalPart),backpack) &&
+			ReferenceEquals(assemblyInput.GetField("Item",Members).GetValue(externalPart),carried),
+			"Staging retains the exact source inventory and item for assembly.");
+		Calls(Method(companions,ns+"ConstructStorage","Assemble"),ns+"ConstructStorage","QueueWrite",1);
+		Calls(Method(companions,ns+"ConstructStorage","QuickWithdraw"),ns+"ConstructStorage","QueueWrite",1);
 		var slots = Method(companions, ns + "ConstructPockets", "Slots");
 		Check((int)slots.Invoke(null, new object[] { 0 }) == 0 && (int)slots.Invoke(null, new object[] { 1 }) == 3
 			&& (int)slots.Invoke(null, new object[] { 2 }) == 4 && (int)slots.Invoke(null, new object[] { 30 }) == 32,
@@ -1055,7 +1147,7 @@ internal static class CompatibilityContracts
 		long start = DateTime.UtcNow.Ticks;
 		bool Expires(int seconds, int elapsed) => (bool)expire.Invoke(null, new object[] { start, start + elapsed * TimeSpan.TicksPerSecond, seconds });
 		Check(!Expires(60, 59) && Expires(60, 60) && !Expires(0, 86400), "one-minute and indefinite companion markers");
-		Calls(Method(companions, ns + "SoulEssence", "TryReward"), ns + "CreatureTrainingRecord", "TotalTrainingXP", 1);
+		Calls(Method(companions, ns + "SoulEssence", "TryReward"), ns + "CreatureTrainingRecord", "TrainingXPSince", 1);
 		Calls(Method(companions, ns + "CreatureTraining", "ApplyEssence"), ns + "CreatureTrainingRecord", "ApplyEssence", 1);
 		System.Console.WriteLine("PASS Artificer migration IDs, class routing, repair, group orders and Call Follower.");
 	}
@@ -1068,7 +1160,7 @@ internal static class CompatibilityContracts
 		var unpack = Method(companions, ns + "ConstructAssembly", "UnpackKit");
 		var findSlot = inventory.GetMethod("FindEmptySlot", Members).CreateDelegate(unpack.GetParameters()[3].ParameterType);
 		var position = item.GetField("m_gridPos", Members);
-		foreach (int count in new[] { 3, 4 })
+		foreach (int count in new[] { 3, 4, 8, 10 })
 		{
 			var pack = Activator.CreateInstance(inventory, new object[] { "test", null, count, 1 });
 			inventory.GetField("m_temoraryInventory", Members).SetValue(pack, true);
@@ -1092,8 +1184,10 @@ internal static class CompatibilityContracts
 		var disassemble = Method(companions, ns + "ConstructAssembly", "Disassemble");
 		Calls(disassemble, ns + "ConstructAssembly", "CreateRemovedPart", 1);
 		Calls(disassemble, ns + "ConstructAssembly", "KitCondition", 1);
-		Calls(disassemble, ns + "ConstructPockets", "KitTier", 1);
-		Calls(disassemble, ns + "ConstructPockets", "Create", 1);
+		Calls(disassemble, ns + "ConstructModules", "Occupied", 1);
+		Calls(disassemble, ns + "ConstructModules", "Unpack", 1);
+		Calls(Method(companions, ns + "ConstructModules", "Unpack"), ns + "ConstructPockets", "Create", 1);
+		Calls(Method(companions, ns + "Construct", "RecordDamage"), ns + "ConstructModules", "Wear", 1);
 		Calls(Method(game, "InventoryGui", "OnDropOutside"), "Humanoid", "DropItem", 1);
 		Calls(Method(game, "InventoryGui", "OnSelectedItem"), "Humanoid", "DropItem", 2);
 		Calls(Method(game, "Player", "CreateTombStone"), "Humanoid", "DropItem", 0);
@@ -1101,6 +1195,127 @@ internal static class CompatibilityContracts
 		Calls(locked, "Character", "IsDead", 1);
 		Calls(locked, ns + "PlayerResurrection", "Downed", 1);
 		Calls(Method(companions, ns + "PlayerResurrectionPatches", "BeforeDropItem"), ns + "PlayerResurrectionPatches", "InventoryLocked", 1);
+	}
+
+	private static void VerifyGolemAugments(Assembly companions)
+	{
+		const string ns = "Kratyr.Companions.";
+		var rules = companions.GetType(ns+"GolemAugments",true);
+		var balance = companions.GetType(ns+"AugmentBalance",true);
+		var op = companions.GetType(ns+"AugmentOperation",true);
+		var form = Enum.Parse(companions.GetType(ns+"ConstructPart",true),"Chassis");
+		var rng = new Random(7219);
+		var gen = rules.GetMethod("Generate",Members);
+		string Roll(string before,string action,int index = -1,double rank=0)
+		{
+			object[] args = { form,before,Enum.Parse(op,action),index,rng,null,rank };
+			return (bool)gen.Invoke(null,args) ? (string)args[5] : null;
+		}
+		int Price(string action,int count,double rank)=>(int)balance.GetMethod("Price",Members).Invoke(null,new object[]{Enum.Parse(op,action),count,rank});
+		Check(Price("Augment",0,1)==90 && Price("Additional",4,100)==1123 && Price("Refine",1,100)==140,"Runesmith prices");
+		foreach(var (rank,chance) in new[]{(0d,0d),(1d,.01),(30.5,.069),(100d,.208)})
+			Check(Math.Abs((double)balance.GetMethod("LuckyChance",Members).Invoke(null,new object[]{rank})-chance)<.0000001,"fractional lucky crafting");
+		int gilded=0;
+		for(int i=0;i<4000;i++)
+		{
+			string quality=Roll("extramodule:1","Refine",0);
+			Check(quality=="extramodule:1" || quality=="extramodule:2","Extra Module has only ordinary and gilded outcomes");
+			if(quality=="extramodule:2") gilded++;
+		}
+		Check(gilded>120 && gilded<280,"Extra Module gilding probability");
+		var quote=Method(companions,ns+"ConstructAssembly","AddSlotCosts");
+		var cost=new Dictionary<string,int>{{"Wood",25},{"TrophyGreydwarf",1}};
+		quote.Invoke(null,new object[]{cost,null,0,2,null});
+		Check(cost["Wood"]==45 && cost["FineWood"]==20 && cost["Stone"]==40 && cost["TrophyGreydwarf"]==1 &&
+			cost["ElderBark"]==10 && cost["LeatherScraps"]==5 && cost["TrollHide"]==3 && cost["Bloodbag"]==5,
+			"Two purchased slots add their recipes to an unchanged Form and single trophy.");
+		cost.Clear();
+		quote.Invoke(null,new object[]{cost,null,2,4,null});
+		Check(cost.Count==6 && cost["ElderBark"]==20 && cost["Bloodbag"]==5 && cost["WolfPelt"]==15 &&
+			cost["Resin"]==20 && cost["YggdrasilWood"]==20 && cost["BlackMarble"]==20,"Expansion charges exactly the missing tiers.");
+		var reserved=new Dictionary<string,int>{{"Blackwood",8}};
+		var bill=new Dictionary<string,int>();
+		var stock=new Dictionary<string,int>{{"Blackwood",20},{"Frostwood",8},{"Ice",20},{"SealHide",7},{"MooseHide",3}};
+		Method(companions,ns+"ConstructAssembly","AllocateSlotCosts").Invoke(null,new object[]{reserved,4,5,
+			new Func<string,int>(id=>stock.GetValueOrDefault(id)),bill});
+		Check(bill.Count==6 && bill["Blackwood"]==12 && bill["Frostwood"]==8 && bill["Ice"]==20 &&
+			bill["SealHide"]==7 && bill["MooseHide"]==3 && bill["Resin"]==10 && reserved["Blackwood"]==20,
+			"Tier five combines alternatives after reserving base ingredients and keeps a separate exact slot bill.");
+		Calls(Method(companions,ns+"NearbyBenchCraft","Accessible"),ns+"WardenCargo","CanAccessChest",1);
+		Calls(Method(companions,ns+"ConstructAssembly","GatherCosts"),ns+"NearbyBenchCraft","Supplies",1);
+		int tierOne=0;
+		for(int i=0;i<20000;i++) if(Roll("swift:4","Refine",0,100)=="swift:1") tierOne++;
+		Check(Math.Abs(tierOne/20000d-.60453)<.019,"Runesmith weighted refinement");
+		var weights=(double[])balance.GetField("LossWeights",Members).GetValue(null);
+		var pick=rules.GetMethod("Pick",Members);
+		int[] losses=new int[3];
+		for(int i=0;i<20000;i++) losses[(int)pick.Invoke(null,new object[]{weights,rng})]++;
+		Check(Math.Abs(losses[0]/20000d-.2)<.015 && Math.Abs(losses[1]/20000d-.3)<.015 && losses.Sum()==20000,"one weighted catastrophic loss");
+		var definitions=(Array)rules.GetField("All",Members).GetValue(null);
+		Check(definitions.Length==28,"all 28 golem augment definitions registered");
+		foreach (var pair in new[]{("Chassis",16),("Core",16),("Joints",6)})
+		{
+			var part=Enum.Parse(form.GetType(),pair.Item1);
+			Check(definitions.Cast<object>().Count(d=>(bool)d.GetType().GetMethod("Native",Members).Invoke(d,new[]{part}))==pair.Item2,"native pool "+pair.Item1);
+		}
+		int[] counts=new int[5],tiers=new int[7]; int n=0,foreign=0;
+		for (int i=0;i<40000;i++)
+		{
+			var entries=Roll("","Augment").Split(';');
+			counts[entries.Length-1]++;
+			var ids=new HashSet<string>();
+			foreach (var entry in entries)
+			{
+				var bits=entry.Split(':'); int tier=int.Parse(bits[1]);
+				Check(bits[0] != "wellknit", "Well Knit cannot roll on a Form");
+				Check(ids.Add(bits[0]) && tier>=1 && tier<=7,"unique valid augment tiers");
+				if (new[]{"swift","rapid","precise","lethal","evasive","fluid","empowered","accelerated","stabilized","vampiric","attuned"}.Contains(bits[0])) foreign++;
+				tiers[tier-1]++; n++;
+			}
+		}
+		Check(Math.Abs(counts[0]/40000d-.82)<.015 && Math.Abs(tiers[0]/(double)n-.77)<.015 && Math.Abs(foreign/(double)n-.05)<.01,
+			"independent count, tier and affinity distributions");
+		string original="attuned:3:Discharge;rapid:4";
+		var refined=Roll(original,"Refine",0).Split(';');
+		Check(refined[0].StartsWith("attuned:") && refined[0].EndsWith(":Discharge") && refined[1]=="rapid:4","Refine preserves binding and unaffected rolls");
+		Check(Roll("wellknit:1","Refine",0)==null && Roll("wellknit:2","Reaugment")==null,"Well Knit has one fixed tier");
+		Check(Roll(original,"Additional").StartsWith(original+";") && Roll(original,"Augment")==null && Roll("","Additional")==null
+			&& Roll("rapid:2;rapid:6","Reaugment")==null && Roll("rapid:1;swift:2;lethal:3;burning:4;frozen:5","Additional")==null,"operation and serialization guards");
+		Check(((int[])balance.GetField("IntegrityCosts",Members).GetValue(null)).SequenceEqual(new[]{1,1,2,2}),"first roll plus 99 full rerolls per component");
+		for (int i=1;i<=4;i++)
+			Check((int)balance.GetMethod("Cost",Members).Invoke(null,new object[]{Enum.Parse(op,"Additional"),i})==100*(1<<i),"additional cost");
+		foreach(bool dust in new[]{true,false}) foreach(var q in new[]{1,10,100,1000})
+			Check((int)balance.GetMethod("Convert",Members).Invoke(null,new object[]{q,dust})==q*9/10,"whole-unit currency conversion");
+		var defaults=definitions.Cast<object>().Where(d=>(string)d.GetType().GetField("Id",Members).GetValue(d) is not ("extramodule" or "wellknit")).Select(d=>"1,"+d.GetType().GetField("Defaults",Members).GetValue(d)).ToArray();
+		var config=new[]{"100,200,200,2","82,14,3.5,.45,.05","77,15,5,2.4,.4,.15,.05","95,5,5,0",".9,.9","90,60,90,80,1.5,5","1,1,2,2"}.Concat(defaults).ToArray();
+		void Configure(string[] values)=>balance.GetMethod("Apply",Members).Invoke(null,new object[]{string.Join("|",values)});
+		var forced=(string[])config.Clone();
+		forced[1]="0,0,0,0,1"; forced[2]="0,0,0,0,0,0,1"; forced[3]="0,1,5,100";
+		Configure(forced);
+		var crafted=Roll("","Augment").Split(';');
+		Check(crafted.Length==5 && crafted.All(v=>v.Split(':')[1]=="7"),"lucky craft generator honors forced count and tier");
+		forced[1]="0,0,0,0,0"; forced[2]="NaN,0,0,0,0,0,0"; Configure(forced);
+		Check(Roll("","Augment")!=null,"invalid or empty probability weights safely fall back");
+		Configure(config);
+		Console.WriteLine("PASS golem augment catalog, seeded roll distribution, costs, conversion and refinement.");
+	}
+
+	private static void VerifyAugmentIntegrity(Assembly game, Assembly companions)
+	{
+		const string type = "Kratyr.Companions.AugmentIntegrity", key = "KC.Augment.Integrity";
+		var itemType = game.GetType("ItemDrop+ItemData", true);
+		var item = RuntimeHelpers.GetUninitializedObject(itemType);
+		var fields = new Dictionary<string, string> { ["KC_Construct.PartCondition"] = "1000" };
+		itemType.GetField("m_customData", Members).SetValue(item, fields);
+		int Read(string field) => (int)Method(companions, type, "Read").Invoke(null, new object[] { item, field });
+		void Write(int value, string field) => Method(companions, type, "Write").Invoke(null, new object[] { item, value, field });
+		Check(Read(key) == 100, "worn legacy components start at full augment Integrity");
+		Write(37, key);
+		Write(0, key + ".Part0");
+		Check(Read(key) == 37 && Read(key + ".Part0") == 0 && fields["KC_Construct.PartCondition"] == "1000",
+			"module and Form Integrity survive independently of combat wear");
+		Write(100, key);
+		Check(!fields.ContainsKey(key) && Read(key + ".Part0") == 0, "restoring one component preserves the others");
 	}
 
 	private static void VerifyDomesticationBalance(Assembly companions)
@@ -1118,24 +1333,24 @@ internal static class CompatibilityContracts
 		var warden = Method(companions, statRules, "WardenDomestication");
 		foreach (var (id, hp, damage) in new[]
 		{
-			("Neck", 1f, 0.40f), ("Boar", 0.75f, 0.30f), ("Wolf", 0.50f, 0.20f), ("Troll", 0.25f, 0.10f),
+			("Neck", 3f, 0.40f), ("Deer", 2f, 0.30f), ("Boar", 1f, 0.30f), ("Fox_TW", 1f, 0.30f), ("Bjorn", 0.30f, 0.15f), ("Wolf", 0.50f, 0.20f), ("Troll", 0.25f, 0.10f),
 			("StoneGolem", 0.20f, 0.10f), ("GoblinBrute", 0.30f, 0.15f), ("SeekerBrute", 0.25f, 0.15f),
 			("Gjall", 0.20f, 0.10f), ("Hare", 1f, 0f), ("SA_Dolphin", 0.75f, 0.25f), ("UnlistedPrefab", 0.50f, 0.20f)
 		})
 		{
 			var stats = profile.Invoke(rules, new object[] { id, null, null });
 			stats = warden.Invoke(null, new[] { stats, id });
-			var breakdown = calculate.Invoke(null, new[] { stats, 0f, 0f, 0f, 0f, false, false, false });
+			var breakdown = calculate.Invoke(null, new[] { stats, 0f, 0f, 0f, 0f, false, false, false, 0f });
 			var domestic = Field(breakdown, "Domestic");
 			Check(Float(domestic, "Health") == hp && Float(domestic, "Damage") == damage, $"{id} uses its isolated domestication values");
-			var summon = calculate.Invoke(null, new[] { stats, 170f, 100f, 0f, 0f, true, false, false });
+			var summon = calculate.Invoke(null, new[] { stats, 170f, 100f, 0f, 0f, true, false, false, 0f });
 			Check(Float(Field(summon, "Domestic"), "Health") == 0f && Float(Field(summon, "Domestic"), "Damage") == 0f,
 				$"a summoned {id} receives zero domestication even if its prefab has an override");
 		}
 		var juvenile = profile.Invoke(rules, new object[] { "Boar_piggy", "Boar", null });
-		var base100 = calculate.Invoke(null, new[] { juvenile, 100f, 0f, 0f, 0f, false, false, false });
-		var legendary = calculate.Invoke(null, new[] { juvenile, 170f, 0f, 0f, 0f, false, false, false });
-		Check(Float(Field(base100, "Domestic"), "Health") == 0.75f && Float(Field(base100, "Taming"), "Health") == 0.50f
+		var base100 = calculate.Invoke(null, new[] { juvenile, 100f, 0f, 0f, 0f, false, false, false, 0f });
+		var legendary = calculate.Invoke(null, new[] { juvenile, 170f, 0f, 0f, 0f, false, false, false, 0f });
+		Check(Float(Field(base100, "Domestic"), "Health") == 1f && Float(Field(base100, "Taming"), "Health") == 0.50f
 			&& Float(Field(legendary, "Taming"), "Health") == 0.50f && Float(juvenile, "StarScalingBlend") == 0.25f,
 			"juveniles inherit adult domestication and retain the default star blend and reference-level cap");
 		var partial = parse.Invoke(null, new object[] { "ConfigVersion: 1\nDefaults:\n  Domestication: {DamageBonus: 0.24, MovementSpeedBonus: 0.12, AttackSpeedBonus: 0.07}\nCreatures:\n  Neck:\n    Domestication: {HealthBonus: 1.00}\n" });
@@ -1323,6 +1538,10 @@ internal static class CompatibilityContracts
 			&& hud.GetField("m_huds", Members)?.FieldType.GetGenericArguments()[1] == hudData, "native overhead name anchor");
 		Calls(Method(companions, "Kratyr.Companions.CompanionOverhead", "Update"), "Kratyr.Companions.CompanionContext", "Read", 1);
 		Calls(Method(companions, "Kratyr.Companions.FadingPatches", "FixedUpdate"), "Kratyr.Companions.SummonActions", "UpdateHealing", 1);
+		const string picker = "Kratyr.Companions.FollowerMapPicker";
+		Calls(Method(companions, "Kratyr.Companions.CompanionOverhead", "Update"), picker, "OutlineColor", 1);
+		Calls(Method(companions, picker, "OutlineColor"), "Kratyr.Companions.Specializations", "PlayerRecord", 1);
+		Calls(Method(companions, picker, "SyncColor"), "ZDO", "Set", 1);
 		var entryType = companions.GetType(network + "+FollowerHudEntry", true);
 		var constructor = entryType.GetConstructors(Members).Single();
 		var parameters = constructor.GetParameters();
@@ -1338,8 +1557,12 @@ internal static class CompatibilityContracts
 		var effectsField = entryType.GetField("Effects", Members);
 		var zdoType = game.GetType("ZDOID", true);
 		var followers = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(entryType));
-		var letters = new[] { ("Aggressive", "A"), ("Defensive", "D"), ("Passive", "P"), ("Guard", "G"), ("FollowPlayer", "F") };
+		var letters = new[] { ("Aggressive", "A"), ("Defensive", "D"), ("Passive", "P"), ("Guard", "GP"), ("FollowPlayer", "AS") };
 		var toLetter = Method(companions, "Kratyr.Companions.FollowerHud", "CombatModeLetter");
+		var guardFollowers = Enum.Parse(modeType, "GuardFollowers");
+		var decodeMode = Method(companions, network, "DecodeFollowerHudCombatMode");
+		Check(Equals(decodeMode.Invoke(null, new object[] { Convert.ToInt64(guardFollowers) }), guardFollowers)
+			&& (string)toLetter.Invoke(null, new[] { guardFollowers }) == "GF", "Guard Followers survives HUD mode decoding");
 		for (int i = 0; i < letters.Length; i++)
 		{
 			var mode = Enum.Parse(modeType, letters[i].Item1);
@@ -1481,7 +1704,7 @@ internal static class CompatibilityContracts
 		var sustainType = companions.GetType(lifetime + "+SustainState", true);
 		var packageType = game.GetType("ZPackage", true);
 		var createDisplay = displayType.GetConstructor(Members, null, new[] { typeof(double), typeof(bool), sustainType, typeof(int) }, null);
-		foreach (string state in new[] { "None", "Active", "Offline" })
+		foreach (string state in new[] { "None", "Active", "Offline", "SoulAnchor" })
 		{
 			var sent = createDisplay.Invoke(new[] { (object)75d, false, Enum.Parse(sustainType, state), 120 });
 			var packet = Activator.CreateInstance(packageType);
@@ -1492,9 +1715,27 @@ internal static class CompatibilityContracts
 				$"Legacy timing readers display {state} without changing packet alignment or countdown");
 			var received = displayType.GetMethod("Read", Members).Invoke(null, new[] { Activator.CreateInstance(packageType, new object[] { payload }) });
 			Check((bool)displayType.GetProperty("ActivelySustained", Members).GetValue(received) == (state == "Active")
-				&& (bool)displayType.GetProperty("OfflinePaused", Members).GetValue(received) == (state == "Offline"),
+				&& (bool)displayType.GetProperty("OfflinePaused", Members).GetValue(received) == (state == "Offline")
+				&& (bool)displayType.GetProperty("Anchored", Members).GetValue(received) == (state == "SoulAnchor"),
 				$"Current timing readers distinguish {state}");
 		}
+		var rateAt = Method(companions, lifetime, "FadingRateAt");
+		var sources = (System.Collections.IList)rateAt.DeclaringType.GetField("anchors", Members).GetValue(null);
+		var pairType = sources.GetType().GetGenericArguments()[0];
+		var vectorType = rateAt.GetParameters()[0].ParameterType;
+		object Position(float x) => Activator.CreateInstance(vectorType, x, 0f, 0f);
+		float RateAt(float x) => (float)rateAt.Invoke(null, new[] { Position(x) });
+		try
+		{
+			var radius = Method(companions, lifetime, "AnchorRadius");
+			float Radius(int rank) => (float)radius.Invoke(null, new object[] { rank });
+			Check(Radius(1) == 7f && Radius(2) == 8.5f && Radius(3) == 10f, "Soul Anchor radius gains 1.5 m per rank from 7 m");
+			sources.Add(Activator.CreateInstance(pairType, Position(0f), Radius(1) * Radius(1)));
+			sources.Add(Activator.CreateInstance(pairType, Position(10f), Radius(2) * Radius(2)));
+			Check(RateAt(-7.1f) == 1f && RateAt(-7) == .5f && RateAt(7) == .25f && RateAt(18.5f) == .5f && RateAt(18.6f) == 1f,
+				"Soul Anchor stacks only inside overlapping radii, including the boundary");
+		}
+		finally { sources.Clear(); }
 		Calls(Method(companions, lifetime, "UpdateRestSustain"), lifetime, "StopLocalSustain", 1);
 		Calls(Method(companions, lifetime, "RestingNear"), "Kratyr.Companions.SummonRestMark", "Sustains", 1);
 		Calls(Method(companions, lifetime, "RestingNear"), "Kratyr.Companions.SummonRestMark", "Matches", 1);
@@ -1515,6 +1756,34 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, actions, "BeginSpell"), actions, "StaffCost", 1);
 		Calls(Method(companions, actions, "Finish"), "Kratyr.Companions.AbilityCost", "UnusedShare", 1);
 		var spellType = companions.GetType("Kratyr.Companions.CompanionAbility", true);
+		var slots = Method(companions, "Kratyr.Companions.PlayerClasses", "Slots");
+		var fee = Method(companions, "Kratyr.Companions.AugmentBalance", "EditCost");
+		foreach (var (level, count) in new[] { (9,0), (10,1), (29,1), (30,2), (59,2), (60,3), (500,3) })
+			Check((int)slots.Invoke(null, new object[] { level }) == count, $"subclass slots at Leadership {level}");
+		foreach(var (level,cost) in new[]{(0,100),(19,99),(20,98),(500,50),(1000,0),(1200,0)})
+			Check((int)fee.Invoke(null,new object[]{level})==cost,"rounded subclass edit fee");
+		var classes=companions.GetType("Kratyr.Companions.PlayerClasses",true);
+		bool Valid(int old,int next,int level)=>(bool)classes.GetMethod("ValidEdit",Members).Invoke(null,new object[]{old,next,level});
+		int Cost(int old,int next,int level)=>(int)classes.GetMethod("Fee",Members).Invoke(null,new object[]{old,next,level});
+		Check(Valid(1,0x21,30) && Cost(1,0x21,30)==0 && !Valid(1,0x21,10),"free unlocked slots");
+		Check(Valid(0x21,0x43,60) && Cost(0x21,0x43,60)==94 && !Valid(0x21,0x11,60) && !Valid(0x21,0x21,60),"single fee and duplicate/no-op guards");
+		var auraCost = Method(companions, actions, "AuraCost");
+		foreach (var (rank, count, eitr, hp) in new[] { (1,1,40f,.20f), (2,2,48f,.29f), (16,1,10f,.05f), (50,3,30f,.25f) })
+		{
+			var price = auraCost.Invoke(null, new object[] { Enum.Parse(spellType,"Soulbond"), rank, count, null });
+			Check(Math.Abs((float)price.GetType().GetField("Eitr", Members).GetValue(price)-eitr) < .001f &&
+				Math.Abs((float)price.GetType().GetField("Health", Members).GetValue(price)-hp) < .001f, "Soulbond group costs and floors");
+		}
+		var conduitCast = auraCost.Invoke(null, new object[] { Enum.Parse(spellType, "Conduit"), 3, 3, null });
+		Check(Math.Abs((float)conduitCast.GetType().GetField("Eitr", Members).GetValue(conduitCast) - 31f) < .001f &&
+			Math.Abs((float)conduitCast.GetType().GetField("Health", Members).GetValue(conduitCast) - .20f) < .001f, "Conduit multi-summon surcharge");
+		var auraPower = Method(companions, actions, "AuraPower");
+		Check(Math.Abs((float)auraPower.Invoke(null, new object[] {Enum.Parse(spellType,"Conduit"), 2, 1f})-.132f) < .0001f,
+			"Channeler amplifies rank two Conduit regeneration");
+		var stack = Method(companions, "Kratyr.Companions.SummonAuras", "CombinedRegen");
+		foreach (var (total, best, expected) in new[] { (0f,0f,0f), (.1f,.1f,.1f), (.2f,.1f,.15f), (.3f,.1f,.2f), (.38f,.16f,.27f) })
+			Check(Math.Abs((float)stack.Invoke(null, new object[] { total, best }) - expected) < .0001f, "strongest Conduit plus half of each additional aura");
+		Console.WriteLine("PASS subclass unlocks, paid edit validation, Soulbond costs and Conduit scaling");
 		var groupCost = Method(companions, actions, "StaffCost");
 		foreach (var (spell, multiplier) in new[] { ("SoulWard", 3f), ("Subsume", 3f), ("BindCircle", 1f) })
 		{
@@ -1574,12 +1843,14 @@ internal static class CompatibilityContracts
 		System.Console.WriteLine("PASS Soul Link debit, owner heal and refund, staff capacity reservations, MagicPlugin shortcut and timing snapshot integration");
 	}
 
-	private static void VerifyScaleWriters(Assembly game, Assembly star, Assembly companions)
+	private static void VerifyScaleWriters(Assembly game, Assembly star, Assembly zephyr, Assembly companions)
 	{
 		const string bridge = "Kratyr.Companions.LeadershipAbilities";
 		const string sizes = "StarLevelSystem.modules.Sizes.SizeModifications";
 		foreach (var (target, filter, replacement, writes) in new[]
 		{
+			(Method(zephyr, "Zephyrfit.Taming.SexBody", "Refresh"), "FilterBodyScale", "SetBodyScale", 1),
+			(Method(zephyr, "Zephyrfit.Taming.SexBody", "ReceiveNativeScale"), "FilterBodyScale", "SetBodyScale", 1),
 			(Method(star, sizes, "SetSizeModification"), "FilterNaturalScale", "SetNaturalScale", 2),
 			(Method(star, sizes, "ApplyStoredSize"), "FilterNaturalScale", "SetNaturalScale", 1),
 			(Method(game, "LevelEffects", "SetupLevelVisualization"), "FilterNaturalScale", "SetNaturalScale", 1),
@@ -1598,11 +1869,17 @@ internal static class CompatibilityContracts
 	private static void VerifyAbilityOrders(Assembly game, Assembly companions)
 	{
 		const string network = "Kratyr.Companions.CompanionNetwork";
+		var abilityType = companions.GetType("Kratyr.Companions.CompanionAbility", true);
+		var supportsMarks = Method(companions, "Kratyr.Companions.StaffEnemies", "Supports");
+		foreach (var ability in Enum.GetValues(abilityType))
+			Check((bool)supportsMarks.Invoke(null, new[] { ability }) == (ability.ToString() is "Cripple" or "PackHunt" or "BloodScent" or "Intimidate" or "Enrage"),
+				"only enemy-targetable abilities advertise the staff target symbol");
 		var planType = companions.GetType(network + "+TacticalPlan", true);
 		var orderType = companions.GetType("Kratyr.Companions.TacticalOrder", true);
 		var packetType = game.GetType("ZPackage", true);
 		var id = Activator.CreateInstance(game.GetType("ZDOID", true), 11L, 3U);
 		foreach (var (name, rank, size, stamp) in new[] { ("Hold", 0, 24, 0L), ("Rest", 27, 28, 0L), ("WorkDetail", 3, 28, 0L),
+			("Cripple", 2, 28, 0L), ("BloodScent", 3, 28, 0L), ("Intimidate", 4, 28, 0L),
 			("PackHunt", 6, 36, 17L), ("Haul", 1, 28, 0L), ("TreasureHunter", 5, 28, 0L), ("IronClimb", 1, 28, 0L) })
 		{
 			var plan = planType.GetConstructors(Members).Single().Invoke(new[] { Enum.Parse(orderType, name), 7L, id, rank, stamp, null });
@@ -1646,16 +1923,38 @@ internal static class CompatibilityContracts
 		const string menu = "Kratyr.Companions.CompanionMenu";
 		Calls(Method(companions, "Kratyr.Companions.CreaturePatches", "CameraCapturePrefix"), menu, "get_CapturesCursor", 1);
 		Calls(Method(companions, menu, "get_CapturesCursor"), menu, "get_StaffMenuOpen", 1);
-		Calls(Method(companions, "Kratyr.Companions.CommandStaff", "Update"), "Kratyr.Companions.AbilityUi", "RefreshTargets", 1);
+		Calls(Method(companions, "Kratyr.Companions.CommandStaff", "Update"), "Kratyr.Companions.AbilityUi", "RefreshTargets", 2);
+		Calls(Method(companions, "Kratyr.Companions.CommandStaff", "Update"), "Kratyr.Companions.CommandStaff", "MarkFollowers", 1);
+		Calls(Method(companions, "Kratyr.Companions.CommandStaff", "MarkFollowers"), network, "StaffTarget", 1);
 		const string leadershipOrders = "Kratyr.Companions.LeadershipAbilities";
 		Calls(Method(companions, network, "HandleStaffOrder"), leadershipOrders, "StaffLeadership", 1);
+		Calls(Method(companions, network, "HandleTactical"), leadershipOrders, "StaffLeadership", 1);
+		Calls(Method(companions, leadershipOrders, "StaffLeadership"), leadershipOrders, "DispatchOrders", 1);
+		Calls(Method(companions, leadershipOrders, "DispatchOrder"), leadershipOrders, "DispatchOrders", 1);
+		Calls(Method(companions, leadershipOrders, "DispatchOrders"), leadershipOrders, "ApplyHold", 1);
+		Calls(Method(companions, leadershipOrders, "ReceiveOrderApply"), leadershipOrders, "ApplyHold", 1);
 		Calls(Method(companions, "Kratyr.Companions.CommandStaff", "PlaceGroundOrder"), network, "RequestStaffGroundOrder", 1);
 		Calls(Method(companions, network, "DispatchStaffGround"), network, "StaffTarget", 1);
 		Calls(Method(companions, network, "DispatchStaffGround"), network, "ApplyStaffGround", 1);
 		Calls(Method(companions, network, "ReceiveStaffGroundApply"), network, "ApplyStaffGround", 1);
 		Calls(Method(companions, network, "ApplyStaffGround"), network, "CanTakeStaffGroundOrder", 1);
 		Calls(Method(companions, network, "ApplyStaffGround"), "Pathfinding", "FindValidPoint", 0);
+		var applies = Method(companions, network, "TaskApplies");
+		var taskType = applies.GetParameters()[0].ParameterType;
+		var kindType = applies.GetParameters()[1].ParameterType;
+		foreach (var (task, kind, eligible) in new[] { ("Rest", "Beast", true), ("Rest", "Enemy", false), ("Rest", "Construct", false),
+			("Rest", "Summon", false), ("WorkDetail", "Enemy", true), ("WorkDetail", "Beast", false), ("Haul", "Construct", true), ("Attack", "Beast", true) })
+			Check((bool)applies.Invoke(null, new[] { Enum.Parse(taskType, task), Enum.Parse(kindType, kind) }) == eligible, $"{task} applicability for {kind}");
+		Calls(Method(companions, "Kratyr.Companions.CompanionContext", "Read"), network, "TaskApplies", 1);
+		Calls(Method(companions, network, "AbilityFollower"), network, "AbilityApplies", 1);
+		Calls(Method(companions, network, "TacticEnd"), network, "TaskApplies", 1);
+		Calls(Method(companions, "Kratyr.Companions.SummonActions", "ReceiveSoulResult"), "Kratyr.Companions.PlayerAbilityCooldowns", "Record", 1);
+		Calls(Method(companions, leadershipOrders, "ReceiveOrderCooldown"), "Kratyr.Companions.PlayerAbilityCooldowns", "Record", 1);
 		Calls(Method(companions, "Kratyr.Companions.FollowerNavigation", "FindWaypoint"), "Pathfinding", "GetPath", 1);
+		Calls(Method(companions, "Kratyr.Companions.FollowerNavigation", "HopDungeonLedge"), "Character", "OnAutoJump", 1);
+		Calls(Method(companions, "Kratyr.Companions.FollowerNavigation", "LocalDungeonPath"), "Pathfinding", "GetPath", 1);
+		foreach (string check in new[] { "Senses", "TargetPostfix", "RejectNativePursuit" })
+			Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", check), "Kratyr.Companions.FollowerNavigation", "DungeonPursuit", 1);
 		Calls(Method(companions, network, "CanTakeStaffGroundOrder"), "Kratyr.Companions.CompanionMood", "Current", 1);
 		Calls(Method(companions, network, "UpdateStaffGroundOrder"), leadershipOrders, "SetHoldPosition", 1);
 		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "UpdatePostfix"), network, "UpdateStaffGroundOrder", 1);
@@ -1878,6 +2177,9 @@ internal static class CompatibilityContracts
 
 	private static void VerifyHealth(Assembly game, Assembly zephyr, Assembly star, Assembly companions)
 	{
+		Calls(Method(game, "Character", "SetLevel"), "Character", "SetupMaxHealth", 1);
+		Calls(Method(game, "Character", "SetMaxHealth"), "Character", "SetHealth", 1);
+		Calls(Method(companions, "Kratyr.Companions.ProgressionPatches", "SetSlsMaximum"), "Kratyr.Companions.ConstructPatches", "AllowPrefabHealth", 1);
 		Calls(Method(game, "Character", "SetupMaxHealth"), "Character", "GetMaxHealthBase", 1);
 		Calls(Method(game, "Character", "SetupMaxHealth"), "Character", "SetMaxHealth", 1);
 		Calls(Method(game, "Attack", "ModifyDamage"), "Attack", "GetLevelDamageFactor", 1);
@@ -1898,7 +2200,8 @@ internal static class CompatibilityContracts
 		const string starHealth = "StarLevelSystem.modules.Health.HealthModifications";
 		const string progression = "Kratyr.Companions.StarHealthContract";
 		var versionCheck = Method(companions, progression, "SupportsStarHealthVersion");
-		Check((bool)versionCheck.Invoke(null, new object[] { "1.36.1" }) && !(bool)versionCheck.Invoke(null, new object[] { "1.36.2" }),
+		Check((bool)versionCheck.Invoke(null, new object[] { "1.36.1" }) && (bool)versionCheck.Invoke(null, new object[] { "1.37.1" })
+			&& !(bool)versionCheck.Invoke(null, new object[] { "1.37.2" }) && !(bool)versionCheck.Invoke(null, new object[] { "1.36.2" }),
 			"the inspected StarLevelSystem release is supported and unknown releases still fail closed");
 		var healthCode = ReadInstructions(Method(star, starHealth, "ApplyHealthModifications"), out _);
 		var contract = Method(companions, progression, "ValidStarHealthContract");

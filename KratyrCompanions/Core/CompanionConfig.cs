@@ -32,8 +32,11 @@ namespace Kratyr.Companions
 		internal readonly ConfigEntry<float> PortalRadius;
 		internal readonly ConfigEntry<bool> EnableLostFollowers;
 		internal readonly ConfigEntry<FollowerColor> FollowerMapColor;
+		internal readonly ConfigEntry<bool> ShowOtherFollowerColors;
+		internal readonly ConfigEntry<int> WorkbenchScalePercent;
 		internal readonly ConfigEntry<bool> ShowFollowerHud, SimpleFollowerHud;
 		internal readonly ConfigEntry<bool> LogSlowFrames;
+		internal readonly ConfigEntry<float> ModulePulseWear, ModuleBarrierCap, ModuleCoreReserve;
 		internal readonly ConfigEntry<bool> AbilitiesEnabled, AbilityToolbar, AbilityToolbarFollowsWheel, KeepAbilityToolbarOpen;
 		internal readonly ConfigEntry<KeyboardShortcut> AbilityWheel;
 		internal readonly ConfigEntry<KeyCode> AbilityToolbarKey;
@@ -60,7 +63,7 @@ namespace Kratyr.Companions
 			UnclaimedFollow = config.Bind("Ownership", "AllowUnclaimedFollowers", true, "Host: allow unclaimed permanent tames to follow.");
 			MaxClaims = config.Bind("Limits", "MaxClaimedCreatures", 10, new ConfigDescription("Host: -1 unlimited, 0 none.", new AcceptableValueRange<int>(-1, 10000)));
 			MaxFollowers = config.Bind("Limits", "MaxTameFollowers", 6, new ConfigDescription("Host: maximum active followers when Leadership is disabled. -1 unlimited.", new AcceptableValueRange<int>(-1, 10000)));
-			NearbyRange = config.Bind("General", "NearbyRange", 60, new ConfigDescription("Host: regular command radius in metres at Leadership zero.", new AcceptableValueRange<int>(1, 1000)));
+			NearbyRange = config.Bind("General", "NearbyRange", 40, new ConfigDescription("Host: regular command radius in metres at Leadership zero.", new AcceptableValueRange<int>(1, 1000)));
 			CommandLeadershipMinimum = config.Bind("General", "CommandLeadershipMinimumLevel", 0,
 				new ConfigDescription("Host: Leadership above this level increases regular command radius.", new AcceptableValueRange<int>(0, 1000)));
 			CommandMetresPerLevel = config.Bind("General", "CommandMetresPerLeadershipLevel", 0.5f,
@@ -139,7 +142,9 @@ namespace Kratyr.Companions
 			LogSlowFrames = config.Bind("Diagnostics", "LogSlowFrames", false, "Local: log frame gaps above 500 ms and measured companion work taking 20 ms or more, including HUD, summon timers and target searches. Every 10 seconds report frame percentiles, AI and roster candidates, sense checks and per-peer reply bytes.");
 			Hover = config.Bind("Interface", "ShowHoverHelp", true, "Local: show companion controls in hover text.");
 			Menu = config.Bind("Interface", "EnableMenu", true, "Local: enable the two menus.");
-			FollowerMapColor = config.Bind("Interface", "FollowerMapColor", FollowerColor.Cyan, "Local highlight color for companions following you on the map.");
+			ShowOtherFollowerColors = config.Bind("Interface", "ShowOtherFollowerColors", true, "Show other players’ chosen colors around their active followers’ names.");
+			FollowerMapColor = config.Bind("Interface", "FollowerMapColor", FollowerColor.Cyan, "Your color for follower name outlines and local map highlights.");
+			WorkbenchScalePercent = config.Bind("Interface", "GolemWorkbenchScalePercent", 120, new ConfigDescription("Local Golem Workbench size as a percentage of its original size. Limited by the available screen space.", new AcceptableValueRange<int>(80, 150)));
 			ShowFollowerHud = config.Bind("Interface", "ShowFollowerHud", false, "Local: show follower health, mood and command range on the lower right of the HUD.");
 			SimpleFollowerHud = config.Bind("Interface", "SimpleFollowerHud", false, "Local: hide combat mode letters beside the follower HUD.");
 			OpenMenu = config.Bind("Keybinds", "CompanionMenu", new KeyboardShortcut(KeyCode.C), "Local: open the aimed creature's Ability page or the roster if there is no target. Hold Shift to open Overview.");
@@ -158,10 +163,13 @@ namespace Kratyr.Companions
 				"Local: top, right, bottom, left, upper-left, upper-right, lower-right, and lower-left. Edit positions on the Player tab.");
 			HaulItemPrefabs = config.Bind("Abilities", "HaulItemPrefabs", "", "Host: comma-separated permitted loot prefab names. Empty allows any dropped item.");
 			Rations = new RationConfig(config);
+			ModulePulseWear = config.Bind("Golem Modules", "ElementalActivationWear", .25f, new ConfigDescription("Module condition spent per elemental activation.",new AcceptableValueRange<float>(0,100)));
+			ModuleBarrierCap = config.Bind("Golem Modules", "MaximumBarrierHP", 500f, new ConfigDescription("Maximum Guardian Seal barrier HP.",new AcceptableValueRange<float>(1,100000)));
+			ModuleCoreReserve = config.Bind("Golem Modules", "RestorationCoreReserve", 1f, new ConfigDescription("Minimum Core condition remaining after a Restoration heal.",new AcceptableValueRange<float>(.01f,100)));
 			config.SettingChanged += (_, args) =>
 			{
 				var setting = args.ChangedSetting.Definition;
-				if (setting.Section is "Tactical Commands" or "Abilities.Rations"
+				if (setting.Section is "Tactical Commands" or "Abilities.Rations" or "Golem Modules"
 					|| setting.Section == "Abilities" && setting.Key is "Enabled" or "HaulItemPrefabs"
 					|| setting.Section == "Leadership" && setting.Key == "Enabled")
 					TacticalRevision = TacticalRevision == int.MaxValue ? 1 : TacticalRevision + 1;

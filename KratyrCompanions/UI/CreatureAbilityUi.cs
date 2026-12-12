@@ -20,11 +20,28 @@ namespace Kratyr.Companions
 			internal readonly string Name, Description, Blocked, Confirm, Tooltip;
 			internal readonly CompanionPalette Palette;
 			internal readonly Action Execute;
-			internal Tile(int key, string name, string description, string blocked, CompanionPalette palette, Action execute, string confirm, string tooltip = null)
-			{ Key = key; Name = name; Description = description; Blocked = blocked; Palette = palette; Execute = execute; Confirm = confirm; Tooltip = tooltip; }
+			internal readonly SwitchState Switch;
+			internal Tile(int key, string name, string description, string blocked, CompanionPalette palette, Action execute, string confirm, string tooltip = null, SwitchState toggle = SwitchState.None)
+			{ Key = key; Name = name; Description = description; Blocked = blocked; Palette = palette; Execute = execute; Confirm = confirm; Switch = toggle; Tooltip = tooltip ?? (toggle != SwitchState.None ? blocked ?? description : null); }
 		}
 
+		private static readonly HashSet<string> collapsed = new();
 		internal static void Reset() => confirmation = null;
+		internal static bool Section(string name, GUIStyle button, Action<Action> queue)
+		{
+			bool expanded = !collapsed.Contains(name);
+			if (GUILayout.Button((expanded ? "- " : "+ ") + name, button))
+				queue(() =>
+				{
+					if (expanded)
+					{
+						collapsed.Add(name);
+						if (name is "Settings" or "Pockets" or "Haul") WardenCargoUi.CloseInventory();
+					}
+					else collapsed.Remove(name);
+				});
+			return expanded;
+		}
 
 		internal static void Draw(Character creature, CompanionState state, long actor, bool inRange, GUIStyle label, GUIStyle heading, GUIStyle button,
 			Action<Action> queue)
@@ -37,16 +54,17 @@ namespace Kratyr.Companions
 			if (construct)
 			{
 				string blocked = CompanionNetwork.AbilityBlockReason ?? Construct.RepairBlock(player, construct);
-				Add((int)CompanionAbility.Repair, "Repair", "Restore HP with 1 resin or coal",
-					blocked == null ? null : Localization.instance.Localize(blocked), CompanionPalette.For(CompanionKind.Construct),
+				string estimate = construct.RepairEstimate(player);
+				Add((int)CompanionAbility.Repair, "Repair", estimate + "\n1 resin or coal",
+					blocked == null ? null : Localization.instance.Localize(blocked) + "\n" + estimate, CompanionPalette.For(CompanionKind.Construct),
 					() => CompanionNetwork.RequestAbility(CompanionAbility.Repair, data.m_uid));
 				foreach (var order in CompanionAbilities.ConstructOrders)
 				{
 					int rank = CompanionAbilities.LocalRank(order);
 					if (rank == 0) continue;
-					Add((int)order, CompanionAbilities.Name(order), Construct.OperationText(order, rank),
+					Add((int)order, CompanionAbilities.Name(order), Construct.OperationText(order, rank, construct),
 						Construct.OperationBlock(player, construct, order), CompanionPalette.For(CompanionKind.Construct),
-						() => construct.RequestOperation(player, order));
+						() => construct.RequestOperation(player, order), toggle: AbilitySwitch.For(order, data));
 				}
 				if (ConstructPockets.Tier(data) > 0)
 				{
@@ -66,6 +84,10 @@ namespace Kratyr.Companions
 			bool authorised = personal || state.Borrower == actor;
 			var tame = creature.GetComponent<Tameable>();
 			bool mounted = tame && tame.HaveRider();
+			if (CompanionAbilities.LocalRank(CompanionAbility.Conditioning) > 0 && Beastmaster.Beast(data))
+				Order(CompanionAbility.Conditioning, "Feed two accepted foods for increased XP",
+					!abilities ? abilityBlock : BeastConditioning.Block(player, GameAccess.Instance(id)?.GetComponent<Character>()),
+					() => CompanionNetwork.RequestAbility(CompanionAbility.Conditioning, id));
 			if (authorised || state.Controller == actor)
 			{
 				if (LeadershipAbilities.ResizeUnlocked && authorised)
@@ -73,7 +95,7 @@ namespace Kratyr.Companions
 					bool normal = LeadershipAbilities.Size(data) == LeadershipAbilities.SizeMode.Normal;
 					Add(Resize, "Resize", normal ? "Restore true size" : "Set to normal size",
 						!abilities ? abilityBlock : mounted ? "Dismount first" : !LeadershipAbilities.InRange(playerData, data) ? "Move within 8 m"
-						: LeadershipAbilities.CanResize(data, actor) ? null : "Companion unavailable", CompanionPalette.Leadership, () => LeadershipAbilities.RequestResize(id, normal ? LeadershipAbilities.SizeMode.True : LeadershipAbilities.SizeMode.Normal));
+						: LeadershipAbilities.CanResize(data, actor) ? null : "Companion unavailable", CompanionPalette.Leadership, () => LeadershipAbilities.RequestResize(id, normal ? LeadershipAbilities.SizeMode.True : LeadershipAbilities.SizeMode.Normal), toggle: AbilitySwitch.State(normal));
 				}
 				if (LeadershipAbilities.ShrinkUnlocked && authorised)
 				{
@@ -81,7 +103,7 @@ namespace Kratyr.Companions
 					Add(-20, "Shrink", half ? "Restore true size" : "Set to half normal size",
 						!abilities ? abilityBlock : mounted ? "Dismount first" : !LeadershipAbilities.InRange(playerData, data) ? "Move within 8 m"
 						: LeadershipAbilities.CanResize(data, actor) ? null : "Companion unavailable", CompanionPalette.Leadership,
-						() => LeadershipAbilities.RequestResize(id, half ? LeadershipAbilities.SizeMode.True : LeadershipAbilities.SizeMode.Half));
+						() => LeadershipAbilities.RequestResize(id, half ? LeadershipAbilities.SizeMode.True : LeadershipAbilities.SizeMode.Half), toggle: AbilitySwitch.State(half));
 				}
 				if (state.Controller == actor)
 				{
@@ -105,14 +127,25 @@ namespace Kratyr.Companions
 				if (state.IsSummon && authorised) SummonOrders();
 				else if (!state.IsSummon && !construct) FollowerOrders();
 			}
+			bool hasCargo = WardenCargo.CanInspect(data);
+			bool canEdit = hasCargo && personal && abilities && !construct && Specializations.Classify(data) == CompanionKind.Enemy;
+			if (hasCargo && !construct)
+			{
+				if (Section("Haul", button, queue))
+				{
+					WardenCargoUi.Draw(data, label, button, queue);
+					DrawPickupOptions(canEdit && CompanionAbilities.LocalRank(CompanionAbility.Haul) > 0);
+				}
+				CompanionMenu.DrawDivider();
+			}
 			if (tiles.Count == 0) GUILayout.Label("No abilities available for this creature.", label);
-			else DrawTiles(queue);
+			else DrawTiles(queue, SwitchSurface.Creature);
+			if (!Section("Settings", button, queue)) return;
 			if (construct && construct.CanOrder(player)) construct.DrawOperationSettings(player, heading, button, queue);
 			bool holdOptions = personal && state.Borrower == 0L && abilities && CompanionAbilities.LocalRank(CompanionAbility.Hold) > 0;
-			if (holdOptions)
+			if (holdOptions && Section("Hold", button, queue))
 			{
 				CompanionMenu.DrawDivider(major: true);
-				GUILayout.Label("Hold", heading);
 				bool resumeOnDamage = LeadershipAbilities.ResumesHoldOnDamage(data);
 				bool wasEnabled = GUI.enabled;
 				GUI.enabled = wasEnabled && inRange && !CompanionFading.Blocking(data);
@@ -120,14 +153,12 @@ namespace Kratyr.Companions
 					queue(() => LeadershipAbilities.SetHoldDamageOption(id, !resumeOnDamage));
 				GUI.enabled = wasEnabled;
 			}
-			if (WardenCargo.CanInspect(data))
+			if (hasCargo)
 			{
-				bool canEdit = personal && abilities && !construct && Specializations.Classify(data) == CompanionKind.Enemy;
 				bool canReach = inRange && !CompanionFading.Blocking(data);
 				CompanionMenu.DrawDivider(major: !holdOptions);
-				if (canEdit && CompanionAbilities.LocalRank(CompanionAbility.Rations) > 0)
+				if (canEdit && CompanionAbilities.LocalRank(CompanionAbility.Rations) > 0 && Section("Rations", button, queue))
 				{
-					GUILayout.Label("Rations", heading);
 					bool auto = WardenRations.AutoEatEnabled(data);
 					bool wasEnabled = GUI.enabled;
 					GUI.enabled = wasEnabled && canReach;
@@ -136,9 +167,8 @@ namespace Kratyr.Companions
 					GUI.enabled = wasEnabled;
 					CompanionMenu.DrawDivider();
 				}
-				if (canEdit && CompanionAbilities.LocalRank(CompanionAbility.RevivalDuty) > 0)
+				if (canEdit && CompanionAbilities.LocalRank(CompanionAbility.RevivalDuty) > 0 && Section("Revival Duty", button, queue))
 				{
-					GUILayout.Label("Revival Duty", heading);
 					bool automatic = WardenRevivalDuty.Automatic(data);
 					var mode = WardenRevivalDuty.Mode(data);
 					bool wasEnabled = GUI.enabled;
@@ -163,33 +193,57 @@ namespace Kratyr.Companions
 					GUI.enabled = wasEnabled;
 					CompanionMenu.DrawDivider();
 				}
-				GUILayout.Label(construct ? "Pockets" : "Haul", heading);
-				bool editPickup = canEdit && CompanionAbilities.LocalRank(CompanionAbility.Haul) > 0 || construct && personal && abilities;
+				if (construct && Section("Pockets", button, queue))
+				{
+					DrawPickupOptions(personal && abilities);
+					WardenCargoUi.Draw(data, label, button, queue);
+				}
+			}
+
+			void DrawPickupOptions(bool editPickup)
+			{
 				bool share = abilities && WardenCargo.CanShareManagement(data, actor);
 				if (editPickup || share)
 					WardenCargoUi.DrawPickup(data, editPickup, share, WardenCargo.NearCargo(data, player), label, queue);
-				WardenCargoUi.Draw(data, label, button, queue);
 			}
 
-			void Add(int key, string name, string info, string blocked, CompanionPalette palette, Action execute, string confirm = null)
-				=> tiles.Add(new Tile(key, name, info, blocked, palette, execute, confirm));
+			void Add(int key, string name, string info, string blocked, CompanionPalette palette, Action execute, string confirm = null, SwitchState toggle = SwitchState.None)
+				=> tiles.Add(new Tile(key, name, info, blocked, palette, execute, confirm, toggle: toggle));
 			void Order(CompanionAbility ability, string info, string blocked, Action execute, string confirm = null)
-				=> Add((int)ability, CompanionAbilities.Name(ability), info, blocked, CompanionPalette.For(ability), execute, confirm);
+				=> Add((int)ability, CompanionAbilities.Name(ability), info, blocked, CompanionPalette.For(ability), execute, confirm, AbilitySwitch.For(ability, data));
 
 			void SummonOrders()
 			{
+				foreach (var aura in SummonActions.Auras)
+				{
+					int auraRank = CompanionAbilities.LocalRank(aura);
+					if (auraRank <= 0) continue;
+					if (aura == CompanionAbility.SoulAnchor)
+					{
+						bool active = SummonLifetime.View(id).Anchored;
+						Order(aura, (active ? "Turn off · " : "Turn on · ") + SummonActions.AuraDescription(aura, auraRank, playerData),
+							!abilities ? abilityBlock : !inRange || !SummonActions.AuraReady(data, actor, aura) ? "Requires a living summon with a lifetime in range" : null,
+							() => SummonActions.RequestSummonerSpell(aura, id));
+						continue;
+					}
+					var price = SummonActions.AuraCost(aura, auraRank, 1, playerData);
+					long wait = data.GetLong(SummonAuras.ReadyKey(aura)) - Loyalty.Now;
+					Order(aura, SummonActions.AuraDescription(aura, auraRank, playerData) + " · " + SummonActions.CostText(price),
+						!abilities ? abilityBlock : wait > 0 ? Wait(wait) : !inRange || !SummonActions.CanAura(data, actor) ? "Summon unavailable" : SummonActions.ResourceBlock(player, price),
+						() => SummonActions.RequestSummonerSpell(aura, id));
+				}
 				var rules = SummonActions.Rules;
 				float skill = Specializations.RawLevel(player, CompanionKind.Summon);
 				int healRank = CompanionAbilities.LocalRank(CompanionAbility.SoulLink);
 				if (healRank > 0)
 				{
-					float heal = SummonActions.ResolveSoulLinkHeal(data, creature.GetHealth(), creature.GetMaxHealth(), AbilityProgression.SoulFraction(rules.HealFraction, healRank));
+					float heal = SummonActions.ResolveSoulLinkHeal(data, creature.GetHealth(), creature.GetMaxHealth(), AbilityProgression.SoulFraction(rules.HealFraction, healRank) * SummonActions.SpellPower(CompanionAbility.SoulLink, playerData));
 					Spell(CompanionAbility.SoulLink, rules.Range, $"Restore up to {heal:0.#} HP over 8s", SummonActions.Healing(data) ? "Soul Link is active" : heal <= 0f ? "At full health" :
 						!SummonActions.CanSoulLink(data, actor) ? "Summon unavailable" : null, () => SummonActions.RequestSoulLink(id));
 				}
 				int wardRank = CompanionAbilities.LocalRank(CompanionAbility.SoulWard);
 				if (wardRank > 0) Spell(CompanionAbility.SoulWard, SummonActions.WardRange,
-					$"Shield {AbilityProgression.WardFraction(wardRank):0%} max HP", SummonActions.CanWard(data, actor) ? null : "Summon unavailable",
+					$"Shield {AbilityProgression.WardFraction(wardRank) * SummonActions.SpellPower(CompanionAbility.SoulWard, playerData):0%} max HP", SummonActions.CanWard(data, actor) ? null : "Summon unavailable",
 					() => SummonActions.RequestSummonerSpell(CompanionAbility.SoulWard, id));
 				if (CompanionAbilities.LocalRank(CompanionAbility.BindCircle) > 0)
 					Spell(CompanionAbility.BindCircle, SummonActions.BindRange, "Extend nearby summon lifetimes",
@@ -201,15 +255,15 @@ namespace Kratyr.Companions
 				if (personal)
 				{
 					int rank = CompanionAbilities.LocalRank(CompanionAbility.Subsume);
-					if (rank > 0) Spell(CompanionAbility.Subsume, SummonActions.SubsumeRange,
-						$"Recover up to {creature.GetHealth() * AbilityProgression.SubsumeFraction(rank):0.#} HP",
+					if (rank > 0) Spell(CompanionAbility.Subsume, SummonActions.StaffSpellRange(CompanionAbility.Subsume, playerData),
+						$"Recover up to {creature.GetHealth() * AbilityProgression.SubsumeFraction(rank) * SummonActions.SpellPower(CompanionAbility.Subsume, playerData):0.#} HP",
 						SummonActions.CanSubsume(data, actor) ? null : "Summon unavailable", () => SummonActions.RequestSummonerSpell(CompanionAbility.Subsume, id), "Permanently consume this summon");
 					Add(Dismiss, "Dismiss summon", "Release this summon", SummonActions.CanDismiss(data, actor) ? null : "Summon unavailable",
 						CompanionPalette.For(CompanionKind.Summon), () => SummonActions.RequestDismiss(id), "The staff slot remains reserved briefly");
 				}
 				void Spell(CompanionAbility ability, float range, string info, string blocked, Action execute, string confirm = null)
 				{
-					var cost = SummonActions.CostFor(ability, skill, ability == CompanionAbility.SoulLink);
+					var cost = SummonActions.CastingCost(SummonActions.CostFor(ability, skill, ability == CompanionAbility.SoulLink), playerData);
 					double remaining = SummonActions.SpellRemaining(playerData, ability);
 					Order(ability, $"{info} · {SummonActions.CostText(cost)}", !abilities ? abilityBlock : remaining > 0d
 						? Wait((long)Math.Ceiling(remaining)) : distance > range * range ? "Out of range" : blocked ?? SummonActions.ResourceBlock(player, cost), execute, confirm);
@@ -222,6 +276,7 @@ namespace Kratyr.Companions
 				if (kind == CompanionKind.Summon) return;
 				foreach (var ability in CompanionAbilities.All)
 				{
+					if (ability == CompanionAbility.Conditioning) continue;
 					int rank = CompanionAbilities.LocalRank(ability);
 					if (CompanionAbilities.IsLeadership(ability) || CompanionAbilities.Kind(ability) != kind || rank == 0) continue;
 					if (CompanionAbilities.GolemOrder(ability))
@@ -245,12 +300,21 @@ namespace Kratyr.Companions
 						continue;
 					}
 					var target = AbilityUi.CreatureOrderTarget(ability);
+					var marks = StaffEnemies.Supports(ability) ? CommandStaff.EnemyMarks() : Array.Empty<ZDOID>();
+					if (marks.Length > 0)
+					{
+						if (ability == CompanionAbility.PackHunt)
+							marks = Array.FindAll(marks, mark => ZDOMan.instance.GetZDO(mark) is ZDO marked && PackPartnerReady(marked));
+						target = StaffEnemies.Nearest(marks, ability, origin, data)?.m_uid ?? ZDOID.None;
+					}
 					var resource = target == ZDOID.None ? null : ZDOMan.instance.GetZDO(target);
 					string task = ability switch
 					{
 						CompanionAbility.Rest => "Stop and recover HP", CompanionAbility.Trailblaze => "Improve travel and saddle stamina",
 						CompanionAbility.TreasureHunter => "Search near you for buried treasure",
 						CompanionAbility.IronClimb => "Improve uphill speed and grip",
+						CompanionAbility.Rally => "Inspire nearby allied companions", CompanionAbility.Cripple => "Slow the marked enemy on hit", CompanionAbility.BloodScent => "Pursue a single enemy",
+						CompanionAbility.Conditioning => "Feed two foods for increased XP",
 						CompanionAbility.Haul => "Collect nearby drops", CompanionAbility.Stockpile => "Deliver cargo to the aimed chest",
 						CompanionAbility.WorkDetail => "Harvest the aimed resource",
 						CompanionAbility.PackHunt => "Strike the aimed enemy with another beast",
@@ -268,6 +332,7 @@ namespace Kratyr.Companions
 						_ when CompanionNetwork.NeedsEnemy(ability) && !InWorkRange(resource) => "Aim at a nearby enemy before opening the roster",
 						_ when CompanionNetwork.NeedsEnemy(ability) && (resource.GetBool(ZDOVars.s_dead, false) || GameAccess.Tamed(resource)) => "Target unavailable",
 						CompanionAbility.Intimidate when GameAccess.Instance(target)?.GetComponent<Character>()?.IsBoss() == true => "Bosses are immune",
+						CompanionAbility.BloodScent when marks.Length > 0 && (resource == null || !CompanionNetwork.CanAttackTactically || data.GetLong(CompanionState.CombatKey) == (long)CombatMode.Passive) => "Needs an attack-ready beast and an eligible enemy mark",
 						CompanionAbility.PackHunt when !PackPartnerReady(resource) => "Needs a second ready beast",
 						_ => null
 					};
@@ -309,7 +374,7 @@ namespace Kratyr.Companions
 		internal static Tile RationsTile(int rank, string preview, string blocked, Action execute)
 		{
 			var ability = CompanionAbility.Rations;
-			string details = preview ?? "Consume one food from Haul";
+			string details = preview ?? "One food from your inventory or Haul";
 			string duration = $"{WardenRations.Rules.Duration(rank):0.##}s heal · {WardenRations.Rules.Cooldown(rank):0.##}s cooldown";
 			return new Tile((int)ability, "Rations", $"{details}\n{duration}", blocked, CompanionPalette.For(ability), execute, null,
 				$"{details}\n{duration}\nRank {rank + 1} · {AbilityUi.DescribeRank(ability, rank + 1, rank)}");
@@ -321,7 +386,7 @@ namespace Kratyr.Companions
 			PrepareTiles(label, heading);
 			tiles.AddRange(group);
 			if (confirmation.HasValue && !tiles.Exists(tile => tile.Key == confirmation.Value)) Reset();
-			DrawTiles(queue);
+			DrawTiles(queue, SwitchSurface.Staff);
 		}
 
 		private static void PrepareTiles(GUIStyle label, GUIStyle heading)
@@ -334,7 +399,7 @@ namespace Kratyr.Companions
 			tiles.Clear();
 		}
 
-		private static void DrawTiles(Action<Action> queue)
+		private static void DrawTiles(Action<Action> queue, SwitchSurface surface)
 		{
 			Tile hovered = default;
 			Rect tooltip = default;
@@ -349,7 +414,7 @@ namespace Kratyr.Companions
 				{
 					var tile = tiles[first + col];
 					var rect = new Rect(row.x + col * (width + Gap), row.y, width, TileHeight);
-					DrawTile(rect, tile, queue);
+					DrawTile(rect, tile, queue, surface);
 					if (Event.current.type != EventType.Repaint || tile.Tooltip == null || !rect.Contains(Event.current.mousePosition)) continue;
 					const float height = 66f;
 					float tooltipWidth = Math.Min(310f, row.width);
@@ -365,7 +430,7 @@ namespace Kratyr.Companions
 			GUI.Label(new Rect(tooltip.x + 7f, tooltip.y + 5f, tooltip.width - 14f, tooltip.height - 10f), hovered.Tooltip, detailStyle);
 		}
 
-		private static void DrawTile(Rect rect, Tile tile, Action<Action> queue)
+		private static void DrawTile(Rect rect, Tile tile, Action<Action> queue, SwitchSurface surface)
 		{
 			bool confirming = confirmation == tile.Key;
 			bool ready = tile.Blocked == null;
@@ -375,7 +440,13 @@ namespace Kratyr.Companions
 			CompanionPalette.Outline(rect, highlighted ? CompanionPalette.Highlight : palette.Light);
 			titleStyle.normal.textColor = detailStyle.normal.textColor = CompanionPalette.Text(ready);
 			var bounds = new Rect(rect.x + 7f, rect.y + 5f, rect.width - 14f, 20f);
-			GUI.Label(bounds, tile.Name, titleStyle);
+			var title = bounds;
+			if (StaffEnemies.Supports((CompanionAbility)tile.Key) && tile.Name == CompanionAbilities.Name((CompanionAbility)tile.Key))
+			{
+				CommandStaff.DrawEnemyMark(rect.xMax - 13f, title.center.y);
+				title.width -= 19f;
+			}
+			GUI.Label(title, tile.Name, titleStyle);
 			bounds.y += 20f;
 			bounds.height = 42f;
 			text.text = confirming && ready ? tile.Confirm + "\nClick again to confirm" : tile.Blocked ?? tile.Description;
@@ -383,6 +454,11 @@ namespace Kratyr.Companions
 			{
 				text.text = text.text.ToUpperInvariant();
 				detailStyle.normal.textColor = FadingPatches.FadingNameColor;
+			}
+			if (tile.Switch != SwitchState.None)
+			{
+				bounds.width -= 44f;
+				AbilitySwitch.Draw(new Rect(rect.xMax - 48f, rect.yMax - 22f, 44f, 18f), 16f, tile.Switch, surface, tile.Key);
 			}
 			GUI.Label(bounds, text, detailStyle);
 			if (confirming && Event.current.type == EventType.MouseDown && Event.current.button == 1 && rect.Contains(Event.current.mousePosition))

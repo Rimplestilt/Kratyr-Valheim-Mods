@@ -19,8 +19,19 @@ namespace Kratyr.Companions
 		}
 		private sealed class Scan
 		{
-			internal float Next, Deadline, RetryControl, Recheck;
-			internal Construct Target, LastUnreachable;
+			internal float Next, Deadline, RetryControl, Recheck, ProgressAt, LastMove;
+			internal Vector3 ProgressFrom;
+			internal Construct Target;
+			internal readonly Dictionary<ZDOID, float> BlockedUntil = new();
+			internal readonly List<ZDOID> Expired = new();
+			internal void Abandon(ZDO worker, float now, bool unreachable)
+			{
+				if (unreachable && Target && Target.Data is ZDO data) BlockedUntil[data.m_uid] = now + 30f;
+				Target = null;
+				LastMove = 0f;
+				Next = now + 1f;
+				if (worker.GetLong(WorkingUntil) != 0L) worker.Set(WorkingUntil, 0L);
+			}
 		}
 		private sealed class KitPreview { internal string Contents; internal bool HasKit; }
 		private static readonly ConditionalWeakTable<MonsterAI, Scan> scans = new ConditionalWeakTable<MonsterAI, Scan>();
@@ -33,8 +44,10 @@ namespace Kratyr.Companions
 			rpc.Register<ZDOID, ZDOID>(Transfer, ShareControl);
 		}
 
+		internal static bool MaintenanceEnabled(ZDO worker) => worker?.GetLong(Duty, 0L) > 0;
+
 		internal static string Description(ZDO worker, CompanionAbility ability) => ability == CompanionAbility.DeployGolem
-			? "Deploy one assembled kit from Haul" : worker?.GetLong(Duty, 0L) > 0 ? "Stop automatic maintenance" : "Start automatic maintenance";
+			? "Deploy one assembled kit from Haul" : MaintenanceEnabled(worker) ? "Stop automatic maintenance" : "Start automatic maintenance";
 
 		internal static bool Handler(ZDO worker, long actor)
 		{
@@ -51,6 +64,7 @@ namespace Kratyr.Companions
 		{
 			if (!ConstructFeature.Enabled || player == null || PlayerResurrection.IsDownedRecord(player) || player.GetBool(ZDOVars.s_dead, false)) return "Construction unavailable";
 			if (!Handler(worker, GameAccess.PlayerId(player))) return "Select a following tamed enemy you control";
+			range *= Warden.Support(GameAccess.PlayerId(player));
 			if ((player.GetPosition() - worker.GetPosition()).sqrMagnitude > range * range) return "Outside command range";
 			if (ability == CompanionAbility.DeployGolem)
 			{
@@ -61,7 +75,7 @@ namespace Kratyr.Companions
 					preview.HasKit = WardenCargo.Read(worker)?.GetAllItems().Exists(i => ConstructAssembly.TryKit(i, out _)) == true;
 					preview.Contents = contents;
 				}
-				if (!preview.HasKit) return "Put an assembled construct kit in Haul";
+				if (!preview.HasKit) return "Put an assembled golem kit in Haul";
 			}
 			return null;
 		}
@@ -112,10 +126,13 @@ namespace Kratyr.Companions
 			long actor = worker?.GetLong(Duty, 0L) ?? 0;
 			var target = ZDOMan.instance.GetZDO(targetId);
 			if (!ConstructFeature.Enabled || !CompanionNetwork.CanUseAbilities || target?.IsOwner() != true || worker?.GetOwner() != sender || !Handler(worker, actor)
-				|| !CanService(target, actor) || (target.GetPosition() - worker.GetPosition()).sqrMagnitude > (Reach + 1f) * (Reach + 1f)) return;
+				|| !CanService(target, actor) || (target.GetPosition() - worker.GetPosition()).sqrMagnitude > Mathf.Pow(Reach * Warden.Support(actor) + 1f, 2f)) return;
 			target.SetOwner(sender);
 			ZDOMan.instance.ForceSendZDO(targetId);
 		}
+
+		internal static bool Approaching(BaseAI ai, ZDO worker) => ai is MonsterAI monster && scans.TryGetValue(monster, out var scan)
+			&& scan.Target && scan.LastMove > 0f && Time.time - scan.LastMove < .6f && worker.GetLong(Duty) != 0L;
 
 		internal static void Tick(MonsterAI ai, ZDO worker, float dt)
 		{
@@ -129,23 +146,33 @@ namespace Kratyr.Companions
 			if (BehaviorPatches.HasCombatTarget(ai) || GameAccess.Tame(ai)?.HaveRider() == true
 				|| recheck && (!Handler(worker, actor) || FollowerRetreat.Current(worker, Loyalty.Now) != RetreatReason.None || CompanionNetwork.TacticEnd(worker) > 0))
 			{
-				scan.Target = null;
-				scan.Next = now + 1f;
+				scan.Abandon(worker, now, false);
 				return;
 			}
 			var origin = ai.transform.position;
+			float searchRange = SearchRange * Warden.Support(actor);
+			var handler = Specializations.PlayerRecord(actor);
+			if (handler == null || handler.GetBool(ZDOVars.s_dead) || Character.InInterior(handler.GetPosition()) != Character.InInterior(origin)
+				|| (handler.GetPosition() - origin).sqrMagnitude > searchRange * searchRange)
+			{
+				scan.Abandon(worker, now, false);
+				return;
+			}
 			if (!scan.Target)
 			{
+				foreach (var pair in scan.BlockedUntil) if (now >= pair.Value) scan.Expired.Add(pair.Key);
+				foreach (var id in scan.Expired) scan.BlockedUntil.Remove(id);
+				scan.Expired.Clear();
 				scan.Next = now + 3f + (ai.GetInstanceID() & 7) * .1f;
-				float best = SearchRange * SearchRange;
+				float best = searchRange * searchRange;
 				bool healing = false;
 				Inventory cargo = null;
 				foreach (var other in Character.GetAllCharacters())
 				{
 					if (!other || other.IsDead()) continue;
 					float distance = (other.transform.position - origin).sqrMagnitude;
-					if (distance > SearchRange * SearchRange || !other.TryGetComponent<Construct>(out var candidate)
-						|| candidate == scan.LastUnreachable || !CanService(candidate.Data, actor)) continue;
+					if (distance > searchRange * searchRange || !other.TryGetComponent<Construct>(out var candidate)
+						|| Character.InInterior(other.transform.position) != Character.InInterior(origin) || !CanService(candidate.Data, actor) || scan.BlockedUntil.ContainsKey(candidate.Data.m_uid)) continue;
 					if (!candidate.NeedsMaintenance || healing && (distance >= best || !candidate.NeedsHealthRepair)) continue;
 					cargo ??= WardenCargo.Read(worker);
 					if (!candidate.PerformMaintenance(worker, actor, cargo, preview: true, out bool heals)
@@ -154,7 +181,8 @@ namespace Kratyr.Companions
 					healing = heals;
 					best = distance;
 				}
-				scan.LastUnreachable = null;
+				scan.ProgressAt = now;
+				scan.ProgressFrom = origin;
 				scan.Deadline = now + 15f;
 				scan.RetryControl = 0f;
 			}
@@ -163,26 +191,39 @@ namespace Kratyr.Companions
 			var data = target.Data;
 			var point = target.transform.position;
 			float range = (point - origin).sqrMagnitude;
-			if (now >= scan.Deadline || range > SearchRange * SearchRange || data == null || recheck && (!CanService(data, actor) || !target.NeedsMaintenance))
+			if (now >= scan.Deadline || range > searchRange * searchRange || data == null || recheck && (!CanService(data, actor) || !target.NeedsMaintenance))
 			{
-				if (now >= scan.Deadline) scan.LastUnreachable = target;
-				scan.Target = null;
+				scan.Abandon(worker, now, now >= scan.Deadline);
 				return;
 			}
-			long clock = Loyalty.Now;
-			if (clock > 0 && worker.GetLong(WorkingUntil, 0L) - clock is <= 1 or > 3) worker.Set(WorkingUntil, clock + 3);
-			if (range > Reach * Reach)
+			if (range > Mathf.Pow(Reach * Warden.Support(actor), 2f))
 			{
+				if ((origin - scan.ProgressFrom).sqrMagnitude >= .75f * .75f)
+				{
+					scan.ProgressFrom = origin;
+					scan.ProgressAt = now;
+				}
+				else if (now - scan.ProgressAt >= 4f)
+				{
+					scan.Abandon(worker, now, true);
+					return;
+				}
+				scan.LastMove = now;
 				BehaviorPatches.MoveForMood(ai, dt, point, Reach - .5f, run: true);
+				return;
+			}
+			if (!FollowerNavigation.ClearLine(origin, point, .65f))
+			{
+				scan.Abandon(worker, now, true);
 				return;
 			}
 			ai.StopMoving();
 			if (data.IsOwner())
 			{
-				if (CanService(data, actor) && Handler(worker, actor))
-					target.PerformMaintenance(worker, actor, WardenCargo.Read(worker), preview: false, out _);
+				if (CanService(data, actor) && Handler(worker, actor) && target.PerformMaintenance(worker, actor, WardenCargo.Read(worker), preview: false, out _))
+					worker.Set(WorkingUntil, Loyalty.Now + 3);
 				scan.Target = null;
-				scan.Next = now + 3f;
+				scan.Next = now + 3f * Warden.SupportCooldown(actor);
 			}
 			else if (now >= scan.RetryControl && data.GetOwner() != 0)
 			{
@@ -210,7 +251,7 @@ namespace Kratyr.Companions
 				if (!preview)
 				{
 					repairElapsed = 0;
-					StoreRepair(data, RepairProgress.Start(Body.GetMaxHealth()));
+					StartRepairCycle(data, actor);
 				}
 				return true;
 			}
@@ -219,7 +260,7 @@ namespace Kratyr.Companions
 			{
 				int index = (int)part;
 				if (condition[index] > 90f || PartMissing(part)) continue;
-				var costs = ConstructAssembly.RepairCosts(Materials, part, condition[index]);
+				var costs = ConstructAssembly.RepairCosts(Materials, part, condition[index], actor);
 				if (costs.Count == 0 || !Pay(costs)) continue;
 				if (preview) return true;
 				condition[index] = 100f;
@@ -231,7 +272,7 @@ namespace Kratyr.Companions
 			if (now > 0 && OilRemaining(data) == 0 && Pay(OneResin))
 			{
 				if (preview) return true;
-				data.Set(OilKey, now + OilDuration);
+				data.Set(OilKey, now + OilSeconds(actor, true));
 				CompanionBond.Gain(data, State(data), actor, 0.5f, now);
 				UpdatePartPerformance(condition);
 				return true;

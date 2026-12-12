@@ -24,7 +24,7 @@ namespace Kratyr.Companions
 	[BepInDependency(FeedingTroughCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.14.0";
+		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.21.17";
 		internal static CompanionConfig Settings;
 		internal static ManualLogSource Log;
 		internal static bool Active;
@@ -63,6 +63,7 @@ namespace Kratyr.Companions
 				TamingExperience.Register(harmony);
 				ProgressionPatches.Install(harmony);
 				BondSpeedPatches.Install(harmony);
+				Beastmaster.Install(harmony);
 				CombatTraining.Install(harmony);
 				SummonDamageTrace.Install(harmony);
 				try { MountMobility.Install(harmony); }
@@ -118,10 +119,14 @@ namespace Kratyr.Companions
 					if (CompanionNetwork.IsHost) Run(PollSpecializations);
 					Run(Leadership.Tick);
 					Run(Specializations.SyncLevels);
+					Run(FollowerMapPicker.SyncColor);
+					Run(PlayerAbilityCooldowns.Bind);
 					Run(CompanionAbilities.Tick);
 					Run(LeadershipAbilities.Tick);
 					Run(SummonActions.Tick);
 					Run(CompanionNetwork.Tick);
+					Run(BeastConditioning.Tick);
+					Run(WardenRations.TickHandFeeding);
 					Run(SummonLifetime.Tick);
 					Run(SoulEssence.Tick);
 					Run(Deployment.Tick);
@@ -140,7 +145,9 @@ namespace Kratyr.Companions
 				Run(ConstructWorkbench.Update);
 				Run(CompanionMenu.Update);
 				Run(AbilityUi.Update);
+				Run(SubclassProgress.Tick);
 				Run(FollowerHud.Update);
+				Run(SummonAuras.Tick);
 				Run(CompanionOverhead.Update);
 				Run(FollowerMap.Update);
 			}
@@ -168,7 +175,7 @@ namespace Kratyr.Companions
 			lastFault[system] = now;
 			Log.LogError($"{system} {context}: {error}");
 		}
-		private void LateUpdate() { if (Active && CompanionMenu.CapturesCursor) CompanionMenu.UnlockCursor(); }
+		private void LateUpdate() { if (Active) ComponentStoragePanel.Tick(); if (Active && CompanionMenu.CapturesCursor) CompanionMenu.UnlockCursor(); }
 		private void OnGUI()
 		{
 			if (!Active) return;
@@ -191,6 +198,7 @@ namespace Kratyr.Companions
 			CompanionMenu.Close();
 			ConstructWorkbench.Close();
 			ConstructWorkbench.StopAssembly();
+			PersonalGolemStorage.Reset();
 			Construct.ClearPendingService();
 			ConstructRepairSupplies.Reset();
 			CommandStaff.Reset();
@@ -206,11 +214,11 @@ namespace Kratyr.Companions
 			MountMobility.Reset();
 			FollowerNavigation.Reset();
 		}
-		internal static void Notify(string text)
+		internal static void Notify(string text, MessageHud.MessageType channel = MessageHud.MessageType.Center)
 		{
 			CompanionMenu.Status = text;
 			Log.LogInfo(text);
-			if (MessageHud.instance != null) MessageHud.instance.ShowMessage(MessageHud.MessageType.Center, text);
+			if (MessageHud.instance != null) MessageHud.instance.ShowMessage(channel, text);
 		}
 	}
 }

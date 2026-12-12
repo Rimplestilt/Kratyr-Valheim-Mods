@@ -46,6 +46,16 @@ namespace Kratyr.Companions
 			var mood = (CreatureMood)data.GetInt(MoodKey, 0);
 			if (mood != CreatureMood.Normal)
 			{
+				long through = Math.Min(now, Warden.RallyEnd(data));
+				long from = Math.Max(Math.Max(observed, data.GetLong(StartedKey)), Math.Max(data.GetLong(Warden.RallyStart), data.GetLong(Warden.MoodSample)));
+				if (from > 0 && through > from && data.GetLong(UntilKey) > from)
+				{
+					float credit = data.GetFloat(Warden.MoodCredit) + (through - from) * data.GetVec3(Warden.RallyPower, Vector3.zero).y;
+					long seconds = (long)credit;
+					if (seconds > 0) data.Set(UntilKey, Math.Max(from, data.GetLong(UntilKey) - seconds));
+					data.Set(Warden.MoodCredit, credit - seconds);
+					data.Set(Warden.MoodSample, through);
+				}
 				var result = Validate(data, mood, now);
 				if (result != MoodExpiry.Active)
 				{
@@ -88,6 +98,7 @@ namespace Kratyr.Companions
 		internal static void Clear(ZDO data)
 		{
 			data.Set(MoodKey, 0);
+			if (data.GetFloat(Warden.MoodCredit) != 0f) data.Set(Warden.MoodCredit, 0f);
 			data.Set(UntilKey, 0L);
 			data.Set(StartedKey, 0L);
 			data.Set(LimitKey, 0);

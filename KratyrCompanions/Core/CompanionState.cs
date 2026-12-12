@@ -8,11 +8,11 @@ namespace Kratyr.Companions
 	{
 		Claim = 1, Release, Follow, Wander, Aggressive, Passive, SetDistance,
 		Defensive, OfferLoan, RecallLoan, ReturnLoan, Guard, Reassure, Transfer, RemoveLost,
-		PrioritizeClosest, PrioritizeWeak, PrioritizeStrong, FollowPlayerCombat, ConstructService, IgnoreDeer, TargetDeer
+		PrioritizeClosest, PrioritizeWeak, PrioritizeStrong, FollowPlayerCombat, ConstructService, IgnoreDeer, TargetDeer, GuardFollowers
 	}
 	internal enum CompanionKind { Summon, Beast, Enemy, Construct }
 	internal enum SummonGroup { Following, Lost, NotFollowing, Loaned }
-	internal enum CombatMode { Aggressive, Passive, Defensive, Guard, FollowPlayer }
+	internal enum CombatMode { Aggressive, Passive, Defensive, Guard, FollowPlayer, GuardFollowers }
 	internal enum TargetPriority { Closest, Weak, Strong }
 	internal enum FollowMovement { Hold, Approach, BackOff }
 	internal struct CompanionState
@@ -194,7 +194,7 @@ namespace Kratyr.Companions
 				&& (state.Controller == actor || stationedBy == actor);
 		internal static bool Full(int count, int limit) => limit >= 0 && count >= limit;
 		internal static bool IsCombatOrder(Command command) => command is Command.Aggressive or Command.Passive or Command.Defensive
-			or Command.Guard or Command.FollowPlayerCombat;
+			or Command.Guard or Command.FollowPlayerCombat or Command.GuardFollowers;
 		internal static bool PreferCombatTarget(TargetPriority priority, float hp, float distance, float bestHp, float bestDistance) =>
 			hp == bestHp || priority == TargetPriority.Closest ? distance < bestDistance
 				: priority == TargetPriority.Strong ? hp > bestHp : hp < bestHp;
@@ -221,6 +221,7 @@ namespace Kratyr.Companions
 				case Command.Aggressive: return state.Mode != CombatMode.Aggressive;
 				case Command.Passive: return state.Mode != CombatMode.Passive;
 				case Command.Defensive: return state.Mode != CombatMode.Defensive;
+				case Command.GuardFollowers: return state.Mode != CombatMode.GuardFollowers;
 				case Command.Guard: return state.Mode != CombatMode.Guard;
 				case Command.FollowPlayerCombat: return state.Mode != CombatMode.FollowPlayer;
 				default: return false;
@@ -320,12 +321,14 @@ namespace Kratyr.Companions
 				case Command.Passive:
 				case Command.Defensive:
 				case Command.Guard:
+				case Command.GuardFollowers:
 				case Command.FollowPlayerCombat:
 					if (!combatEnabled) return "Combat mode changes are disabled by the host.";
 					next.Combat = (long)(action switch
 					{
 						Command.Passive => CombatMode.Passive,
 						Command.Defensive => CombatMode.Defensive,
+						Command.GuardFollowers => CombatMode.GuardFollowers,
 						Command.Guard => CombatMode.Guard,
 						Command.FollowPlayerCombat => CombatMode.FollowPlayer,
 						_ => CombatMode.Aggressive

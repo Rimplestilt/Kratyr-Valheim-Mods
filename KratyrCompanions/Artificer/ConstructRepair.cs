@@ -11,15 +11,49 @@ namespace Kratyr.Companions
 			new Dictionary<ZDOID, (Player, string, bool, System.Action, float)>();
 		private static readonly List<ZDOID> readyService = new List<ZDOID>();
 		private float repairElapsed;
+		private float lastServiceTime = float.NegativeInfinity;
+		internal void LogService(string action)
+		{
+			lastServiceTime = Time.unscaledTime;
+			Plugin.Log.LogInfo($"Golem service: {action}; {DisplayName(Data)} ({Data.m_uid}), local owner={Data.IsOwner()}, HP {Body.GetHealth():0.##}/{Body.GetMaxHealth():0.##}, condition (form/core/joints) {Integrity(Data)}.");
+		}
+		internal bool RecentService => Time.unscaledTime - lastServiceTime < RepairProgress.Duration + 5f;
 
+		private const string RepairPowerKey = "KratyrCompanions.RepairPower";
+		private static float RepairPower(long actor) => Warden.Support(actor) + .1f * Beastmaster.Strength(actor, Subclass.Mechanist);
+		private static float RepairMultiplier(ZDO data, Specializations.Handling handling) =>
+			CreatureTraining.HealingMultiplier(data) * (1f + handling[HandlingEffect.Recovery]);
+
+		private void StartRepairCycle(ZDO data, long actor)
+		{
+			float power = RepairPower(actor);
+			data.Set(RepairPowerKey, power);
+			StoreRepair(data, RepairProgress.Start(Body.GetMaxHealth(), power));
+		}
 		private RepairProgress ReadRepair(ZDO data)
 		{
 			if (data == null || !Body) return default;
 			var saved = data.GetVec3(RepairKey, Vector3.zero);
-			return RepairProgress.Restore(saved.x, saved.y, saved.z, Body.GetMaxHealth());
+			return RepairProgress.Restore(saved.x, saved.y, saved.z, Body.GetMaxHealth(), data.GetFloat(RepairPowerKey, 1f));
 		}
 
 		private static void StoreRepair(ZDO data, RepairProgress state) => data.Set(RepairKey, new Vector3(state.Seconds, state.RemainingHealth, state.Cooldown));
+
+		internal (float Health, int Seconds) EstimatedRepair(Player player)
+		{
+			var data = Data;
+			var state = ReadRepair(data);
+			if (!state.Active) state = RepairProgress.Start(Body.GetMaxHealth(), RepairPower(player.GetPlayerID()));
+			float possible = state.RemainingHealth * RepairMultiplier(data, Specializations.BenefitsFor(data));
+			float missing = Mathf.Max(0f, Body.GetMaxHealth() - Body.GetHealth());
+			return (Mathf.Min(possible, missing), Mathf.CeilToInt(state.Seconds));
+		}
+
+		internal string RepairEstimate(Player player)
+		{
+			var estimate = EstimatedRepair(player);
+			return $"Est. {estimate.Health:0.#} HP over {estimate.Seconds}s";
+		}
 
 		internal string RepairStatus()
 		{
@@ -39,7 +73,7 @@ namespace Kratyr.Companions
 			if (fuel == null && !CompanionNetwork.CanUseAbilities) return "$kc_artificer_abilities_disabled";
 			var data = target ? target.Data : null;
 			if (data == null || !target.CanOrder(player)) return "$kc_artificer_repair_target";
-			if (pendingService.ContainsKey(data.m_uid)) return "Waiting for construct service control.";
+			if (pendingService.ContainsKey(data.m_uid)) return "Waiting for golem service control.";
 			if (player.NoCostCheat()) return "$kc_artificer_repair_cost_required";
 			string status = target.RepairStatus();
 			if (status.Length != 0) return status;
@@ -81,6 +115,7 @@ namespace Kratyr.Companions
 		{
 			var data = Data;
 			if (data == null || !CompanionNetwork.IsReady) { Plugin.Notify("Companion network not ready."); return false; }
+			LogService("requesting control");
 			pendingService.Add(data.m_uid, (player, fuel, oil, operation, Time.realtimeSinceStartup + ServiceTimeout));
 			if (staffTargets != null) staffTargets.Add(data.m_uid);
 			else CompanionNetwork.RequestConstructCommand(data, Command.ConstructService);
@@ -107,7 +142,7 @@ namespace Kratyr.Companions
 				var target = Find(id);
 				if (now >= request.Expires || !target || target.Data?.IsOwner() != true)
 				{
-					Plugin.Notify("Could not obtain construct service control. Move closer and try again.");
+					Plugin.Notify("Could not obtain golem service control. Move closer and try again.");
 					continue;
 				}
 				if (request.Operation != null) { request.Operation(); continue; }
@@ -135,7 +170,8 @@ namespace Kratyr.Companions
 			var stack = Fuel(pack, fuel);
 			if (stack == null || !pack.RemoveItem(stack, 1)) { Deployment.Tell(player, "Carry resin or coal."); return false; }
 			repairElapsed = 0f;
-			StoreRepair(data, repair);
+			StartRepairCycle(data, player.GetPlayerID());
+			LogService("HP repair started");
 			if (!CompanionNetwork.IsHost) ZDOMan.instance.ForceSendZDO(data.m_uid);
 			Deployment.Tell(player, "$kc_artificer_repair_started");
 			return true;
@@ -168,7 +204,7 @@ namespace Kratyr.Companions
 				return;
 			}
 			var handling = Specializations.BenefitsFor(data);
-			float multiplier = CreatureTraining.HealingMultiplier(data) * (1f + handling[HandlingEffect.Recovery]);
+			float multiplier = RepairMultiplier(data, handling);
 			var next = current.Advance(elapsed, (maximum - health) / multiplier, out float healing);
 			StoreRepair(data, next);
 			if (health <= 0f || healing <= 0f) return;

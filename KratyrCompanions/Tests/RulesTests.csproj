@@ -7,6 +7,11 @@
 	<ItemGroup>
 		<Compile Include="..\Core\CompanionAllegiance.cs" Link="CompanionAllegiance.cs" />
 		<Compile Include="..\Core\CompanionState.cs" Link="CompanionState.cs" />
+		<Compile Include="..\Artificer\ModuleCatalog.cs" Link="ModuleCatalog.cs" />
+		<Compile Include="..\Artificer\RepairProgress.cs" Link="RepairProgress.cs" />
+		<Compile Include="..\Artificer\GolemStatText.cs" Link="GolemStatText.cs" />
+		<Compile Include="..\Artificer\CoreFabrication.cs" Link="CoreFabrication.cs" />
+		<Compile Include="..\Artificer\JointMaterials.cs" Link="JointMaterials.cs" />
 		<Compile Include="..\Artificer\ConstructMaterials.cs" Link="ConstructMaterials.cs" />
 		<Compile Include="..\Artificer\ConstructChassis.cs" Link="ConstructChassis.cs" />
 		<Compile Include="..\Artificer\WoodGreydwarf.cs" Link="WoodGreydwarf.cs" />
@@ -15,6 +20,8 @@
 		<Compile Include="..\Artificer\AnimationCoreMaterials.cs" Link="AnimationCoreMaterials.cs" />
 		<Compile Include="..\Core\FollowRecovery.cs" Link="FollowRecovery.cs" />
 		<Compile Include="..\Core\PlayerAttackMarks.cs" Link="PlayerAttackMarks.cs" />
+		<Compile Include="..\UI\RankStat.cs" Link="RankStat.cs" />
+		<Compile Include="..\Core\SubclassRules.cs" Link="SubclassRules.cs" />
 		<Compile Include="..\Core\AbilityProgression.cs" Link="AbilityProgression.cs" />
 		<Compile Include="..\Core\OffspringStarRules.cs" Link="OffspringStarRules.cs" />
 		<Compile Include="..\Core\SpecializationRules.cs" Link="SpecializationRules.cs" />

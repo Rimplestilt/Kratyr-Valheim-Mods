@@ -18,7 +18,7 @@ namespace Kratyr.Companions
 			workers ??= Array.Empty<ZDOID>();
 			targets ??= Array.Empty<ZDOID>();
 			if (workers.Length > StaffSelectionLimit || targets.Length > AbilityProgression.StaffObjectMarks) return;
-			long request = order == StaffOrder.Ability && value == (int)CompanionAbility.Rations ? WardenRations.NewRequest() : 0L;
+			long request = order == StaffOrder.Ability && value == (int)CompanionAbility.Rations ? WardenRations.NewRequest(out argument) : 0L;
 			if (IsHost) HandleStaffOrder(0L, GameAccess.Data(player), player.GetPlayerName(), order, value, argument, workers, targets, request);
 			else if (ZNet.instance.GetServerPeer() is ZNetPeer server)
 			{
@@ -55,7 +55,7 @@ namespace Kratyr.Companions
 			{
 				var ability = (CompanionAbility)value;
 				if (!CanUseAbilities || (uint)value >= (uint)CompanionAbilities.All.Length || CompanionAbilities.IsLeadership(ability)
-					|| targets.Length > 1 && ability is not (CompanionAbility.WorkDetail or CompanionAbility.Haul)) return;
+					|| targets.Length > 1 && ability is not (CompanionAbility.WorkDetail or CompanionAbility.Haul) && !StaffEnemies.Supports(ability)) return;
 				var selected = workers.Length == 0 ? null : AvailableStaffTargets(sender, player, name, actor, workers);
 				if (workers.Length != 0 && selected.Count == 0) { Reply(sender, "No marked companions are available in command range."); return; }
 				if (CompanionAbilities.Kind(ability) == CompanionKind.Summon)
@@ -64,7 +64,7 @@ namespace Kratyr.Companions
 					return;
 				}
 				HandleAbility(sender, player, name, ability, targets.Length == 0 ? ZDOID.None : targets[0], ZDOID.None,
-					selected?.ToArray(), ability is CompanionAbility.WorkDetail or CompanionAbility.Haul ? targets : null, rationRequest);
+					selected?.ToArray(), ability is CompanionAbility.WorkDetail or CompanionAbility.Haul || StaffEnemies.Supports(ability) && targets.Length > 0 ? targets : null, rationRequest, ability == CompanionAbility.Rations ? argument : 0);
 				return;
 			}
 			var command = (Command)value;
@@ -79,7 +79,7 @@ namespace Kratyr.Companions
 			if (order == StaffOrder.Dismiss) { SummonActions.StaffDismiss(peer, player, available); return; }
 			if (leadershipOrder)
 			{
-				LeadershipAbilities.StaffLeadership(peer, player, available.ToArray(), leadershipAbility, argument != 0);
+				LeadershipAbilities.StaffLeadership(peer, player, available.ToArray(), leadershipAbility, argument != 0, leadershipAbility == CompanionAbility.Enrage ? targets : null);
 				return;
 			}
 			foreach (var id in available)
@@ -101,7 +101,7 @@ namespace Kratyr.Companions
 			return available;
 		}
 
-		internal static bool StaffTarget(ZDO data, long actor, string name, Vector3 origin, int leadership)
+		internal static bool StaffTarget(ZDO data, long actor, string name, Vector3 origin, int leadership, bool followersOnly = false)
 		{
 			bool construct = Construct.Valid(data);
 			if (actor == 0L || !construct && !GameAccess.Eligible(data) || data.GetBool(ZDOVars.s_dead, false) || CompanionFading.Blocking(data)
@@ -110,17 +110,17 @@ namespace Kratyr.Companions
 				: GameAccess.ControlState(CompanionState.Read(data, readNames: false), GameAccess.IsSummon(data), GameAccess.SavedFollow(data), actor, name);
 			float range = CommandRangeFor(leadership, data, actor);
 			return !state.Lost && !state.AwaitingSlot && state.CanControl(actor)
-				&& (state.Controller == actor || state.Owner == actor || state.Borrower == actor)
+				&& (state.Controller == actor || !followersOnly && (state.Owner == actor || state.Borrower == actor))
 				&& (data.GetPosition() - origin).sqrMagnitude <= range * range;
 		}
 
-		private static void WriteStaffIds(ZPackage packet, ZDOID[] ids)
+		internal static void WriteStaffIds(ZPackage packet, ZDOID[] ids)
 		{
 			packet.Write(ids?.Length ?? 0);
 			if (ids != null) foreach (var id in ids) packet.Write(id);
 		}
 
-		private static ZDOID[] ReadStaffIds(ZPackage packet, int maximum)
+		internal static ZDOID[] ReadStaffIds(ZPackage packet, int maximum)
 		{
 			if (packet == null || packet.Size() - packet.GetPos() < 4) return null;
 			int count = packet.ReadInt();

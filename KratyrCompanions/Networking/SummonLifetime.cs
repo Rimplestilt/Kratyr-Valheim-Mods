@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -29,6 +29,8 @@ namespace Kratyr.Companions
 		private static int revision, remoteRevision;
 		private static ZDOID remoteInspection;
 		private static double nextTick;
+		private const string AnchorCasterKey = "KratyrCompanions.SoulAnchorCaster";
+		private static readonly List<(Vector3 Position, float RadiusSquared)> anchors = new();
 		private static long sequence;
 		private static bool indexed, active, remoteEnabled, loggedUnavailable;
 
@@ -39,15 +41,17 @@ namespace Kratyr.Companions
 			internal SummonClock Clock;
 			internal float LastLevel;
 			internal int Warnings;
+			internal long AnchorCaster;
 			internal int Maximum;
 			internal double CleanupAfter;
 			internal long Borrower;
 			internal SustainState Sustain;
 			internal SummonRestMark RestMark;
 			internal HeldSummonRest HeldRest;
+			internal double NextSoulweaverPulse;
 		}
 
-		internal enum SustainState : byte { None, Active, Offline }
+		internal enum SustainState : byte { None, Active, Offline, SoulAnchor }
 
 		internal readonly struct Display
 		{
@@ -58,13 +62,14 @@ namespace Kratyr.Companions
 			internal Display(double seconds, bool running, SustainState sustain, int maximum)
 			{
 				Managed = seconds >= 0d; Running = running; this.sustain = sustain;
-				untilOrRemaining = running ? Now + seconds : seconds;
+				untilOrRemaining = running ? Now + seconds / (sustain == SustainState.SoulAnchor ? 2d : 1d) : seconds;
 				Maximum = maximum;
 			}
-			internal bool Sustained => sustain != SustainState.None;
+			internal bool Anchored => sustain == SustainState.SoulAnchor;
+			internal bool Sustained => sustain is SustainState.Active or SustainState.Offline;
 			internal bool ActivelySustained => sustain == SustainState.Active;
 			internal bool OfflinePaused => sustain == SustainState.Offline;
-			internal int Seconds => !Managed ? -1 : WholeSeconds(Running ? untilOrRemaining - Now : untilOrRemaining);
+			internal int Seconds => !Managed ? -1 : WholeSeconds(Running ? (untilOrRemaining - Now) * (Anchored ? 2d : 1d) : untilOrRemaining);
 			internal bool IsLow => Seconds is >= 0 and <= 120;
 			internal string Countdown => Managed ? FormatTime(Seconds) : null;
 			internal string MaximumLabel => Maximum > 0 ? FormatTime(Maximum) : null;
@@ -99,7 +104,7 @@ namespace Kratyr.Companions
 		}
 		internal static void Reset()
 		{
-			charges.Clear(); completedCharges.Clear(); records.Clear(); candidates.Clear(); removed.Clear(); knownPeers.Clear(); online.Clear(); receipts.Clear(); warnings.Clear(); remoteTimes.Clear();
+			anchors.Clear(); charges.Clear(); completedCharges.Clear(); records.Clear(); candidates.Clear(); removed.Clear(); knownPeers.Clear(); online.Clear(); receipts.Clear(); warnings.Clear(); remoteTimes.Clear();
 			timingOrigins.Clear(); visibleTimes.Clear();
 			revision = 1; remoteRevision = 0; remoteInspection = ZDOID.None;
 			indexed = active = remoteEnabled = loggedUnavailable = false; sequence = 0; nextTick = 0d;
@@ -127,6 +132,7 @@ namespace Kratyr.Companions
 			using var timing = PerformanceTrace.Measure("Summon lifetime update");
 			double now = Now;
 			nextTick = now + 0.5d;
+			anchors.Clear();
 			bool requested = CompanionNetwork.TracksSummons && Specializations.Config.EnableSummonLifetime.Value;
 			bool fadingReady = !Specializations.Config.EnableFading.Value || RecallContent.FadingLedgerReady && FadingPatches.Available;
 			bool enable = requested && fadingReady && RecallContent.SummonLedgerReady && StaffCastingPatches.SustainAvailable && SummonLifetimePatches.Available;
@@ -176,7 +182,13 @@ namespace Kratyr.Companions
 					Save(record, now);
 				}
 				var state = CompanionState.Read(data, readNames: false);
-				if (record.Borrower != state.Borrower) { record.Borrower = state.Borrower; revision++; }
+				if (record.Borrower != state.Borrower)
+				{
+					record.Borrower = state.Borrower;
+					if (record.AnchorCaster != 0L && !FadingRules.CanRevive(record.AnchorCaster, original, state.Borrower))
+					{ record.AnchorCaster = 0L; Save(record, now); }
+					revision++;
+				}
 				var family = SummonStaffCatalog.ForCreature(data);
 				long peer = 0L;
 				bool fading = CompanionFading.Blocking(data) || SummonActions.IsRetiring(data.m_uid);
@@ -187,7 +199,17 @@ namespace Kratyr.Companions
 				var sustain = SustainState.None;
 				if (hasLifetime)
 				{
-					if (handlerOnline && RestingNear(record, handler, data, now)) sustain = SustainState.Active;
+					int anchorRank = record.AnchorCaster != 0L && handlerOnline && online.ContainsKey(record.AnchorCaster)
+						&& CompanionNetwork.CanUseAbilities && CompanionFading.Enabled
+						&& FadingRules.CanRevive(record.AnchorCaster, original, state.Borrower)
+						? CompanionAbilities.Rank(Specializations.PlayerRecord(record.AnchorCaster), CompanionAbility.SoulAnchor) : 0;
+					if (anchorRank > 0)
+					{
+						sustain = SustainState.SoulAnchor;
+						float radius = AnchorRadius(anchorRank);
+						anchors.Add((data.GetPosition(), radius * radius));
+					}
+					else if (handlerOnline && RestingNear(record, handler, data, now)) sustain = SustainState.Active;
 					else if (!handlerOnline && handler != 0L) sustain = SustainState.Offline;
 				}
 				if (record.Sustain != sustain)
@@ -196,16 +218,32 @@ namespace Kratyr.Companions
 					revision++;
 					if (sustain == SustainState.Active) AwardSustainPractice(handler, now);
 				}
-				bool canRun = hasLifetime && handlerOnline && sustain == SustainState.None;
-				if (canRun != record.Clock.Running)
+				bool anchored = sustain == SustainState.SoulAnchor;
+				bool canRun = hasLifetime && handlerOnline && (anchored || sustain == SustainState.None);
+				float rate = anchored ? 2f : 1f;
+				if (canRun != record.Clock.Running || rate != record.Clock.Rate)
 				{
-					record.Clock.Change(now, canRun);
+					record.Clock.Change(now, canRun, rate);
 					Save(record, now);
 					revision++;
 				}
 				if (family == null || fading) continue;
 				double time = record.Clock.At(now);
-				double maximum = Rules.LifetimeFor(family.Provider, family.Prefab).Full(record.LastLevel, CasterBond(data));
+				double maximum = LifetimeProfile(family, GameAccess.SummonerId(data)).Full(record.LastLevel, CasterBond(data));
+				if (sustain != SustainState.Active || !PlayerClasses.Has(Specializations.PlayerRecord(handler), Subclass.Soulweaver))
+					record.NextSoulweaverPulse = 0d;
+				else if (record.NextSoulweaverPulse == 0d) record.NextSoulweaverPulse = now + 10d;
+				else if (now >= record.NextSoulweaverPulse)
+				{
+					record.NextSoulweaverPulse = now + 10d;
+					if (time < maximum)
+					{
+						record.Clock.Remaining = time = Math.Min(maximum, time + Beastmaster.Strength(handler, Subclass.Soulweaver));
+						record.Clock.Anchor = now;
+						Save(record, now);
+						revision++;
+					}
+				}
 				int shownMaximum = WholeSeconds(maximum);
 				if (record.Maximum != shownMaximum) { record.Maximum = shownMaximum; revision++; }
 				if (time > maximum)
@@ -221,7 +259,7 @@ namespace Kratyr.Companions
 						Expire(data, record, now);
 					continue;
 				}
-				int mask = SummonLifetimeRules.WarningMask(time);
+				int mask = SummonLifetimeRules.WarningMask(time / record.Clock.Rate);
 				int unseen = mask & ~record.Warnings;
 				if (!canRun || unseen == 0) continue;
 				record.Warnings |= mask;
@@ -237,6 +275,30 @@ namespace Kratyr.Companions
 					? $"{pair.Value.Name} expires in {pair.Key.Threshold}s."
 					: $"{pair.Value.Count} summons expire in {pair.Key.Threshold}s.");
 			warnings.Clear();
+		}
+
+		internal static float AnchorRadius(int rank) => 7f + 1.5f * (Math.Max(1, rank) - 1);
+
+		// Targets have passed the host's rank, ownership, lifetime and command-range checks.
+		internal static bool ToggleAnchors(List<ZDOID> targets, long caster)
+		{
+			bool enable = targets.Exists(id => records[id].AnchorCaster == 0L || !online.ContainsKey(records[id].AnchorCaster));
+			foreach (var id in targets)
+			{
+				var record = records[id];
+				record.AnchorCaster = enable ? caster : 0L;
+				Save(record, Now);
+			}
+			nextTick = 0d;
+			return enable;
+		}
+
+		internal static float FadingRateAt(Vector3 position)
+		{
+			float rate = 1f;
+			foreach (var anchor in anchors)
+				if ((position - anchor.Position).sqrMagnitude <= anchor.RadiusSquared) rate *= .5f;
+			return Math.Max(float.Epsilon, rate);
 		}
 
 		private static void Index()
@@ -271,6 +333,7 @@ namespace Kratyr.Companions
 				{
 					LedgerId = pair.Key, Token = token != 0L ? token : NewLink(),
 					Clock = SummonClock.FromSnapshot(ledger.GetLong(SecondsKey, 0L)),
+					AnchorCaster = ledger.GetLong(AnchorCasterKey),
 					LastLevel = ledger.GetFloat(LevelKey, 0f), Warnings = ledger.GetInt(WarningKey, 0) & 7
 				};
 				ledger.Set(SavedLinkKey, record.Token);
@@ -304,7 +367,7 @@ namespace Kratyr.Companions
 			long token = NewLink();
 			ledger.Set(SavedLinkKey, token);
 			if (data.IsOwner()) data.Set(SavedLinkKey, token);
-			var profile = Rules.LifetimeFor(family.Provider, family.Prefab);
+			var profile = LifetimeProfile(family, GameAccess.SummonerId(data));
 			double maximum = profile.Full(level, CasterBond(data));
 			var record = new Record { LedgerId = ledger.m_uid, Token = token, LastLevel = level, Maximum = WholeSeconds(maximum),
 				Clock = new SummonClock { Remaining = maximum } };
@@ -373,6 +436,7 @@ namespace Kratyr.Companions
 			ledger.Set(SecondsKey, record.Clock.Snapshot(now));
 			ledger.Set(LevelKey, record.LastLevel);
 			ledger.Set(WarningKey, record.Warnings);
+			if (ledger.GetLong(AnchorCasterKey) != record.AnchorCaster) ledger.Set(AnchorCasterKey, record.AnchorCaster);
 		}
 
 		internal static void Checkpoint()
@@ -448,11 +512,12 @@ namespace Kratyr.Companions
 			if (ledger?.IsOwner() != true) return false;
 			if (ledger.GetLong(RevivalKey, 0L) == revival) return true;
 			if (Specializations.TrySummonerLevel(GameAccess.SummonerId(data), out float level)) record.LastLevel = level;
-			var profile = Rules.LifetimeFor(family.Provider, family.Prefab);
+			var profile = LifetimeProfile(family, GameAccess.SummonerId(data));
 			float bond = CasterBond(data);
 			record.Maximum = WholeSeconds(profile.Full(record.LastLevel, bond));
 			record.Clock = new SummonClock { Remaining = profile.Revived(record.LastLevel, bond) };
 			record.Warnings = 0;
+			record.AnchorCaster = 0L;
 			record.CleanupAfter = 0d;
 			Save(record, Now);
 			ledger.Set(RevivalKey, revival);
@@ -464,10 +529,20 @@ namespace Kratyr.Companions
 			if (!active || !records.TryGetValue(data.m_uid, out var record) || record.Clock.At(Now) > 0d || record.CleanupAfter != 0d) return -1f;
 			var family = SummonStaffCatalog.ForCreature(data);
 			if (family == null) return -1f;
-			var profile = Rules.LifetimeFor(family.Provider, family.Prefab);
+			var profile = LifetimeProfile(family, GameAccess.SummonerId(data));
 			return (float)profile.Revived(record.LastLevel, CasterBond(data));
 		}
 
+		private static SummonLifetimeProfile LifetimeProfile(SummonStaffCatalog.Family family, long actor)
+		{
+			var profile = Rules.LifetimeFor(family.Provider, family.Prefab);
+			double factor = 1d + .1d * Beastmaster.Strength(actor, Subclass.Soulweaver);
+			if (factor != 1d)
+			{
+				profile.BaseSeconds *= factor; profile.SecondsPerLevel *= factor; profile.MaximumSeconds *= factor;
+			}
+			return profile;
+		}
 		private static float CasterBond(ZDO data) => CompanionBond.Value(data, GameAccess.SummonerId(data));
 
 		internal static Display View(ZDOID id) => !Enabled ? default
@@ -597,7 +672,7 @@ namespace Kratyr.Companions
 			int refreshed = 0;
 			float range = Rules.SummonRefreshRange;
 			var position = player.GetPosition();
-			var profile = Rules.LifetimeFor(family.Provider, family.Prefab);
+			var profile = LifetimeProfile(family, actor);
 			foreach (var pair in records)
 			{
 				var data = ZDOMan.instance.GetZDO(pair.Key);
@@ -605,7 +680,7 @@ namespace Kratyr.Companions
 				var record = pair.Value;
 				if (Specializations.TrySummonerLevel(actor, out float level)) record.LastLevel = level;
 				double remaining = record.Clock.At(now);
-				double extended = profile.Refresh(remaining, record.LastLevel, CasterBond(data));
+				double extended = profile.Refresh(remaining, record.LastLevel, CasterBond(data), SubclassProgress.Factor(player, Subclass.Soulweaver, .1f));
 				if (extended <= remaining) continue;
 				record.Clock.Remaining = extended; record.Clock.Anchor = now;
 				record.Warnings &= SummonLifetimeRules.WarningMask(extended);
@@ -615,7 +690,7 @@ namespace Kratyr.Companions
 			if (refreshed > 0)
 			{
 				revision++;
-				CompanionNetwork.AwardAbilityExperience(actor, CompanionKind.Summon, 0.1f);
+				CompanionNetwork.AwardAbilityExperience(actor, CompanionKind.Summon, 0.1f, Subclass.Soulweaver);
 			}
 			Notify(peer, refreshed == 0 ? reserved > 0 ? "A dismissed summon is still reserving a staff slot." : "No matching summons in range can be sustained."
 				: $"Sustained {refreshed} matching summon{(refreshed == 1 ? "" : "s")}.");
@@ -647,7 +722,7 @@ namespace Kratyr.Companions
 			if (time.Seconds <= 0) return false;
 			var family = SummonStaffCatalog.ForCreature(data);
 			if (!Specializations.TrySummonerLevel(GameAccess.SummonerId(data), out float level)) return true;
-			return time.Seconds < Rules.LifetimeFor(family.Provider, family.Prefab).Full(level, CasterBond(data));
+			return time.Seconds < LifetimeProfile(family, GameAccess.SummonerId(data)).Full(level, CasterBond(data));
 		}
 
 		internal static bool BindCircle(ZDO player, int rank, bool apply, float range)
@@ -662,9 +737,9 @@ namespace Kratyr.Companions
 				if (data == null || (data.GetPosition() - player.GetPosition()).sqrMagnitude > range * range || !CanBind(data, actor)) continue;
 				var family = SummonStaffCatalog.ForCreature(data);
 				var record = entry.Value;
-				var profile = Rules.LifetimeFor(family.Provider, family.Prefab);
+				var profile = LifetimeProfile(family, GameAccess.SummonerId(data));
 				double remaining = record.Clock.At(now);
-				double extended = profile.Refresh(remaining, record.LastLevel, CasterBond(data), AbilityProgression.BindMultiplier(rank));
+				double extended = profile.Refresh(remaining, record.LastLevel, CasterBond(data), AbilityProgression.BindMultiplier(rank) * SubclassProgress.Factor(player, Subclass.Soulweaver, .1f));
 				if (remaining <= 0d || extended <= remaining) continue;
 				if (!apply) return true;
 				record.Clock.Remaining = extended; record.Clock.Anchor = now;

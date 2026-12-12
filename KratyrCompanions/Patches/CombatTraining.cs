@@ -39,7 +39,8 @@ namespace Kratyr.Companions
 			internal bool CombatHit;
 			internal HitData Altered;
 			internal HitData.DamageTypes Original;
-			internal ZDO Injured;
+			internal ZDO Injured, Crippler;
+			internal float BeforeStrike;
 		}
 
 		internal static void Install(Harmony harmony)
@@ -110,11 +111,20 @@ namespace Kratyr.Companions
 			var data = GameAccess.Data(__instance);
 			if (data == null || !data.IsOwner()) return;
 			float orderFactor = LeadershipAbilities.DamageFactor(GameAccess.Data(attacker), data);
-			if (orderFactor != 1f)
+			var attackData = GameAccess.Data(attacker);
+			if (Beastmaster.Armed(attackData, data)) { __state.Crippler = attackData; __state.BeforeStrike = __instance.GetHealth(); }
+			orderFactor *= 1f + .05f * Warden.Commanded(attackData);
+			orderFactor *= Beastmaster.DamageFactor(attackData, data);
+			if (__0.m_hitType == HitData.HitType.Fall) orderFactor *= 1f - .05f * Beastmaster.Benefits(data, Subclass.Ranger);
+			if (GameAccess.IsPlayerSummon(attackData)) orderFactor *= SubclassProgress.Factor(Specializations.PlayerRecord(GameAccess.SummonerId(attackData)), Subclass.Conjurer, .05f);
+			orderFactor *= 1f - SummonAuras.Bond(data).y;
+			float spirit = attacker && BehaviorPatches.IsWildCombatTarget(__instance, data) ? SummonAuras.Bond(attackData).x : 0f;
+			if (orderFactor != 1f || spirit > 0f)
 			{
 				__state.Altered = __0;
 				__state.Original = __0.m_damage;
 				__0.m_damage.Modify(orderFactor);
+				if (spirit > 0f) __0.m_damage.m_spirit += __0.m_damage.GetTotalDamage() * spirit;
 			}
 			if (__instance.IsPlayer()) return;
 			var settings = CreatureTraining.Settings;
@@ -178,6 +188,7 @@ namespace Kratyr.Companions
 		}
 		private static void AfterDamage(Character __instance, Hit __state)
 		{
+			if (__state.Crippler != null && __instance.GetHealth() < __state.BeforeStrike) Beastmaster.ApplyCripple(__state.Crippler, GameAccess.Data(__instance));
 			if (__state.Injured != null) CreatureTraining.RecordHostileInjury(__instance, __state.Injured, __state.Before - __instance.GetHealth());
 			if (__state.Target == ZDOID.None) return;
 			float after = Math.Max(0f, __instance.GetHealth());

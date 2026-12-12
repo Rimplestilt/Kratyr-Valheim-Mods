@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -20,7 +20,7 @@ namespace Kratyr.Companions
 			internal long Token, Actor, Launcher;
 			internal ZDOID Player, Drop, Worker;
 			internal Vector3 Origin, Point;
-			internal float Expires;
+			internal float Expires, RangeFactor = 1f;
 		}
 		private static readonly Dictionary<long, Permit> permits = new Dictionary<long, Permit>();
 		private static readonly List<long> finished = new List<long>();
@@ -60,7 +60,7 @@ namespace Kratyr.Companions
 			if (!ConstructAssembly.TryKit(kit, out _)) { Tell(player, "This kit has an invalid material record."); return; }
 			if (!CompanionNetwork.IsReady || request.Token != 0L)
 			{
-				Tell(player, "Wait for the construct throw to be approved.");
+				Tell(player, "Wait for the golem throw to be approved.");
 				return;
 			}
 			long token = nextToken = Math.Max(DateTime.UtcNow.Ticks, nextToken + 1L);
@@ -83,9 +83,9 @@ namespace Kratyr.Companions
 			var player = PlayerRecord(sender);
 			long actor = GameAccess.PlayerId(player);
 			if (actor == 0L || player.GetBool(ZDOVars.s_dead, false) || PlayerResurrection.IsDownedRecord(player)) return;
-			string blocked = !ConstructFeature.Enabled ? "Construct deployment is disabled by the host."
-				: permits.ContainsKey(sender) ? "Wait for your previous construct kit to land."
-				: !CompanionNetwork.CanDeployConstruct(player, sender, out _) ? "Free a claimed-companion slot before deploying another construct." : null;
+			string blocked = !ConstructFeature.Enabled ? "Golem animation is disabled by the host."
+				: permits.ContainsKey(sender) ? "Wait for your previous golem kit to land."
+				: !CompanionNetwork.CanDeployConstruct(player, sender, out _) ? "Free a claimed-companion slot before deploying another golem." : null;
 			if (blocked == null)
 				permits.Add(sender, new Permit { Actor = actor, Player = player.m_uid, Token = token, Origin = player.GetPosition(),
 					Expires = Time.unscaledTime + PermissionSeconds });
@@ -116,12 +116,12 @@ namespace Kratyr.Companions
 				drop = ItemDrop.DropItem(kit, 1, start, Quaternion.LookRotation(player.transform.forward));
 				if (drop && drop.TryGetComponent<Deployment>(out var flight) && flight.Launch(token, facing, materials.Chassis)) return;
 			}
-			catch (Exception error) { Plugin.Log.LogWarning("Could not throw construct kit. " + error.Message); }
+			catch (Exception error) { Plugin.Log.LogWarning("Could not throw golem kit. " + error.Message); }
 			if (!drop && !pack.AddItem(kit)) ItemDrop.DropItem(kit, 1, player.transform.position + Vector3.up, Quaternion.identity);
 			Tell(player, drop ? "Pick up the kit and try again." : "The throw failed. Your kit was returned.");
 		}
 
-		private bool Launch(long approval, Vector3 direction, ConstructChassis shape)
+		private bool Launch(long approval, Vector3 direction, ConstructChassis shape, float rangeFactor = 1f)
 		{
 			view = GetComponent<ZNetView>();
 			body = GetComponent<Rigidbody>();
@@ -134,7 +134,7 @@ namespace Kratyr.Companions
 			token = approval;
 			chassis = shape;
 			thrownAt = Time.time;
-			body.linearVelocity = direction * 6f + Vector3.up * 2.4f;
+			body.linearVelocity = direction * (6f * rangeFactor) + Vector3.up * 2.4f;
 			body.angularVelocity = (Vector3.right + Vector3.up) * 3.5f;
 			ZDOMan.instance.ForceSendZDO(data.m_uid);
 			return true;
@@ -171,11 +171,11 @@ namespace Kratyr.Companions
 		internal static string PermitWorker(long sender, ZDO player, ZDO worker, out long token)
 		{
 			token = 0L;
-			if (!ConstructContent.Ready || !ConstructFeature.Enabled) return "Construct deployment unavailable.";
+			if (!ConstructContent.Ready || !ConstructFeature.Enabled) return "Golem animation unavailable.";
 			if (permits.ContainsKey(sender)) return "Wait for your previous kit to land.";
 			if (!CompanionNetwork.CanDeployConstruct(player, sender, out _)) return "Free a claimed-companion slot first.";
 			token = nextToken = Math.Max(DateTime.UtcNow.Ticks, nextToken + 1L);
-			permits.Add(sender, new Permit { Actor = GameAccess.PlayerId(player), Player = player.m_uid, Launcher = worker.GetOwner(), Worker = worker.m_uid,
+			permits.Add(sender, new Permit { Actor = GameAccess.PlayerId(player), Player = player.m_uid, Launcher = worker.GetOwner(), Worker = worker.m_uid, RangeFactor = Warden.Support(GameAccess.PlayerId(player)),
 				Token = token, Origin = worker.GetPosition(), Expires = Time.unscaledTime + PermissionSeconds });
 			return null;
 		}
@@ -193,7 +193,7 @@ namespace Kratyr.Companions
 			{
 				var forward = worker.transform.forward;
 				drop = ItemDrop.DropItem(kit, 1, worker.GetEyePoint() + forward, Quaternion.LookRotation(forward));
-				if (drop && drop.TryGetComponent<Deployment>(out var flight)) flight.Launch(token, forward, materials.Chassis);
+				if (drop && drop.TryGetComponent<Deployment>(out var flight)) flight.Launch(token, forward, materials.Chassis, Warden.Support(Warden.Handler(data)));
 			}
 			finally
 			{
@@ -213,7 +213,7 @@ namespace Kratyr.Companions
 					if (candidate.Launcher == sender && candidate.Token == token) { permit = candidate; break; }
 			}
 			if (permit == null || permit.Token != token || permit.Drop != ZDOID.None || Time.unscaledTime > permit.Expires
-				|| !((point - permit.Origin).sqrMagnitude <= 144f)) return;
+				|| !((point - permit.Origin).sqrMagnitude <= 144f * permit.RangeFactor * permit.RangeFactor)) return;
 			permit.Drop = drop;
 			permit.Point = point;
 			permit.Expires = Time.unscaledTime + SyncSeconds;
@@ -263,7 +263,7 @@ namespace Kratyr.Companions
 			if (blocked == null)
 			{
 				var kit = ZNetScene.instance.GetPrefab(WoodGreydwarf.Kit)?.GetComponent<ItemDrop>();
-				if (!kit) blocked = "The construct kit is unavailable.";
+				if (!kit) blocked = "The golem kit is unavailable.";
 				else
 				{
 					var item = kit.m_itemData.Clone();
@@ -273,18 +273,18 @@ namespace Kratyr.Companions
 						blocked = "This kit has an invalid material record.";
 					else if (!ConstructContent.Registered(materials.Chassis)
 						|| ZNetScene.instance.GetPrefab(materials.Chassis.Prefab) is not GameObject prefab || !prefab)
-						blocked = "This chassis is unavailable. Your kit is on the ground.";
+						blocked = "This form is unavailable. Your kit is on the ground.";
 					else if (ZoneSystem.instance.IsZoneLoaded(permit.Point) && !VerifyGround(permit.Point, itemObject, materials.Chassis))
-						blocked = "The kit needs a clear landing spot with room for its chassis.";
-					else if (Spawn(sender, permit, player, drop, itemObject, prefab, materials, ConstructAssembly.KitCondition(item), ConstructPockets.KitTier(item), follow)) return;
-					else blocked = "The construct could not deploy. Your kit is on the ground.";
+						blocked = "The kit needs a clear landing spot with room for its form.";
+					else if (Spawn(sender, permit, player, drop, itemObject, prefab, materials, ConstructAssembly.KitCondition(item), ConstructPockets.KitTier(item), follow, item)) return;
+					else blocked = "The golem could not deploy. Your kit is on the ground.";
 				}
 			}
 			if (drop.IsOwner()) drop.Set(ThrowUntil, 0L);
 			CompanionNetwork.ConstructResult(sender, blocked);
 		}
 
-		private static bool Spawn(long sender, Permit permit, ZDO player, ZDO drop, GameObject item, GameObject prefab, ConstructMaterials materials, Vector3 condition, int storageTier, bool follow)
+		private static bool Spawn(long sender, Permit permit, ZDO player, ZDO drop, GameObject item, GameObject prefab, ConstructMaterials materials, Vector3 condition, int storageTier, bool follow, ItemDrop.ItemData kit)
 		{
 			GameObject spawned = null;
 			var offset = permit.Point - permit.Origin;
@@ -297,20 +297,40 @@ namespace Kratyr.Companions
 				var local = sender == ZNet.GetUID() ? Player.m_localPlayer : null;
 				float skill = local ? Specializations.PositiveLevel(local, CompanionKind.Construct) : Specializations.ArtificerLevel(player);
 				string name = local ? local.GetPlayerName() : ZNet.instance.GetPeer(sender)?.m_playerName ?? "";
-				if (!construct || !construct.Initialize(permit.Actor, name, skill, materials, condition, storageTier, follow)) throw new InvalidOperationException("Could not initialize construct.");
+				if (!construct || construct.Data?.IsOwner()!=true) throw new InvalidOperationException("Golem initialization unavailable.");
+				foreach (var part in ConstructAssembly.Parts)
+				{
+					string snapshotKey = GolemComponentSnapshot.Key(part);
+					if (kit.m_customData.TryGetValue(snapshotKey,out var snapshot)) construct.Data.Set(snapshotKey,snapshot);
+					string augmentKey = GolemAugments.KeyFor(part);
+					string augments = GolemAugments.Read(kit, augmentKey);
+					if (augments.Length > 0) construct.Data.Set(augmentKey, augments);
+					string key = AugmentIntegrity.PartKey(part);
+					int integrity = AugmentIntegrity.Read(kit, key);
+					if (integrity < 100) construct.Data.Set(key, integrity);
+				}
+				construct.Data.Set(Construct.MissingPartsKey, ConstructAssembly.KitMissing(kit));
+				if (kit.m_customData.TryGetValue(Construct.KitTrainingKey, out var training) && !string.IsNullOrEmpty(training))
+				{
+					CreatureTraining.TransferGrowth((training, false, ""), construct.Data);
+					construct.Data.Set(Construct.KitTrainingKey, training);
+				}
+				if (!construct.Initialize(permit.Actor, name, skill, materials, condition, storageTier, follow)) throw new InvalidOperationException("Could not initialize golem.");
+				construct.Data.Set(ConstructPockets.FormSlots, ConstructPockets.Purchased(kit, materials.Chassis));
+				ConstructModules.DeployKit(kit, construct.Data);
 			}
 			catch (Exception error)
 			{
 				if (spawned) ZNetScene.instance.Destroy(spawned);
-				Plugin.Log.LogWarning("Construct deployment failed. " + error.Message);
+				Plugin.Log.LogWarning("Golem animation failed. " + error.Message);
 				return false;
 			}
 			drop.SetOwner(ZNet.GetUID());
 			if (item) ZNetScene.instance.Destroy(item);
 			else ZDOMan.instance.DestroyZDO(drop);
 			try { LandingEffects?.Create(permit.Point, rotation); }
-			catch (Exception error) { Plugin.Log.LogDebug("Construct landing effect unavailable: " + error.Message); }
-			CompanionNetwork.ConstructResult(sender, follow ? $"{materials.ChassisName} deployed and following." : "Follower slots full. Construct is roaming.");
+			catch (Exception error) { Plugin.Log.LogDebug("Golem landing effect unavailable: " + error.Message); }
+			CompanionNetwork.ConstructResult(sender, follow ? $"{materials.ChassisName} deployed and following." : "Follower slots full. Golem is roaming.");
 			return true;
 		}
 

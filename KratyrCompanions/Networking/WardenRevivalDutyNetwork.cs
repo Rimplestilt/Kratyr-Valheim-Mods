@@ -90,7 +90,7 @@ namespace Kratyr.Companions
 			if (actor == 0L || player.GetBool(ZDOVars.s_dead, false) || worker == null || worker.GetOwner() == 0L
 				|| worker.GetLong(CompanionState.OwnerKey, 0L) != actor || !WardenCargo.CanView(worker, actor)
 				|| CompanionFading.Blocking(worker) || CompanionAbilities.Rank(player, CompanionAbility.RevivalDuty) == 0
-				|| !Within(player, worker, CompanionNetwork.CommandRangeFor(Leadership.Level(player), worker, actor))) return;
+				|| !Within(player, worker, CompanionNetwork.CommandRangeFor(Leadership.Level(player), worker, actor) * Warden.Support(actor))) return;
 			ZRoutedRpc.instance.InvokeRoutedRPC(worker.GetOwner(), SettingsApplyRpc, id, actor, flags);
 		}
 
@@ -130,7 +130,7 @@ namespace Kratyr.Companions
 			=> player != null && !player.GetBool(ZDOVars.s_dead, false) && CanWork(worker, actor) && worker.GetOwner() != 0L
 				&& !Active(worker) && Remaining(worker) == 0L && !RecallNetwork.TargetBusy(worker.m_uid)
 				&& (!workers.TryGetValue(worker.m_uid, out var grant) || grant.Success != null || !grant.Plan.Walking)
-				&& Within(player, worker, CompanionNetwork.CommandRangeFor(Leadership.Level(player), worker, actor)) && HasPotion(worker);
+				&& Within(player, worker, CompanionNetwork.CommandRangeFor(Leadership.Level(player), worker, actor) * Warden.Support(actor)) && HasPotion(worker);
 
 		private static bool Reserved(ZDO patient) => patients.TryGetValue(patient.m_uid, out var grant)
 			&& grant.Success == null && (grant.Plan.Walking || grant.PatientPeer != 0L);
@@ -186,7 +186,7 @@ namespace Kratyr.Companions
 			var player = Online(actor);
 			var target = ZDOMan.instance.GetZDO(targetId);
 			int rank = CompanionAbilities.Rank(player, CompanionAbility.RevivalDuty);
-			if (rank > 0 && Within(worker, target, RevivalDutyRules.SearchRange)
+			if (rank > 0 && Within(worker, target, RevivalDutyRules.SearchRange * Warden.Support(actor))
 				&& Ready(player, worker, actor)) Start(worker, target, actor, rank);
 		}
 
@@ -210,7 +210,7 @@ namespace Kratyr.Companions
 			int rank = CompanionAbilities.Rank(player, CompanionAbility.RevivalDuty);
 			var patient = plan.Patient == 0L ? CompanionFading.DutyTarget(plan.Target, plan.Generation) : Online(plan.Patient);
 			bool allowed = rank >= grant.Plan.Rank && CompanionNetwork.CanUseAbilities && !player.GetBool(ZDOVars.s_dead, false)
-				&& CanWork(worker, plan.Actor) && Within(worker, patient, RevivalDutyRules.Reach + 0.5f)
+				&& CanWork(worker, plan.Actor) && Within(worker, patient, RevivalDutyRules.Reach * Warden.Support(plan.Actor) + 0.5f)
 				&& PatientToken(patient, worker, plan.Actor, Mode(worker)) == plan.Generation;
 			if (plan.Patient == 0L)
 			{
@@ -242,9 +242,9 @@ namespace Kratyr.Companions
 		private static void Finish(ZDO worker, Grant grant, bool success)
 		{
 			grant.Success = success;
-			grant.Ready = success ? Loyalty.Now + RevivalDutyRules.Cooldown(grant.Plan.Rank) : 0L;
+			grant.Ready = success ? Loyalty.Now + UnityEngine.Mathf.RoundToInt(RevivalDutyRules.Cooldown(grant.Plan.Rank) * Warden.SupportCooldown(grant.Plan.Actor)) : 0L;
 			RemoveReservation(grant);
-			if (success) CompanionNetwork.AwardAbilityExperience(grant.Plan.Actor, CompanionKind.Enemy);
+			if (success) CompanionNetwork.AwardAbilityExperience(grant.Plan.Actor, CompanionKind.Enemy, specialty: Subclass.Quartermaster);
 			SendResult(worker, grant);
 		}
 

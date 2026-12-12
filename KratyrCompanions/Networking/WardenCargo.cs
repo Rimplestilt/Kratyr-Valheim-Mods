@@ -54,7 +54,7 @@ namespace Kratyr.Companions
 		internal static int OwnerCapacity(ZDO data)
 		{
 			long owner = data?.GetLong(CompanionState.OwnerKey, 0L) ?? 0L;
-			if (owner != 0L && Construct.Valid(data)) return ConstructPockets.Slots(ConstructPockets.Tier(data));
+			if (owner != 0L && Construct.Valid(data)) return ConstructPockets.Capacity(data);
 			if (owner == 0L || !GameAccess.Tamed(data) || Specializations.Classify(data) != CompanionKind.Enemy) return 0;
 			var profile = Specializations.PlayerRecord(owner);
 			if (profile == null && data.GetLong(CapacityOwnerKey, 0L) == owner)
@@ -69,12 +69,39 @@ namespace Kratyr.Companions
 			int capacity = OwnerCapacity(data);
 			if (capacity == 0) return;
 			data.Set(CapacityKey, CompanionAbilities.Rank(Specializations.PlayerRecord(owner), CompanionAbility.Haul) > 0 ? capacity : 0);
+			data.Set(SavedWeightLimit, WeightLimit(data));
 			data.Set(CapacityOwnerKey, owner);
 		}
+		private const string SavedWeightLimit = "KratyrCompanions.HaulWeightLimit";
+		private sealed class CargoWeight { internal string Contents; internal float Pounds; }
+		private static readonly ConditionalWeakTable<ZDO, CargoWeight> weights = new();
+		internal static float WeightLimit(ZDO data)
+		{
+			if (!Warden.IsWarden(data)) return float.PositiveInfinity;
+			long owner = data.GetLong(CompanionState.OwnerKey);
+			var player = Specializations.PlayerRecord(owner);
+			if (player == null && data.GetLong(CapacityOwnerKey) == owner) return data.GetFloat(SavedWeightLimit, 300f);
+			return AbilityProgression.HaulWeight(CompanionAbilities.Rank(player, CompanionAbility.Haul), SubclassProgress.Strength(player, Subclass.Industrialist));
+		}
+		internal static float Weight(ZDO data)
+		{
+			if (Count(data) == 0) return 0f;
+			var cached = weights.GetOrCreateValue(data);
+			string contents = Contents(data);
+			if (cached.Contents != contents)
+			{
+				var cargo = Read(data);
+				if (cargo == null) return float.PositiveInfinity;
+				cached.Pounds = cargo.GetTotalWeight();
+				cached.Contents = contents;
+			}
+			return cached.Pounds;
+		}
+		internal static bool Overweight(ZDO data) => Count(data) > 0 && Warden.IsWarden(data) && Weight(data) > WeightLimit(data);
 		internal static bool CanCollect(ZDO data)
 		{
 			int capacity = OwnerCapacity(data);
-			if (capacity <= 0) return false;
+			if (capacity <= 0 || Overweight(data)) return false;
 			if (Count(data) < capacity) return true;
 			var preview = capacityPreviews.GetOrCreateValue(data);
 			string encoded = data.GetString(CargoKey, "");
@@ -99,7 +126,7 @@ namespace Kratyr.Companions
 		}
 		internal static Inventory Read(ZDO data)
 		{
-			var inventory = new Inventory("Companion cargo", null, AbilityProgression.MaximumCargoSlots, 1);
+			var inventory = new Inventory("Companion cargo", null, Construct.IsPrefab(data) ? ConstructPockets.CargoLimit : AbilityProgression.MaximumCargoSlots, 1);
 			string encoded = data.GetString(CargoKey, "");
 			if (string.IsNullOrEmpty(encoded)) return inventory;
 			if (encoded.Length > 24000) return null;
@@ -183,6 +210,7 @@ namespace Kratyr.Companions
 			var trip = trips.GetOrCreateValue(ai);
 			int prefab = marked == ZDOID.None ? 0 : data.GetInt(PickupPrefabKey, 0);
 			var policy = PickupSettings(data);
+			float weightLimit = WeightLimit(data);
 			if (pulse)
 			{
 				using var timing = PerformanceTrace.Measure("Warden Haul item search");
@@ -237,9 +265,9 @@ namespace Kratyr.Companions
 					best = distance;
 				}
 
-				bool Fits(ItemDrop drop) => !full || trip.Cargo?.GetAllItems().Exists(item =>
+				bool Fits(ItemDrop drop) => (Weight(data) + drop.m_itemData.GetWeight() <= weightLimit) && (!full || trip.Cargo?.GetAllItems().Exists(item =>
 					item.m_dropPrefab == drop.m_itemData.m_dropPrefab && item.m_quality == drop.m_itemData.m_quality
-					&& item.m_shared.m_maxStackSize - item.m_stack >= drop.m_itemData.m_stack) == true;
+					&& item.m_shared.m_maxStackSize - item.m_stack >= drop.m_itemData.m_stack) == true);
 			}
 			var nearest = trip.Target;
 			if (!nearest || Excluded(nearest, policy.Exclusions)) return false;
@@ -255,7 +283,7 @@ namespace Kratyr.Companions
 			if (!AvailableDrop(nearest)) { trip.Target = null; return false; }
 			if (!view.IsOwner()) { nearest.RequestOwn(); return true; }
 			var cargo = Read(data);
-			if (cargo == null) return false;
+			if (cargo == null || cargo.GetTotalWeight() + nearest.m_itemData.GetWeight() > weightLimit) return false;
 			var copy = nearest.m_itemData.Clone();
 			int previousSlots = cargo.GetAllItems().Count;
 			if (!cargo.AddItem(copy) || cargo.GetAllItems().Count > Math.Max(previousSlots, capacity) || !Write(data, cargo)) return false;
@@ -394,7 +422,7 @@ namespace Kratyr.Companions
 			var data = ZDOMan.instance.GetZDO(id);
 			long actor = GameAccess.PlayerId(player);
 			if (actor == 0L || player.GetBool(ZDOVars.s_dead, false) || !CanManage(data, actor) || Count(data) == 0
-				|| slot < -1 || slot >= AbilityProgression.MaximumCargoSlots || amount < 0 || slot == -1 && amount != 0
+				|| slot < -1 || slot >= ConstructPockets.CargoLimit || amount < 0 || slot == -1 && amount != 0
 				|| !WithinCargoRange(player.GetPosition(), data.GetPosition())) return;
 			long owner = data.GetOwner();
 			if (owner != 0L) ZRoutedRpc.instance.InvokeRoutedRPC(owner, UnloadRpc, id, actor, slot, snapshot, amount);
@@ -434,7 +462,7 @@ namespace Kratyr.Companions
 			Spill(data, __instance.transform.position + Vector3.up * 0.6f);
 		}
 
-		private static void Spill(ZDO data, Vector3 position, int slot = -1, int amount = 0)
+		internal static void Spill(ZDO data, Vector3 position, int slot = -1, int amount = 0)
 		{
 			var cargo = Read(data);
 			if (cargo == null) return;

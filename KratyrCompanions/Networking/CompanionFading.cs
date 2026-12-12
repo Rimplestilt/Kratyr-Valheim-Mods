@@ -22,7 +22,7 @@ namespace Kratyr.Companions
 			SettingsKey = "KratyrCompanions.FadingInteraction", FlagsKey = "KratyrCompanions.FadingFlags",
 			RestoreKey = "KratyrCompanions.FadingRestore", LifeKey = "KratyrCompanions.FadingLifetime",
 			SnapshotKey = "KratyrCompanions.FadingOwnerSnapshot";
-		private const string FatalRpc = "KC_FadingFatal_v1", RejectRpc = "KC_FadingReject_v1", StateRpc = "KC_FadingState_v2";
+		private const string FatalRpc = "KC_FadingFatal_v1", RejectRpc = "KC_FadingReject_v1", StateRpc = "KC_FadingState_v3";
 		private static readonly Dictionary<ZDOID, Entry> entries = new Dictionary<ZDOID, Entry>();
 		private static readonly Dictionary<long, ZDOID> actors = new Dictionary<long, ZDOID>();
 		private static readonly Dictionary<ZDOID, (long Peer, long Token, double Until)> fatalRequests = new Dictionary<ZDOID, (long, long, double)>();
@@ -60,11 +60,12 @@ namespace Kratyr.Companions
 			internal readonly bool Unsummon;
 			private readonly SummonClock clock;
 			internal View(FadingStage stage, long token, FadingParameters parameters, double remaining, bool running, float restored,
-				float maximum, long owner, long borrower, Vector3 position, string name, bool unsummon = false, long markerStarted = 0)
+				float maximum, long owner, long borrower, Vector3 position, string name, bool unsummon = false, long markerStarted = 0, float rate = 1f)
 			{
 				Stage = stage; Token = token; Parameters = parameters; RestoredHealth = restored; Maximum = maximum;
 				Owner = owner; Borrower = borrower; Position = position; Name = name; Unsummon = unsummon; MarkerStarted = markerStarted;
-				clock = new SummonClock { Remaining = remaining, Anchor = Now, Running = running };
+				clock = new SummonClock { Remaining = remaining };
+				clock.Change(Now, running, rate);
 			}
 			internal double Remaining => clock.At(Now);
 			internal bool Blocked => Stage == FadingStage.Fading || Stage == FadingStage.Restoring || Stage == FadingStage.Lost;
@@ -78,7 +79,7 @@ namespace Kratyr.Companions
 					if (Stage != FadingStage.Fading && Stage != FadingStage.Cooldown) return null;
 					int seconds = (int)Math.Ceiling(Remaining);
 					string time = $"{seconds / 60}:{seconds % 60:00}";
-					return (Stage == FadingStage.Fading ? "Fading" : "Revival cooldown") + " · " + time + (clock.Running ? "" : " paused");
+					return (Stage == FadingStage.Fading ? "Fading" : "Revival cooldown") + " · " + time + (clock.Running ? clock.Rate < 1f ? " · Soul anchored" : "" : " paused");
 				}
 			}
 			internal string ShortLabel
@@ -94,13 +95,13 @@ namespace Kratyr.Companions
 			{
 				p.Write((int)Stage); p.Write(Token); p.Write((float)Remaining); p.Write(clock.Running);
 				WriteParameters(p, Parameters);
-				p.Write(RestoredHealth); p.Write(Maximum); p.Write(Owner); p.Write(Borrower); p.Write(Position); p.Write(Name ?? ""); p.Write(Unsummon); p.Write(MarkerStarted);
+				p.Write(RestoredHealth); p.Write(Maximum); p.Write(Owner); p.Write(Borrower); p.Write(Position); p.Write(Name ?? ""); p.Write(Unsummon); p.Write(MarkerStarted); p.Write(clock.Rate);
 			}
 			internal static View Read(ZPackage p)
 			{
 				var stage = (FadingStage)p.ReadInt(); long token = p.ReadLong(); float left = p.ReadSingle(); bool running = p.ReadBool();
 				var profile = ReadParameters(p);
-				return new View(stage, token, profile, left, running, p.ReadSingle(), p.ReadSingle(), p.ReadLong(), p.ReadLong(), p.ReadVector3(), p.ReadString(), p.ReadBool(), p.ReadLong());
+				return new View(stage, token, profile, left, running, p.ReadSingle(), p.ReadSingle(), p.ReadLong(), p.ReadLong(), p.ReadVector3(), p.ReadString(), p.ReadBool(), p.ReadLong(), p.ReadSingle());
 			}
 		}
 
@@ -350,9 +351,10 @@ namespace Kratyr.Companions
 					return;
 				}
 				bool running = (entry.Stage == FadingStage.Fading ? entry.Parameters.FadeOffline : entry.Parameters.CooldownOffline) || HandlerOnline(data);
-				if (running != entry.Clock.Running)
+				float rate = running && entry.Stage == FadingStage.Fading ? SummonLifetime.FadingRateAt(data.GetPosition()) : 1f;
+				if (running != entry.Clock.Running || entry.Clock.Rate != rate)
 				{
-					entry.Clock.Change(Now, running);
+					entry.Clock.Change(Now, running, rate);
 					Save(entry);
 					Publish(entry.Id, Describe(entry));
 				}
@@ -465,8 +467,10 @@ namespace Kratyr.Companions
 			// The world loader assigns fresh ZDO IDs. The token on both saved records survives that remapping.
 			var creatures = new Dictionary<long, ZDOID>();
 			var terminal = new List<ZDO>();
+			var ledgers = new List<ZDO>();
 			foreach (var data in GameAccess.Objects.Values)
 			{
+				if (data.GetPrefab() == LedgerHash) ledgers.Add(data);
 				long fatal = data.GetLong(TerminalKey, 0L);
 				if (fatal > 0L) terminal.Add(data);
 				long token = FadingRules.SavedRecordToken(fatal, data.GetLong(MarkerKey, 0L),
@@ -474,9 +478,8 @@ namespace Kratyr.Companions
 				if (token != 0L) creatures[token] = creatures.ContainsKey(token) ? ZDOID.None : data.m_uid;
 			}
 			int unlinked = 0;
-			foreach (var ledger in GameAccess.Objects.Values)
+			foreach (var ledger in ledgers)
 			{
-				if (ledger.GetPrefab() != LedgerHash) continue;
 				ledger.SetOwner(ZNet.GetUID());
 				long actor = ledger.GetLong(ActorKey, 0L);
 				if (actor != 0L)
@@ -568,7 +571,7 @@ namespace Kratyr.Companions
 			var data = ZDOMan.instance?.GetZDO(entry.Id);
 			return new View(entry.Stage, entry.Token, entry.Parameters, entry.Clock.At(Now), entry.Clock.Running, entry.RestoredHealth,
 				data?.GetFloat(ZDOVars.s_maxHealth, 0f) ?? 0f, data == null ? 0L : Owner(data),
-				data?.GetLong(CompanionState.BorrowerKey, 0L) ?? 0L, data?.GetPosition() ?? default, "", entry.Unsummon, entry.MarkerStarted);
+				data?.GetLong(CompanionState.BorrowerKey, 0L) ?? 0L, data?.GetPosition() ?? default, "", entry.Unsummon, entry.MarkerStarted, entry.Clock.Rate);
 		}
 		internal static int RemoteRevision => remoteRevision;
 		internal static void WriteSnapshot(ZPackage packet, long actor, int known)
@@ -586,7 +589,7 @@ namespace Kratyr.Companions
 				var data = ZDOMan.instance.GetZDO(entry.Id);
 				if (data != null && (actor == view.Owner || actor == view.Borrower) && actor != 0L)
 					view = new View(view.Stage, view.Token, view.Parameters, view.Remaining, entry.Clock.Running, view.RestoredHealth,
-						view.Maximum, view.Owner, view.Borrower, view.Position, CompanionNetwork.SummonRosterName(data), view.Unsummon, view.MarkerStarted);
+						view.Maximum, view.Owner, view.Borrower, view.Position, CompanionNetwork.SummonRosterName(data), view.Unsummon, view.MarkerStarted, entry.Clock.Rate);
 				view.Write(packet);
 			}
 		}

@@ -147,23 +147,33 @@ namespace Kratyr.Companions
 				float multiplier = SpecializationRules.GroupMultiplier(count, rules.AdditionalFollowerBonus, rules.MaximumAdditionalBonus);
 				Plugin.Log.LogInfo($"{Specializations.Name(kind)} {activity}: handler {actor}, {count} qualifying, {multiplier:0.##}x group, {xp:0.####} XP.");
 			}
-			AwardPlayerExperience(actor, kind == CompanionKind.Construct ? ArtificerAward : (int)kind, xp);
+			var specialty = (kind, activity) switch
+			{
+				(CompanionKind.Beast, SpecializationActivity.Combat) => Subclass.Huntmaster,
+				(CompanionKind.Beast, SpecializationActivity.Travel or SpecializationActivity.MountedTravel) => Subclass.Ranger,
+				(CompanionKind.Beast, _) => Subclass.Trainer,
+				(CompanionKind.Summon, SpecializationActivity.Combat) => Subclass.Conjurer,
+				(CompanionKind.Enemy, SpecializationActivity.Combat or SpecializationActivity.Disobedience) => Subclass.Commander,
+				(CompanionKind.Construct, SpecializationActivity.Combat or SpecializationActivity.Travel) => Subclass.Mechanist,
+				_ => Subclass.None
+			};
+			AwardPlayerExperience(actor, kind == CompanionKind.Construct ? ArtificerAward : (int)kind, xp, specialty);
 		}
 
-		internal static void AwardAbilityExperience(long actor, CompanionKind kind, float experience = 1f)
+		internal static void AwardAbilityExperience(long actor, CompanionKind kind, float experience = 1f, Subclass specialty = Subclass.None)
 		{
 			if (SpecializationEnabled)
 				AwardPlayerExperience(actor, kind == CompanionKind.Construct ? ArtificerAward : (int)kind,
-					experience * SpecializationRuleset.Rates[(int)kind]);
+					experience * SpecializationRuleset.Rates[(int)kind], specialty);
 		}
 
-		private static void AwardPlayerExperience(long actor, int group, float experience)
+		private static void AwardPlayerExperience(long actor, int group, float experience, Subclass specialty = Subclass.None)
 		{
 			if (!IsHost || !IsReady || actor == 0L || !TamedStatRules.Finite(experience) || experience <= 0f) return;
 			var local = Player.m_localPlayer;
 			if (local && local.GetPlayerID() == actor)
 			{
-				if (!local.IsDead()) ApplyPlayerExperience(actor, group, experience);
+				if (!local.IsDead()) ApplyPlayerExperience(actor, group, experience, specialty);
 				return;
 			}
 			foreach (var peer in ZNet.instance.GetPeers())
@@ -171,23 +181,30 @@ namespace Kratyr.Companions
 				var player = ZDOMan.instance.GetZDO(peer.m_characterID);
 				if (GameAccess.PlayerId(player) != actor || player.GetBool(ZDOVars.s_dead, false)) continue;
 				registered.InvokeRoutedRPC(peer.m_uid, SpecializationAwardRpc, actor, group, experience);
+				// Older clients receive normal class XP and ignore specialty-only activity messages.
+				if (specialty != Subclass.None) registered.InvokeRoutedRPC(peer.m_uid, SpecializationAwardRpc, actor, ArtificerAward + (int)specialty, experience);
 				break;
 			}
 		}
 
 		private static void ReceiveSpecializationAward(long sender, long actor, int group, float experience)
 		{
-			if (!IsHost && ZNet.instance.GetServerPeer()?.m_uid == sender && (uint)group <= ArtificerAward
-				&& TamedStatRules.Finite(experience) && experience > 0f)
-				ApplyPlayerExperience(actor, group, experience);
+			if (IsHost || ZNet.instance.GetServerPeer()?.m_uid != sender || (uint)group > ArtificerAward + (int)Subclass.Runesmith
+				|| !TamedStatRules.Finite(experience) || experience <= 0f) return;
+			if (group <= ArtificerAward) ApplyPlayerExperience(actor, group, experience);
+			else if (Player.m_localPlayer && Player.m_localPlayer.GetPlayerID() == actor)
+			{
+				var specialty = (Subclass)(group - ArtificerAward);
+				SubclassProgress.Practice((CompanionKind)(((int)specialty - 1) / 3), specialty);
+			}
 		}
 
-		private static void ApplyPlayerExperience(long actor, int group, float experience)
+		private static void ApplyPlayerExperience(long actor, int group, float experience, Subclass specialty = Subclass.None)
 		{
 			if (group == LeadershipAward) Leadership.AwardCompanionKill(actor, experience);
 			else
 			{
-				Specializations.Award(actor, group == ArtificerAward ? CompanionKind.Construct : (CompanionKind)group, experience);
+				Specializations.Award(actor, group == ArtificerAward ? CompanionKind.Construct : (CompanionKind)group, experience, specialty);
 				if (Player.m_localPlayer && Player.m_localPlayer.GetPlayerID() == actor) CompanionAbilities.Tick();
 			}
 		}

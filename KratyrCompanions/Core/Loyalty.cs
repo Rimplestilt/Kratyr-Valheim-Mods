@@ -160,7 +160,7 @@ namespace Kratyr.Companions
 				long now = Now;
 				long lastPet = data.GetLong(PetKey, 0L);
 				if (lastPet > now) { data.Set(PetKey, now); lastPet = now; }
-				if (rules.Pet > 0f && (lastPet == 0 || now - lastPet >= rules.PetSeconds) && Change(tame, data, rules, rules.Pet))
+				if (rules.Pet > 0f && (lastPet == 0 || now - lastPet >= rules.PetSeconds) && Change(tame, data, rules, rules.Pet, player))
 				{
 					data.Set(PetKey, now);
 					GainBond(data, state, player, 0.75f, now);
@@ -191,7 +191,7 @@ namespace Kratyr.Companions
 			var view = GameAccess.View(tame);
 			if (!view || !view.IsValid() || !view.IsOwner() || !GameAccess.Eligible(tame)) return;
 			var data = view.GetZDO();
-			if (!GameAccess.Tamed(data) || !Change(tame, data, rules, rules.Feed)) return;
+			if (!GameAccess.Tamed(data) || !Change(tame, data, rules, rules.Feed, feeder)) return;
 			CompanionMood.OfferedMeal(data, data.GetFloat(ReliabilityKey, 50f), rules.Moods);
 			if (feeder != 0)
 				GainBond(data, CompanionState.Read(data, readNames: false), feeder, 0.5f, Now);
@@ -215,14 +215,14 @@ namespace Kratyr.Companions
 			if (!CompanionBond.IsPartner(state, actor) || state.AwaitingSlot || BondBroken(data) || CompanionFading.Blocking(data) ||
 				MoodRules.IsHostile(CompanionMood.Current(data)) || !NearbyPartner(actor, creature.transform.position)
 				|| !BaseAI.IsEnemy(creature, target)) return;
-			CompanionBond.Combat(data, state, actor, Now, 1f + Specializations.BenefitsFor(data, actor)[HandlingEffect.BondGain]);
+			CompanionBond.Combat(data, state, actor, Now, Beastmaster.TrainerGain(data, actor) * (1f + Specializations.BenefitsFor(data, actor)[HandlingEffect.BondGain]));
 		}
 		private static void GainBond(ZDO data, CompanionState state, long actor, float amount, long now)
 		{
 			if (!CompanionFading.Blocking(data))
-				CompanionBond.Gain(data, state, actor, amount * (1f + Specializations.BenefitsFor(data, actor)[HandlingEffect.BondGain]), now);
+				CompanionBond.Gain(data, state, actor, amount * (Beastmaster.TrainerGain(data, actor) * (1f + Specializations.BenefitsFor(data, actor)[HandlingEffect.BondGain])), now);
 		}
-		private static bool Change(Tameable tame, ZDO data, LoyaltyRules rules, float gain)
+		private static bool Change(Tameable tame, ZDO data, LoyaltyRules rules, float gain, long actor)
 		{
 			var creature = tame.GetComponent<Character>();
 			if (!creature || creature.IsDead() || BondBroken(data)) return false;
@@ -232,7 +232,7 @@ namespace Kratyr.Companions
 			var profile = Profile(rules, data, creature);
 			data.Set(CareKey, Now);
 			data.Set(ValueKey, LoyaltyRules.Clamp(value + gain * profile.GainScale
-				* (1f + CreatureTraining.TraitBonus(data, TraitEffect.TrustGain)), 0f, 100f));
+				* Beastmaster.TrainerGain(data, actor) * (1f + CreatureTraining.TraitBonus(data, TraitEffect.TrustGain)), 0f, 100f));
 			return true;
 		}
 		internal static void Damaged(Character creature, ZDO data, Character attacker, float healthLost, bool staggered)
@@ -331,7 +331,7 @@ namespace Kratyr.Companions
 			{
 				value += Math.Min(20f, Math.Max(0L, now - last)) / 60f * rules.BondPerMinute * profile.GainScale
 					* (1f + LoyaltyRules.LeadershipFactor(nearby ? Skill(handler) : 0))
-					* (1f + CreatureTraining.TraitBonus(data, TraitEffect.TrustGain));
+					* Beastmaster.TrainerGain(data, riding ? CompanionNetwork.HandlingActor(data, true) : handler.GetPlayerID()) * (1f + CreatureTraining.TraitBonus(data, TraitEffect.TrustGain));
 				data.Set(CareKey, now);
 			}
 			value = LoyaltyRules.Clamp(value, 0f, 100f);
@@ -346,6 +346,7 @@ namespace Kratyr.Companions
 			data.Set(FollowSecondsKey, 0L);
 			float risk = MoodRules.Chance(value, effectiveness, rules.RiskPercent / 12f * profile.Difficulty,
 				Stars(creature), Skill(handler), CompanionMood.Content(data, now)) * (1f - handling[HandlingEffect.DisobedienceReduction]);
+			risk *= (1f - .1f * Warden.Commanded(data)) * (1f - Mathf.Clamp01(Warden.RallyBonuses(data).z));
 			if (UnityEngine.Random.value >= risk) return;
 			state = GameAccess.ControlState(state, GameAccess.IsSummon(tame, data), GameAccess.SavedFollow(data), handler.GetPlayerID(), handler.GetPlayerName());
 			if (state.Controller != handler.GetPlayerID() || state.IsSummon && state.Owner == 0) return;

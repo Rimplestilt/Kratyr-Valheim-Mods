@@ -313,10 +313,11 @@ namespace Kratyr.Companions
 			}
 			var candidates = offspring ? CreatureTraits.DecodeCandidates(data.GetString(InheritedTraitsKey, "")) : null;
 			string prefab = GameAccess.Prefab(data)?.name;
+			float trainer = summon ? 0f : Beastmaster.Raised(data);
 			record.Traits = CreatureTraits.Roll(unchecked(seed * 16777619), summon ? settings.SummonPool : settings.TamePool,
-				count, prefab, MountProfiles.For(prefab, mountProfiles), !summon && settings.MobilityTraits, candidates, settings.Inheritance, settings.Amphibious);
+				count, prefab, MountProfiles.For(prefab, mountProfiles), !summon && settings.MobilityTraits, candidates, settings.Inheritance, settings.Amphibious, trainer);
 			var ranks = new System.Random(unchecked(seed * 486187739));
-			record.TraitRanks = Array.ConvertAll(record.Traits, id => CreatureTraits.Rank(id, ranks.Next(100)));
+			record.TraitRanks = Array.ConvertAll(record.Traits, id => CreatureTraits.RollRank(id, ranks, trainer));
 			Save(data, record);
 		}
 
@@ -355,10 +356,11 @@ namespace Kratyr.Companions
 				var settings = Settings;
 				string prefab = GameAccess.Prefab(data)?.name;
 				var random = new System.Random(unchecked(data.m_uid.GetHashCode() * 16777619 + revision));
+				float trainer = summon ? 0f : Beastmaster.Strength(actor, Subclass.Trainer);
 				var replacement = CreatureTraits.Reroll(summon ? settings.SummonPool : settings.TamePool, prefab,
-					MountProfiles.For(prefab, mountProfiles), !summon && settings.MobilityTraits, settings.Amphibious, record.Traits, option, random);
+					MountProfiles.For(prefab, mountProfiles), !summon && settings.MobilityTraits, settings.Amphibious, record.Traits, option, random, trainer);
 				if (replacement == null) return false;
-				byte rank = CreatureTraits.Rank(replacement.Id, random.Next(100));
+				byte rank = CreatureTraits.RollRank(replacement.Id, random, trainer);
 				if (!(option == AddTrait ? record.AddTrait(replacement.Id, rank, receipt) : record.ReplaceTrait(option, replacement.Id, rank, receipt))) return false;
 			}
 			Save(data, record);
@@ -400,7 +402,7 @@ namespace Kratyr.Companions
 			float rate = prefabRates.TryGetValue(data.GetPrefab(), out float preset) ? preset
 				: data.GetLong(CompanionState.SummonKey, 0L) == 1L ? settings.SummonRate
 					: TamedProgression.Origin(data) == DomesticOrigin.Offspring ? settings.OffspringRate : settings.TameRate;
-			float earned = experience * rate * (1f + Specializations.BenefitsFor(data)[HandlingEffect.TrainingXp]);
+			float earned = experience * rate * BeastConditioning.XpFactor(data) * (1f + Specializations.BenefitsFor(data)[HandlingEffect.TrainingXp]);
 			if (!(earned > 0f) || !TamedStatRules.Finite(earned))
 			{
 				if (receipt != 0) { record.LastCombatAward = receipt; Save(data, record); }

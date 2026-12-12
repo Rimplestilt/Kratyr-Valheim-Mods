@@ -163,7 +163,9 @@ namespace Kratyr.Companions
 		internal static void WriteSamples(ZPackage packet, int known)
 		{
 			packet.Write(sampleRevision);
-			if (sampleRevision == known) return;
+			bool included = known != sampleRevision;
+			packet.Write(included);
+			if (!included) return;
 			packet.Write(samples.Count);
 			foreach (var entry in samples)
 			{
@@ -176,7 +178,7 @@ namespace Kratyr.Companions
 		internal static void ReadSamples(ZPackage packet)
 		{
 			int revision = packet.ReadInt();
-			if (revision == remoteRevision) return;
+			if (!packet.ReadBool()) return;
 			int count = packet.ReadInt();
 			if (count < 0 || count > 512) throw new FormatException("Invalid progression skill sample count.");
 			sampleBuffer.Clear();
@@ -238,7 +240,7 @@ namespace Kratyr.Companions
 			var view = GameAccess.View(tame);
 			if (!view || !view.IsValid() || !view.IsOwner()) return default;
 			var data = view.GetZDO();
-			if ((!standaloneXp && !GameAccess.Tamed(data)) || GameAccess.IsSummon(tame, data) || GameAccess.SummonerId(data) != 0 ||
+			if (GameAccess.IsSummon(tame, data) || GameAccess.SummonerId(data) != 0 ||
 				tame.m_startsTamed || !(tame.m_tamingTime > 0f)) return default;
 			return (FoodDropper(item), data.GetLong(ZDOVars.s_tameLastFeeding, 0L));
 		}

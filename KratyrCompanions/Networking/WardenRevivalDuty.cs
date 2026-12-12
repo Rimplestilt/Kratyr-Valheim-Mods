@@ -33,7 +33,7 @@ namespace Kratyr.Companions
 			=> CompanionDeadlines.CooldownRemaining(data, ReadyKey, Loyalty.Now, RevivalDutyRules.BaseCooldown);
 		internal static string CooldownText(int rank)
 		{
-			int seconds = RevivalDutyRules.Cooldown(rank);
+			int seconds = Mathf.RoundToInt(RevivalDutyRules.Cooldown(rank) * SubclassProgress.Factor(GameAccess.Data(Player.m_localPlayer), Subclass.Quartermaster, -.05f));
 			return $"{seconds / 60}:{seconds % 60:D2}";
 		}
 
@@ -107,11 +107,12 @@ namespace Kratyr.Companions
 		{
 			var mode = Mode(worker);
 			if (mode == RevivalTargets.None) return null;
+			float searchRange = RevivalDutyRules.SearchRange * Warden.Support(actor);
 			if (aimed != null)
-				return PatientToken(aimed, worker, actor, mode) != 0L && Within(worker, aimed, RevivalDutyRules.SearchRange)
+				return PatientToken(aimed, worker, actor, mode) != 0L && Within(worker, aimed, searchRange)
 					&& (!reserve || !Reserved(aimed)) ? aimed : null;
 			ZDO nearest = null;
-			float best = RevivalDutyRules.SearchRange * RevivalDutyRules.SearchRange;
+			float best = searchRange * searchRange;
 			Vector3 position = worker.GetPosition();
 			if (CompanionNetwork.IsHost)
 			{
@@ -157,7 +158,7 @@ namespace Kratyr.Companions
 		{
 			target = ZDOID.None;
 			if (!CompanionNetwork.CanUseAbilities || !player || !CanWork(worker, player.GetPlayerID())
-				|| !Within(GameAccess.Data(player), worker, CompanionNetwork.LocalCommandRange(worker)))
+				|| !Within(GameAccess.Data(player), worker, CompanionNetwork.LocalCommandRange(worker) * Warden.Support(player.GetPlayerID())))
 				return "Needs a following tamed enemy in command range";
 			if (Active(worker)) return "On revival duty";
 			long wait = Remaining(worker);
@@ -183,14 +184,14 @@ namespace Kratyr.Companions
 			if (plan != null && plan.Worker == data.m_uid && plan.Walking && CanWork(data, plan.Actor))
 			{
 				var patient = ZDOMan.instance.GetZDO(plan.Target);
-				if (PatientToken(patient, data, plan.Actor, Mode(data)) == plan.Generation && Within(data, patient, RevivalDutyRules.SearchRange))
+				if (PatientToken(patient, data, plan.Actor, Mode(data)) == plan.Generation && Within(data, patient, RevivalDutyRules.SearchRange * Warden.Support(plan.Actor)))
 				{
-					if (Within(data, patient, RevivalDutyRules.Reach))
+					if (Within(data, patient, RevivalDutyRules.Reach * Warden.Support(plan.Actor)))
 					{
 						ai.StopMoving();
 						TakePotion(data, plan);
 					}
-					else BehaviorPatches.MoveForMood(ai, dt, patient.GetPosition(), RevivalDutyRules.Reach - 0.35f, run: true);
+					else BehaviorPatches.MoveForMood(ai, dt, patient.GetPosition(), RevivalDutyRules.Reach * Warden.Support(plan.Actor) - 0.35f, run: true);
 					return true;
 				}
 			}
@@ -205,7 +206,7 @@ namespace Kratyr.Companions
 			if (!HasPotion(data)) return false;
 			var handler = Specializations.PlayerRecord(actor);
 			if (CompanionAbilities.Rank(handler, CompanionAbility.RevivalDuty) <= 0
-				|| !Within(handler, data, CompanionNetwork.CommandRangeFor(Leadership.Level(handler), data, actor))) return false;
+				|| !Within(handler, data, CompanionNetwork.CommandRangeFor(Leadership.Level(handler), data, actor) * Warden.Support(actor))) return false;
 			var target = FindPatient(data, actor, null);
 			if (target != null) SendHost(AutoRpc, data.m_uid, target.m_uid);
 			return false;

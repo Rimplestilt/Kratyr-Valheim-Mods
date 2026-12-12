@@ -212,7 +212,7 @@ namespace Kratyr.Companions
 			if (hadAward && previous.Epoch == epoch) return;
 			bool award = !hadAward || now - previous.LastAward >= 60d;
 			sustainPractice[handler] = (epoch, award ? now : previous.LastAward);
-			if (award) CompanionNetwork.AwardAbilityExperience(handler, CompanionKind.Summon, 0.1f);
+			if (award) CompanionNetwork.AwardAbilityExperience(handler, CompanionKind.Summon, 0.1f, Subclass.Soulweaver);
 		}
 	}
 }

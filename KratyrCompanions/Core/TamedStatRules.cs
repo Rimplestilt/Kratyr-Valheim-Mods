@@ -46,12 +46,12 @@ namespace Kratyr.Companions
 
 	internal readonly struct TamedStatBreakdown
 	{
-		internal readonly StatBonus Domestic, Taming, Leadership, Trust, Bond;
-		internal TamedStatBreakdown(StatBonus domestic, StatBonus taming, StatBonus leadership, StatBonus trust, StatBonus bond)
+		internal readonly StatBonus Domestic, Taming, Leadership, Trust, Bond, Beastmaster;
+		internal TamedStatBreakdown(StatBonus domestic, StatBonus taming, StatBonus leadership, StatBonus trust, StatBonus bond, StatBonus beastmaster = default)
 		{
-			Domestic = domestic; Taming = taming; Leadership = leadership; Trust = trust; Bond = bond;
+			Domestic = domestic; Taming = taming; Leadership = leadership; Trust = trust; Bond = bond; Beastmaster = beastmaster;
 		}
-		internal StatBonus Total => Domestic.Plus(Taming).Plus(Leadership).Plus(Trust).Plus(Bond);
+		internal StatBonus Total => Domestic.Plus(Taming).Plus(Leadership).Plus(Trust).Plus(Bond).Plus(Beastmaster);
 		internal float Health => Total.Health;
 		internal float Damage => Total.Damage;
 	}
@@ -76,14 +76,15 @@ namespace Kratyr.Companions
 		internal static float Factor(float value, float reference)
 			=> Finite(value) && Finite(reference) && reference > 0f ? Math.Max(0f, Math.Min(1f, value / reference)) : 0f;
 		internal static TamedStatBreakdown Calculate(TamedStatProfile profile, float taming, float leadership, float trust,
-			float bond = 0f, bool socialOnly = false, bool trustEnabled = true, bool bondEnabled = true)
+			float bond = 0f, bool socialOnly = false, bool trustEnabled = true, bool bondEnabled = true, float beastmaster = 0f)
 		{
 			if (!profile.Enabled) return default;
 			float bondFactor = profile.LoyaltyEnabled && bondEnabled ? Factor(bond, 100f) : 0f;
 			return new TamedStatBreakdown(socialOnly ? default : profile.Domestication, socialOnly ? default : profile.Taming.At(taming),
 				socialOnly ? default : profile.Leadership.At(leadership),
 				profile.LoyaltyEnabled && trustEnabled ? profile.Loyalty.Scale(Factor(trust, 100f)) : default,
-				new StatBonus(profile.Loyalty.Health * bondFactor, profile.Loyalty.Damage * bondFactor, 0.10f * bondFactor, 0.05f * bondFactor));
+				new StatBonus(profile.Loyalty.Health * bondFactor, profile.Loyalty.Damage * bondFactor, 0.10f * bondFactor, 0.05f * bondFactor),
+				socialOnly ? default : new StatBonus(2.5f, 1f).Scale(Factor(beastmaster, 500f)));
 		}
 		internal static float BondAfterAbsence(float saved, double daysAway, float graceDays, float dailyLoss)
 			=> (float)Math.Max(0d, Math.Min(100d, saved) - Math.Max(0d, daysAway - graceDays) * dailyLoss);

@@ -24,8 +24,9 @@ namespace Kratyr.Companions
 			("Aggressive", Command.Aggressive, CombatMode.Aggressive),
 			("Passive", Command.Passive, CombatMode.Passive),
 			("Defensive", Command.Defensive, CombatMode.Defensive),
-			("Guard", Command.Guard, CombatMode.Guard),
-			("Follow player", Command.FollowPlayerCombat, CombatMode.FollowPlayer)
+			("Guard Player", Command.Guard, CombatMode.Guard),
+			("Assist Player", Command.FollowPlayerCombat, CombatMode.FollowPlayer),
+			("Guard Followers", Command.GuardFollowers, CombatMode.GuardFollowers)
 		};
 		private static readonly string[] AttributeNames = Enum.GetNames(typeof(CreatureAttribute));
 		private static readonly List<(Character Creature, float Distance, string Label)> commandRows =
@@ -35,7 +36,7 @@ namespace Kratyr.Companions
 		private static readonly GUILayoutOption CloseWidth = GUILayout.Width(72f);
 		private static readonly GUILayoutOption TrainingSpendWidth = GUILayout.Width(124);
 		private static readonly GUILayoutOption TrainingConfirmWidth = GUILayout.Width(98);
-		private const float RenameWidth = 64f, ModifierWidth = 139f;
+		private const float RenameWidth = 54f, ModifierWidth = 88f;
 		private const string RenameField = "KratyrCreatureName";
 		private static Character renameCreature;
 		private static string renameText = "";
@@ -106,9 +107,20 @@ namespace Kratyr.Companions
 		private static List<RecallNetwork.Entry> monumentRows;
 		private static readonly HashSet<ZDOID> recallSelection = new HashSet<ZDOID>();
 		private static Character selected;
-		private static bool editingEssence, buyingPoints;
+		private static GUIStyle essenceCaption;
+		private static bool editingEssence, buyingPoints, converting;
 		private static string essenceAmount = "";
-		private static int essenceBranch = SoulEssence.LeadershipBranch;
+		internal static bool BuyingEssence => buyingPoints;
+		private static int essenceBranch = -1;
+		internal static bool PurchaseSelected(int branch) => buyingPoints && essenceBranch == branch;
+		internal static void SelectPurchase(int branch) => essenceBranch = branch;
+		private static void CancelClassEdits()
+		{
+			converting = false;
+			buyingPoints = false;
+			essenceBranch = -1;
+			AbilityUi.CancelSubclassDraft();
+		}
 		private static ZDOID selectedRosterId;
 		private static ZDOID abandonConfirmation;
 		private static (long Borrower, long Revision) transferConfirmation;
@@ -143,9 +155,9 @@ namespace Kratyr.Companions
 		private static readonly GUIContent rosterTimeContent = new GUIContent();
 		private static GUIStyle lostLabelStyle;
 		private static GUIStyle closeHeaderStyle, footerHeadingStyle;
-		private static GUIStyle loyaltyStyle, sectionStyle, attributeStyle, attributeEffectStyle;
-		internal static bool BlockInput => IsOpen || StaffMenuOpen || Time.frameCount == closedFrame || AbilityUi.BlockInput || ConstructWorkbench.BlocksInput;
-		internal static bool CapturesCursor => IsOpen || StaffMenuOpen || AbilityUi.WheelOpen || ConstructWorkbench.IsOpen;
+		private static GUIStyle loyaltyStyle, sectionStyle, conditionHeadingStyle, attributeStyle, attributeEffectStyle;
+		internal static bool BlockInput => IsOpen || StaffMenuOpen || Time.frameCount == closedFrame || AbilityUi.BlockInput || ConstructWorkbench.BlocksInput || ComponentStoragePanel.BlocksInput;
+		internal static bool CapturesCursor => IsOpen || StaffMenuOpen || AbilityUi.WheelOpen || ConstructWorkbench.IsOpen || ComponentStoragePanel.Standalone;
 		internal static bool CapturesRenameInput => IsOpen && renameCreature;
 		internal static bool BlocksRenameKeys => CapturesRenameInput || renameClosedFrame == Time.frameCount;
 		internal static bool BlocksMovement => BlocksRenameKeys || IsOpen && monument != ZDOID.None || ConstructWorkbench.BlocksMovement;
@@ -220,7 +232,7 @@ namespace Kratyr.Companions
 						closedFrame = Time.frameCount; // Consume the release as well as the click.
 					}
 			var player = Player.m_localPlayer;
-			if (ConstructWorkbench.BlocksInput) return;
+			if (ConstructWorkbench.BlocksInput || ComponentStoragePanel.BlocksInput) return;
 			if (!player || PlayerResurrection.Downed(player)) { Close(); if (StaffMenuOpen) CloseStaffMenu(); return; }
 			bool menuEnabled = Plugin.Settings.Menu.Value;
 			var rosterShortcut = Plugin.Settings.OpenMenu.Value;
@@ -395,7 +407,7 @@ namespace Kratyr.Companions
 				var state = GameAccess.ControlState(CompanionState.Read(data, readNames: false), GameAccess.IsSummon(tame, data),
 					GameAccess.SavedFollow(data), actor, name);
 				if (!CompanionNetwork.IsTacticalFollower(data, state, actor)) continue;
-				string status = CompanionNetwork.IsStationed(data, actor) ? "Holding" : "Following";
+				string status = LeadershipAbilities.Holding(data, actor) || CompanionNetwork.IsStationed(data, actor) ? "Holding" : "Following";
 				commandRows.Add((creature, distance, $"{creature.GetHoverName()}  ·  {status}  ·  {distance:0} m"));
 			}
 			commandRows.Sort((left, right) => left.Distance.CompareTo(right.Distance));
@@ -410,8 +422,10 @@ namespace Kratyr.Companions
 		}
 		internal static void Close()
 		{
+			choosingFollowerColor = false;
 			if (!IsOpen) return;
-			buyingPoints = editingEssence = false;
+			CancelClassEdits();
+			editingEssence = false;
 			AbilityUi.StopEditingMenus();
 			IsOpen = false;
 			CompanionInspection.Inspect(null);
@@ -593,7 +607,7 @@ namespace Kratyr.Companions
 				details = new Inspection
 				{
 					Construct = construct, Kind = CompanionKind.Construct, State = ownership, Actor = viewer,
-					Name = construct.GetHoverName(), Species = Construct.TrainedLevel(data) > 1 ? $"Construct  ·  {Construct.TrainedLevel(data) - 1}★" : "Construct",
+					Name = construct.GetHoverName(), Species = Construct.TrainedLevel(data) > 1 ? $"Golem  ·  {Construct.TrainedLevel(data) - 1}★" : "Golem",
 					Stats = $"HP {selected.GetHealth():0.#} of {selected.GetMaxHealth():0.#}",
 					Ownership = GameAccess.OwnershipText(ownership), Loan = ownership.Borrower == 0L ? null : GameAccess.LoanText(ownership),
 					Movement = ownership.Controller == viewer ? LeadershipAbilities.Holding(data, viewer) ? "Following you · Holding" : "Following you"
@@ -887,13 +901,13 @@ namespace Kratyr.Companions
 				fontSize = 14, fixedHeight = 26, border = new RectOffset(), richText = false, clipping = TextClipping.Clip
 			};
 			SetStyle(buttonStyle, buttonTexture, highlightTexture, pressedTexture, cream);
-			activeButtonStyle = new GUIStyle(buttonStyle) { fontStyle = FontStyle.Bold };
+			activeButtonStyle = new GUIStyle(buttonStyle);
 			SetStyle(activeButtonStyle, highlightTexture, highlightTexture, pressedTexture, cream);
 			navigationTab = TabStyle(buttonStyle);
 			activeNavigationTab = TabStyle(activeButtonStyle);
 			closeHeaderStyle = new GUIStyle(activeButtonStyle) { fontSize = 17, padding = new RectOffset(), alignment = TextAnchor.MiddleCenter };
 			rowStyle = new GUIStyle(buttonStyle) { alignment = TextAnchor.MiddleLeft, padding = new RectOffset(9, 6, 0, 0) };
-			activeRowStyle = new GUIStyle(rowStyle) { fontStyle = FontStyle.Bold };
+			activeRowStyle = new GUIStyle(rowStyle);
 			rosterNameStyle = new GUIStyle(labelStyle)
 			{
 				alignment = TextAnchor.MiddleLeft, padding = new RectOffset(), wordWrap = false, clipping = TextClipping.Clip
@@ -942,8 +956,10 @@ namespace Kratyr.Companions
 			summonLifetimeStyle = new GUIStyle(creaturePageStyles[(int)CompanionKind.Summon].Band) { richText = true };
 			sectionStyle = new GUIStyle(labelStyle) { padding = new RectOffset(4, 6, 5, 3), fontSize = 15, fontStyle = FontStyle.Bold };
 			SetStyle(sectionStyle, null, null, null, cream);
+			conditionHeadingStyle = new GUIStyle(sectionStyle) { richText = true };
 			footerHeadingStyle = new GUIStyle(sectionStyle) { padding = new RectOffset(0, 0, 5, 3), margin = new RectOffset() };
 		}
+		internal static GUIStyle ClassActionStyle(CompanionKind kind) => creaturePageStyles[(int)kind].Button;
 		private static GUIStyle TabStyle(GUIStyle button) => new GUIStyle(button) { fontSize = 15, fontStyle = FontStyle.Bold };
 		internal static GUIStyle ClassButton(CompanionKind kind, CompanionKind? selected)
 			=> classButtons[(int)kind, selected == kind ? 2 : selected.HasValue ? 0 : 1];
@@ -969,7 +985,7 @@ namespace Kratyr.Companions
 			Array.Clear(classButtons, 0, classButtons.Length);
 			Array.Clear(creaturePageStyles, 0, creaturePageStyles.Length);
 			overviewLeft = overviewCenter = overviewRight = null;
-			windowStyle = headingStyle = titleStyle = labelStyle = buttonStyle = activeButtonStyle = insetStyle = rowStyle = activeRowStyle = loyaltyStyle = sectionStyle = attributeStyle = attributeEffectStyle = null;
+			windowStyle = headingStyle = titleStyle = labelStyle = buttonStyle = activeButtonStyle = insetStyle = rowStyle = activeRowStyle = loyaltyStyle = sectionStyle = conditionHeadingStyle = attributeStyle = attributeEffectStyle = null;
 			closeHeaderStyle = footerHeadingStyle = null;
 			lostLabelStyle = null;
 			rosterNameStyle = selectedRosterNameStyle = rosterTimeStyle = rosterLowTimeStyle = rosterFadingStyle = fadingTitleStyle = restingStatusStyle = summonLifetimeStyle = null;
@@ -1000,27 +1016,62 @@ namespace Kratyr.Companions
 			GUI.Label(new Rect(right - width, bounds.y, width, bounds.height), rosterTimeContent, statusStyle);
 		}
 
+		private static bool choosingFollowerColor;
+		private static void DrawFollowerColors()
+		{
+			if (!choosingFollowerColor) return;
+			var preference = Plugin.Settings.ShowOtherFollowerColors;
+			bool showOthers = GUILayout.Toggle(preference.Value, "Show other players’ follower colors");
+			if (showOthers != preference.Value) preference.Value = showOthers;
+			const int columns = FollowerMapPicker.Columns;
+			const float gap = 4f, height = 21f;
+			var choices = FollowerMapPicker.choices;
+			int rows = choices.Length / columns;
+			var area = GUILayoutUtility.GetRect(0f, rows * (height + gap) + gap, SliderWidth);
+			float width = (area.width - (columns + 1) * gap) / columns;
+			for (int i = 0; i < choices.Length; i++)
+			{
+				var choice = choices[i];
+				bool selected = choice == Plugin.Settings.FollowerMapColor.Value;
+				var rect = new Rect(area.x + gap + i % columns * (width + gap), area.y + gap + i / columns * (height + gap), width, height);
+				if (GUI.Button(rect, FollowerMapPicker.ColorName(choice), selected ? activeButtonStyle : buttonStyle))
+					queuedAction = () => { Plugin.Settings.FollowerMapColor.Value = choice; choosingFollowerColor = false; };
+				CompanionPalette.Outline(rect, selected ? CompanionPalette.Highlight : CompanionPalette.Menu.Light);
+				var chip = new Rect(rect.x + gap, rect.center.y - 5f, 10f, 10f);
+				CompanionPalette.Fill(chip, FollowerMapPicker.colors[(int)choice]);
+				CompanionPalette.Outline(chip, CompanionPalette.Menu.Light);
+			}
+		}
+
 		private static void DrawPlayerPage()
 		{
 			float pageWidth = window.width - windowStyle.padding.horizontal;
+			AbilityUi.DrawPlayerNavigation(pageWidth, buttonStyle, activeButtonStyle, action => queuedAction = () => { CancelClassEdits(); action(); rosterScroll = Vector2.zero; });
 			rosterScroll = GUILayout.BeginScrollView(rosterScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, Grow);
-			DrawEssenceShop();
+			if (AbilityUi.ClassesPage) DrawLeadershipHeader(pageWidth - 26f);
 			AbilityUi.DrawPage(pageWidth - 26f, titleStyle, sectionStyle, labelStyle, buttonStyle, activeButtonStyle,
 				action => queuedAction = action, OpenCommandsFromPlayer);
 			GUILayout.EndScrollView();
+			if (AbilityUi.ClassesPage) DrawClassConfirmation();
 			if (!string.IsNullOrEmpty(Status)) GUILayout.Label(Status, insetStyle);
 		}
 
-		private static void DrawEssenceShop()
+		private static void DrawLeadershipHeader(float width)
 		{
 			var (balance, pending) = SoulEssence.LocalWallet(Player.m_localPlayer);
-			using (new GUILayout.HorizontalScope())
+			using (new GUILayout.HorizontalScope(GUILayout.Width(width)))
 			{
-				GUILayout.Label(balance < 0 ? "Soul Essence unavailable" : $"Soul Essence  {balance:N0}", sectionStyle);
+				GUILayout.Label($"Leadership   ·   Lv. {Leadership.Level(Player.m_localPlayer)}", titleStyle);
+				GUILayout.Label($"{LeadershipAbilities.Points} pts", labelStyle, GUILayout.ExpandWidth(false));
 				GUILayout.FlexibleSpace();
-				if (AllocationButton("Use Soul Essence", balance >= 0 && CompanionNetwork.CanUseAbilities, buttonStyle, GUILayout.Width(155f)))
-					queuedAction = () => buyingPoints = !buyingPoints;
+				GUILayout.Label(SoulEssence.DustText, sectionStyle, GUILayout.ExpandWidth(false));
+				GUILayout.Label(balance < 0 ? "Soul Essence unavailable" : $"Soul Essence  {balance:N0}", sectionStyle, GUILayout.ExpandWidth(false));
+				if (AllocationButton(buyingPoints ? "Cancel Soul Essence" : "Use Soul Essence", !AbilityUi.HasSubclassDraft && balance >= 0 && CompanionNetwork.CanUseAbilities, buttonStyle, GUILayout.Width(155f)))
+					queuedAction = () => { if (buyingPoints) CancelClassEdits(); else { converting = false; buyingPoints = true; } };
+				if (AllocationButton(converting ? "Close conversion" : "Convert", !AbilityUi.HasSubclassDraft && balance >= 0 && SoulEssence.Dust >= 0 && ConstructFeature.Enabled, buttonStyle, GUILayout.Width(120f)))
+					queuedAction = () => { bool open = !converting; CancelClassEdits(); converting = open; };
 			}
+			if (converting) ConstructWorkbench.DrawConversion(balance, pending);
 			if (!buyingPoints || balance < 0) return;
 			int price = SoulEssence.PointPrice;
 			GUILayout.Label($"Buy one unspent ability point for {price:N0} Soul Essence. Your skill level stays the same.", labelStyle);
@@ -1030,23 +1081,64 @@ namespace Kratyr.Companions
 				{
 					int branch = i < 0 ? SoulEssence.LeadershipBranch : i;
 					string label = i < 0 ? "Leadership" : Specializations.Name((CompanionKind)i);
-					if (GUILayout.Button(label, essenceBranch == branch ? activeButtonStyle : buttonStyle))
+					var palette = i < 0 ? CompanionPalette.Leadership : CompanionPalette.For((CompanionKind)i);
+					var rect = GUILayoutUtility.GetRect((width - 24f) / 5f, 26f);
+					bool selected = essenceBranch == branch;
+					CompanionPalette.Fill(rect, selected ? palette.Light : palette.Medium);
+					CompanionPalette.Outline(rect, selected || rect.Contains(Event.current.mousePosition) ? CompanionPalette.Highlight : palette.Light);
+					GUI.Label(rect, label, essenceCaption ??= new GUIStyle(labelStyle) { alignment = TextAnchor.MiddleCenter });
+					if (GUI.Button(rect, GUIContent.none, GUIStyle.none))
 						queuedAction = () => essenceBranch = branch;
 				}
 			}
+			DrawDivider();
+		}
+
+		private static string RankPurchaseSummary(Subclass choice)
+		{
+			double before = SubclassProgress.Read(Player.m_localPlayer, choice);
+			return $"Spend {SubclassRules.Price} Soul Essence on {choice}?   Rank {SubclassProgress.Display(before)} → {SubclassProgress.Display(SubclassRules.Grant(before, 1))}";
+		}
+
+		private static void DrawClassConfirmation()
+		{
+			if (!buyingPoints && !AbilityUi.HasSubclassDraft) return;
+			bool purchase = buyingPoints && essenceBranch >= 0;
+			string summary = purchase ? essenceBranch > SoulEssence.LeadershipBranch
+				? RankPurchaseSummary((Subclass)(essenceBranch - SoulEssence.LeadershipBranch))
+				: $"Spend {SoulEssence.PointPrice} Soul Essence on one {(essenceBranch == SoulEssence.LeadershipBranch ? "Leadership" : Specializations.Name((CompanionKind)essenceBranch))} ability point?"
+				: buyingPoints ? "Choose an ability point or a subclass rank." : AbilityUi.SubclassSummary();
+			int quotedPrice = purchase ? SoulEssence.Price(essenceBranch) : 0;
+			var player = Player.m_localPlayer;
+			var wallet = buyingPoints ? SoulEssence.LocalWallet(player) : default;
+			if (purchase && wallet.Balance < quotedPrice) summary += "   Insufficient Soul Essence.";
 			using (new GUILayout.HorizontalScope())
 			{
-				if (AllocationButton($"Buy 1 point ({price:N0} Essence)", !pending && price > 0 && balance >= price && CompanionNetwork.CanUseAbilities, buttonStyle, GUILayout.Width(240f)))
-					queuedAction = () => SoulEssence.Buy(essenceBranch);
-				if (GUILayout.Button("Done", buttonStyle, CloseWidth)) queuedAction = () => buyingPoints = false;
+				GUILayout.FlexibleSpace(); GUILayout.Label(summary, sectionStyle, GUILayout.ExpandWidth(false)); GUILayout.FlexibleSpace();
 			}
-			DrawDivider();
+			bool canConfirm = buyingPoints ? purchase && quotedPrice > 0 && CompanionNetwork.CanUseAbilities && !wallet.Pending && wallet.Balance >= quotedPrice
+				&& (essenceBranch <= SoulEssence.LeadershipBranch || SoulEssence.RankShop && CompanionNetwork.SpecializationEnabled && Leadership.Level(player) >= 10 && SubclassProgress.Read(player, (Subclass)(essenceBranch - SoulEssence.LeadershipBranch)) < SubclassRules.MaxRank)
+				: AbilityUi.CanConfirmSubclass();
+			using (new GUILayout.HorizontalScope())
+			{
+				GUILayout.FlexibleSpace();
+				if (AllocationButton(buyingPoints ? "Confirm" : $"Confirm Changes - {AbilityUi.DraftCost}", canConfirm, activeButtonStyle, GUILayout.Width(140f))) queuedAction = () =>
+				{
+					if (buyingPoints) SoulEssence.Buy(essenceBranch, quotedPrice); else AbilityUi.ConfirmSubclass();
+					CancelClassEdits();
+				};
+				if (GUILayout.Button("Cancel", buttonStyle, GUILayout.Width(140f))) queuedAction = CancelClassEdits;
+				GUILayout.FlexibleSpace();
+			}
 		}
 
 		private static void DrawNavigation(float width)
 		{
 			float height = buttonStyle.fixedHeight;
 			var header = new Rect(MenuPadding, MenuPadding, width - 2f * MenuPadding, height);
+			var colorButton = new Rect(header.xMax - height - ButtonGap - 150f, header.y, 150f, height);
+			if (GUI.Button(colorButton, "Follower colors", choosingFollowerColor ? activeButtonStyle : buttonStyle))
+				queuedAction = () => choosingFollowerColor = !choosingFollowerColor;
 			GUI.Label(header, targeted ? "Creature Page" : "Kratyr Companions", headingStyle);
 			if (GUI.Button(new Rect(header.xMax - height, header.y, height, height), CloseHeaderLabel, closeHeaderStyle)) queuedAction = Close;
 			if (!targeted)
@@ -1076,6 +1168,7 @@ namespace Kratyr.Companions
 						queuedAction = () =>
 						{
 							AbilityUi.StopEditingMenus();
+							CancelClassEdits();
 							tab = choice;
 							if (Player.m_localPlayer) Player.m_localPlayer.m_customData[RosterTabKey] = choice.ToString();
 							rosterScroll = Vector2.zero;
@@ -1165,6 +1258,7 @@ namespace Kratyr.Companions
 				return;
 			}
 			DrawNavigation(window.width);
+			DrawFollowerColors();
 			if (ShowsPlayer)
 			{
 				DrawPlayerPage();
@@ -1443,7 +1537,13 @@ namespace Kratyr.Companions
 				case CreatureTab.Details:
 					var statsStyle = detail.Construct ? theme.Band : insetStyle;
 					GUILayout.Label(detail.Attacks, statsStyle);
-					if (detail.Progression != null) GUILayout.Label(detail.Progression, statsStyle);
+					if (detail.Construct)
+					{
+						DrawDivider();
+						GUILayout.Label("Golem stats and bonuses", sectionStyle);
+						GUILayout.Label(detail.Progression, attributeStyle);
+					}
+					else if (detail.Progression != null) GUILayout.Label(detail.Progression, statsStyle);
 					if (detail.Handling != null) GUILayout.Label(detail.Handling, statsStyle);
 					break;
 				case CreatureTab.Ability:
@@ -1463,7 +1563,7 @@ namespace Kratyr.Companions
 					GUILayout.Label(detail.History ?? "No training history available.", labelStyle);
 					break;
 				case CreatureTab.Repair:
-					if (detail.Construct) ConstructPage.DrawRepair(detail.Construct, labelStyle, sectionStyle, theme.Button, action => queuedAction = action);
+					if (detail.Construct) ConstructPage.DrawRepair(detail.Construct, labelStyle, conditionHeadingStyle, theme.Button, action => queuedAction = action);
 					break;
 				case CreatureTab.Modifications:
 					if (detail.Construct) ConstructPage.DrawModifications(detail.Construct, attributeStyle, sectionStyle, theme.Button, action => queuedAction = action);
@@ -1483,26 +1583,43 @@ namespace Kratyr.Companions
 			bool rename = !fading && detail.CanRename;
 			var data = GameAccess.Data(selected);
 			float right = rename ? row.xMax - RenameWidth - ModifierWidth - 2f * gap : row.xMax;
-			float speciesWidth = Mathf.Min(230f, row.width * (rename ? 0.31f : 0.40f));
-			int available = Math.Max(0, detail.Points - detail.PreviewPoints);
-			GUI.Label(new Rect(right - speciesWidth, row.y, speciesWidth, row.height), detail.Wild ? detail.Species : $"{detail.Species}  ·  {available}TP", overviewRight);
-			right -= speciesWidth + gap;
-			long rest = CompanionNetwork.RestRemaining(GameAccess.Data(selected));
-			if (!fading && rest > 0)
+			var title = fading ? fadingTitleStyle : theme.Title;
+			var nameArea = new Rect(row.x, row.y, Mathf.Max(1f, right - row.x), row.height);
+			var content = new GUIContent(detail.Name, detail.Name);
+			int originalSize = title.fontSize;
+			while (title.fontSize > 14 && title.CalcSize(content).x > nameArea.width) title.fontSize--;
+			if (Event.current.type == EventType.Repaint && title.CalcSize(content).x > nameArea.width)
 			{
-				float restWidth = Mathf.Min(95f, row.width * 0.20f);
-				GUI.Label(new Rect(right - restWidth, row.y + 1f, restWidth, row.height - 2f), $"Resting {rest / 60}:{rest % 60:00}", restingStatusStyle);
-				right -= restWidth + gap;
+				var fullName = content.text;
+				int lo = 0, hi = fullName.Length;
+				while (lo < hi)
+				{
+					int mid = (lo + hi + 1) / 2;
+					content.text = fullName.Substring(0,mid) + "…";
+					if (title.CalcSize(content).x <= nameArea.width) lo = mid;
+					else hi = mid - 1;
+				}
+				content.text = fullName.Substring(0,lo) + "…";
 			}
-			GUI.Label(new Rect(row.x, row.y, Mathf.Max(0f, right - row.x), row.height), detail.Name, fading ? fadingTitleStyle : theme.Title);
+			GUI.Label(nameArea, content, title);
+			title.fontSize = originalSize;
+
+			int available = Math.Max(0, detail.Points - detail.PreviewPoints);
+			using (new GUILayout.HorizontalScope())
+			{
+				long rest = CompanionNetwork.RestRemaining(data);
+				if (!fading && rest > 0) GUILayout.Label($"Resting {rest / 60}:{rest % 60:00}", restingStatusStyle, GUILayout.ExpandWidth(false));
+				GUILayout.FlexibleSpace();
+				GUILayout.Label(detail.Wild ? detail.Species : $"{detail.Species}  ·  {available}TP", overviewRight);
+			}
 			if (rename)
 			{
 				var creature = selected;
 				bool show = !CreatureNames.ModifiersHidden(data);
 				var modifiers = new Rect(row.xMax - RenameWidth - gap - ModifierWidth, row.y, ModifierWidth, row.height);
-				if (GUI.Button(modifiers, show ? "✓ Show modifiers" : "Show modifiers", show ? theme.Selected : theme.Button))
+				if (GUI.Button(modifiers, "Modifiers", show ? theme.Selected : theme.Button))
 					queuedAction = () => { CreatureNames.ToggleModifiers(creature); nextDetailRefresh = 0f; nextRosterRefresh = 0f; };
-				if (GUI.Button(new Rect(row.xMax - RenameWidth, row.y, RenameWidth, row.height), "Rename", theme.Button))
+				if (GUI.Button(new Rect(row.xMax - RenameWidth, row.y, RenameWidth, row.height), "Name", theme.Button))
 				{
 					queuedAction = () =>
 					{
@@ -1961,7 +2078,7 @@ namespace Kratyr.Companions
 				bool resume = LeadershipAbilities.Holding(data, actor);
 				string blocked = !CompanionNetwork.CanUseAbilities ? "Abilities unavailable"
 					: LeadershipAbilities.BlockOrder(GameAccess.Data(Player.m_localPlayer), data, CompanionAbility.Hold, resume);
-				if (FixedButton(other, resume ? "Resume following" : "Hold position", control && blocked == null, theme.Button, blocked ?? tooltip))
+				if (FixedButton(other, CompanionAbilities.Name(CompanionAbility.Hold), control && blocked == null, theme.Button, blocked ?? (resume ? "Resume following" : "Stay here during portal and dungeon travel")))
 					queuedAction = () => LeadershipAbilities.RequestOrder(CompanionAbility.Hold, data.m_uid, resume);
 				if (!reassure && !canTransfer) return;
 				GUILayout.Space(ButtonGap);
@@ -2005,7 +2122,9 @@ namespace Kratyr.Companions
 		{
 			var state = detail.State;
 			var theme = creaturePageStyles[(int)detail.Kind];
-			string modeLabel = state.Mode == CombatMode.FollowPlayer ? "Follow player" : state.Mode.ToString();
+			string modeLabel = state.Mode.ToString();
+			foreach (var entry in CombatModes)
+				if (entry.Mode == state.Mode) { modeLabel = entry.Label; break; }
 			GUILayout.Label((detail.Mood == CreatureMood.Normal ? "Combat: " : "Assigned combat: ") + modeLabel, labelStyle);
 			if (detail.Allowed && detail.InRange && state.CanControl(detail.Actor) && CompanionNetwork.CanOrderFollowerCombat)
 			{

@@ -7,6 +7,7 @@ using KratyrTweaks.Features;
 
 namespace KratyrTweaks.Core
 {
+	[BepInDependency(GrowthCoats.FurGuid, BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 	[BepInDependency(CreatureNames.ZephyrGuid, BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInDependency(CreatureNames.StarGuid, BepInDependency.DependencyFlags.SoftDependency)]
@@ -22,7 +23,7 @@ namespace KratyrTweaks.Core
 	{
 		public const string PluginGuid = "com.kratyr.tweaks";
 		public const string PluginName = "Kratyr Tweaks";
-		public const string PluginVersion = "0.2.9";
+		public const string PluginVersion = "0.2.11";
 
 		internal static ConfigEntry<bool> AlwaysShowStamina { get; private set; }
 		internal static ConfigEntry<bool> AlwaysShowEitr { get; private set; }
@@ -47,6 +48,7 @@ namespace KratyrTweaks.Core
 			InstallCompatibility(MagicSupremacyCompatibility.Install);
 			InstallCompatibility(FlooringCompatibility.Install);
 			InstallCompatibility(ZephyrfitMountRegistryCompatibility.Install);
+			InstallCompatibility(GrowthCoats.Install);
 			InstallCompatibility(PickupEquip.Install);
 			try { PortalPins.Configure(Config, harmony); }
 			catch (Exception ex) { Logger.LogWarning("Portal pins unavailable: " + ex.Message); }

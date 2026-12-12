@@ -17,7 +17,7 @@ namespace Kratyr.Companions
 		internal static void AwardRepairExperience(Player player, float health)
 		{
 			if (CompanionNetwork.SpecializationEnabled && health > 0f)
-				Specializations.Award(player.GetPlayerID(), CompanionKind.Construct, health / RepairProgress.MinimumHealth);
+				Specializations.Award(player.GetPlayerID(), CompanionKind.Construct, health / RepairProgress.MinimumHealth, Subclass.Mechanist);
 		}
 
 		internal static void Install()
@@ -66,19 +66,29 @@ namespace Kratyr.Companions
 					return effect && !effect.GetComponentInChildren<Aoe>(true) && !effect.GetComponentInChildren<Projectile>(true) ? effect : null;
 				}
 				if (!PieceManager.Instance.AddPiece(station)
-					|| !RegisterComponent(WoodGreydwarf.Core, "Resin", "$kc_artificer_core", "$kc_artificer_core_desc")
+					|| !RegisterComponent(WoodGreydwarf.Core, "SurtlingCore", "$kc_artificer_core", "$kc_artificer_core_desc")
 					|| !RegisterComponent(WoodGreydwarf.Frame, "Wood", "$kc_artificer_frame", "$kc_artificer_frame_desc")
-					|| !RegisterComponent(WoodGreydwarf.Joints, "Stone", "$kc_artificer_joints", "$kc_artificer_joints_desc")
-					|| !RegisterComponent(ConstructPockets.Prefab, "Wood", "Storage Module", "Optional construct component that adds an inventory.")
+					|| !RegisterComponent(WoodGreydwarf.Joints, "Chain", "$kc_artificer_joints", "$kc_artificer_joints_desc")
+					|| !RegisterComponent(ConstructModules.Prefab(ModuleKind.Armor), "Bronze", ConstructModules.Name(ModuleKind.Armor), ConstructModules.Effect(ModuleKind.Armor))
+					|| !RegisterComponent(ConstructModules.Prefab(ModuleKind.Attack), "BoneFragments", ConstructModules.Name(ModuleKind.Attack), ConstructModules.Effect(ModuleKind.Attack))
+					|| !RegisterComponent(ConstructModules.Prefab(ModuleKind.Speed), "Dandelion", ConstructModules.Name(ModuleKind.Speed), ConstructModules.Effect(ModuleKind.Speed))
+					|| !RegisterComponent(ConstructPockets.Prefab, "BlackCore", "Storage Module", "Optional golem component that adds an inventory.")
 					|| !RegisterComponent(WoodGreydwarf.Kit, "TrophyGreydwarf", "$kc_artificer_wood_kit", "$kc_artificer_wood_kit_desc"))
 					throw new InvalidOperationException("An Artificer prefab could not be registered.");
+				foreach (var def in ModuleDefinition.All.Values)
+				{
+					if (def.Kind != ModuleKind.Storage && !RegisterComponent(ConstructModules.Prefab(def.Kind), "BlackCore", ConstructModules.Name(def.Kind), def.Stat))
+						throw new InvalidOperationException("Unavailable module " + def.Kind);
+					if (!RegisterComponent(ConstructModules.Prefab(def.Kind) + "_Gilded", "BlackCore", "<color=#DDA64C>Gilded " + ConstructModules.Name(def.Kind) + "</color>", def.Stat))
+						throw new InvalidOperationException("Unavailable Gilded module " + def.Kind);
+				}
 				foreach (var chassis in ConstructChassis.All)
 				{
 					try { RegisterChassis(prefabs, chassis); }
-					catch (Exception error) { Plugin.Log.LogWarning($"Construct chassis {chassis.Name} unavailable. {error.Message}"); }
+					catch (Exception error) { Plugin.Log.LogWarning($"Golem form {chassis.Name} unavailable. {error.Message}"); }
 				}
 				Ready = Registered(ConstructChassis.Greydwarf) && Specializations.Skill(CompanionKind.Construct) != Skills.SkillType.None;
-				Plugin.Log.LogInfo($"Artificer registration ready={Ready}; skill={(int)Specializations.Skill(CompanionKind.Construct)}; chassis={registeredChassis.Count}/{ConstructChassis.All.Length}.");
+				Plugin.Log.LogInfo($"Artificer registration ready={Ready}; skill={(int)Specializations.Skill(CompanionKind.Construct)}; form={registeredChassis.Count}/{ConstructChassis.All.Length}.");
 			}
 			catch (Exception ex) { Plugin.Log.LogError($"Artificer registration failed. Restore the compatible profile before loading a prototype save. {ex}"); }
 			finally { Uninstall(); }
@@ -90,7 +100,7 @@ namespace Kratyr.Companions
 			var attackSource = RequirePrefab(chassis.AttackSource);
 			if (!RequirePrefab(chassis.Trophy).GetComponent<ItemDrop>() || !source.GetComponent<Humanoid>()
 				|| !source.GetComponent<MonsterAI>() || !source.GetComponent<ZNetView>() || !attackSource.GetComponent<ItemDrop>())
-				throw new InvalidOperationException("This chassis lacks the expected creature, trophy, or attack data.");
+				throw new InvalidOperationException("This form lacks the expected creature, trophy, or attack data.");
 			var melee = new CustomItem(chassis.Attack, chassis.AttackSource);
 			var attack = melee.ItemDrop.m_itemData.m_shared;
 			var original = attack.m_damages.GetTotalDamage();
@@ -100,7 +110,7 @@ namespace Kratyr.Companions
 			attack.m_backstabBonus = 1f;
 			var prefab = prefabs.CreateClonedPrefab(chassis.Prefab, source);
 			ConfigureConstruct(prefab, melee.ItemPrefab, chassis);
-			if (!ItemManager.Instance.AddItem(melee)) throw new InvalidOperationException("The chassis attack could not be registered.");
+			if (!ItemManager.Instance.AddItem(melee)) throw new InvalidOperationException("The form attack could not be registered.");
 			prefabs.AddPrefab(prefab);
 			registeredChassis.Add(chassis.Id);
 		}
@@ -117,7 +127,15 @@ namespace Kratyr.Companions
 				item.ItemPrefab.AddComponent<Deployment>();
 				item.ItemDrop.m_autoPickup = false;
 			}
-			else ConstructAppearance.MakeGrayscale(item.ItemPrefab, bright: true);
+			else
+			{
+				bool module = source == "BlackCore";
+				bool gilded = id.EndsWith("_Gilded", StringComparison.Ordinal);
+				Color? tint = module ? gilded ? new Color32(255,215,0,255) : new Color32(255,213,160,255) : (Color?)null;
+				ConstructAppearance.MakeGrayscale(item.ItemPrefab, bright: true, tint: tint);
+				if ((module || id == ConstructModules.Prefab(ModuleKind.Armor) || id == ConstructModules.Prefab(ModuleKind.Attack) || id == ConstructModules.Prefab(ModuleKind.Speed)) && shared.m_icons?.Length > 0 && ConstructAppearance.BrightIcon(shared.m_icons[0], solidWhite: true) is Sprite moduleIcon)
+					shared.m_icons = new[] { moduleIcon };
+			}
 			if (id == WoodGreydwarf.Core && LoadCoreIcon() is Sprite icon) shared.m_icons = new[] { icon };
 			else if (id is WoodGreydwarf.Frame or WoodGreydwarf.Joints && shared.m_icons?.Length > 0
 				&& ConstructAppearance.BrightIcon(shared.m_icons[0]) is Sprite brightIcon && brightIcon)
@@ -135,15 +153,15 @@ namespace Kratyr.Companions
 			if (stream == null) return null;
 			using var image = new MemoryStream();
 			stream.CopyTo(image);
-			var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "Kratyr Animation Core", filterMode = FilterMode.Point };
+			var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "Kratyr Anima Core", filterMode = FilterMode.Point };
 			try
 			{
 				if (loadImage.Invoke(null, new object[] { texture, image.ToArray(), true }) is true)
 					return Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f));
 			}
-			catch (Exception error) { Plugin.Log.LogDebug("Animation Core image decode: " + (error.InnerException ?? error).Message); }
+			catch (Exception error) { Plugin.Log.LogDebug("Anima Core image decode: " + (error.InnerException ?? error).Message); }
 			UnityEngine.Object.Destroy(texture);
-			Plugin.Log.LogWarning("The Animation Core icon could not be read. Using the original icon.");
+			Plugin.Log.LogWarning("The Anima Core icon could not be read. Using the original icon.");
 			return null;
 		}
 
@@ -176,7 +194,9 @@ namespace Kratyr.Companions
 			ai.m_alertedEffects = new EffectList();
 			ai.m_fleeIfLowHealth = 0f;
 			prefab.GetComponent<ZNetView>().m_persistent = true;
-			prefab.AddComponent<Construct>();
+			var construct = prefab.AddComponent<Construct>();
+			if (chassis.Source == "Greydwarf_Shaman")
+				construct.ShamanHeal = RequirePrefab("Greydwarf_shaman_heal").GetComponent<ItemDrop>();
 			ConstructAppearance.PrepareConstruct(prefab);
 		}
 	}

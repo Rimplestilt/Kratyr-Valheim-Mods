@@ -45,8 +45,8 @@ namespace Kratyr.Companions
 				if (packet.Size() - packet.GetPos() == sizeof(long)) edit.Session = packet.ReadLong();
 				bool cargoSource = edit.Kind != CargoEdit.Deposit, cargoTarget = edit.Kind != CargoEdit.Withdraw;
 				return edit.Creature != ZDOID.None && edit.Ticket > 0 && (uint)edit.Kind <= (uint)CargoEdit.Withdraw
-					&& (uint)edit.Source < (cargoSource ? AbilityProgression.MaximumCargoSlots : 4096)
-					&& (edit.Target == -1 && edit.Kind != CargoEdit.Rearrange || (uint)edit.Target < (cargoTarget ? AbilityProgression.MaximumCargoSlots : 4096))
+					&& (uint)edit.Source < (cargoSource ? ConstructPockets.CargoLimit : 4096)
+					&& (edit.Target == -1 && edit.Kind != CargoEdit.Rearrange || (uint)edit.Target < (cargoTarget ? ConstructPockets.CargoLimit : 4096))
 					&& edit.Amount >= 0
 					&& (edit.Kind == CargoEdit.Deposit ? edit.Item.Length is > 0 and <= MaxItemText : edit.Item.Length == 0)
 					&& packet.GetPos() == packet.Size() ? edit : null;

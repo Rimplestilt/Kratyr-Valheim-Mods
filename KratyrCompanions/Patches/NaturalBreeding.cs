@@ -267,6 +267,15 @@ namespace Kratyr.Companions
 			return code;
 		}
 
+		internal static float TrainerEgg(EggGrow egg)
+		{
+			var item = egg.GetComponent<ItemDrop>();
+			var metadata = item ? item.m_itemData?.m_customData : null;
+			if (metadata == null) return 0f;
+			if (!metadata.TryGetValue(EggOwnerKey, out string actor)) metadata.TryGetValue(Beastmaster.Raiser, out actor);
+			return long.TryParse(actor, out long raiser) ? Beastmaster.Strength(raiser, Subclass.Trainer) : 0f;
+		}
+
 		private static bool CompatibleOrigin(ItemDrop.ItemData left, ItemDrop.ItemData right)
 		{
 			var first = left.m_customData;
@@ -282,7 +291,9 @@ namespace Kratyr.Companions
 			second.TryGetValue(EggLevelKey, out string secondLevel);
 			first.TryGetValue(EggTrustKey, out string firstTrust);
 			second.TryGetValue(EggTrustKey, out string secondTrust);
-			return firstOwner == secondOwner && firstTraits == secondTraits && firstLevel == secondLevel && firstTrust == secondTrust;
+			first.TryGetValue(Beastmaster.Raiser, out string firstRaiser);
+			second.TryGetValue(Beastmaster.Raiser, out string secondRaiser);
+			return firstRaiser == secondRaiser && firstOwner == secondOwner && firstTraits == secondTraits && firstLevel == secondLevel && firstTrust == secondTrust;
 		}
 
 		private static bool SameItemAndOrigin(ItemDrop.ItemData existing, ItemDrop.ItemData incoming)
@@ -414,7 +425,7 @@ namespace Kratyr.Companions
 				if (!TamedProgression.TryGrowthOrigin(child, out var origin)) return;
 				attempt = new Reproduction
 				{
-					Owner = data.GetLong(CompanionState.OwnerKey, 0L), Growth = true, Origin = origin,
+					Owner = data.GetLong(CompanionState.OwnerKey, 0L), Feeder = data.GetLong(Beastmaster.Raiser), Growth = true, Origin = origin,
 					Level = data.GetInt(InheritedLevelKey, 0) > 0 ? child.GetLevel() : 0,
 					Fraction = TamedStatRules.HealthFraction(child.GetHealth(), child.GetMaxHealth()), Loyalty = Loyalty.GrowthSnapshot(data),
 					Training = CreatureTraining.SnapshotForGrowth(data)
@@ -427,6 +438,7 @@ namespace Kratyr.Companions
 				var metadata = item ? item.m_itemData?.m_customData : null;
 				if (!eggStacksSupported || metadata == null || !metadata.ContainsKey(EggOriginKey)) return;
 				attempt = new Reproduction();
+				if (metadata.TryGetValue(Beastmaster.Raiser, out var raiser)) long.TryParse(raiser, out attempt.Feeder);
 				if (metadata.TryGetValue(EggOwnerKey, out var owner))
 					long.TryParse(owner, NumberStyles.Integer, CultureInfo.InvariantCulture, out attempt.Owner);
 				metadata.TryGetValue(EggTraitsKey, out attempt.ParentTraits);
@@ -465,6 +477,7 @@ namespace Kratyr.Companions
 			var character = child.GetComponent<Character>();
 			if (character)
 			{
+				if (birth.Feeder != 0L) GameAccess.Data(character)?.Set(Beastmaster.Raiser, birth.Feeder);
 				var state = CompanionState.Read(birth.Source);
 				string ownerName = birth.Owner == state.Owner ? state.OwnerName : GameAccess.FindPlayer(birth.Owner)?.GetPlayerName();
 				if (TamedProgression.RecordDomesticOrigin(character, birth.Origin, birth.Owner, ownerName ?? "", birth.Source))
@@ -474,6 +487,7 @@ namespace Kratyr.Companions
 					{
 						// Native growth sets tame and level next. Those hooks can refresh stats and roll traits.
 						var data = GameAccess.Data(character);
+						TamedProgression.RecordRaisedBeast(data, birth.Source, birth.Feeder);
 						CreatureTraining.TransferGrowth(birth.Training, data);
 						CompanionBond.Copy(birth.Source, data);
 						RecallNetwork.TransferCallCooldown(birth.Source, data);
@@ -483,7 +497,12 @@ namespace Kratyr.Companions
 							state.Write(data);
 						}
 					}
-					else CreatureTraining.SetParentTraits(GameAccess.Data(character), birth.ParentTraits);
+					else
+					{
+						var data = GameAccess.Data(character);
+						TamedProgression.RememberCare(data, birth.Feeder != 0 ? birth.Feeder : birth.Owner);
+						CreatureTraining.SetParentTraits(data, birth.ParentTraits);
+					}
 				}
 			}
 			else
@@ -492,6 +511,7 @@ namespace Kratyr.Companions
 				if (eggStacksSupported && item && (child.GetComponent<EggGrow>() || child.GetComponent<EggHatch>()))
 				{
 					item.m_itemData.m_customData[EggOriginKey] = "1";
+					if (birth.Feeder != 0L) item.m_itemData.m_customData[Beastmaster.Raiser] = birth.Feeder.ToString(CultureInfo.InvariantCulture);
 					if (birth.Owner != 0L) item.m_itemData.m_customData[EggOwnerKey] = birth.Owner.ToString(CultureInfo.InvariantCulture);
 					if (!string.IsNullOrEmpty(birth.ParentTraits)) item.m_itemData.m_customData[EggTraitsKey] = birth.ParentTraits;
 					if (birth.Level > 0) item.m_itemData.m_customData[EggLevelKey] = birth.Level.ToString(CultureInfo.InvariantCulture);

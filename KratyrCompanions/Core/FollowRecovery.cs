@@ -22,6 +22,8 @@ namespace Kratyr.Companions
 
 		// A valid navmesh route may lead away from the handler while going around an obstacle.
 		internal static bool HasProgress(float displacementSquared) => displacementSquared >= 0.25f;
+		internal static bool WalkableStep(float start, float previous, float floor)
+			=> floor >= start - 1f && floor <= start + .15f && floor >= previous - .75f && floor <= previous + .15f;
 		internal static bool RestartForMovedGoal(float displacementSquared) => displacementSquared >= 4f;
 
 		// The existing Auto Fill flag is stored as a byte. Older peers still read any nonzero byte as true.

@@ -4,7 +4,7 @@
 		<LangVersion>latest</LangVersion>
 		<AssemblyName>KratyrTweaks</AssemblyName>
 		<RootNamespace>KratyrTweaks</RootNamespace>
-		<Version>0.2.9</Version>
+		<Version>0.2.10</Version>
 		<Deterministic>true</Deterministic>
 		<GameManaged>$(GameDir)\valheim_Data\Managed</GameManaged>
 		<BepInExCore>$(ProfileDir)\BepInEx\core</BepInExCore>

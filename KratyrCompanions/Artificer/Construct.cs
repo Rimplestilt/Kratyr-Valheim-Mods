@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace Kratyr.Companions
@@ -44,6 +45,8 @@ namespace Kratyr.Companions
 				return TamedStatRules.Finite(level) ? Mathf.Clamp(level, 0f, 500f) : 0f;
 			}
 		}
+		internal StatBonus TrainingBonus => training;
+		internal float MovementFactor => woodSpeed > 0 ? Body.m_speed / woodSpeed : 1f;
 		internal float DamageFactor { get; private set; } = 1f;
 		internal float AttackSpeedFactor { get; private set; } = 1f;
 		internal ConstructChassis Shape => ShapeOf(Data) ?? ConstructChassis.Greydwarf;
@@ -71,7 +74,9 @@ namespace Kratyr.Companions
 		{
 			get
 			{
-				ConstructMaterials.TryDecode(Data?.GetString(ConstructMaterials.SavedKey, ""), out var materials);
+				var saved = Data?.GetString(ConstructMaterials.SavedKey, "") ?? "";
+				if (materialsApplied && saved == appliedMaterialCode) return appliedMaterials;
+				ConstructMaterials.TryDecode(saved, out var materials);
 				return materials;
 			}
 		}
@@ -82,6 +87,16 @@ namespace Kratyr.Companions
 			&& data.GetString(OriginKey, "") == "Construct" && data.GetInt(ChassisKey, 0) == shape.Id
 			&& data.GetInt(GradeKey, 0) == WoodGreydwarf.Grade && !data.GetBool(DestroyedKey, false);
 		internal static bool Valid(ZDO data) => IsPrefab(data) && HasIdentity(data) && !data.GetBool(ZDOVars.s_dead, false);
+		internal static bool IsEmptyShell(ZDO data)
+		{
+			if (!IsPrefab(data) || data.GetInt(SchemaKey) != 0 || data.GetString(OriginKey) != ""
+				|| data.GetLong(CreatorKey) != 0 || data.GetInt(ChassisKey) != 0 || data.GetInt(GradeKey) != 0
+				|| data.GetString(ConstructMaterials.SavedKey) != "" || data.GetString(NameKey) != ""
+				|| data.GetBool(DestroyedKey) || data.GetBool(ZDOVars.s_tamed) || data.GetBool(ZDOVars.s_dead)) return false;
+			var state = CompanionState.Read(data);
+			return state.Owner == 0 && state.Borrower == 0 && state.Controller == 0 && state.Revision == 0;
+		}
+
 		internal static CompanionState State(ZDO data, bool readNames = false)
 		{
 			if (data == null) return default;
@@ -112,6 +127,7 @@ namespace Kratyr.Companions
 		{
 			// BaseAI.Awake schedules the wild prefab's idle call on every peer.
 			ai.CancelInvoke("DoIdleSound");
+			if (view && view.IsValid()) view.Register(PurifyRpc, ReceivePurification);
 			if (HasIdentity(Data)) ApplyMaterials();
 		}
 
@@ -123,7 +139,6 @@ namespace Kratyr.Companions
 			ConstructMaterials.TryDecode(appliedMaterialCode, out var materials);
 			appliedMaterials = materials;
 			RefreshTrainingEffects();
-			if (bodyPhysics) bodyPhysics.mass = woodMass * materials.WeightFactor;
 			ConstructAppearance.Tint(modelRenderers, materials);
 			RefreshVisualSize();
 		}
@@ -134,6 +149,7 @@ namespace Kratyr.Companions
 			nextMaterialRefresh = Time.unscaledTime + 2f;
 			var data = Data;
 			if (!Valid(data)) return;
+			ConstructPockets.Migrate(data);
 			TryHandRepair(data);
 			RefreshVisualSize();
 			if (data.IsOwner())
@@ -218,23 +234,133 @@ namespace Kratyr.Companions
 			return true;
 		}
 
+		// Assigned on the Shaman prefab. Unity copies this reference to existing and newly deployed instances.
+		[SerializeField] internal ItemDrop ShamanHeal;
+		private const string ShamanHealReady = "KC.Golem.ShamanHealReady";
+		private static readonly int healObstacles = LayerMask.GetMask("Default", "Default_small", "static_solid", "terrain", "piece");
+		private List<Character> healCandidates;
+		private float nextHealCheck;
+
+		internal void TryShamanHeal()
+		{
+			if (!ShamanHeal || Time.time < nextHealCheck) return;
+			nextHealCheck = Time.time + 1f;
+			var data = Data;
+			if (!ConstructFeature.Available || data?.IsOwner() != true || !Valid(data) || Body.IsDead()
+				|| Body.GetHealth() <= 0f || Body.InAttack() || Body.IsStaggering() || CompanionFading.Blocking(data)) return;
+			long now = Loyalty.Now;
+			if (now < data.GetLong(ShamanHealReady)) return;
+			var spell = ShamanHeal.m_itemData.m_shared;
+			if (!spell.m_attackStatusEffect) return;
+			var effect = spell.m_attackStatusEffect.NameHash();
+			healCandidates ??= new List<Character>();
+			healCandidates.Clear();
+			Character.GetCharactersInRange(transform.position, 8f, healCandidates);
+			bool cast = false;
+			foreach (var ally in healCandidates)
+			{
+				if (!ally || ally.IsDead() || ally.GetHealth() <= 0f || ally.GetHealthPercentage() > .90f
+					|| !ConstructPatches.AlliedPair(Body, ally)) continue;
+				var target = GameAccess.Data(ally);
+				if (target == null || CompanionFading.Blocking(target) || ally is Player player &&
+					(PlayerResurrection.IsDownedRecord(target) || player.IsTeleporting())) continue;
+				if (ally != Body && Physics.Linecast(Body.GetCenterPoint(), ally.GetCenterPoint(), healObstacles, QueryTriggerInteraction.Ignore)) continue;
+				var effects = ally.GetSEMan();
+				if (effects == null || effects.HaveStatusEffect(effect)) continue;
+				if (!cast)
+				{
+					data.Set(ShamanHealReady, now + Mathf.CeilToInt(Mathf.Max(45f, 2f * spell.m_aiAttackInterval)));
+					var animation = spell.m_attack?.m_attackAnimation;
+					if (!string.IsNullOrEmpty(animation)) GetComponent<ZSyncAnimation>()?.SetTrigger(animation);
+					cast = true;
+				}
+				effects.AddStatusEffect(effect);
+			}
+			healCandidates.Clear();
+		}
+
+		internal const string KitTrainingKey = "KC.Golem.RecoveredTraining";
+
+		private bool RecoverWellKnitKit(ZDO data, ConstructMaterials materials, out ItemDrop.ItemData kit)
+		{
+			kit = null;
+			if (data.GetBool(CoreCollapseKey) || !Working(ConstructPart.Core)
+				|| !GolemAugments.Decode(data.GetString(GolemAugments.KeyFor(ConstructPart.Core)), out var rolls)
+				|| !rolls.Any(roll => roll.Def.Id == "wellknit")
+				|| !ConstructAssembly.TryCreate(WoodGreydwarf.Kit, ConstructMaterials.SavedKey, materials.Code, out kit)) return false;
+			var condition = Integrity(data);
+			kit.m_customData[ConstructAssembly.KitConditionKey] = string.Join(",", ConstructAssembly.Parts.Select(part => Mathf.RoundToInt(condition[(int)part] * 100f)));
+			kit.m_customData[MissingPartsKey] = data.GetInt(MissingPartsKey).ToString();
+			kit.m_customData[ConstructPockets.FormSlots] = data.GetInt(ConstructPockets.FormSlots, 1).ToString();
+			foreach (var part in ConstructAssembly.Parts)
+			{
+				if (PartMissing(data, part)) continue;
+				var key = GolemComponentSnapshot.Key(part);
+				kit.m_customData[key] = data.GetString(key);
+				key = GolemAugments.KeyFor(part);
+				GolemAugments.Write(kit, data.GetString(key), key);
+				key = AugmentIntegrity.PartKey(part);
+				AugmentIntegrity.Write(kit, data.GetInt(key, 100), key);
+			}
+			for (int slot = 0; slot < ConstructPockets.ModuleSlots; slot++)
+			{
+				if (ConstructModules.Kind(data, slot) == ModuleKind.Empty) continue;
+				if (!ConstructModules.Recover(data, slot, out var module)) return false;
+				ConstructModules.PutInKit(module, kit, slot);
+			}
+			kit.m_customData[KitTrainingKey] = CreatureTraining.SnapshotForGrowth(data).Record;
+			return true;
+		}
+
 		internal void RecordDeath()
 		{
 			var data = Data;
 			if (data?.IsOwner() != true || !HasIdentity(data)) return;
+			Plugin.Log.LogInfo($"Golem died: {DisplayName(data)} ({data.m_uid}), core collapse={data.GetBool(CoreCollapseKey, false)}, " +
+				$"HP {Body.GetHealth():0.##}/{Body.GetMaxHealth():0.##}, condition (form/core/joints) {Integrity(data)}.");
 			data.Set(DestroyedKey, true);
+			ConstructPart? lost = null;
 			if (data.GetBool(CoreCollapseKey, false))
 			{
 				if (ConstructContent.CollapseEffects != null) Body.m_deathEffects = ConstructContent.CollapseEffects;
-				return;
+				double[] weights = (double[])AugmentBalance.LossWeights.Clone();
+				var parts = new[]{ConstructPart.Chassis,ConstructPart.Joints,ConstructPart.Core};
+				for (int i=0;i<parts.Length;i++) if (PartMissing(data,parts[i])) weights[i]=0;
+				if (System.Array.TrueForAll(weights,w=>w==0)) for (int i=0;i<parts.Length;i++) weights[i]=PartMissing(data,parts[i])?0:1;
+				int index = GolemAugments.Pick(weights,new System.Random(UnityEngine.Random.Range(0,int.MaxValue)));
+				if (index >= 0) lost = parts[index];
+				if (lost.HasValue)
+				{
+					string message = $"{DisplayName(data)} suffered catastrophic Core failure. Lost component: {ConstructAssembly.Label(lost.Value)}.";
+					Plugin.Log.LogInfo(message);
+					var owner = Player.GetPlayer(data.GetLong(CreatorKey));
+					if (owner) owner.Message(MessageHud.MessageType.Center,message);
+					else if (CompanionNetwork.IsHost && Specializations.PlayerRecord(data.GetLong(CreatorKey)) is ZDO record && record.GetOwner()!=0)
+						SummonLifetime.Notify(record.GetOwner(),message);
+				}
+				WardenCargo.Spill(data,transform.position+Vector3.up*.6f);
 			}
 			var materials = Materials;
 			var point = transform.position + Vector3.up * 0.35f;
+			if (RecoverWellKnitKit(data, materials, out var kit))
+			{
+				ItemDrop.DropItem(kit, 1, point, Quaternion.identity);
+				return;
+			}
 			foreach (var part in ConstructAssembly.Parts)
-				if (!PartMissing(data, part) && ConstructAssembly.CreateRemovedPart(materials, part, Condition(part), out var item))
+				if (part != lost && !PartMissing(data, part) && ConstructAssembly.CreateRemovedPart(materials, part, Condition(part), out var item))
+					{
+					GolemAugments.Write(item, data.GetString(GolemAugments.KeyFor(part)));
+					AugmentIntegrity.Write(item, data.GetInt(AugmentIntegrity.PartKey(part),100));
+					GolemComponentSnapshot.Restore(data.GetString(GolemComponentSnapshot.Key(part)),ref item);
+			if (part == ConstructPart.Chassis && item != null) item.m_customData[ConstructPockets.FormSlots] = data.GetInt(ConstructPockets.FormSlots,1).ToString();
 					ItemDrop.DropItem(item, 1, point + transform.right * (((int)part - 1) * 0.45f), Quaternion.identity);
-			int tier = ConstructPockets.Tier(data);
-			if (tier > 0 && ConstructPockets.Create(tier, out var storage)) ItemDrop.DropItem(storage, 1, point - transform.forward * 0.45f, Quaternion.identity);
+				}
+			for (int slot = 0; slot < ConstructPockets.ModuleSlots; slot++)
+			{
+				if (ConstructModules.Recover(data, slot, out var storage))
+					ItemDrop.DropItem(storage, 1, point - transform.forward * 0.45f, Quaternion.identity);
+			}
 		}
 
 		internal static void SetNickname(ZDO data, string name) => data.Set(NameKey, name);

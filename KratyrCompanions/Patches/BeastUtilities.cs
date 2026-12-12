@@ -18,7 +18,7 @@ namespace Kratyr.Companions
 			AccessTools.StaticFieldRefAccess<List<Beacon>>(AccessTools.DeclaredField(typeof(Beacon), "m_instances"));
 		private static readonly Action<BaseAI, float, Vector3, float, bool> Wander =
 			AccessTools.MethodDelegate<Action<BaseAI, float, Vector3, float, bool>>(AccessTools.DeclaredMethod(typeof(BaseAI), "RandomMovementArroundPoint"));
-		internal static readonly Action<BaseAI, Vector3, bool> MoveUphill =
+		internal static readonly Action<BaseAI, Vector3, bool> MoveTowards =
 			AccessTools.MethodDelegate<Action<BaseAI, Vector3, bool>>(AccessTools.DeclaredMethod(typeof(BaseAI), "MoveTowards", new[] { typeof(Vector3), typeof(bool) }));
 		private static SE_Finder finder;
 
@@ -47,7 +47,7 @@ namespace Kratyr.Companions
 		internal static float Climbing(ZDO data)
 		{
 			if (!GameAccess.Tamed(data)) return 0f;
-			return (ClimbEnd(data) > Loyalty.Now ? 0.30f : 0f) + CreatureTraining.TraitBonus(data, TraitEffect.Climbing);
+			return (ClimbEnd(data) > Loyalty.Now ? 0.30f * Beastmaster.ExplorePower(data) : 0f) + CreatureTraining.TraitBonus(data, TraitEffect.Climbing);
 		}
 
 		internal static float ClimbLimit(float bonus) => Mathf.Min(70f, 45f * (1f + bonus));
@@ -81,11 +81,12 @@ namespace Kratyr.Companions
 
 			var hunt = hunts.GetOrCreateValue(ai);
 			float now = Time.time;
-			float scale = AbilityProgression.TreasureRange(rank);
+			float power = Beastmaster.ExplorePower(GameAccess.Data(creature));
+			float scale = AbilityProgression.TreasureRange(rank) * power;
 			var position = creature.transform.position;
 			if (now >= hunt.Scan)
 			{
-				hunt.Scan = now + 1f;
+				hunt.Scan = now + 1f / power;
 				Beacon target = null;
 				float nearest = float.PositiveInfinity;
 				foreach (var beacon in beacons())
@@ -109,7 +110,7 @@ namespace Kratyr.Companions
 			}
 			if (!finder) return;
 			float fraction = Mathf.Clamp01(Utils.DistanceXZ(position, hunt.Target.transform.position) / (hunt.Target.m_range * scale));
-			hunt.Ping = now + Mathf.Max(0.1f, Mathf.Lerp(finder.m_closeFrequency, finder.m_distantFrequency, fraction));
+			hunt.Ping = now + Mathf.Max(0.1f, Mathf.Lerp(finder.m_closeFrequency, finder.m_distantFrequency, fraction)) / power;
 			var effect = fraction < 0.2f ? finder.m_pingEffectNear : fraction < 0.6f ? finder.m_pingEffectMed : finder.m_pingEffectFar;
 			effect.Create(position, creature.transform.rotation, creature.transform, 1f, -1, creature.GetZDOID());
 		}

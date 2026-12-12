@@ -47,6 +47,7 @@ namespace Kratyr.Companions
 			indexed = remoteAvailable = remoteSoul = false;
 			revision = 1; remoteRevision = 0; nextTick = 0d; remoteRules = SummonActionRules.Default;
 			ResetSoulLink();
+			SummonAuras.Reset();
 		}
 
 		internal static void Tick()

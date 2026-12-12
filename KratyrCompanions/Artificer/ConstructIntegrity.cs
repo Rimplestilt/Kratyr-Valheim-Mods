@@ -7,10 +7,12 @@ namespace Kratyr.Companions
 	internal sealed partial class Construct
 	{
 		private const string IntegrityKey = "KC_Construct.Integrity";
-		private const string MissingPartsKey = "KC_Construct.MissingParts";
+		internal const string MissingPartsKey = "KC_Construct.MissingParts";
 		private static readonly Vector3 NewParts = new Vector3(100f, 100f, 100f);
 		private float jointRunSeconds, fallPeak;
 		private float nextTrainingSample;
+		private float Mechanist => Beastmaster.Strength(CompanionNetwork.HandlingActor(Data, false), Subclass.Mechanist);
+		private float WearFactor(ConstructPart part, bool ability = false) => WearReduction(part, ability) * (part == ConstructPart.Chassis ? 1f - appliedMaterials.FormWearResistance : part == ConstructPart.Joints ? 1f / (1f + appliedMaterials.Joint(JointStat.Durability)) : 1f) * ConstructConditionRules.WearFactor(Mechanist, appliedMaterials.QualityRank(part));
 		private float lastDamageAt = float.NegativeInfinity;
 		private StatBonus training;
 		private bool sampledMotion, airborne;
@@ -27,8 +29,15 @@ namespace Kratyr.Companions
 		internal float Condition(ConstructPart part) => Integrity(Data)[(int)part];
 		internal bool PartMissing(ConstructPart part) => PartMissing(Data, part);
 		private static bool PartMissing(ZDO data, ConstructPart part) => ((data?.GetInt(MissingPartsKey, 0) ?? 0) & (1 << (int)part)) != 0;
-		internal float DamageReduction => appliedMaterials.PlatingArmor * Condition(ConstructPart.Chassis) / 100f
-			+ (PartMissing(ConstructPart.Joints) ? 0f : appliedMaterials.JointArmor);
+		internal bool Working(ConstructPart part) => !PartMissing(part) && Condition(part) > 0f;
+		internal float PlatingDefense => !Working(ConstructPart.Chassis) ? 0f : appliedMaterials.PlatingArmor * Condition(ConstructPart.Chassis) / 100f;
+		internal float CoreEffect(CoreStat stat) => !Working(ConstructPart.Core) ? 0f : appliedMaterials.Core(stat);
+		private float JointEffect(JointStat stat) => !Working(ConstructPart.Joints) ? 0f : appliedMaterials.Joint(stat);
+		internal float JointDefense => !Working(ConstructPart.Joints) ? 0f : appliedMaterials.JointArmor;
+		internal float ModuleDefense => .1f * ConstructModules.Count(Data, ModuleKind.Armor);
+		internal float DamageReduction => Mathf.Clamp(PlatingDefense + JointDefense + CoreEffect(CoreStat.Reduction), 0f, .95f);
+		internal float BaseArmor => Shape.Health * (float)AugmentBalance.FormArmor;
+		internal float Armor => BaseArmor * (1f + CoreEffect(CoreStat.Armor) + ModuleDefense + Bonus("hardened") + StationaryArmor);
 		internal static float LowestCondition(ZDO data)
 		{
 			var condition = Integrity(data);
@@ -38,31 +47,35 @@ namespace Kratyr.Companions
 		internal static string ServiceStatus(ZDO data)
 		{
 			if (data == null) return "";
-			float condition = LowestCondition(data);
-			if (condition <= 0f) return "BROKEN";
-			if (condition < 10f) return "Critical";
-			if (condition < 30f) return "Hurt";
-			if (condition < 50f) return "Injured";
-			return "";
+			var parts = Integrity(data);
+			return ConstructOperationRules.ConditionText(parts.x, parts.y, parts.z);
 		}
 
 		private void UpdatePartPerformance(Vector3 condition)
 		{
 			var data = Data;
+			RefreshAugments();
 			float conditionMovement = ConstructConditionRules.Movement(condition.x, condition.z);
-			float handling = ModeMovement * conditionMovement * (1f + training.Movement) * (1f + LeadershipAbilities.Speed(data, false));
-			float movement = appliedMaterials.SpeedFactor * handling * (OilRemaining(data) > 0 ? 1.01f : 1f);
+			bool form = Working(ConstructPart.Chassis), joints = Working(ConstructPart.Joints);
+			float mass = appliedMaterials.ActiveWeightFactor(form);
+			if (bodyPhysics) bodyPhysics.mass = woodMass * mass;
+			float mechanist = Mechanist;
+			float handling = ModeMovement + conditionMovement - 1f + training.Movement + LeadershipAbilities.Speed(data,false)
+				+ .05f*mechanist + (OilRemaining(data)>0 ? .02f : 0f) + .10f*ConstructModules.Count(data,ModuleKind.Speed)
+				- .05f*ConstructModules.Count(data,ModuleKind.Armor) + Bonus("swift") + ConstructModules.Stat(data,ModuleKind.Mobility);
+			float movement = Mathf.Clamp(appliedMaterials.ActiveSpeedFactor(form, joints) + handling - 1f,.05f,8f);
 			Body.m_speed = woodSpeed * movement;
 			Body.m_runSpeed = woodRunSpeed * movement;
 			Body.m_walkSpeed = woodWalkSpeed * movement;
-			float swim = Mathf.Clamp(1f / Mathf.Sqrt(appliedMaterials.WeightFactor), 0.60f, 1.45f) * handling;
+			float swim = Mathf.Clamp(Mathf.Clamp(1f / Mathf.Sqrt(mass), 0.60f, 1.45f) + handling - 1f, .05f, 8f);
 			Body.m_canSwim = true;
-			Body.m_swimSpeed = woodSwimSpeed * swim;
+			Body.m_swimSpeed = woodSwimSpeed * Mathf.Clamp(swim + JointEffect(JointStat.Swim), .05f, 8f);
 			Body.m_swimAcceleration = woodSwimAcceleration * swim;
-			DamageFactor = ModeDamage * appliedMaterials.DamageFactor * Mathf.Lerp(0.75f, 1f, condition.y / 100f)
-				* (1f + ConstructMaterials.CreatorBonuses(CreatorLevel).Damage) * (1f + training.Damage);
-			AttackSpeedFactor = ModeAttackSpeed * appliedMaterials.AttackSpeedFactor * Mathf.Lerp(0.85f, 1f, condition.z / 100f)
-				* (1f + training.AttackSpeed) * (1f + LeadershipAbilities.Speed(data, true));
+			DamageFactor = Mathf.Max(0, appliedMaterials.ActiveDamageFactor(form) + ModeDamage - 1f
+				+ .10f * ConstructModules.Count(data,ModuleKind.Attack) - .05f * ConstructModules.Count(data,ModuleKind.Speed)
+				+ Mathf.Lerp(-.25f,0f,condition.y/100f) + ConstructMaterials.CreatorBonuses(CreatorLevel).Damage + training.Damage + Bonus("empowered"));
+			AttackSpeedFactor = Mathf.Clamp(appliedMaterials.ActiveAttackSpeedFactor(joints) + ModeAttackSpeed - 1f + .05f*mechanist
+				+ Mathf.Lerp(-.15f,0f,condition.z/100f) + training.AttackSpeed + LeadershipAbilities.Speed(data,true) + Bonus("rapid") + ConstructModules.Stat(data,ModuleKind.Haste),.1f,4f);
 		}
 
 		internal void RefreshTrainingEffects()
@@ -72,13 +85,14 @@ namespace Kratyr.Companions
 			training = bonuses.Attributes.Plus(bonuses.Traits);
 			UpdatePartPerformance(Integrity(data));
 			if (data?.IsOwner() != true || Body.IsDead()) return;
-			float maximum = Shape.Health * appliedMaterials.HealthFactor
-				* (1f + ConstructMaterials.CreatorBonuses(CreatorLevel).Health) * (1f + training.Health);
+			float maximum = Mathf.Max(1,Shape.Health*(appliedMaterials.ActiveHealthFactor(Working(ConstructPart.Chassis), Working(ConstructPart.Joints)) - .05f*ConstructModules.Count(data,ModuleKind.Attack)
+				+ .05f*Mechanist + ConstructMaterials.CreatorBonuses(CreatorLevel).Health + training.Health + Bonus("reinforced") + ConstructModules.Stat(data,ModuleKind.Vitality)));
 			float previousMax = Body.GetMaxHealth();
 			if (Mathf.Approximately(previousMax, maximum)) return;
 			float current = Body.GetHealth();
 			Body.SetMaxHealth(maximum);
-			Body.SetHealth(previousMax > 0f ? maximum * Mathf.Clamp01(current / previousMax) : Mathf.Min(current, maximum));
+			Body.SetHealth(Mathf.Min(current, maximum));
+			if (RecentService) LogService($"recalculated golem stats, previously {current:0.##}/{previousMax:0.##} HP");
 		}
 
 		internal void UpdateTraining()
@@ -97,18 +111,34 @@ namespace Kratyr.Companions
 
 		private void CommitCondition(ZDO data, Vector3 condition)
 		{
+			var previous = Integrity(data);
 			data.Set(IntegrityKey, condition);
-			if (materialsApplied) UpdatePartPerformance(condition);
-			if (condition.y <= 0f) FailCore(data);
+			if (materialsApplied && ((previous.x > 0) != (condition.x > 0) || (previous.z > 0) != (condition.z > 0))) RefreshTrainingEffects();
+			else if (materialsApplied) UpdatePartPerformance(condition);
+			if (condition.y <= 0f && data.IsOwner() && HasIdentity(data))
+			{
+				// A single hit can exhaust both health and Core condition before OnDeath runs.
+				if (Body.GetHealth() <= 0f) data.Set(CoreCollapseKey,true);
+				else FailCore(data);
+			}
 		}
 
 		private void FailCore(ZDO data)
 		{
 			if (data?.IsOwner() != true || !Valid(data) || Body.IsDead() || Body.GetHealth() <= 0f) return;
+			if (UseSafeguard(data)) return;
+			Plugin.Log.LogInfo($"Golem core collapsed: {DisplayName(data)} ({data.m_uid}), HP {Body.GetHealth():0.##}/{Body.GetMaxHealth():0.##}, form {Condition(ConstructPart.Chassis):0.##}%, joints {Condition(ConstructPart.Joints):0.##}%.");
 			data.Set(CoreCollapseKey, true);
 			Body.SetHealth(0f);
 		}
 
+		private float ModeWearShare(ConstructPart part)
+		{
+			if (ActiveMode != CompanionAbility.SpeedMode) return 1f;
+			float extra = part == ConstructPart.Joints ? 1f : .25f;
+			float saved = Mathf.Min(.95f,ConstructModules.Stat(Data,ModuleKind.Efficiency));
+			return (1f+extra*(1f-saved))/(1f+extra);
+		}
 		internal void Wear(ConstructPart part, float points)
 		{
 			var data = Data;
@@ -116,8 +146,10 @@ namespace Kratyr.Companions
 			var condition = Integrity(data);
 			int index = (int)part;
 			if (condition[index] <= 0f) return;
-			condition[index] = ConstructConditionRules.Remaining(part, condition[index], points, ActiveMode == CompanionAbility.SpeedMode,
+			float beforeWear = condition[index];
+			condition[index] = ConstructConditionRules.Remaining(part, condition[index], points * WearFactor(part), ActiveMode == CompanionAbility.SpeedMode,
 				condition.x, appliedMaterials.CoreDurability);
+			condition[index] = Mathf.Lerp(beforeWear,condition[index],ModeWearShare(part));
 			CommitCondition(data, condition);
 		}
 
@@ -128,8 +160,12 @@ namespace Kratyr.Companions
 			lastDamageAt = Time.time;
 			float fraction = Mathf.Clamp01(hpLost / Mathf.Max(1f, Body.GetMaxHealth()));
 			var condition = Integrity(data);
+			ConstructModules.Wear(this, fraction * 10f * ConstructConditionRules.BaseWearRate * ConstructConditionRules.WearFactor(Mechanist, 0) * (ActiveMode == CompanionAbility.SpeedMode ? 1.25f : 1f));
+			var before = condition;
 			ConstructConditionRules.ApplyHitWear(fraction, ActiveMode == CompanionAbility.SpeedMode, appliedMaterials.CoreDurability,
-				ref condition.x, ref condition.y, ref condition.z);
+				ref condition.x, ref condition.y, ref condition.z, Mechanist, appliedMaterials, WearReduction(ConstructPart.Joints), WearReduction(ConstructPart.Core));
+			foreach (var part in ConstructAssembly.Parts)
+				condition[(int)part] = Mathf.Lerp(before[(int)part],condition[(int)part],(part == ConstructPart.Chassis ? WearReduction(part) : 1f)*ModeWearShare(part));
 			CommitCondition(data, condition);
 		}
 
@@ -170,66 +206,96 @@ namespace Kratyr.Companions
 			}
 		}
 
-		internal string RepairPart(Player player, ConstructPart part, IReadOnlyList<Component> nearby = null)
+		internal string RepairPart(Player player, ConstructPart part, IReadOnlyList<Component> nearby = null, int slot = -1)
 		{
-			if (!CanService(player) || player.NoCostCheat()) return "The current handler must be within reach and simulating the construct.";
-			if (PartMissing(part)) return "Install a replacement for the missing part.";
+			if (!CanService(player) || player.NoCostCheat()) return "The current handler must be within reach and simulating the golem.";
+			if (slot >= 0 ? ConstructModules.Kind(Data, slot) == ModuleKind.Empty : PartMissing(part)) return "Install a replacement for the missing part.";
 			var data = Data;
 			var condition = Integrity(data);
 			int index = (int)part;
-			var costs = ConstructAssembly.RepairCosts(Materials, part, condition[index]);
+			float previous = slot >= 0 ? ConstructModules.Condition(data, slot) : condition[index];
+			var costs = slot >= 0 ? ConstructModules.RepairCosts(data, slot, player.GetPlayerID()) : ConstructAssembly.RepairCosts(Materials, part, previous, player.GetPlayerID());
 			if (costs.Count == 0) return "This part is already at full condition.";
-			bool paid = nearby == null ? ConstructAssembly.Pay(player, costs.Select(cost => (cost.Key, cost.Value)))
-				: ConstructRepairSupplies.Pay(player, this, costs, nearby);
+			bool save = UnityEngine.Random.value < ConstructOperationRules.SaveChance(CompanionAbilities.LocalRank(CompanionAbility.Repair));
+			bool paid = nearby != null ? ConstructRepairSupplies.Pay(player, this, costs, nearby, save)
+				: save ? ConstructAssembly.CanAfford(player.GetInventory(), costs)
+				: ConstructAssembly.Pay(player, costs.Select(cost => (cost.Key, cost.Value)));
 			if (!paid) return nearby == null ? "You need the listed materials."
 				: ConstructRepairSupplies.MissingSupplies;
-			float repaired = 100f - condition[index];
-			condition[index] = 100f;
-			CommitCondition(data, condition);
-			if (part == ConstructPart.Joints) jointRunSeconds = 0f;
-			if (CompanionNetwork.SpecializationEnabled) Specializations.Award(player.GetPlayerID(), CompanionKind.Construct, repaired / 20f);
-			return $"{ConstructAssembly.Label(part)} repaired.";
+			float repaired = 100f - previous;
+			if (slot >= 0)
+			{
+				ConstructModules.Restore(data, slot);
+				RefreshTrainingEffects();
+			}
+			else
+			{
+				condition[index] = 100f;
+				CommitCondition(data, condition);
+				if (part == ConstructPart.Joints) jointRunSeconds = 0f;
+			}
+			if (CompanionNetwork.SpecializationEnabled) Specializations.Award(player.GetPlayerID(), CompanionKind.Construct, repaired / 20f, Subclass.Mechanist);
+			return (slot >= 0 ? ConstructModules.Label(data, slot) : ConstructAssembly.Label(part)) + " repaired." + (save ? " Materials spared." : "");
 		}
 
 		internal bool Replacement(Inventory inventory, ConstructPart part, ItemDrop.ItemData item, out ConstructMaterials replacement)
 		{
 			replacement = default;
 			if (!ConstructAssembly.FinishedPart(item, part) || inventory == null || !inventory.ContainsItem(item)
-				|| part == ConstructPart.Chassis && ConstructAssembly.FrameShape(item) != Shape
+				|| part == ConstructPart.Chassis && (ConstructAssembly.FrameShape(item) != Shape || ConstructPockets.Total(item, Shape) < ConstructPockets.InstalledExtent(Data))
 				|| !ConstructAssembly.TryPart(item, part, out string next)) return false;
 			var materials = Materials;
-			return ConstructMaterials.TryAssemble(part == ConstructPart.Chassis ? next : materials.Part(ConstructPart.Chassis),
+			bool fits = ConstructMaterials.TryAssemble(part == ConstructPart.Chassis ? next : materials.Part(ConstructPart.Chassis),
 					part == ConstructPart.Core ? next : materials.Part(ConstructPart.Core),
 					part == ConstructPart.Joints ? next : materials.Part(ConstructPart.Joints), out replacement,
 					part == ConstructPart.Core ? ConstructAssembly.CoreRecipeVersion(item) : materials.CoreRecipeVersion,
 					part == ConstructPart.Chassis ? ConstructAssembly.Plating(item) : materials.Plating,
 					part == ConstructPart.Joints ? ConstructAssembly.ResinJoints(item) : materials.ResinJoints,
 					materials.LegacyPartsExcept(part) | ConstructAssembly.LegacyPartFlags(item, part),
-					materials.Chassis, part == ConstructPart.Chassis ? ConstructAssembly.FrameUnits(item) : materials.FrameUnits);
+					materials.Chassis, part == ConstructPart.Chassis ? ConstructAssembly.FrameUnits(item) : materials.FrameUnits,
+					part == ConstructPart.Joints ? ConstructAssembly.JointExtras(item) : materials.ResinJoints ? materials.JointBindings + materials.Reinforcement : null);
+			if (fits)
+			{
+				foreach (var component in ConstructAssembly.Parts)
+					replacement = replacement.WithRank(component, component == part ? ConstructAssembly.QualityRank(item) : materials.QualityRank(component));
+			}
+			return fits;
 		}
 
 		internal string RemoveBrokenPart(Player player, ConstructPart part)
 		{
-			if (!CanService(player) || player.NoCostCheat()) return "The current handler must be within reach and simulating the construct.";
+			if (!CanService(player) || player.NoCostCheat()) return "The current handler must be within reach and simulating the golem.";
 			var data = Data;
 			if (PartMissing(data, part)) return "This part has already been removed.";
 			if (Condition(part) > 0f) return "Only a broken part can be removed without a replacement.";
-			if (!ConstructAssembly.CreateRemovedPart(Materials, part, 0f, out var item) || !player.GetInventory().AddItem(item))
+			if (!ConstructAssembly.CreateRemovedPart(Materials, part, 0f, out var item)) return "Component unavailable.";
+			GolemAugments.Write(item, data.GetString(GolemAugments.KeyFor(part)));
+			AugmentIntegrity.Write(item, data.GetInt(AugmentIntegrity.PartKey(part), 100));
+			GolemComponentSnapshot.Restore(data.GetString(GolemComponentSnapshot.Key(part)),ref item);
+			if (part == ConstructPart.Chassis && item != null) item.m_customData[ConstructPockets.FormSlots] = data.GetInt(ConstructPockets.FormSlots,1).ToString();
+			if (!player.GetInventory().AddItem(item))
 				return "Make room in your inventory for the broken part.";
+			if (Materials.Enhanced(part))
+				data.Set(ConstructMaterials.SavedKey, Materials.WithRank(part, 0).Code);
 			data.Set(MissingPartsKey, data.GetInt(MissingPartsKey, 0) | (1 << (int)part));
 			if (!CompanionNetwork.IsHost) ZDOMan.instance.ForceSendZDO(data.m_uid);
-			return $"{ConstructAssembly.Label(part)} removed. Bring it to the Construct Workbench to repair or scrap.";
+			return $"{ConstructAssembly.Label(part)} removed. Bring it to the Golem Workbench to repair or scrap.";
 		}
 
 		internal string ReplacePart(Player player, ConstructPart part, ItemDrop.ItemData item)
 		{
-			if (!CanService(player) || player.NoCostCheat()) return "The current handler must be within reach and simulating the construct.";
+			if (!CanService(player) || player.NoCostCheat()) return "The current handler must be within reach and simulating the golem.";
 			var pack = player.GetInventory();
 			if (!Replacement(pack, part, item, out var plan)) return "Bring a fully fitted part in working condition.";
 			var data = Data;
 			ItemDrop.ItemData old = null;
 			if (!PartMissing(data, part) && !ConstructAssembly.CreateRemovedPart(Materials, part, Condition(part), out old))
 				return "The old part cannot be moved to your inventory.";
+			string integrityKey = AugmentIntegrity.PartKey(part);
+			if (old != null) GolemAugments.Write(old, data.GetString(GolemAugments.KeyFor(part)));
+			if (old != null) AugmentIntegrity.Write(old, data.GetInt(integrityKey, 100));
+			GolemComponentSnapshot.Restore(data.GetString(GolemComponentSnapshot.Key(part)),ref old);
+			if (part == ConstructPart.Chassis && old != null) old.m_customData[ConstructPockets.FormSlots] = data.GetInt(ConstructPockets.FormSlots,1).ToString();
 			float conditionOfReplacement = ConstructAssembly.PartCondition(item);
 			var refund = item.Clone();
 			refund.m_stack = 1;
@@ -239,6 +305,10 @@ namespace Kratyr.Companions
 				if (!pack.AddItem(refund)) ItemDrop.DropItem(refund, 1, player.transform.position + Vector3.up, Quaternion.identity);
 				return "Make room to receive the old part.";
 			}
+			if (part == ConstructPart.Chassis) data.Set(ConstructPockets.FormSlots, ConstructPockets.Purchased(item, Shape));
+			data.Set(GolemComponentSnapshot.Key(part), GolemComponentSnapshot.Capture(item));
+			data.Set(GolemAugments.KeyFor(part), GolemAugments.Read(item));
+			data.Set(integrityKey, AugmentIntegrity.Read(item));
 			data.Set(ConstructMaterials.SavedKey, plan.Code);
 			data.Set(MissingPartsKey, data.GetInt(MissingPartsKey, 0) & ~(1 << (int)part));
 			var condition = Integrity(data);

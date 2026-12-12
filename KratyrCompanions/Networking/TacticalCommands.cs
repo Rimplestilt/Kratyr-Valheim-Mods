@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal enum TacticalOrder { Follow = 1, Hold, Attack, Retreat, Rally, Rest, WorkDetail, Trailblaze, PackHunt, Haul, Intimidate, Stockpile, TreasureHunter, IronClimb }
+	internal enum TacticalOrder { Follow = 1, Hold, Attack, Retreat, Rally, Rest, WorkDetail, Trailblaze, PackHunt, Haul, Intimidate, Stockpile, TreasureHunter, IronClimb, Cripple, BloodScent, WardenRally }
 
 	internal static partial class CompanionNetwork
 	{
@@ -65,6 +65,10 @@ namespace Kratyr.Companions
 			: remoteTactics;
 		internal static bool CanUseTactics => IsReady && Tactics.Enabled;
 		internal static bool CanAttackTactically => CanUseTactics && CanOrderFollowerCombat;
+		private static float remotePulseWear=.25f, remoteBarrierCap=500f, remoteCoreReserve=1f;
+		internal static float ModulePulseWear => IsHost ? Plugin.Settings.ModulePulseWear.Value : remotePulseWear;
+		internal static float ModuleBarrierCap => IsHost ? Plugin.Settings.ModuleBarrierCap.Value : remoteBarrierCap;
+		internal static float ModuleCoreReserve => IsHost ? Plugin.Settings.ModuleCoreReserve.Value : remoteCoreReserve;
 		private static void WriteTacticalSettings(ZPackage packet)
 		{
 			var settings = Tactics;
@@ -73,13 +77,18 @@ namespace Kratyr.Companions
 			packet.Write(Plugin.Settings.AbilitiesEnabled.Value);
 			packet.Write(Plugin.Settings.HaulItemPrefabs.Value);
 			WardenRations.WriteSettings(packet);
+			packet.Write(ModulePulseWear); packet.Write(ModuleBarrierCap); packet.Write(ModuleCoreReserve);
 		}
 		private static void ReadTacticalSettings(ZPackage packet)
 		{
-			remoteTactics = new TacticalSettings(packet.ReadBool(), packet.ReadSingle(), packet.ReadSingle(), packet.ReadSingle(), packet.ReadSingle());
-			remoteAbilities = packet.ReadBool();
-			remoteHaulPrefabs = packet.ReadString();
+			var tactics = new TacticalSettings(packet.ReadBool(), packet.ReadSingle(), packet.ReadSingle(), packet.ReadSingle(), packet.ReadSingle());
+			bool abilities = packet.ReadBool();
+			string haulPrefabs = packet.ReadString();
 			WardenRations.ReadSettings(packet);
+			remotePulseWear=packet.ReadSingle(); remoteBarrierCap=packet.ReadSingle(); remoteCoreReserve=packet.ReadSingle();
+			remoteTactics = tactics;
+			remoteAbilities = abilities;
+			remoteHaulPrefabs = haulPrefabs;
 		}
 
 		internal static float TacticalRange(int leadership, ZDO creature = null, long actor = 0L)
@@ -152,6 +161,14 @@ namespace Kratyr.Companions
 			}
 			else if (objects.TryGetValue(id, out var item)) AddCandidate(item);
 			if (targets.Count == 0) { Reply(sender, "No available followers in command range."); return; }
+			if (command == TacticalOrder.Hold)
+			{
+				var companions = targets.ConvertAll(candidate => candidate.Data);
+				bool resume = LeadershipAbilities.ShouldResumeHold(player, companions);
+				LeadershipAbilities.StaffLeadership(sender == 0L ? ZNet.GetUID() : sender, player,
+					companions.ConvertAll(data => data.m_uid).ToArray(), CompanionAbility.Hold, resume, null);
+				return;
+			}
 			targets.Sort((left, right) => left.Distance.CompareTo(right.Distance));
 			var batch = new FollowerOrder { Requester = sender };
 			bool follows = command == TacticalOrder.Follow || command == TacticalOrder.Rally || command == TacticalOrder.Retreat;
@@ -168,13 +185,11 @@ namespace Kratyr.Companions
 					continue;
 				}
 				if (follows) state.Controller = actor;
-				else if (command == TacticalOrder.Hold) state.Controller = 0;
-				bool movement = follows || command == TacticalOrder.Hold;
 				state.Revision++;
 				try
 				{
 					batch.Waiting++;
-					if (Dispatch(data.m_uid, data, prior, candidate.Current, state, movement, sender, "", order: batch,
+					if (Dispatch(data.m_uid, data, prior, candidate.Current, state, follows, sender, "", order: batch,
 						tactical: new TacticalPlan(command, actor, target)))
 					{
 						if (follows && candidate.Current.Controller == 0) usage.Followers++;
@@ -237,7 +252,7 @@ namespace Kratyr.Companions
 
 		private static void ApplyTactical(Tameable tame, ZDO data, CompanionState before, CompanionState next, bool movement, TacticalPlan plan)
 		{
-			if (before.Controller != next.Controller || before.Owner != next.Owner || before.Borrower != next.Borrower)
+			if (plan.Order == TacticalOrder.Follow || before.Controller != next.Controller || before.Owner != next.Owner || before.Borrower != next.Borrower)
 			{
 				LeadershipAbilities.ClearHold(data);
 				ClearStaffGroundOrder(data);
@@ -250,7 +265,7 @@ namespace Kratyr.Companions
 					if (data.GetLong(StationKey, 0L) != 0L) data.Set(StationKey, 0L);
 					if (data.GetLong(TacticExpiryKey, 0L) != 0L) data.Set(TacticExpiryKey, 0L);
 				}
-				else if (next.IsPassive && !before.IsPassive && (TacticalOrder)data.GetInt(TacticKey, 0) is TacticalOrder.Attack or TacticalOrder.PackHunt)
+				else if (next.IsPassive && !before.IsPassive && (TacticalOrder)data.GetInt(TacticKey, 0) is TacticalOrder.Attack or TacticalOrder.PackHunt or TacticalOrder.Cripple)
 					data.Set(TacticExpiryKey, 0L);
 				return;
 			}
@@ -263,7 +278,7 @@ namespace Kratyr.Companions
 			}
 			else if (movement && data.GetLong(StationKey, 0L) != 0L) data.Set(StationKey, 0L);
 			var ai = GameAccess.Monster(tame);
-			if (ai && plan.Order is not (TacticalOrder.Trailblaze or TacticalOrder.Intimidate or TacticalOrder.IronClimb or TacticalOrder.TreasureHunter))
+			if (ai && plan.Order is not (TacticalOrder.WardenRally or TacticalOrder.BloodScent or TacticalOrder.Trailblaze or TacticalOrder.Intimidate or TacticalOrder.IronClimb or TacticalOrder.TreasureHunter))
 				BehaviorPatches.ClearTargets(ai);
 			if (IsAbilityOrder(plan.Order))
 			{
@@ -295,7 +310,7 @@ namespace Kratyr.Companions
 				|| GameAccess.Tame(ai)?.HaveRider() == true) return false;
 			var order = (TacticalOrder)data.GetInt(TacticKey, 0);
 			if (order == TacticalOrder.Retreat) return true;
-			if (order != TacticalOrder.Attack && order != TacticalOrder.PackHunt) return false;
+			if (order != TacticalOrder.Attack && order != TacticalOrder.PackHunt && order != TacticalOrder.Cripple) return false;
 			if ((CombatMode)data.GetLong(CompanionState.CombatKey, 0L) == CombatMode.Passive) return false;
 			target = AttackTarget(ai.GetComponent<Character>(), data.GetZDOID(TacticTargetKey));
 			if (!target) return false;
@@ -303,6 +318,21 @@ namespace Kratyr.Companions
 			float range = TacticalRange(player == Player.m_localPlayer ? Leadership.Level(player) : Leadership.Level(GameAccess.Data(player)), data, actor);
 			return player && !player.IsDead() && (target.transform.position - player.transform.position).sqrMagnitude <= range * range
 				&& (target.transform.position - ai.transform.position).sqrMagnitude <= range * range;
+		}
+
+		internal static Character DirectedEnemy(MonsterAI ai, ZDO data)
+		{
+			if (!ai || data == null || !CanUseAbilities || data.GetLong(CompanionState.AwaitingSlotKey) != 0L
+				|| data.GetLong(CompanionState.LostKey) != 0L || CompanionFading.Blocking(data)) return null;
+			if (LeadershipAbilities.EnrageRank(data) > 0) return LeadershipAbilities.EnrageMark(data);
+			if (!CanAttackTactically || data.GetLong(CompanionState.CombatKey) == (long)CombatMode.Passive
+				|| CompanionMood.Current(data) != CreatureMood.Normal || GameAccess.Tame(ai)?.HaveRider() == true) return null;
+			var order = (TacticalOrder)data.GetInt(TacticKey);
+			if (order is TacticalOrder.Cripple or TacticalOrder.PackHunt && TryActiveTactic(ai, data, out var tactic))
+				return BehaviorPatches.IgnoresTarget(data, tactic) ? null : tactic;
+			if (!Beastmaster.DirectedScent(data)) return null;
+			var target = Beastmaster.ScentTargetFor(data);
+			return BehaviorPatches.IsWildCombatTarget(target, GameAccess.Data(target)) && !BehaviorPatches.IgnoresTarget(data, target) ? target : null;
 		}
 
 		private static Character AttackTarget(Character attacker, ZDOID id)

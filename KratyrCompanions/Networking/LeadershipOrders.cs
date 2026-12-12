@@ -23,7 +23,7 @@ namespace Kratyr.Companions
 		private static long orderSequence;
 		private static readonly List<Character> Guardians = new List<Character>();
 		private static readonly ConditionalWeakTable<Character, TargetSample> targets = new ConditionalWeakTable<Character, TargetSample>();
-		private sealed class TargetSample { internal Character Target; internal float Next; }
+		private sealed class TargetSample { internal Character Target; internal float Next, NextMark; }
 		private sealed class PendingOrder
 		{
 			internal long Peer;
@@ -65,7 +65,7 @@ namespace Kratyr.Companions
 			CompanionAbility.Guardian => (int)Math.Max(30L, 300L - 10L * (Math.Max(1, rank) - 1)),
 			_ => 0
 		};
-		private static string ReadyKey(CompanionAbility ability) => ability == CompanionAbility.Enrage ? "KratyrCompanions.EnrageReady" : "KratyrCompanions.GuardianReady";
+		internal static string ReadyKey(CompanionAbility ability) => ability == CompanionAbility.Enrage ? "KratyrCompanions.EnrageReady" : "KratyrCompanions.GuardianReady";
 		internal static long Remaining(ZDO player, CompanionAbility ability)
 		{
 			if (ability == CompanionAbility.Hold || player == null) return 0L;
@@ -151,7 +151,20 @@ namespace Kratyr.Companions
 			int rank = EnrageRank(data);
 			return attack ? rank > 0 ? 0.05f + 0.01f * (rank - 1) : 0f : GuardianRank(data) > 0 ? -0.2f : 0f;
 		}
-		internal static string BlockOrder(ZDO player, ZDO data, CompanionAbility ability, bool resume, bool checkCasterCooldown = true)
+		internal static bool ShouldResumeHold(ZDO player, IEnumerable<ZDO> companions)
+		{
+			bool held = false;
+			foreach (var data in companions)
+			{
+				bool resume = Holding(data, GameAccess.PlayerId(player));
+				if (BlockOrder(player, data, CompanionAbility.Hold, resume) != null) continue;
+				if (!resume) return false;
+				held = true;
+			}
+			return held;
+		}
+
+		internal static string BlockOrder(ZDO player, ZDO data, CompanionAbility ability, bool resume, bool checkCasterCooldown = true, bool checkRange = true)
 		{
 			long actor = GameAccess.PlayerId(player);
 			if (!(Construct.Valid(data) || GameAccess.Eligible(data)) || actor == 0L || data.GetBool(ZDOVars.s_dead, false)
@@ -169,7 +182,7 @@ namespace Kratyr.Companions
 			if (data.GetLong(ZDOVars.s_user, 0L) != 0L) return "Dismount first";
 			if (EnrageRank(data) > 0) return "The companion is enraged";
 			float range = CompanionNetwork.CommandRangeFor(Leadership.Level(player), data, actor);
-			if ((data.GetPosition() - player.GetPosition()).sqrMagnitude > range * range) return "Companion is out of range";
+			if (checkRange && (data.GetPosition() - player.GetPosition()).sqrMagnitude > range * range) return "Companion is out of range";
 			long wait = checkCasterCooldown ? Remaining(player, ability) : 0L;
 			if (wait > 0L) return $"Ready in {wait / 60}:{wait % 60:D2}";
 			if (ability == CompanionAbility.Enrage && CompanionDeadlines.CooldownRemaining(data, EnrageRecovery.GetStableHashCode(), Loyalty.Now, 1800L) > 0L) return "Companion is recovering from Enrage";
@@ -179,6 +192,11 @@ namespace Kratyr.Companions
 		internal static void RequestOrder(CompanionAbility ability, ZDOID id, bool resumeFromRoster = false)
 		{
 			if (ability == CompanionAbility.CallFollower) { RecallNetwork.CallFollower(id); return; }
+			if (ability == CompanionAbility.Enrage && CommandStaff.EnemyMarks() is { Length: > 0 } marks)
+			{
+				CompanionNetwork.RequestStaffOrder(StaffOrder.Leadership, (int)ability, 0, new[] { id }, marks);
+				return;
+			}
 			var player = GameAccess.Data(Player.m_localPlayer);
 			bool resume = ability == CompanionAbility.Hold && (resumeFromRoster || Holding(ZDOMan.instance.GetZDO(id), GameAccess.PlayerId(player)));
 			if (CompanionNetwork.IsHost) DispatchOrder(ZNet.GetUID(), player, id, ability, resume);
@@ -190,19 +208,24 @@ namespace Kratyr.Companions
 			var player = ZDOMan.instance.GetZDO(peer.m_characterID);
 			if (player?.GetOwner() == sender) DispatchOrder(sender, player, id, (CompanionAbility)value, resume);
 		}
-		internal static void StaffLeadership(long sender, ZDO player, ZDOID[] ids, CompanionAbility ability, bool resume)
-			=> DispatchOrders(sender, player, ids, ability, resume, group: true);
+		internal static void StaffLeadership(long sender, ZDO player, ZDOID[] ids, CompanionAbility ability, bool resume, ZDOID[] enemies)
+			=> DispatchOrders(sender, player, ids, ability, resume, group: true, enemies: enemies);
 
 		private static void DispatchOrder(long sender, ZDO player, ZDOID id, CompanionAbility ability, bool resume)
 			=> DispatchOrders(sender, player, new[] { id }, ability, resume, group: false);
 
-		private static void DispatchOrders(long sender, ZDO player, ZDOID[] ids, CompanionAbility ability, bool resume, bool group)
+		private static void DispatchOrders(long sender, ZDO player, ZDOID[] ids, CompanionAbility ability, bool resume, bool group, ZDOID[] enemies = null)
 		{
 			if (!CompanionNetwork.CanUseAbilities || !CompanionAbilities.IsLeadership(ability) || ability == CompanionAbility.CallFollower
 				|| player == null || player.GetBool(ZDOVars.s_dead, false)) return;
 			long actor = GameAccess.PlayerId(player);
 			int rank = Rank(player, ability);
-			if (actor == 0L || rank == 0 || pendingOrders.ContainsKey(actor)) return;
+			if (actor == 0L) return;
+			if (rank == 0 || pendingOrders.ContainsKey(actor))
+			{
+				SummonLifetime.Notify(sender == ZNet.GetUID() ? 0L : sender, rank == 0 ? "Unlock this Leadership ability first." : "The previous Leadership order is still pending.");
+				return;
+			}
 			var order = new PendingOrder { Peer = sender, Ability = ability, Rank = rank, Requested = ids.Length,
 				Deadline = Time.unscaledTime + 8f, Group = group };
 			var ready = new List<(ZDOID Id, long Owner, long Token)>();
@@ -220,9 +243,9 @@ namespace Kratyr.Companions
 					if (resume) holdTravelGuards.Remove(id);
 					else if (owner != ZNet.GetUID() && owner != 0L) holdTravelGuards[id] = order.Deadline;
 				}
-				if (resume && owner == 0L)
+				if (ability == CompanionAbility.Hold && owner == 0L)
 				{
-					data.Set(HoldKey, 0L);
+					ApplyHold(data, actor, resume);
 					ZDOMan.instance.ForceSendZDO(id);
 					order.Confirmed++;
 					continue;
@@ -243,6 +266,7 @@ namespace Kratyr.Companions
 			{
 				var packet = new ZPackage();
 				packet.Write(target.Id); packet.Write(player.m_uid); packet.Write(target.Token); packet.Write((int)ability); packet.Write(rank); packet.Write(resume);
+				if (ability == CompanionAbility.Enrage && enemies is { Length: > 0 }) CompanionNetwork.WriteStaffIds(packet, enemies);
 				ZRoutedRpc.instance.InvokeRoutedRPC(target.Owner, OrderApplyRpc, packet);
 			}
 		}
@@ -253,24 +277,19 @@ namespace Kratyr.Companions
 			var id = packet.ReadZDOID(); var player = ZDOMan.instance.GetZDO(packet.ReadZDOID()); long token = packet.ReadLong();
 			var ability = (CompanionAbility)packet.ReadInt(); int rank = packet.ReadInt(); bool resume = packet.ReadBool();
 			var data = ZDOMan.instance.GetZDO(id);
+			var enemies = ability == CompanionAbility.Enrage && packet.GetPos() < packet.Size()
+				? CompanionNetwork.ReadStaffIds(packet, AbilityProgression.StaffObjectMarks) : Array.Empty<ZDOID>();
 			long actor = GameAccess.PlayerId(player);
-			// The host checked the caster cooldown once for the whole cast. Check each creature again on its simulation owner.
-			if (data?.IsOwner() != true || BlockOrder(player, data, ability, resume, checkCasterCooldown: false) != null
-				|| ability == CompanionAbility.Hold && !resume && GameAccess.Instance(id)?.GetComponent<MonsterAI>() is not MonsterAI)
+			// Hold is issued at the departure point. The host already checked range there, and the caster may now be inside a portal.
+			if (enemies == null || packet.GetPos() != packet.Size() || data?.IsOwner() != true || BlockOrder(player, data, ability, resume, checkCasterCooldown: false, checkRange: ability != CompanionAbility.Hold) != null)
 			{
 				ZRoutedRpc.instance.InvokeRoutedRPC(sender, OrderResultRpc, actor, -token);
 				return;
 			}
-			if (ability == CompanionAbility.Hold)
-			{
-				CompanionNetwork.ClearStaffGroundOrder(data);
-				var instance = GameAccess.Instance(id);
-				if (!resume) SetHoldPosition(data, instance ? instance.transform.position : data.GetPosition());
-				data.Set(HoldKey, resume ? 0L : actor);
-				if (!resume) GameAccess.Instance(id)?.GetComponent<MonsterAI>()?.SetFollowTarget(null);
-			}
+			if (ability == CompanionAbility.Hold) ApplyHold(data, actor, resume);
 			else if (ability == CompanionAbility.Enrage)
 			{
+				SetEnrageMarks(data, player, enemies);
 				data.Set(EnrageRankKey, rank);
 				data.Set(EnrageRecovery, Loyalty.Now + 1800L);
 				data.Set(EnragedUntil, Loyalty.Now + 120L);
@@ -304,8 +323,20 @@ namespace Kratyr.Companions
 		}
 		private static void ReceiveOrderCooldown(long sender, int ability, long ready)
 		{
-			if (IsHostSender(sender) && GameAccess.Data(Player.m_localPlayer) is ZDO player && player.IsOwner())
-				player.Set(ReadyKey((CompanionAbility)ability), ready);
+			if (IsHostSender(sender) && ((CompanionAbility)ability is CompanionAbility.Enrage or CompanionAbility.Guardian))
+				PlayerAbilityCooldowns.Record(ReadyKey((CompanionAbility)ability), ready);
+		}
+
+		private static void ApplyHold(ZDO data, long actor, bool resume)
+		{
+			CompanionNetwork.ClearStaffGroundOrder(data);
+			if (!resume)
+			{
+				var instance = GameAccess.Instance(data.m_uid);
+				SetHoldPosition(data, instance ? instance.transform.position : data.GetPosition());
+				if (instance) instance.GetComponent<MonsterAI>()?.SetFollowTarget(null);
+			}
+			data.Set(HoldKey, resume ? 0L : actor);
 		}
 
 		internal static void SetHoldPosition(ZDO data, Vector3 position) => data.Set(HoldPosition, position);
@@ -328,9 +359,46 @@ namespace Kratyr.Companions
 			return true;
 		}
 
+		private static readonly string[] EnrageMarks = { "KC.EnrageMark1", "KC.EnrageMark2", "KC.EnrageMark3" };
+		private const string EnrageFocus = "KC.EnrageFocus", EnrageCaster = "KC.EnrageCaster";
+		private static void SetEnrageMarks(ZDO data, ZDO player, ZDOID[] enemies)
+		{
+			for (int i = 0; i < EnrageMarks.Length; i++)
+				data.Set(EnrageMarks[i], i < enemies.Length ? enemies[i] : ZDOID.None);
+			data.Set(EnrageCaster, player.m_uid);
+			var first = StaffEnemies.Nearest(enemies, CompanionAbility.Enrage, player.GetPosition(), data);
+			var self = GameAccess.Instance(data.m_uid)?.GetComponent<Character>();
+			if (self) targets.Remove(self);
+			data.Set(EnrageFocus, first?.m_uid ?? ZDOID.None);
+		}
+
+		internal static Character EnrageMark(ZDO data)
+		{
+			if (data.GetZDOID(EnrageMarks[0]) == ZDOID.None || EnrageRank(data) == 0) return null;
+			var caster = ZDOMan.instance.GetZDO(data.GetZDOID(EnrageCaster));
+			if (caster == null || caster.GetBool(ZDOVars.s_dead)) return null;
+			var id = data.GetZDOID(EnrageFocus);
+			var current = GameAccess.Instance(id)?.GetComponent<Character>();
+			if (BehaviorPatches.IsWildCombatTarget(current, GameAccess.Data(current)) && !BehaviorPatches.IgnoresTarget(data, current)
+				&& StaffEnemies.InReach(data.GetPosition(), current.transform.position) && StaffEnemies.InReach(caster.GetPosition(), current.transform.position)) return current;
+			if (!data.IsOwner()) return null;
+			var self = GameAccess.Instance(data.m_uid)?.GetComponent<Character>();
+			if (!self) return null;
+			var sample = targets.GetOrCreateValue(self);
+			if (Time.time < sample.NextMark) return null;
+			sample.NextMark = Time.time + .25f;
+			var marks = Array.ConvertAll(EnrageMarks, key => data.GetZDOID(key));
+			var next = StaffEnemies.Nearest(marks, CompanionAbility.Enrage, caster.GetPosition(), data);
+			var nextId = next?.m_uid ?? ZDOID.None;
+			if (nextId != id) data.Set(EnrageFocus, nextId);
+			return GameAccess.Instance(nextId)?.GetComponent<Character>();
+		}
+
 		internal static Character EnragedTarget(MonsterAI ai, Character self)
 		{
 			var data = GameAccess.Data(self);
+			var marked = EnrageMark(data);
+			if (marked) return marked;
 			var sample = targets.GetOrCreateValue(self);
 			if (Time.time < sample.Next)
 				return sample.Target && !sample.Target.IsDead() && !BehaviorPatches.IgnoresTarget(data, sample.Target) ? sample.Target : null;

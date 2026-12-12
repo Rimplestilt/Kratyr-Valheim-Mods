@@ -126,6 +126,25 @@ namespace Kratyr.Companions
 		internal const int MaximumCargoSlots = 32;
 		internal static int HaulCapacity(int rank) => 3 + Math.Min(MaximumCargoSlots - 3, Steps(rank));
 		internal static long HaulDuration(int rank) => 5L;
+		internal static float HaulWeight(int rank, float industrialist) => (300f + 50f * Steps(rank)) * (1f + .2f * industrialist);
+		internal static float RallyRadius(int rank) => 10f + .5f * Steps(rank);
+		internal static long RallyDuration(int rank) => 60L + 5L * Steps(rank);
+		internal static int RallyCooldown(int rank) => (int)Math.Max(60L, 300L - 5L * Steps(rank));
+		internal static float RallyResistance(int rank, bool construct = false) => (.15f + .01f * Steps(rank)) * (construct ? 1.5f : 1f);
+		internal static float RallyRecovery(int rank) => .25f + .02f * Steps(rank);
+		internal static float RallyDiscipline(int rank) => .20f + .01f * Steps(rank);
+		internal static float ConditioningBonus(int rank) => .10f + .01f * Steps(rank);
+		internal static long ConditioningDuration(int rank) => 600L + 30L * Steps(rank);
+		internal static float CrippleMovementSlow(int rank, float hunt) => Math.Min(1f, (.40f + .01f * Steps(rank)) * hunt);
+		internal static long CrippleDuration(int rank) => 6L + 2L * Steps(rank);
+		internal static long BloodScentDuration(int rank) => 30L + 5L * Steps(rank);
+		internal static float BloodScentBonus(int rank) => .20f + .01f * Steps(rank);
+		internal static int ConditioningCooldown(int rank) => (int)Math.Max(60L, 1800L - 15L * Steps(rank));
+		internal static int CrippleCooldown(int rank) => (int)Math.Max(60L, 240L - 15L * Steps(rank));
+		internal static int BloodScentCooldown(int rank) => (int)Math.Max(60L, 300L - 10L * Steps(rank));
+		internal static int HuntCooldown(int seconds, int floor, float huntmaster)
+			=> huntmaster > 0f ? Math.Max(floor, (int)Math.Round(seconds * (1d - .05d * huntmaster), MidpointRounding.AwayFromZero)) : seconds;
+
 		internal static long BeastUtilityDuration(int rank) => 30L + 5L * Steps(rank);
 		internal static int BeastUtilityCooldown(int rank) => (int)Math.Max(0L, 180L - 5L * Steps(rank));
 		internal static float TreasureRange(int rank) => Steps(rank) <= 4 ? 0.8f + 0.05f * Steps(rank)

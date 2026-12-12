@@ -19,8 +19,9 @@ namespace Kratyr.Companions
 
 		internal static void Install(ConfigFile config)
 		{
+			AugmentBalance.Bind(config);
 			enabled = config.Bind("Artificer (WIP)", "EnableConstruction", true,
-				"Allow Artificer workbench fabrication and deployment. Saved constructs stay registered when this is off.");
+				"Allow Artificer workbench fabrication and deployment. Saved golems stay registered when this is off.");
 			passiveHealing = config.Bind("Artificer (WIP)", "PassiveHealingPercentPerMinute", 0f,
 				new ConfigDescription("Percent of maximum HP restored per loaded minute outside combat. Zero requires active healing.",
 					new AcceptableValueRange<float>(0f, 10f)));

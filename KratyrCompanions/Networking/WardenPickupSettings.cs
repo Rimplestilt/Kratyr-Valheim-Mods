@@ -128,7 +128,7 @@ namespace Kratyr.Companions
 			float now = Time.time;
 			bool pulse = now >= trip.NextSearch;
 			if (!pulse && !trip.Target) return false;
-			if (pulse) trip.NextSearch = now + 1f;
+			if (pulse) trip.NextSearch = now + 1f / (construct ? 1f : Warden.Industry(Warden.Handler(data)));
 			if (CompanionNetwork.HasActiveAbilityOrder(data) || CompanionFading.Blocking(data)
 				|| CompanionMood.Current(data) != CreatureMood.Normal || ai.GetTargetCreature() || ai.IsSleeping()
 				|| CompanionDeadlines.CooldownRemaining(data, PickupPauseKey, Loyalty.Now, PauseSeconds) > 0L

@@ -177,7 +177,11 @@ namespace Kratyr.Companions
 		private static IEnumerable<CodeInstruction> SlsHealthTranspiler(IEnumerable<CodeInstruction> source, ILGenerator generator)
 		{
 			var code = source.ToList();
-			bool supported = StarHealthContract.ValidStarHealthContract(code);
+			int guard = code.FindIndex(i => i.opcode == OpCodes.Ldsfld && i.operand is FieldInfo field
+				&& field.Name == "OverrideCreatureModifiedHealth" && field.DeclaringType.FullName == "StarLevelSystem.common.ValConfig");
+			bool supported = StarHealthContract.ValidStarHealthContract(code) && guard >= 0 && guard + 2 < code.Count
+				&& code[guard + 1].opcode == OpCodes.Callvirt && code[guard + 1].operand is MethodInfo read && read.Name == "get_Value"
+				&& (code[guard + 2].opcode == OpCodes.Brtrue_S || code[guard + 2].opcode == OpCodes.Brtrue);
 			if (slsContract != supported)
 			{
 				slsContract = supported;
@@ -203,11 +207,29 @@ namespace Kratyr.Companions
 			code[write + 1].labels.Add(continueNative);
 			code.Insert(write + 1, new CodeInstruction(OpCodes.Brfalse_S, continueNative));
 			code.Insert(write + 2, new CodeInstruction(OpCodes.Ret));
+			// The vanilla starred pool is safe for SLS to replace on regular Necks and MagicPlugin summons.
+			code.Insert(guard + 2, new CodeInstruction(OpCodes.Ldarg_0));
+			code.Insert(guard + 3, new CodeInstruction(OpCodes.Call, AccessTools.DeclaredMethod(typeof(ProgressionPatches), nameof(AllowVanillaStarHealthOverride))));
 			return code;
+		}
+
+		internal static bool AllowVanillaStarHealthOverride(bool configured, Character creature)
+		{
+			if (configured) return true;
+			if (!Plugin.Active || !creature || creature.GetLevel() <= 1) return false;
+			string prefab = TamedProgression.PrefabName(creature.gameObject);
+			var data = GameAccess.Data(creature);
+			if (prefab == "Neck")
+			{
+				if (data == null || GameAccess.Tamed(data) && TamedProgression.HealthWritesPaused(data)) return false;
+			}
+			else if (!prefab.StartsWith("BMP_", StringComparison.Ordinal) || !TamedProgression.UsesHealth(creature) || !GameAccess.IsSummon(data)) return false;
+			return TamedStatRules.SameMaximum(TamedProgression.StarComparisonMaximum(creature), TamedProgression.EngineMaximum(creature));
 		}
 
 		private static bool SetSlsMaximum(Character creature, float maximum)
 		{
+			if (!ConstructPatches.AllowPrefabHealth(creature)) return true;
 			bool managesHealth = Plugin.Active && TamedProgression.UsesHealth(creature);
 			if (!Plugin.Active || !TamedProgression.HealthSupported || !ZephyrHealthBridge.Safe
 				|| !TamedStatRules.Finite(maximum) || maximum <= 0f)
@@ -361,7 +383,7 @@ namespace Kratyr.Companions
 
 	internal static class StarHealthContract
 	{
-		internal static bool SupportsStarHealthVersion(string version) => version is "1.34.0" or "1.35.0" or "1.36.0" or "1.36.1";
+		internal static bool SupportsStarHealthVersion(string version) => version is "1.34.0" or "1.35.0" or "1.36.0" or "1.36.1" or "1.37.1";
 
 		internal static bool ValidStarHealthContract(List<CodeInstruction> code)
 		{

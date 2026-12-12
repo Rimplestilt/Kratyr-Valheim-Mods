@@ -193,10 +193,10 @@ namespace Kratyr.Companions
 		}
 		private static bool Reserved(ZDOID id) => payments.ContainsKey(id);
 
-		private static bool RestoreCompanion(Entry entry, double remaining, Action commit)
+		private static bool RestoreCompanion(Entry entry, double remaining, Action commit, float healing = 1f)
 		{
 			if (!SummonLifetime.RestoreFromFading(entry.Id, entry.RestoredLife, entry.Token, entry.OwnerLevel)) return false;
-			entry.RestoredHealth = entry.Parameters.HealthAt(remaining);
+			entry.RestoredHealth = Math.Min(1f, entry.Parameters.HealthAt(remaining) * healing);
 			entry.Stage = FadingStage.Restoring;
 			entry.Clock = default;
 			commit();
@@ -232,7 +232,7 @@ namespace Kratyr.Companions
 				|| !allowOtherCompanions && !FadingRules.CanRevive(actor, Owner(data), data.GetLong(CompanionState.BorrowerKey, 0L), allowUnclaimed: true)
 				|| ZDOMan.instance.GetZDO(entry.Ledger) is not ZDO ledger) return false;
 			double remaining = entry.Clock.At(Now);
-			return remaining > 0d && RestoreCompanion(entry, remaining, () => ledger.Set(DutyReceiptKey, ticket));
+			return remaining > 0d && RestoreCompanion(entry, remaining, () => ledger.Set(DutyReceiptKey, ticket), Warden.Support(actor));
 		}
 		private static bool RevivalInputBlocked() => CompanionMenu.BlockInput || CompanionMenu.NativeUiOpen();
 		private static bool LocalValid(Player player, Hold hold, out string reason)

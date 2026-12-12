@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.11
+
+- Tamed bears use Zephyrfit’s coat inheritance when they grow up. Other growing tames keep their material seed and matching Balrond fur variant when both life stages support it.
+
 ## 0.2.9
 
 - Nearby portal renames and removals update after a host map snapshot. Full map rebuilds index nearby pins for duplicate checks.

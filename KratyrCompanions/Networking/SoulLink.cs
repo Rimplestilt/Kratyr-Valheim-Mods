@@ -10,7 +10,7 @@ namespace Kratyr.Companions
 		private const long PulseInterval = 2 * TimeSpan.TicksPerSecond;
 		private const string SoulRequest = "KC_SoulLinkRequest_v3", SoulPay = "KC_SoulLinkPay_v3",
 			SoulPaid = "KC_SoulLinkPaid_v3", SoulApply = "KC_SoulLinkApply_v3", SoulResult = "KC_SoulLinkResult_v3",
-			SubsumeReceipt = "KC_SubsumeReceipt_v1";
+			AuraApply = "KC_SummonAuraApply_v1", SubsumeReceipt = "KC_SubsumeReceipt_v1";
 		private const string SoulReceipt = "KratyrCompanions.SoulLinkReceipt", SoulHealed = "KratyrCompanions.SoulLinkHealed",
 			SoulReceiptUntil = "KratyrCompanions.SoulReceiptUntil", WardReceipt = "KratyrCompanions.WardReceipt",
 			WardReceiptUntil = "KratyrCompanions.WardReceiptUntil", SubsumeApplied = "KratyrCompanions.SubsumeApplied";
@@ -32,6 +32,10 @@ namespace Kratyr.Companions
 			internal ZDOID Target, Payer;
 			internal long Peer, Actor, Id, ApplyUntil, CooldownTicks;
 			internal bool Accepted, SharedSoulLink;
+			internal Dictionary<ZDOID, ZDOID> Partners;
+			internal float AuraRadius, AuraDefense;
+			internal int AuraDuration, AuraCooldown;
+			internal int AuraCount;
 			internal double Expires, NextApply;
 			internal float Fraction, Range, Healed;
 			internal CompanionAbility Spell;
@@ -65,14 +69,14 @@ namespace Kratyr.Companions
 		internal static bool CanWard(ZDO data, long actor) => Available && actor != 0 && LiveSummon(data)
 			&& FadingRules.CanRevive(actor, GameAccess.SummonerId(data), data.GetLong(CompanionState.BorrowerKey, 0L));
 		internal static bool CanSubsume(ZDO data, long actor) => CanDismiss(data, actor) && data.GetLong(CompanionState.BorrowerKey, 0L) == 0L;
-		private static string CooldownKey(CompanionAbility spell) => spell switch
+		internal static string CooldownKey(CompanionAbility spell) => spell switch
 		{
 			CompanionAbility.SoulLink => "KratyrCompanions.SoulCasterReady",
 			CompanionAbility.SoulWard => "KratyrCompanions.WardCasterReady",
 			CompanionAbility.Subsume => "KratyrCompanions.SubsumeReady",
 			_ => "KratyrCompanions.BindReady"
 		};
-		internal static double SpellRemaining(ZDO player, CompanionAbility spell)
+		internal static long CooldownLimit(CompanionAbility spell)
 		{
 			float seconds = spell switch
 			{
@@ -80,7 +84,11 @@ namespace Kratyr.Companions
 				CompanionAbility.SoulWard => WardCooldown, CompanionAbility.Subsume => AbilityProgression.SubsumeCooldown(1),
 				_ => AbilityProgression.BindCooldown(1)
 			};
-			long now = WorldTicks(), cap = (long)(seconds * TimeSpan.TicksPerSecond);
+			return (long)(seconds * TimeSpan.TicksPerSecond);
+		}
+		internal static double SpellRemaining(ZDO player, CompanionAbility spell)
+		{
+			long now = WorldTicks(), cap = CooldownLimit(spell);
 			long remaining = CompanionDeadlines.CooldownRemaining(player, CooldownKey(spell).GetStableHashCode(), now, cap);
 			var key = (GameAccess.PlayerId(player), spell);
 			if (Host && spellCooldowns.TryGetValue(key, out long held))
@@ -98,13 +106,25 @@ namespace Kratyr.Companions
 			CompanionAbility.Subsume => new AbilityCost(10f, 0f, skill),
 			_ => default
 		};
+		internal static float SpellPower(CompanionAbility spell, ZDO payer) => spell switch
+		{
+			CompanionAbility.SoulLink => SubclassProgress.Factor(payer, Subclass.Soulweaver, .1f) * SubclassProgress.Factor(payer, Subclass.Quartermaster, .1f),
+			CompanionAbility.SoulWard or CompanionAbility.BindCircle or CompanionAbility.Sustain
+				=> SubclassProgress.Factor(payer, Subclass.Soulweaver, .1f),
+			CompanionAbility.Subsume or CompanionAbility.Soulbond or CompanionAbility.Conduit
+				=> SubclassProgress.Factor(payer, Subclass.Channeler, .1f),
+			_ => 1f
+		};
+		internal static float CastingFactor(ZDO payer) => SubclassProgress.Factor(payer, Subclass.Conjurer, -.05f);
+		internal static AbilityCost CastingCost(AbilityCost cost, ZDO payer) => PlayerClasses.Has(payer, Subclass.Conjurer)
+			? new AbilityCost(cost.Eitr * CastingFactor(payer), cost.Health * CastingFactor(payer)) : cost;
 		private static bool PerTarget(CompanionAbility spell) => spell is CompanionAbility.SoulWard or CompanionAbility.Subsume;
 		internal static AbilityCost StaffCost(CompanionAbility spell, float skill, int count)
 			=> CostFor(spell, skill, individual: count == 1).ForTargets(PerTarget(spell) ? count : 1);
-		internal static float StaffSpellRange(CompanionAbility spell) => spell switch
+		internal static float StaffSpellRange(CompanionAbility spell, ZDO player = null) => spell switch
 		{
 			CompanionAbility.SoulLink => Rules.Range, CompanionAbility.SoulWard => WardRange,
-			CompanionAbility.Subsume => SubsumeRange, _ => BindRange
+			CompanionAbility.Subsume => SubsumeRange * SubclassProgress.Factor(player ?? GameAccess.Data(Player.m_localPlayer), Subclass.Channeler, .05f), _ => BindRange
 		};
 		internal static bool StaffSpellTarget(CompanionAbility spell, ZDO data, long actor, Vector3 origin)
 		{
@@ -116,7 +136,7 @@ namespace Kratyr.Companions
 				_ => false
 			};
 			if (!eligible || data.GetOwner() == 0L || BusySummon(data.m_uid)) return false;
-			float range = StaffSpellRange(spell);
+			float range = StaffSpellRange(spell, Specializations.PlayerRecord(actor));
 			return (data.GetPosition() - origin).sqrMagnitude <= range * range;
 		}
 		internal static string CostText(AbilityCost cost) => $"{cost.Eitr * Game.m_eitrRate:0.#} Eitr" + (cost.Health > 0f ? $" + {cost.Health:0.#%} max player HP" : "");
@@ -130,6 +150,7 @@ namespace Kratyr.Companions
 			rpc.Register<ZPackage>(SoulPay, ReceiveSoulPay);
 			rpc.Register<long, bool>(SoulPaid, ReceiveSoulPaid);
 			rpc.Register<ZPackage>(SoulApply, ReceiveSoulApply);
+			rpc.Register<ZPackage>(AuraApply, ReceiveSoulApply);
 			rpc.Register<ZPackage>(SoulResult, ReceiveSoulResult);
 			rpc.Register<long, ZDOID, float>(SubsumeReceipt, ReceiveSubsumeReceipt);
 		}
@@ -166,6 +187,7 @@ namespace Kratyr.Companions
 
 		internal static void StaffSummonSpell(long sender, ZDO player, CompanionAbility spell, List<ZDOID> selection)
 		{
+			if (CompanionAbilities.SummonAura(spell)) { BeginAura(sender, player, spell, selection, true); return; }
 			if (spell is not (CompanionAbility.SoulLink or CompanionAbility.SoulWard or CompanionAbility.Subsume or CompanionAbility.BindCircle)) return;
 			int rank = CompanionAbilities.Rank(player, spell);
 			long actor = GameAccess.PlayerId(player);
@@ -186,7 +208,7 @@ namespace Kratyr.Companions
 				CompanionAbility.SoulWard => (AbilityProgression.WardFraction(rank), (float)WardCooldown),
 				_ => (AbilityProgression.SubsumeFraction(rank), (float)AbilityProgression.SubsumeCooldown(rank))
 			};
-			BeginSpell(sender, player, player.m_uid, spell, rank, fraction, StaffSpellRange(spell), cooldown, targets, staff: true);
+			BeginSpell(sender, player, player.m_uid, spell, rank, fraction, StaffSpellRange(spell, player), cooldown, targets, staff: true);
 		}
 
 		private static void BeginBindCircle(long sender, ZDO player, int rank)
@@ -201,6 +223,7 @@ namespace Kratyr.Companions
 			if (!Host || !CompanionNetwork.CanUseAbilities || packet == null || packet.Size() != 16) return;
 			var spell = (CompanionAbility)packet.ReadInt();
 			var id = packet.ReadZDOID();
+			if (CompanionAbilities.SummonAura(spell)) { BeginAura(sender, PlayerData(sender), spell, new List<ZDOID> { id }, false); return; }
 			if (spell is not (CompanionAbility.BindCircle or CompanionAbility.SoulWard or CompanionAbility.SoulLink or CompanionAbility.Subsume)) return;
 			var player = PlayerData(sender);
 			int rank = CompanionAbilities.Rank(player, spell);
@@ -227,9 +250,9 @@ namespace Kratyr.Companions
 			var data = ZDOMan.instance.GetZDO(id);
 			if (spell == CompanionAbility.Subsume)
 			{
-				if (!CanSubsume(data, actor) || !Near(player, data, SubsumeRange) || RecallNetwork.TargetBusy(id) || CompanionNetwork.HasPendingCommand(id) || SoulLinkPending(id))
+				if (!CanSubsume(data, actor) || !Near(player, data, StaffSpellRange(spell, player)) || RecallNetwork.TargetBusy(id) || CompanionNetwork.HasPendingCommand(id) || SoulLinkPending(id))
 				{ Reply(sender, "Subsume needs a living summon you own within range. End any active loan first."); return; }
-				BeginSpell(sender, player, id, spell, rank, AbilityProgression.SubsumeFraction(rank), SubsumeRange, AbilityProgression.SubsumeCooldown(rank), new List<ZDOID> { id });
+				BeginSpell(sender, player, id, spell, rank, AbilityProgression.SubsumeFraction(rank), StaffSpellRange(spell, player), AbilityProgression.SubsumeCooldown(rank), new List<ZDOID> { id });
 				return;
 			}
 			if (!CanWard(data, actor) || !Near(player, data, WardRange) || RecallNetwork.TargetBusy(id))
@@ -263,14 +286,23 @@ namespace Kratyr.Companions
 				if (existing.Actor == actor) return;
 			Specializations.TryRawLevels(actor, out var levels);
 			float skill = levels[(int)CompanionAbilities.Kind(spell)];
-			var cost = staff ? StaffCost(spell, skill, targets.Count) : CostFor(spell, skill, individual: id != player.m_uid);
+			bool aura = CompanionAbilities.Aura(spell);
+			float channel = SubclassProgress.Strength(player, Subclass.Channeler);
+			fraction *= SpellPower(spell, player);
+			var cost = aura ? AuraCost(spell, rank, targets.Count, player) : staff ? StaffCost(spell, skill, targets.Count) : CostFor(spell, skill, individual: id != player.m_uid);
+			float casting = CastingFactor(player);
+			cooldown *= casting;
+			if (!aura) cost = CastingCost(cost, player);
 			if (!FadingRules.CanPay(player.GetFloat(ZDOVars.s_health, 0f), player.GetFloat(ZDOVars.s_maxHealth, 0f), cost.Health))
 			{ Reply(sender, $"{CompanionAbilities.Name(spell)} requires more HP."); return; }
 			var link = new Link
 			{
 				Target = id, Payer = player.m_uid, Actor = actor, Peer = sender, Expires = Now + 7d,
 				Id = (BitConverter.ToInt64(Guid.NewGuid().ToByteArray(), 0) & long.MaxValue) | 1L,
-				Fraction = fraction, Range = range, CooldownTicks = (long)(cooldown * TimeSpan.TicksPerSecond),
+				Fraction = aura ? AuraPower(spell, rank, channel) : fraction, Range = range, AuraCount = aura ? targets.Count : 0,
+				Partners = spell == CompanionAbility.Soulbond ? new Dictionary<ZDOID, ZDOID>() : null,
+				AuraRadius = aura ? AuraRadius(spell, rank, channel) : 0f, AuraDuration = aura ? AuraDuration(rank, channel) : 0,
+				AuraCooldown = aura ? Mathf.RoundToInt(AuraCooldown(rank) * casting) : 0, AuraDefense = .05f * (1f + .1f * channel), CooldownTicks = (long)(cooldown * TimeSpan.TicksPerSecond),
 				Spell = spell, Rank = rank, Targets = targets,
 				SharedSoulLink = !staff && spell == CompanionAbility.SoulLink && id == player.m_uid,
 				PaidTargets = PerTarget(spell) ? targets.Count : 0,
@@ -314,7 +346,11 @@ namespace Kratyr.Companions
 			foreach (var link in links.Values)
 			{
 				if (link.Id != token || link.Peer != sender || link.Accepted) continue;
-				if (paid) link.Accepted = true;
+				if (paid)
+				{
+					link.Accepted = true;
+					if (CompanionAbilities.Aura(link.Spell)) link.Expires = Now + 7d;
+				}
 				else link.Expires = 0d;
 				return;
 			}
@@ -336,45 +372,52 @@ namespace Kratyr.Companions
 					}
 					continue;
 				}
-				bool ward = link.Spell == CompanionAbility.SoulWard;
+				bool ward = link.Spell == CompanionAbility.SoulWard, aura = CompanionAbilities.Aura(link.Spell);
 				long now = WorldTicks();
 				bool dispatch = link.Accepted && Now < link.Expires && Now >= link.NextApply && AlivePlayer(player);
-				if (dispatch && link.ApplyUntil == 0L) link.ApplyUntil = now + 3L * TimeSpan.TicksPerSecond;
+				if (dispatch && link.ApplyUntil == 0L) link.ApplyUntil = now + (aura ? 5L : 3L) * TimeSpan.TicksPerSecond;
 				dispatch &= now < link.ApplyUntil;
 				if (dispatch) link.NextApply = Now + 0.5d;
 				for (int i = link.Targets.Count - 1; i >= 0; i--)
 				{
 					var id = link.Targets[i];
 					var data = ZDOMan.instance.GetZDO(id);
-					if (link.SubsumeTargets == null && data?.GetLong(ward ? WardReceipt : SoulReceipt, 0L) == link.Id)
+					if (link.SubsumeTargets == null && data?.GetLong(aura ? SummonAuras.Receipt(link.Spell) : ward ? WardReceipt : SoulReceipt, 0L) == link.Id)
 					{
-						if (!ward) link.Healed += data.GetFloat(SoulHealed, 0f);
+						if (!ward && !aura) link.Healed += data.GetFloat(SoulHealed, 0f);
 						link.Affected++;
 						link.Targets.RemoveAt(i);
 						continue;
 					}
 					if (!dispatch || data == null || data.GetOwner() == 0L || !Near(player, data, link.Range)) continue;
-					bool eligible = link.Spell == CompanionAbility.Subsume ? CanSubsume(data, link.Actor)
+					bool eligible = aura ? CanAura(data, link.Actor) && data.GetLong(SummonAuras.ReadyKey(link.Spell)) <= Loyalty.Now : link.Spell == CompanionAbility.Subsume ? CanSubsume(data, link.Actor)
 						: ward ? CanWard(data, link.Actor) : link.SharedSoulLink ? CanAreaSoulLink(data) : CanSoulLink(data, link.Actor);
 					if (!eligible) continue;
+					var partner = link.Partners != null ? Partner(link, data) : ZDOID.None;
+					if (link.Partners != null && partner == ZDOID.None) continue;
 					var packet = new ZPackage();
 					packet.Write(id); packet.Write(link.Payer); packet.Write(link.Actor); packet.Write(link.Id);
 					packet.Write(link.Fraction); packet.Write(link.Range); packet.Write(link.ApplyUntil);
 					packet.Write((int)link.Spell); packet.Write(link.SharedSoulLink);
 					packet.Write(ward ? AbilityProgression.WardDuration(link.Rank) : 0L);
+					if (aura)
+					{
+						packet.Write(partner); packet.Write(link.AuraRadius); packet.Write(link.AuraDuration);
+						packet.Write(link.AuraCooldown); packet.Write(link.AuraDefense);
+					}
 					long owner = data.GetOwner();
 					if (link.SubsumeTargets != null)
 					{
 						if (!link.SubsumeTargets.TryGetValue(id, out var receipt)) link.SubsumeTargets.Add(id, receipt = new SubsumeTarget(data));
 						receipt.DispatchedOwners.Add(owner);
 					}
-					rpc.InvokeRoutedRPC(owner, SoulApply, packet);
+					rpc.InvokeRoutedRPC(owner, aura ? AuraApply : SoulApply, packet);
 				}
 				// Keep waiting for owner receipts after dispatch, even if the caster moves away.
 				if (link.Targets.Count != 0 && Now < link.Expires && (AlivePlayer(player) || link.ApplyUntil != 0L)) continue;
 				bool success = link.Affected > 0;
 				string message = !success ? (link.Accepted ? $"{spellName} could not reach an eligible summon." : $"{spellName} requires enough Eitr and HP.")
-					: link.Spell == CompanionAbility.Subsume ? $"Consumed {link.Affected} {(link.Affected == 1 ? "summon" : "summons")}."
+					: aura ? $"{spellName} active on {link.Affected} summon(s)." : link.Spell == CompanionAbility.Subsume ? $"Consumed {link.Affected} {(link.Affected == 1 ? "summon" : "summons")}."
 					: ward ? $"Soul Ward shielded {link.Affected} {(link.Affected == 1 ? "summon" : "summons")}."
 					: link.Area ? $"Soul Link is restoring up to {link.Healed:0.#} HP over 8s across {link.Affected} {(link.Affected == 1 ? "summon" : "summons")}."
 					: $"Soul Link is restoring up to {link.Healed:0.#} HP over 8s.";
@@ -396,6 +439,13 @@ namespace Kratyr.Companions
 			if (now >= deadline) return;
 			var data = ZDOMan.instance.GetZDO(target);
 			var player = ZDOMan.instance.GetZDO(payer);
+			if (CompanionAbilities.Aura(spell))
+			{
+				if (data?.IsOwner() != true || !CanAura(data, actor) || !AlivePlayer(player) || GameAccess.PlayerId(player) != actor
+					|| !Near(player, data, range) || data.GetLong(SummonAuras.ReadyKey(spell)) > Loyalty.Now) return;
+				SummonAuras.Apply(data, spell, token, packet.ReadZDOID(), fraction, packet.ReadSingle(), packet.ReadInt(), packet.ReadInt(), packet.ReadSingle());
+				return;
+			}
 			if (spell == CompanionAbility.Subsume)
 			{
 				ApplySubsume(sender, target, data, player, actor, token, range);
@@ -498,15 +548,26 @@ namespace Kratyr.Companions
 			long until = 0L;
 			if (success)
 			{
-				until = WorldTicks() + link.CooldownTicks;
-				spellCooldowns[(link.Actor, link.Spell)] = until;
-				CompanionNetwork.AwardAbilityExperience(link.Actor, CompanionKind.Summon);
+				if (!CompanionAbilities.Aura(link.Spell))
+				{
+					until = WorldTicks() + link.CooldownTicks;
+					spellCooldowns[(link.Actor, link.Spell)] = until;
+				}
+				CompanionNetwork.AwardAbilityExperience(link.Actor, CompanionKind.Summon, specialty: SubclassProgress.Specialty(link.Spell));
 			}
 			var packet = new ZPackage();
 			packet.Write(link.Id); packet.Write(success); packet.Write(message);
 			packet.Write(until);
 			packet.Write(success && link.Spell == CompanionAbility.Subsume ? link.Healed : 0f);
-			packet.Write(success ? AbilityCost.UnusedShare(link.PaidTargets, link.Affected) : 1f);
+			float refund = success ? AbilityCost.UnusedShare(link.PaidTargets, link.Affected) : 1f;
+			float healthRefund = refund;
+			if (success && CompanionAbilities.Aura(link.Spell))
+			{
+				var used = AuraCost(link.Spell, link.Rank, link.Affected, null);
+				var full = AuraCost(link.Spell, link.Rank, link.AuraCount, null);
+				refund = 1f - used.Eitr / full.Eitr; healthRefund = 1f - used.Health / full.Health;
+			}
+			packet.Write(refund); packet.Write(healthRefund);
 			rpc.InvokeRoutedRPC(link.Peer, SoulResult, packet);
 		}
 		private static void ReceiveSoulResult(long sender, ZPackage packet)
@@ -516,19 +577,19 @@ namespace Kratyr.Companions
 			long until = packet.ReadLong();
 			float recovered = packet.ReadSingle();
 			float refund = packet.GetPos() < packet.Size() ? Mathf.Clamp01(packet.ReadSingle()) : success ? 0f : 1f;
+			float healthRefund = packet.GetPos() < packet.Size() ? Mathf.Clamp01(packet.ReadSingle()) : refund;
 			var player = Player.m_localPlayer;
 			if (localToken == token)
 			{
 				if (refund > 0f && localDebit > 0f && player && !player.IsDead()) player.AddEitr(localDebit * refund);
-				float healing = recovered + localHealthDebit * refund;
+				float healing = recovered + localHealthDebit * healthRefund;
 				if (healing > 0f && player && !player.IsDead())
 				{
 					float actual = Math.Min(healing, Math.Max(0f, player.GetMaxHealth() - player.GetHealth()));
 					if (actual > 0f) player.SetHealth(player.GetHealth() + actual);
 					if (recovered > 0f) text += $" Recovered {actual:0.#} HP.";
 				}
-				if (until > 0L && player && GameAccess.Data(player) is ZDO data && data.IsOwner())
-					data.Set(CooldownKey(localSpell), until);
+				if (until > 0L) PlayerAbilityCooldowns.Record(CooldownKey(localSpell), until);
 				localToken = 0L; localDebit = localHealthDebit = 0f; localTarget = ZDOID.None;
 			}
 			if (player) Plugin.Notify(text);

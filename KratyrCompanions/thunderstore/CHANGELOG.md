@@ -1,5 +1,110 @@
 # Changelog
 
+## 0.21.17
+
+- The Repair tile shows how much HP this golem can recover over the repair duration and updates the estimate as it heals. When several marked golems are ready, the Command Staff shows their lowest and highest expected recovery.
+- Reduced repeated work around golems with aura modules and when loading companion records in large worlds. Multiplayer wallet updates now skip augmentation settings the player already has.
+- Greydwarf Shaman golems now heal themselves and allies at 90% HP or lower within 8 meters and line of sight, even outside combat. The cooldown is at least 45 seconds or twice the enemy shaman's interval, whichever is longer.
+- Haul is now at the top of a Warden follower's Ability page, so you can open storage without scrolling past the other abilities.
+
+Sorry for so many updates today! I'll try to group changes together and keep it to one or two updates a day at most.
+
+## 0.21.14
+
+- Tinker uses the Golem Workbench assembly slots. Ctrl-click or drag finished parts and modules from your inventory or personal Component storage. Clearing a slot returns the item to its original place.
+- The rare Well Knit Core augment lets a fallen golem drop a kit that retains its training. After redeployment, only newly earned training XP yields Anima Dust. Core explosions still scatter the surviving parts.
+- Golem Details shows live stats, color-coded bonuses, and broken parts. Broken Forms, Joints, and modules stop granting bonuses until repaired. The golem's death notice and earned Anima Dust appear separately.
+- Other players can see your active followers' name outlines. The Follower colors menu now includes "Show other players’ follower colors", enabled by default.
+
+## 0.21.11
+
+- Restored Kratyr companion HP bonuses with StarLevelSystem 1.37.1. Existing companions recalculate their bonuses from saved progression.
+
+## 0.21.10
+
+- Golem component crafting received a broad balance pass across all 73 Core material options for Hearts, Structures, Protection, and Infusions. Bonuses stack per ingredient. Crystal and Obsidian Structures now trade maximum durability for slower wear. Existing four-category Cores keep their condition as their stats update.
+- The Golem Workbench opens at 120% size by default and fits the available screen. Adjust it locally with GolemWorkbenchScalePercent. Discovered crafting materials now appear in progression order.
+- Core Infusion starts free at rank 1. Each rank unlocks one optional ingredient per Core, up to ten.
+- Right-click a material button to remove one selected unit and keep the workbench open. Hover over workbench ingredients to see their role and effects. Component and kit previews color benefits green and penalties red, including elemental bonuses, resistances and changes to wear.
+
+## 0.21.8
+
+- Fabricate Cores with one to five Heart materials, three Structure materials, three Protection materials and up to three Infusions. Each Heart contributes its full bonus. The workbench previews the combined effects, and existing Cores keep their original properties and condition.
+- Golem Joints now mix five bindings and four hides, with up to three optional reinforcements. The workbench previews each discovered material’s contribution to movement, combat and maintenance. Existing hide Joints retain their condition and use the updated hide properties.
+
+## 0.21.6
+
+- Unlock Personal golem storage on the Artificer page for three slots per rank, up to 150. Picked-up parts and kits go into component storage. Use the inventory’s Parts button to show or hide the panel, or open storage directly from the ability, wheel or hotbar. Storage defaults to the right of your inventory or below the backpack at the workbench. The standalone ability opens centered with an optional movable backpack. Hover a part for workbench stats. Drag the panel header to move it, arrange items by type, or Ctrl-click to transfer. Click an item and then an empty slot to place it in the backpack or component storage. Item details appear centered below the pointer, flipping above near the bottom edge.
+
+- Golem Assembly accepts parts from your backpack, personal component storage, and Bench Storage. Click to place or Ctrl-click to fit a part. Clear a slot or leave the bench to release it. Bench Storage supports manual placement and Ctrl-click transfers, preferring personal component storage on withdrawal. Both workbench and ability backpacks remember their visibility and show carry weight.
+
+- New Forms start with zero module slots. Buy slots with separate material recipes during fabrication or upgrade a finished Form under Repair. Assembly shows a row per available slot and kits retain every fitted module. The rare Form-only Extra Module augment adds one slot, or two when Gilded. Existing Forms keep their purchased capacity. Use nearby is enabled by default and draws crafting materials from accessible chests within 10 m of the workbench after using your backpack.
+
+## 0.21.0
+
+- Golem Forms now own their module slots. Buy extra slots during fabrication or expand an existing Form at the workbench. Module Crafting unlocks five tiers, material discounts and Gilded variants over 30 ranks. Fitted Storage Modules contribute up to 60 shared Pockets slots.
+- Fit combat, elemental, utility and support modules. The new Purification Rune can cleanse an afflicted golem and nearby players, rolling on application and every five seconds while the golem is afflicted. Tiers 1–5 give a 2–25% chance and 3–16 m radius. Efficiency Rune is under Utility.
+- Preview each module’s effects and ordinary and Gilded stats by tier. Workbench controls have clearer selections and color-coded categories. Module icons are white with a gold slot border for Gilded items. Open the Bench Storage grid beside Augment or Repair.
+- Choose from 24 follower colors in the menu header for name outlines and map markers. Activity labels are larger and closer to names. Long Creature Page names shrink to fit, and the Resting timer has its own space.
+- Look straight up with the Command Staff to mark active followers in command range. Leaving range clears the mark. Fixed guest ability settings sync, restored Shaman golem healing, and added inspection and host removal of confirmed empty golem shells.
+
+## 0.20.29
+
+- Augment golem Forms, Joints and Cores with up to five properties from 26 augments across seven tiers. Spend Anima Dust and Integrity to add, replace or refine properties. One Surtling Core restores up to 5 Integrity. Fallen golems award Dust, and the Player tab and Golem Workbench let you convert Dust and Soul Essence.
+- Players can share Bench Storage and the Augment page. Select a component from your inventory or storage. The bench checks it again before spending Dust. Runesmith improves roll odds, discounts Dust costs and gives newly crafted parts a chance to start augmented. Each completed paid roll earns an equipped Runesmith 5 XP.
+- Golem components take 20% less wear from normal use. The workbench previews material wear as you build. Pure Stone and Iron Forms take 50% less wear, Bronze 30% less, Copper 20% less and Tin 10% less. Flint takes 20% more. Mixed Forms average these effects, including on existing golems.
+- Catastrophic Core failure destroys one primary component and drops the surviving parts, Modules and cargo. A surviving Core needs repair. Tinker can spare an unaugmented part at full Integrity.
+- All equipped subclasses train fastest through specialty practice, then matching companion use, other companion use and general active play. Active followers count within command range. Two give +5% XP, three +8%, and four or more +10%. Regular commands now default to 40 m plus 0.5 m per Leadership level. Followers can keep following beyond that range.
+- Empty subclass slots are free to fill. Preview replacements and confirm them together for one Leadership-adjusted Soul Essence fee. Ability-point purchase buttons use class colors, and golem menus show color-coded augment tiers.
+- Fixed resized companions, especially male bears, flickering between sizes with Zephyrfit Taming.
+
+## 0.20.18
+
+- Newly tamed and raised beasts keep their breeder's Beastmaster bonus even when gifted. Each Beastmaster level adds 0.5% HP and 0.2% attack to the domestication calculation. The default domestication HP bonuses are now +300% for Necks, +200% for deer, +100% for boars and foxes, and +30% for Bjorn. Existing hosts can adjust these presets in TamedCreatureStats.yaml.
+- Added Soul Anchor, a free Summoner toggle. Anchored summons spend lifetime twice as fast and each halves the Fading rate of fallen companions within 7 m, plus 1.5 m per additional rank. Toggle switches show on, off and mixed-group states.
+- Craft Armor, Attack, Speed and Storage Modules at the construct workbench. Modules wear down in combat and can be repaired. Shattered Storage Modules drop their contents. The Module ability shows how ranks affect cargo capacity.
+- Construct repairs guard against unexpected health resets and report lost service control before spending materials. Starred MagicPlugin summons recover their configured HP scaling while keeping their current health percentage.
+- Hold works consistently from the Command Staff and companion menus, including during portal and dungeon travel. Ground followers can descend short dungeon ledges and drop unreachable enemies behind walls.
+- The Follower HUD hides while menus are open, including crafting stations. Overhead status text uses the creature name's font when it appears.
+
+## 0.20.5
+
+- Manual Rations can feed a wounded tamed enemy directly from the player’s inventory, with Haul as a fallback. The preview shows the food source. Auto eat still uses the companion’s own supplies.
+
+## 0.20.4
+
+- The Command Staff can mark up to three enemies alongside companion and resource marks. A red target identifies supported abilities on the ability wheel, hotbar, ability page and companion menus.
+- Cripple, Blood Scent and Intimidate choose the closest eligible mark to each companion. Pack Hunt selects a shared enemy that at least two ready beasts can reach. Enrage prioritizes marked enemies in succession during its existing duration.
+
+## 0.20.3
+
+- Rally lasts 60 seconds and recharges in five minutes. Each additional rank adds five seconds of duration and shortens the cooldown by five seconds, down to one minute. Golems receive 1.5× its stagger resistance.
+- Cripple reduces movement speed by 40% at rank one and gains 1% per additional rank.
+- Construct component durability is color-coded from green at full condition through amber to red when broken, in tooltips and component stat panels.
+
+## 0.20.2
+
+- Construct plating now increases max HP according to the fitted metals. Copper adds 10% and iron adds 18%. Existing plated constructs receive the bonus and keep their current health percentage.
+- Construct Details shows the HP added by plating and current Defense from plating and joints. Workbench previews show the full-condition bonuses before crafting.
+
+## 0.20.1
+
+- Bench Storage shows item types and stats when hovering over the player inventory, including items the bench cannot store.
+- Wardens abandon stalled maintenance trips, skip recently unreachable constructs, and resume following when their handler leaves. Maintaining appears when the Warden actually services a construct.
+- Followers use Valheim's native follow navigation in dungeon interiors, with a path-corner fallback for overlapping floors.
+- Player-bound Summoner and Leadership cooldowns persist through death and respawn. Follower HUD and overhead ability statuses respect each creature's eligibility in mixed groups.
+
+## 0.20.0
+
+- **Classes and progression.** Choose subclasses from any class. Leadership unlocks subclass slots at 10, 30 and 60, and a second main class at 100. The subclass swap cooldown falls from 15 minutes to zero at Leadership 500. Active subclasses earn XP during play and extra XP from matching activities. Rank 100 doubles their starting bonuses. Spend 750 Soul Essence for one rank while keeping fractional progress.
+- **Summoner.** Conjurer improves casting and summon combat stats, Soulweaver improves healing and sustain, and Channeler strengthens augmentations. Soulbond links summons to tames for spirit damage and protection. Conduit boosts nearby Eitr regeneration. Both support marked group casts. The strongest Conduit gives its full bonus and additional Conduits give half.
+- **Beastmaster.** Trainer improves taming, growth, bond and traits. Huntmaster improves combat and Hunting abilities. Ranger improves travel, riding and Explorer abilities. Conditioning uses two accepted foods to boost Training and Attribute XP on a nearby tame, including another player's beast. Cripple slows enemy movement and attacks. Blood Scent improves pursuit and damage against one target.
+- **Warden.** Industrialist improves harvesting, work and hauling. Commander improves combat and discipline. Quartermaster improves healing, repair and support. Haul starts at 300 lb and adds 50 lb per rank. Overweight Wardens move at 20% speed and skip automatic pickups that would exceed capacity. Rally gives nearby allied companions stagger resistance, faster mood recovery and fewer command refusals. Constructs gain stagger resistance.
+- **Artificer.** Tinkerer crafts more durable, effective components and can spare raw materials, with a separate cap per ingredient. Mechanist improves construct movement, attacks, HP, component wear, repairs, oil duration and operating modes. Runesmith is visible as an upcoming subclass. Oil grants +2% base movement speed.
+- **Constructs.** Install and stack two Storage Modules from Modifications for up to 32 cargo spaces. Construct Pockets have no weight limit. Field repairs and Tinker take time, improve with rank and stop on damage without consuming parts. Skeleton constructs start at 160 HP. Bench Storage moved to the top right. Damage warnings track the weakest required part, with a separate alarm below 5% core integrity.
+- **Followers.** Guard Followers defends other companions of the same handler. Guard Player and Assist Player replace Guard and Follow Player. Construct friendly fire follows player PvP settings. Activities, including Idle, appear above creature names and below health in the Follower HUD.
+- **Player menu.** Four class columns show ability points and subclass ranks. Preview subclass swaps and Soul Essence purchases, then confirm or cancel. Five themed ability pages use equal-sized tiles and show next-rank stat changes in parentheses, even before unlock. Creature settings can be collapsed, and closing cargo or its settings closes the player inventory.
+
 ## 0.14.0
 
 - Permanent companion death returns 50% of total Training XP by default, including XP given through Soul Essence. The History tab shows that total. Earlier transfers are reconstructed from saved progress using the host’s training curve.

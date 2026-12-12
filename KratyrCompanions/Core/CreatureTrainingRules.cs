@@ -151,6 +151,12 @@ namespace Kratyr.Companions
 
 		internal double TotalTrainingXP(TrainingCurve curve) => (double)LifetimeXP + TransferredXP(curve);
 
+		internal double TrainingXPSince(TrainingCurve curve, string recoveredRecord)
+		{
+			double previous = string.IsNullOrEmpty(recoveredRecord) ? 0d : Decode(recoveredRecord)?.TotalTrainingXP(curve) ?? 0d;
+			return Math.Max(0d, TotalTrainingXP(curve) - previous);
+		}
+
 		private long TransferredXP(TrainingCurve curve)
 		{
 			if (transferredXP >= 0) return transferredXP;

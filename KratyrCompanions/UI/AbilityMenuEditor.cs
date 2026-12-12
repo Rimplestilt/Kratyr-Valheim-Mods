@@ -8,7 +8,7 @@ namespace Kratyr.Companions
 		private const int LibraryColumns = 6;
 		private const float EditorGap = 5f, EditorTileHeight = 34f;
 		private static readonly CompanionAbility[] editorOrder = CompanionAbilities.All
-			.Where(ability => !CompanionAbilities.IsPassive(ability))
+			.Where(ability => !CompanionAbilities.IsPassive(ability) || ability == CompanionAbility.PersonalGolemStorage)
 			.OrderBy(ability => CompanionAbilities.IsLeadership(ability) ? -1 : (int)CompanionAbilities.Kind(ability)).ToArray();
 		private static readonly CompanionAbility[] library = new CompanionAbility[editorOrder.Length];
 		private static bool editingMenus, editingHotbar, showAllEditorAbilities;

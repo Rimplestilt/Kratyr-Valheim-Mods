@@ -21,6 +21,10 @@ namespace Kratyr.Companions
 		private const float Range = 8f;
 		private static readonly ConditionalWeakTable<Character, ScaleState> scales = new ConditionalWeakTable<Character, ScaleState>();
 		private static Func<Vector3, float> starWorldScale;
+		private const string BodyBaseKey = "KC.Resize.NativeBodyBase";
+		private static Type sexBody;
+		private static PropertyInfo bodyBase;
+		private static MethodInfo receiveBodyScale, captureBodyScale;
 		private static Player tracked;
 		private static int best;
 		private const string RankSave = "Kratyr.LeadershipRanks", RankKey = "KratyrCompanions.LeadershipRanks";
@@ -78,6 +82,24 @@ namespace Kratyr.Companions
 			PatchScaleSetter(AccessTools.DeclaredMethod(typeof(ZSyncTransform), "ClientSync", new[] { typeof(float) }), nameof(FilterNetworkScale));
 			PatchScaleSetter(AccessTools.DeclaredMethod(typeof(ZNetView), nameof(ZNetView.SetLocalScale), new[] { typeof(Vector3) }), nameof(FilterNetworkScale));
 			PatchScaleSetter(AccessTools.DeclaredMethod(typeof(LevelEffects), "SetupLevelVisualization", new[] { typeof(int) }), nameof(FilterNaturalScale));
+			if (Chainloader.PluginInfos.TryGetValue(ProviderCompatibility.Zephyrfit, out var taming) && taming.Instance)
+			{
+				var body = taming.Instance.GetType().Assembly.GetType("Zephyrfit.Taming.SexBody");
+				if (body != null)
+				{
+					var native = AccessTools.Property(body,"NativeBase");
+					var receive = AccessTools.DeclaredMethod(body,"ReceiveNativeScale",new[]{typeof(Vector3)});
+					var capture = AccessTools.DeclaredMethod(body,"CaptureNativeChange",Type.EmptyTypes);
+					var refresh = AccessTools.DeclaredMethod(body,"Refresh",Type.EmptyTypes);
+					if (native?.PropertyType == typeof(Vector3) && native.CanWrite && capture?.ReturnType == typeof(Vector3) && receive != null && refresh != null)
+					{
+						sexBody = body; bodyBase = native; receiveBodyScale = receive; captureBodyScale = capture;
+						harmony.Patch(capture,prefix:new HarmonyMethod(typeof(LeadershipAbilities),nameof(CaptureBodyBase)));
+						PatchScaleSetter(refresh,nameof(FilterBodyScale));
+						PatchScaleSetter(receive,nameof(FilterBodyScale));
+					}
+				}
+			}
 			if (!Chainloader.PluginInfos.TryGetValue("MidnightsFX.StarLevelSystem", out var plugin) || !plugin.Instance) return;
 			var assembly = plugin.Instance.GetType().Assembly;
 			var world = assembly.GetType("StarLevelSystem.common.WorldRates");
@@ -106,6 +128,28 @@ namespace Kratyr.Companions
 				yield return instruction;
 			}
 		}
+		private static IEnumerable<CodeInstruction> FilterBodyScale(IEnumerable<CodeInstruction> source) => RewriteScale(source,nameof(SetBodyScale));
+		private static void SetBodyScale(Transform root, Vector3 natural)
+		{
+			var creature = root.GetComponent<Character>();
+			if (creature && scales.TryGetValue(creature,out var state) && IsNormalSize(GameAccess.Data(creature)))
+				root.localScale = Size(GameAccess.Data(creature)) == SizeMode.Half ? state.Normal * .5f : state.Normal;
+			else root.localScale = natural;
+		}
+
+		// Zephyrfit otherwise learns the temporarily resized root as its new, unmodified body size.
+		private static bool CaptureBodyBase(Component __instance, ref Vector3 __result)
+		{
+			var creature = __instance.GetComponent<Character>();
+			var data = GameAccess.Data(creature);
+			if (!IsNormalSize(data) || !GameAccess.Tamed(data)) return true;
+			var native = (Vector3)bodyBase.GetValue(__instance);
+			__result = TryStarScale(creature,data,out var stars) ? stars : data.GetVec3(BodyBaseKey,native);
+			if (native != __result) bodyBase.SetValue(__instance,__result);
+			if (data.IsOwner() && data.GetVec3(BodyBaseKey,Vector3.zero) != __result) data.Set(BodyBaseKey,__result);
+			return false;
+		}
+
 		private static void SetNaturalScale(Transform transform, Vector3 scale)
 		{
 			var creature = transform.GetComponent<Character>();
@@ -253,7 +297,12 @@ namespace Kratyr.Companions
 			var creature = obj.GetComponent<Character>();
 			var tame = obj.GetComponent<Tameable>();
 			if (!creature || (tame ? tame.HaveRider() : !Construct.Valid(data))) return;
-			if (Size(data) == SizeMode.True) SaveTrueScale(data, creature.transform.localScale);
+			if (Size(data) == SizeMode.True)
+			{
+				SaveTrueScale(data, creature.transform.localScale);
+				if (sexBody != null && creature.GetComponent(sexBody) is Component body)
+					data.Set(BodyBaseKey,(Vector3)captureBodyScale.Invoke(body,null));
+			}
 			data.Set(HalfKey, mode == (int)SizeMode.Half);
 			data.Set(NormalKey, mode != (int)SizeMode.True);
 			ApplySize(creature, data);
@@ -268,7 +317,13 @@ namespace Kratyr.Companions
 			{
 				if (scales.TryGetValue(creature, out var previous))
 				{
-					creature.transform.localScale = TryStarScale(creature, data, out var trueScale) ? trueScale : previous.True;
+					bool hasStars = TryStarScale(creature,data,out var trueScale);
+					if (sexBody != null && creature.GetComponent(sexBody) is Component body)
+					{
+						var native = hasStars ? trueScale : data.GetVec3(BodyBaseKey,(Vector3)bodyBase.GetValue(body));
+						receiveBodyScale.Invoke(body,new object[]{native});
+					}
+					else creature.transform.localScale = hasStars ? trueScale : previous.True;
 					RestoreVisuals(previous);
 					scales.Remove(creature);
 				}

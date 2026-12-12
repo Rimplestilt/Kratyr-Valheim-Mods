@@ -21,6 +21,12 @@ namespace Kratyr.Companions
 
 		internal static void Install(Harmony harmony)
 		{
+			// Walking, swimming and flying all ask the character for this factor exactly once.
+			foreach (var type in new[] { typeof(Character), typeof(Humanoid) })
+			{
+				var speed = AccessTools.DeclaredMethod(type, "GetAttackSpeedFactorMovement", Type.EmptyTypes);
+				if (speed != null) harmony.Patch(speed, postfix: Patch(nameof(CargoMovement), Priority.Last));
+			}
 			var movement = AccessTools.DeclaredMethod(typeof(Character), "UpdateWalking", new[] { typeof(float) });
 			var animation = AccessTools.DeclaredMethod(typeof(CharacterAnimEvent), "CustomFixedUpdate", new[] { typeof(float) });
 			try
@@ -69,12 +75,18 @@ namespace Kratyr.Companions
 		{
 			effects.ApplyStatusEffectSpeedMods(ref speed, direction);
 			if (!Plugin.Active) return;
+			speed *= Beastmaster.MoveFactor(creature);
 			speed *= 1f + TamedProgression.BondSpeed(creature, false);
 			if (!creature.IsPlayer() && creature.IsTamed())
 			{
 				int rank = CompanionNetwork.TrailRank(GameAccess.Data(creature));
-				if (rank > 0) speed *= 1f + AbilityProgression.TrailSpeedBonus(rank);
+				if (rank > 0) speed *= 1f + AbilityProgression.TrailSpeedBonus(rank) * Beastmaster.ExplorePower(GameAccess.Data(creature));
 			}
+		}
+
+		private static void CargoMovement(Character __instance, ref float __result)
+		{
+			if (Plugin.Active && __instance.IsTamed() && WardenCargo.Overweight(GameAccess.Data(__instance))) __result *= .2f;
 		}
 
 		private static void AnimationPrefix(CharacterAnimEvent __instance, Animator ___m_animator)
@@ -89,10 +101,11 @@ namespace Kratyr.Companions
 		{
 			if (!Plugin.Active || !___m_character || !___m_animator || ___m_pauseTimer > 0f || !___m_character.InAttack()) return;
 			float speed = TamedProgression.BondSpeed(___m_character, true) + ConstructPatches.AttackSpeed(___m_character);
-			if (speed == 0f || ___m_animator.speed <= 0.01f) return;
+			float factor = (1f + speed) * Beastmaster.AttackFactor(___m_character);
+			if (factor == 1f || ___m_animator.speed <= 0.01f) return;
 			var state = Animations.GetOrCreateValue(__instance);
 			state.Original = ___m_animator.speed;
-			state.Written = state.Original * (1f + speed);
+			state.Written = state.Original * factor;
 			___m_animator.speed = state.Written;
 		}
 	}

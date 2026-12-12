@@ -14,7 +14,7 @@ namespace Kratyr.Companions
 		internal const string Prefab = "Kratyr_CommandStaff";
 		private const string Name = "$kratyr_command_staff";
 		private static readonly int PrefabHash = Prefab.GetStableHashCode();
-		private const float DownwardMarkThreshold = 0.9961947f; // cos(5 degrees)
+		private const float VerticalMarkThreshold = 0.9961947f; // cos(5 degrees)
 		private static readonly Color32 SummonMark = new Color32(203, 139, 255, 255), BeastMark = new Color32(126, 249, 136, 255),
 			EnemyTameMark = new Color32(255, 174, 86, 255), ObjectMark = new Color32(113, 235, 212, 255);
 		private static readonly List<(ZDOID Id, MarkKind Kind)> marks = new List<(ZDOID, MarkKind)>();
@@ -23,6 +23,7 @@ namespace Kratyr.Companions
 		internal static readonly int GroundLayers = LayerMask.GetMask("terrain", "Default", "Default_small", "static_solid", "piece");
 		private enum MarkKind { Companion, Resource, Chest, Drop, Enemy }
 		private static Player user;
+		private static bool wasAimingUp;
 		private static bool rightClickPending, rightClickUsedForDodge;
 		private static float nextPrune, groundMarkUntil;
 		private static Vector3 groundMark, groundNormal;
@@ -46,7 +47,7 @@ namespace Kratyr.Companions
 				LocalizationManager.Instance.GetLocalization().AddTranslation("English", new Dictionary<string, string>
 				{
 					["kratyr_command_staff"] = "Command Staff",
-					["kratyr_command_staff_description"] = "Left-click to mark a companion or ability target. Middle-click the ground to send marked companions there. Click right mouse to open their orders. Hold right mouse and press Jump to dodge. Look straight down and left-click to clear marks."
+					["kratyr_command_staff_description"] = "Left-click to mark a companion or ability target. Middle-click the ground to send marked companions there. Click right mouse to open their orders. Hold right mouse and press Jump to dodge. Look straight up to mark followers in command range. Look straight down and left-click to clear marks."
 				});
 				var item = new CustomItem(Prefab, "StaffGreenRoots", new ItemConfig
 				{
@@ -93,6 +94,7 @@ namespace Kratyr.Companions
 			CompanionMenu.CloseStaffMenu();
 			marks.Clear();
 			user = null;
+			wasAimingUp = false;
 			rightClickPending = rightClickUsedForDodge = false;
 			nextPrune = groundMarkUntil = 0f;
 		}
@@ -110,7 +112,7 @@ namespace Kratyr.Companions
 			if (Time.unscaledTime >= nextPrune)
 			{
 				nextPrune = Time.unscaledTime + 0.4f;
-				marks.RemoveAll(mark => !ValidMark(player, mark.Id, mark.Kind));
+				if (marks.RemoveAll(mark => !ValidMark(player, mark.Id, mark.Kind)) > 0) AbilityUi.RefreshTargets();
 			}
 			var input = UnityInput.Current;
 			if (CompanionMenu.StaffMenuOpen)
@@ -124,6 +126,9 @@ namespace Kratyr.Companions
 				rightClickPending = rightClickUsedForDodge = false;
 				return;
 			}
+			bool aimingUp = Vector3.Dot(player.GetLookDir(), Vector3.up) >= VerticalMarkThreshold;
+			if (aimingUp && !wasAimingUp) MarkFollowers(player);
+			wasAimingUp = aimingUp;
 			bool primary = input.GetKeyDown(KeyCode.Mouse0);
 			// Opening on release leaves a held click available for the jump-and-dodge chord.
 			if (input.GetKeyDown(KeyCode.Mouse1)) rightClickPending = true;
@@ -146,6 +151,7 @@ namespace Kratyr.Companions
 				AbilityUi.RefreshTargets();
 				return;
 			}
+			if (aimingUp && primary && !secondary) return;
 			var aimed = Aim(player);
 			if (secondary)
 			{
@@ -164,7 +170,7 @@ namespace Kratyr.Companions
 			foreach (var mark in marks)
 			{
 				if (objectMark ? IsObject(mark.Kind) : mark.Kind == aimed.Kind) count++;
-				if (mark.Kind == aimed.Kind && aimed.Kind is MarkKind.Drop or MarkKind.Chest or MarkKind.Enemy) replacing = true;
+				if (mark.Kind == aimed.Kind && aimed.Kind is MarkKind.Drop or MarkKind.Chest) replacing = true;
 			}
 			if (count >= limit)
 			{
@@ -174,8 +180,34 @@ namespace Kratyr.Companions
 			marks.Add(aimed);
 		}
 
+		private static void MarkFollowers(Player player)
+		{
+			int remaining = CompanionNetwork.StaffSelectionLimit;
+			foreach (var mark in marks) if (mark.Kind == MarkKind.Companion) remaining--;
+			long actor = player.GetPlayerID();
+			string name = player.GetPlayerName();
+			int leadership = Leadership.Level(player);
+			Vector3 origin = player.transform.position;
+			var candidates = new List<(ZDOID Id, float Distance)>();
+			foreach (var creature in Character.GetAllCharacters())
+			{
+				if (!creature || creature.IsPlayer() || creature.IsDead()) continue;
+				var data = GameAccess.Data(creature);
+				if (data == null || !CompanionNetwork.StaffTarget(data, actor, name, origin, leadership, followersOnly: true)
+					|| marks.Exists(mark => mark.Id == data.m_uid)) continue;
+				candidates.Add((data.m_uid, (data.GetPosition() - origin).sqrMagnitude));
+			}
+			candidates.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+			int added = Math.Min(remaining, candidates.Count);
+			for (int i = 0; i < added; i++) marks.Add((candidates[i].Id, MarkKind.Companion));
+			if (added > 0) AbilityUi.RefreshTargets();
+			player.Message(MessageHud.MessageType.Center, added < candidates.Count
+				? $"Marked {added} more followers (staff limit {CompanionNetwork.StaffSelectionLimit})."
+				: added > 0 ? $"Marked {added} more followers." : "No additional followers in command range.");
+		}
+
 		private static bool IsObject(MarkKind kind) => kind is MarkKind.Resource or MarkKind.Chest or MarkKind.Drop;
-		private static bool AimingDown(Player player) => Vector3.Dot(player.GetLookDir(), Vector3.down) >= DownwardMarkThreshold;
+		private static bool AimingDown(Player player) => Vector3.Dot(player.GetLookDir(), Vector3.down) >= VerticalMarkThreshold;
 
 		private static void PlaceGroundOrder(Player player)
 		{
@@ -265,7 +297,7 @@ namespace Kratyr.Companions
 			if (kind == MarkKind.Companion) return CompanionNetwork.StaffTarget(data, actor, player.GetPlayerName(), origin, leadership);
 			float range = CompanionNetwork.CommandRangeFor(leadership);
 			return (data.GetPosition() - origin).sqrMagnitude <= range * range
-				&& (kind != MarkKind.Enemy || !GameAccess.Tamed(data) && !Construct.IsPrefab(data));
+				&& (kind != MarkKind.Enemy || BehaviorPatches.IsWildCombatTarget(instance.GetComponent<Character>(), data));
 		}
 
 		internal static ZDOID[] SelectedCompanions() => Marked(MarkKind.Companion);
@@ -275,6 +307,16 @@ namespace Kratyr.Companions
 			CompanionKind.Summon => SummonMark, CompanionKind.Beast => BeastMark,
 			CompanionKind.Construct => ArtificerPalette.Ice, _ => EnemyTameMark
 		};
+		internal static void DrawEnemyMark(float x, float y)
+		{
+			var color = new Color32(255, 101, 95, 255);
+			DrawMark(x, y, 10f, color);
+			CompanionPalette.Fill(new Rect(x - 1f, y - 8f, 2f, 4f), color);
+			CompanionPalette.Fill(new Rect(x - 1f, y + 4f, 2f, 4f), color);
+			CompanionPalette.Fill(new Rect(x - 8f, y - 1f, 4f, 2f), color);
+			CompanionPalette.Fill(new Rect(x + 4f, y - 1f, 4f, 2f), color);
+		}
+
 		internal static void DrawMark(float x, float y, float size, Color color)
 		{
 			CompanionPalette.Outline(new Rect(x - size / 2f, y - size / 2f, size, size), color);
@@ -286,6 +328,7 @@ namespace Kratyr.Companions
 			var target = Aim(player);
 			return target.Kind == MarkKind.Resource ? target.Id : ZDOID.None;
 		}
+		internal static ZDOID[] EnemyMarks() => Marked(MarkKind.Enemy);
 		internal static ZDOID[] WorkMarks() => Marked(MarkKind.Resource);
 		internal static void RemoveWorkMarks(HashSet<ZDOID> completed) => marks.RemoveAll(mark => mark.Kind == MarkKind.Resource && completed.Contains(mark.Id));
 		private static ZDOID[] Marked(MarkKind kind)
@@ -304,7 +347,7 @@ namespace Kratyr.Companions
 				CompanionAbility.WorkDetail => MarkKind.Resource,
 				CompanionAbility.Stockpile => MarkKind.Chest,
 				CompanionAbility.Haul => MarkKind.Drop,
-				CompanionAbility.Intimidate or CompanionAbility.PackHunt => MarkKind.Enemy,
+				_ when StaffEnemies.Supports(ability) => MarkKind.Enemy,
 				_ => null
 			};
 			if (!kind.HasValue) return fallback;
@@ -318,8 +361,10 @@ namespace Kratyr.Companions
 			if (!Equipped(user) || CompanionAbilities.IsLeadership(ability) || CompanionAbilities.Kind(ability) == CompanionKind.Summon) return false;
 			if (ability == CompanionAbility.RevivalDuty && workers == null && SelectedCompanions() is { Length: > 0 } medics)
 				workers = medics;
+			if (workers == null && StaffEnemies.Supports(ability) && SelectedCompanions() is { Length: > 0 } selected)
+				workers = selected;
 			var targets = ability == CompanionAbility.WorkDetail ? WorkMarks()
-				: ability == CompanionAbility.Haul ? Marked(MarkKind.Drop) : Array.Empty<ZDOID>();
+				: ability == CompanionAbility.Haul ? Marked(MarkKind.Drop) : StaffEnemies.Supports(ability) ? EnemyMarks() : Array.Empty<ZDOID>();
 			ZDOID target = TargetFor(ability, fallback);
 			if (workers == null && targets.Length == 0 && target == fallback) return false;
 			if (targets.Length == 0 && target != ZDOID.None) targets = new[] { target };
@@ -346,6 +391,7 @@ namespace Kratyr.Companions
 				Vector3 anchor = creature ? creature.GetTopPoint() : item ? DropMarkAnchor(obj) : obj.transform.position + Vector3.up * 1.5f;
 				Vector3 point = camera.WorldToScreenPoint(anchor);
 				if (point.z <= 0f) continue;
+				if (mark.Kind == MarkKind.Enemy) { DrawEnemyMark(point.x, Screen.height - point.y - 13f); continue; }
 				Color color = mark.Kind != MarkKind.Companion ? ObjectMark : CompanionMarkColor(Specializations.Classify(GameAccess.Data(creature)));
 				DrawMark(point.x, Screen.height - point.y - (item ? 7f : 13f), 12f, color);
 			}

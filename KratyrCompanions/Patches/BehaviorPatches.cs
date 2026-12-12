@@ -24,6 +24,7 @@ namespace Kratyr.Companions
 		private static Func<BaseAI, float, Vector3, float, bool, bool> moveOnPath;
 		private static Action<BaseAI, GameObject, float> nativeFollow;
 		private static Action<BaseAI, float> nativeIdleMovement;
+		private const string ThreatHandler = "KratyrCompanions.ThreatHandler", ThreatFollow = "KratyrCompanions.ThreatFollow";
 		private const string ThreatKey = "KratyrCompanions.GuardAttacker", ThreatExpiryKey = "KratyrCompanions.GuardThreatExpiry";
 		private static readonly ConditionalWeakTable<HitData, object> staggeredHits = new ConditionalWeakTable<HitData, object>();
 		private static readonly object staggered = new object();
@@ -96,7 +97,7 @@ namespace Kratyr.Companions
 		{
 			__state = float.NaN;
 			if (!Plugin.Active || __0 == null) return;
-			if (!__instance.IsPlayer() && !__instance.IsTamed() && !(Construct.Loaded > 0 && Construct.Valid(GameAccess.Data(__instance))))
+			if (!__instance.IsPlayer() && !__instance.IsTamed() && !GameAccess.IsCompanion(GameAccess.Data(__instance)))
 			{
 				if (__0.GetAttacker() is Player player)
 					FollowPlayerCombat.Record(__instance, GameAccess.Data(__instance), player.GetPlayerID());
@@ -112,18 +113,32 @@ namespace Kratyr.Companions
 			if (!(lost > 0f)) return;
 			var data = GameAccess.Data(__instance);
 			var attacker = __0.GetAttacker();
-			if (__instance is Player player) ConstructWorkbench.TinkerAttacked(player, attacker);
+			ConstructRepairSupplies.Interrupt(__instance);
+			if (__instance is Player player) ConstructWorkbench.TinkerAttacked(player);
 			SummonLifetime.RecordRestDamage(__instance, data);
 			LeadershipAbilities.ResumeHoldAfterDamage(__instance, data);
 			if (data == null || CompanionFading.Blocking(data)) return;
 			if (attacker && attacker != __instance && IsWildCombatTarget(attacker, GameAccess.Data(attacker)))
 			{
 				data.Set(ThreatKey, attacker.GetZDOID());
+				if (!__instance.IsPlayer())
+				{
+					long controller = data.GetLong(CompanionState.ControllerKey, 0L);
+					data.Set(ThreatHandler, controller);
+					if (controller == 0 && data.GetLong(CompanionState.RevisionKey, 0L) == 0)
+						data.Set(ThreatFollow, GameAccess.SavedFollow(data));
+				}
 				data.Set(ThreatExpiryKey, Loyalty.Now + 12L);
 			}
 			if (!(__instance is Player) && !Construct.IsPrefab(data)) Loyalty.Damaged(__instance, data, attacker, lost, staggeredHits.Remove(__0));
 		}
-		private static void StaggerPrefix(Character __instance, ref float __0) => ReduceImpact(__instance, ref __0);
+		private static void StaggerPrefix(Character __instance, ref float __0, HitData __2)
+		{
+			ReduceImpact(__instance, ref __0);
+			if (!Plugin.Active) return;
+			__0 *= 1f + .1f * Warden.Commanded(GameAccess.Data(__2?.GetAttacker()));
+			__0 *= 1f - Mathf.Clamp01(Warden.RallyBonuses(GameAccess.Data(__instance)).x);
+		}
 		private static void PushbackPrefix(Character __instance, ref float __1) => ReduceImpact(__instance, ref __1);
 		private static void ReduceImpact(Character creature, ref float amount)
 		{
@@ -164,20 +179,55 @@ namespace Kratyr.Companions
 			var attacker = target ? target.GetComponent<Character>() : null;
 			return attacker && IsWildCombatTarget(attacker, GameAccess.Data(attacker)) ? attacker : null;
 		}
-		private static Character GuardTarget(MonsterAI ai, ZDO data)
+		private sealed class GuardSearch { internal float Next; internal long Handler; internal Character Victim; }
+		private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MonsterAI, GuardSearch> GuardSearches = new();
+
+		private static Character GuardTarget(MonsterAI ai, ZDO data, bool followers)
 		{
 			long handlerId = data.GetLong(CompanionState.ControllerKey, 0L);
 			if (handlerId == 0) return null;
 			var handler = GameAccess.FindPlayer(handlerId);
-			if (!handler || handler.IsDead()) return null;
+			if (!followers && (!handler || handler.IsDead())) return null;
 			float range = CompanionNetwork.CommandRangeFor(
 				handler == Player.m_localPlayer ? Leadership.Level(handler) : Leadership.Level(GameAccess.Data(handler)), data, handlerId);
-			if ((handler.transform.position - ai.transform.position).sqrMagnitude > range * range) return null;
-			return RecordedThreat(GameAccess.Data(handler), Specializations.BenefitsFor(data, handlerId)[HandlingEffect.GuardHold]);
+			if (!followers && (handler.transform.position - ai.transform.position).sqrMagnitude > range * range) return null;
+			float retention = Specializations.BenefitsFor(data, handlerId)[HandlingEffect.GuardHold];
+			if (!followers) return RecordedThreat(GameAccess.Data(handler), retention);
+			var search = GuardSearches.GetValue(ai, _ => new GuardSearch());
+			if (search.Handler != handlerId || Time.time >= search.Next)
+			{
+				search.Handler = handlerId;
+				search.Next = Time.time + 0.5f;
+				search.Victim = null;
+				float nearest = range * range;
+				foreach (var ally in Character.GetAllCharacters())
+				{
+					if (!ally || ally.gameObject == ai.gameObject || ally.IsDead()) continue;
+					float distance = (ally.transform.position - ai.transform.position).sqrMagnitude;
+					if (distance > nearest || !AttackerOf(ally)) continue;
+					nearest = distance;
+					search.Victim = ally;
+				}
+			}
+			return search.Victim && !search.Victim.IsDead() ? AttackerOf(search.Victim) : null;
+
+			Character AttackerOf(Character ally)
+			{
+				var victim = GameAccess.Data(ally);
+				if (victim == null || victim.GetLong(ThreatExpiryKey, 0L) == 0L || victim.GetLong(CompanionState.LostKey, 0L) != 0L) return null;
+				long controller = victim.GetLong(CompanionState.ControllerKey, 0L);
+				if (controller != 0)
+					return controller == handlerId && victim.GetLong(ThreatHandler, 0L) == handlerId ? RecordedThreat(victim, retention) : null;
+				if (!handler || victim.GetLong(CompanionState.RevisionKey, 0L) != 0L || !GameAccess.IsCompanion(victim)) return null;
+				string name = handler.GetPlayerName();
+				return name.Length > 0 && victim.GetString(ThreatFollow, "") == name && GameAccess.SavedFollow(victim) == name
+					&& GameAccess.UniqueNativeName(name, handlerId) ? RecordedThreat(victim, retention) : null;
+			}
 		}
 		private static Character RetaliationTarget(MonsterAI ai, CombatMode mode, ZDO data)
 		{
-			if (mode == CombatMode.Guard) return GuardTarget(ai, data);
+			if (mode is CombatMode.Guard or CombatMode.GuardFollowers or CombatMode.Defensive && SummonAuras.Assist(data) is Character assist && assist) return assist;
+			if (mode is CombatMode.Guard or CombatMode.GuardFollowers) return GuardTarget(ai, data, mode == CombatMode.GuardFollowers);
 			if (mode != CombatMode.Defensive) return null;
 			var handling = Specializations.BenefitsFor(data);
 			return RecordedThreat(data, CompanionNetwork.IsStationed(data, handling.Actor) ? handling[HandlingEffect.GuardHold] : 0f);
@@ -200,7 +250,8 @@ namespace Kratyr.Companions
 					__state.Apply = true;
 					if (state.GetLong(CompanionState.AwaitingSlotKey, 0L) == 0L && !CompanionFading.Blocking(state)
 						&& !AbilityEffects.FearActive(state) && CompanionMood.Current(state) == CreatureMood.Normal && GameAccess.Tame(__instance)?.HaveRider() != true)
-						__state.Target = CompanionNetwork.TryActiveTactic(__instance, state, out var tactic)
+						__state.Target = CompanionNetwork.DirectedEnemy(__instance, state) is Character directed && directed ? directed
+							: CompanionNetwork.TryActiveTactic(__instance, state, out var tactic)
 							&& (!tactic || FollowPlayerCombat.Marked(state, tactic) && Senses(__instance, tactic))
 							? tactic : FollowPlayerCombat.Target(__instance, creature, state);
 					return false;
@@ -230,6 +281,16 @@ namespace Kratyr.Companions
 				__state = (true, tacticalTarget);
 				return false;
 			}
+			if (!awaiting && mood == CreatureMood.Normal && Beastmaster.ScentTargetFor(data) is Character hunted && hunted && CanEngage(__instance, data, hunted))
+			{
+				__state = (true, hunted);
+				return false;
+			}
+			if (!awaiting && mood == CreatureMood.Normal && mode == CombatMode.Aggressive && SummonAuras.Assist(data) is Character assist && assist)
+			{
+				__state = (true, assist);
+				return false;
+			}
 			if (!awaiting && mood == CreatureMood.Normal && mode == CombatMode.Aggressive)
 			{
 				if (GameAccess.Tame(__instance)?.HaveRider() == true) return true;
@@ -256,7 +317,7 @@ namespace Kratyr.Companions
 		internal static bool Senses(BaseAI ai, Character target)
 		{
 			PerformanceTrace.Sense();
-			return ai.CanHearTarget(target) || ai.CanSeeTarget(target);
+			return (ai.CanHearTarget(target) || ai.CanSeeTarget(target)) && FollowerNavigation.DungeonPursuit(ai, target);
 		}
 
 		private static Character ChooseAggressive(MonsterAI __instance, ZDO data)
@@ -370,7 +431,8 @@ namespace Kratyr.Companions
 			}
 			var target = __state.Target;
 			var data = GameAccess.Data(__instance);
-			if (target && (IgnoresTarget(data, target) || !WithinHold(data, target))) target = null;
+			if (target && (IgnoresTarget(data, target) || !WithinHold(data, target)
+				|| GameAccess.IsCompanion(data) && !FollowerNavigation.DungeonPursuit(__instance, target))) target = null;
 			__2 = target && __instance.CanHearTarget(target);
 			__3 = target && __instance.CanSeeTarget(target);
 			if (!target)
@@ -394,8 +456,9 @@ namespace Kratyr.Companions
 		private static bool RejectNativePursuit(MonsterAI ai)
 		{
 			var target = ai.GetTargetCreature();
-			if ((!target && !TargetStatic(ai)) || !Managed(ai, out var data)
-				|| data.GetLong(CompanionState.ControllerKey, 0L) == 0L) return false;
+			if ((!target && !TargetStatic(ai)) || !Managed(ai, out var data)) return false;
+			if (target && !FollowerNavigation.DungeonPursuit(ai, target)) return true;
+			if (data.GetLong(CompanionState.ControllerKey, 0L) == 0L) return false;
 			if (!target || IgnoresTarget(data, target) || !IsWildCombatTarget(target, GameAccess.Data(target))) return true;
 			return TryAggressiveLeash(ai, data, out var origin, out float leash)
 				&& (target.transform.position - origin).sqrMagnitude > leash * leash;
@@ -432,6 +495,7 @@ namespace Kratyr.Companions
 					__result = false;
 					return __0 && __0 == target;
 				}
+				if (Beastmaster.DirectedScent(data) && __0 && __0 == CompanionNetwork.DirectedEnemy(__instance, data)) return true;
 				if (mode == CombatMode.Aggressive && IsWildCombatTarget(__0, GameAccess.Data(__0))) return true;
 				if (__0 && __0 == RetaliationTarget(__instance, mode, data)) return true;
 			}
@@ -479,6 +543,7 @@ namespace Kratyr.Companions
 			if (mood != CreatureMood.Normal) return MoodRules.IsHostile(mood) && CompanionMood.IsVictim(data, target);
 			if (!IsWildCombatTarget(target, GameAccess.Data(target))) return false;
 			if (CompanionNetwork.TryActiveTactic(ai, data, out var tactical)) return target == tactical;
+			if (Beastmaster.DirectedScent(data) && target == CompanionNetwork.DirectedEnemy(ai, data)) return true;
 			return mode == CombatMode.Aggressive || target == RetaliationTarget(ai, mode, data);
 		}
 
@@ -540,7 +605,7 @@ namespace Kratyr.Companions
 		internal static bool IgnoresTarget(ZDO companion, Character target)
 			=> target && IgnoresTarget(companion, GameAccess.Data(target)?.GetPrefab() ?? 0);
 
-		private static bool IgnoresTarget(ZDO companion, int prefab) => prefab == DeerPrefab && companion?.GetLong(CompanionState.IgnoreDeerKey, 0L) == 1L;
+		internal static bool IgnoresTarget(ZDO companion, int prefab) => prefab == DeerPrefab && companion?.GetLong(CompanionState.IgnoreDeerKey, 0L) == 1L;
 		internal static IEnumerable<CodeInstruction> RewriteSameSpeciesHit(IEnumerable<CodeInstruction> instructions)
 		{
 			var code = new List<CodeInstruction>(instructions);
@@ -615,6 +680,7 @@ namespace Kratyr.Companions
 			if (!view || !view.IsValid()) return;
 			var data = view.GetZDO();
 			bool owner = view.IsOwner();
+			if (owner) Beastmaster.TrackScent(__instance, data);
 			bool tamed = GameAccess.Tamed(data);
 			bool holding = owner && LeadershipAbilities.Holding(data);
 			if (holding && tamed) SummonLifetime.SampleHeldRestArea(data);
@@ -727,6 +793,20 @@ namespace Kratyr.Companions
 			if (LeadershipAbilities.Holding(data)) { LeadershipAbilities.MoveToHold((MonsterAI)ai, data, dt); return; }
 			var mood = CompanionMood.Current(data);
 			if (MoodRules.IsMild(mood) || mood == CreatureMood.Destructive) return;
+			if (GolemDuty.Approaching(ai, data)) return;
+			bool interior = Character.InInterior(ai.transform.position);
+			if (interior != Character.InInterior(target.transform.position)) { ai.StopMoving(); return; }
+			if (interior)
+			{
+				// Dungeon floors overlap in XZ. Outdoor spacing and terrain detours can choose another floor.
+				if ((CompanionNetwork.Navigation & FollowNavigation.Detours) != 0 && mood == CreatureMood.Normal
+					&& !CompanionFading.Blocking(data) && GameAccess.Tame(ai)?.HaveRider() != true
+					&& target.TryGetComponent<Player>(out var dungeonHandler) && ai.TryGetComponent<Character>(out var walker)
+					&& FollowerNavigation.WalkDungeonStep(ai, walker, dungeonHandler)) return;
+				if (FollowerNavigation.FollowStackedFloor(ai, target.transform.position, dt, moveOnPath)) return;
+				nativeFollow(ai, target, dt);
+				return;
+			}
 			bool haveBounds = CompanionNetwork.TryBounds(out var bounds);
 			float desired = haveBounds && bounds.Enabled ? bounds.Effective(data.GetLong(CompanionState.DistanceKey, 0L)) / 100f : 3f;
 			var navigation = CompanionNetwork.Navigation;

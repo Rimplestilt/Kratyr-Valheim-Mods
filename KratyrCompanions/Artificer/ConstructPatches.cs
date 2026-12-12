@@ -11,6 +11,7 @@ namespace Kratyr.Companions
 		{
 			ConstructAppearance.ExcludeExternalColors(harmony);
 			ConstructStorage.Install(harmony);
+			PersonalGolemStorage.Install(harmony);
 			Before(typeof(Humanoid), nameof(Humanoid.UseItem), new[] { typeof(Inventory), typeof(ItemDrop.ItemData), typeof(bool) }, nameof(UseKit));
 			harmony.Patch(Method(typeof(Inventory), "TopFirst", new[] { typeof(ItemDrop.ItemData) }), postfix: Hook(nameof(PreferKitHotbar)));
 			Before(typeof(ItemDrop), nameof(ItemDrop.CanPickup), new[] { typeof(bool) }, nameof(CanPickupKit));
@@ -21,6 +22,7 @@ namespace Kratyr.Companions
 			Before(typeof(Character), nameof(Character.SetTamed), new[] { typeof(bool) }, nameof(SetTamed));
 			Before(typeof(Character), nameof(Character.SetLevel), new[] { typeof(int) }, nameof(SetLevel));
 			harmony.Patch(Method(typeof(Character), nameof(Character.GetLevel), Type.EmptyTypes), postfix: Hook(nameof(GetLevel), Priority.Last));
+			Before(typeof(Character), "SetupMaxHealth", Type.EmptyTypes, nameof(AllowPrefabHealth));
 			Before(typeof(Character), nameof(Character.OnDeath), Type.EmptyTypes, nameof(Death));
 			harmony.Patch(Method(typeof(Character), nameof(Character.Damage), new[] { typeof(HitData) }), prefix: Hook(nameof(Damage), Priority.First));
 			harmony.Patch(Method(typeof(Character), "RPC_Damage", new[] { typeof(long), typeof(HitData) }), prefix: Hook(nameof(ReceiveDamage), Priority.First));
@@ -38,6 +40,11 @@ namespace Kratyr.Companions
 				new[] { typeof(ItemDrop.ItemData), typeof(int), typeof(bool), typeof(float), typeof(int), typeof(bool) }),
 				postfix: Hook(nameof(ItemTooltip)));
 
+			harmony.Patch(Method(typeof(SEMan),"ApplyStatusEffectSpeedMods",new[]{typeof(float).MakeByRefType(),typeof(Vector3)}),postfix:new HarmonyMethod(typeof(ModuleAuras),nameof(ModuleAuras.Speed)));
+			harmony.Patch(Method(typeof(Character),"CustomFixedUpdate",new[]{typeof(float)}),postfix:new HarmonyMethod(typeof(ModuleAuras),nameof(ModuleAuras.Regenerate)));
+
+			harmony.Patch(Method(typeof(InventoryGrid),"UpdateGui",new[]{typeof(Player),typeof(ItemDrop.ItemData)}),
+				postfix:new HarmonyMethod(typeof(ModuleSlotBorder),nameof(ModuleSlotBorder.Refresh)));
 			void Before(Type type, string method, Type[] signature, string hook) => harmony.Patch(Method(type, method, signature), prefix: Hook(hook));
 		}
 
@@ -91,6 +98,11 @@ namespace Kratyr.Companions
 		private static void ItemTooltip(ItemDrop.ItemData __0, ref string __result)
 		{
 			if (ConstructFeature.LegacyInstalled) return;
+			if (ModuleDefinition.All.TryGetValue(ConstructModules.ItemKind(__0),out var moduleDef))
+				__result += $"\n{(ConstructModules.IsGilded(__0) ? "<color=#FFD700>Gilded</color> " : "")}{ConstructModules.Name(moduleDef.Kind)} {ConstructModules.Tier(__0)} · {moduleDef.Effect(ConstructModules.Tier(__0), ConstructModules.IsGilded(__0))}";
+			if (ConstructModules.ItemKind(__0) != ModuleKind.Empty) __result += "\nDurability " + ConstructAssembly.DurabilityText(ConstructAssembly.PartCondition(__0));
+			if (ConstructModules.ItemKind(__0) != ModuleKind.Empty || ConstructAssembly.PartType(__0).HasValue)
+				__result += $"\nIntegrity {AugmentIntegrity.Read(__0)}%" + GolemAugments.Details(GolemAugments.Read(__0));
 			int module = ConstructPockets.ItemTier(__0);
 			if (module > 0)
 			{
@@ -99,24 +111,23 @@ namespace Kratyr.Companions
 			}
 			if (Deployment.IsItem(__0, WoodGreydwarf.Kit) && ConstructAssembly.TryKit(__0, out var materials))
 			{
+				__result += GolemAugments.KitDetails(__0);
 				var condition = ConstructAssembly.KitCondition(__0);
 				__result += $"\n\n{materials.ChassisName} Kit\n{materials.MixText}\n"
 					+ $"{materials.Chassis.Health * materials.HealthFactor:0.#} HP · {materials.Chassis.Damage * materials.DamageFactor:0.#} melee · {materials.SpeedFactor:0.##}× base movement"
-					+ $"\n{materials.WeightFactor:0.##}× mass · {materials.AttackSpeedFactor:0.##}× attack speed · {materials.Armor:0.#%} damage reduction";
-				if (condition != UnityEngine.Vector3.one * 100f)
-					__result += $"\nPart condition · Chassis {condition.x:0.##}% · Core {condition.y:0.##}% · Joints {condition.z:0.##}%";
-				int tier = ConstructPockets.KitTier(__0);
-				if (tier > 0) __result += $"\nPockets · Tier {tier} · {ConstructPockets.Slots(tier)} slots";
+					+ "\n" + materials.KitPreview();
+				__result += $"\nPart condition · Form {ConstructAssembly.DurabilityText(condition.x)} · Core {ConstructAssembly.DurabilityText(condition.y)} · Joints {ConstructAssembly.DurabilityText(condition.z)}";
+				__result+="\n"+ConstructModules.KitSummary(__0,materials.Chassis);
 				return;
 			}
 			foreach (var part in ConstructAssembly.Parts)
 			{
 				if (!ConstructAssembly.TryPart(__0, part, out string fitted)) continue;
 				float condition = ConstructAssembly.PartCondition(__0);
-				bool complete = ConstructAssembly.FinishedPart(__0, part);
+				bool complete = ConstructAssembly.IsFullFit(__0, part, fitted);
 				__result += $"\n\n{ConstructWorkbench.DescribePart(__0, part)}\n"
 					+ (complete ? "Fully fitted" : $"{fitted.Length}/{ConstructMaterials.Units(part, ConstructAssembly.FrameUnits(__0))} fitted")
-					+ (condition <= 0f ? " · BROKEN" : $" · {condition:0.#}% condition")
+					+ $" · Durability {ConstructAssembly.DurabilityText(condition)}"
 					+ $"\n{ConstructWorkbench.DescribePartStats(__0, part, fitted)}";
 				return;
 			}
@@ -140,6 +151,15 @@ namespace Kratyr.Companions
 			? character.GetComponent<Construct>() : null;
 		internal static float AttackSpeed(Character character) => Identify(character) is Construct construct ? construct.AttackSpeedFactor - 1f : 0f;
 
+		// A deployed construct has a material-derived cap. SetLevel and loading a Character
+		// can otherwise replace it with prefab HP and immediately clamp the saved current HP.
+		internal static bool AllowPrefabHealth(Character __instance)
+		{
+			if (!Identify(__instance)) return true;
+			var data = GameAccess.Data(__instance);
+			return !Construct.Valid(data) || !(data.GetFloat(ZDOVars.s_maxHealth, 0f) > 0f);
+		}
+
 		private static bool SetTamed(Character __instance, bool __0) => !__0 || !Identify(__instance);
 		private static void SetLevel(Character __instance, ref int __0)
 		{
@@ -149,7 +169,7 @@ namespace Kratyr.Companions
 		{
 			if (Identify(__instance) is Construct construct && construct) __result = Construct.TrainedLevel(construct.Data);
 		}
-		private static void Death(Character __instance) => Identify(__instance)?.RecordDeath();
+		private static void Death(Character __instance, bool __runOriginal) { if (__runOriginal) Identify(__instance)?.RecordDeath(); }
 		private static void HoverName(Character __instance, ref string __result)
 		{
 			var construct = Identify(__instance);
@@ -190,8 +210,17 @@ namespace Kratyr.Companions
 			return false;
 		}
 
-		private static bool ReceiveDamage(Character __instance, HitData __1) => Construct.Loaded == 0 || __1 == null
-			|| AllowsHit(__instance, __1.GetAttacker());
+		private static bool ReceiveDamage(Character __instance, ref HitData __1)
+		{
+			if (Construct.Loaded == 0 || __1 == null) return true;
+			if (!AllowsHit(__instance,__1.GetAttacker())) return false;
+			var target=Identify(__instance);
+			if (!target || target.Data?.IsOwner()!=true) return true;
+			__1=__1.Clone();
+			if (!target.Defend(__1) || !target.AbsorbBarrier(__1)) return false;
+			if (Construct.DirectHit(__1) && target.Armor>0) __1.ApplyArmor(target.Armor);
+			return true;
+		}
 
 		private static bool Damage(Character __instance, ref HitData __0)
 		{
@@ -199,12 +228,9 @@ namespace Kratyr.Companions
 			var attacker = __0.GetAttacker();
 			if (!AllowsHit(__instance, attacker)) return false;
 			var construct = Identify(attacker);
-			if (!construct) return true;
-			if (construct.DamageFactor != 1f)
-			{
-				__0 = __0.Clone();
-				__0.m_damage.Modify(construct.DamageFactor);
-			}
+			if (!construct || !Construct.DirectHit(__0)) return true;
+			__0 = __0.Clone();
+			construct.ModifyAttack(__0);
 			return true;
 		}
 
@@ -214,21 +240,34 @@ namespace Kratyr.Companions
 			if (Construct.Loaded == 0 || __0 == null) return true;
 			if (!AllowsHit(__instance, __0.GetAttacker())) return false;
 			var construct = Identify(__instance);
-			if (!construct || !ConstructFeature.Available) return true;
 			__state = (construct, __instance.GetHealth());
+			if (!construct || !ConstructFeature.Available) { ModuleAuras.ShareDamage(__instance,ref __0); return true; }
 			float condition = construct.Condition(ConstructPart.Chassis);
-			float armor = construct.DamageReduction;
+			float armor = Mathf.Min(.95f, construct.DamageReduction + (Construct.DirectHit(__0) ? construct.CoreEffect(CoreStat.Direct) : 0f));
 			float mode = construct.ModeIncoming;
 			if (condition < 100f || armor > 0f || mode != 1f)
 			{
 				__0 = __0.Clone();
 				__0.m_damage.Modify(mode * ConstructConditionRules.IncomingDamage(condition, armor));
 			}
+			ModuleAuras.ShareDamage(__instance,ref __0);
 			return true;
 		}
-		private static void AfterAppliedDamage(Character __instance, (Construct Target, float Health) __state)
+		private static void AfterAppliedDamage(Character __instance, HitData __0, (Construct Target, float Health) __state)
 		{
-			if (__state.Target) __state.Target.RecordDamage(__state.Health - __instance.GetHealth());
+			float health = __instance.GetHealth();
+			if (__state.Health>0 && health<__state.Health && Construct.DirectHit(__0) && Identify(__0.GetAttacker()) is Construct source
+				&& source && source.Body!=__instance && !source.Body.IsDead() && (source.Bonus("vampiric") + source.CoreEffect(CoreStat.Steal))>0)
+				source.Body.Heal((__state.Health-Mathf.Max(0,health))*Mathf.Min(.50f,(source.Bonus("vampiric") + source.CoreEffect(CoreStat.Steal))),false);
+			if (__state.Health > health && Construct.DirectHit(__0) && Identify(__0.GetAttacker()) is Construct storm && storm) storm.CountStormHit(__instance);
+			if (!__state.Target) return;
+			if (__state.Health > 0f && health <= 0f && __state.Target.Data is ZDO data && data.IsOwner())
+				Plugin.Log.LogInfo($"Lethal golem hit: {Construct.DisplayName(data)} ({data.m_uid}), HP before hit {__state.Health:0.##}, " +
+					$"damage {__0.GetTotalDamage():0.##}, source {__0.GetAttacker()?.name ?? "environment/unknown"}.");
+			if (health > 0f && health < __state.Health && __state.Target.RecentService)
+				__state.Target.LogService($"hit from {__0.GetAttacker()?.name ?? "environment/unknown"}, lost {__state.Health - health:0.##} HP");
+			__state.Target.ReflectMelee(__0, __state.Health - Mathf.Max(0,health));
+			__state.Target.RecordDamage(__state.Health - health);
 		}
 
 		private static void BeforeStatus(SEMan __instance, Character ___m_character, StatusEffect __0, out Construct __state)
@@ -241,15 +280,16 @@ namespace Kratyr.Companions
 			if (__0 is SE_Poison || __0 is SE_Burning || hash == SEMan.s_statusEffectFrost)
 				if (!__instance.HaveStatusEffect(hash)) __state = construct;
 		}
-		private static void AfterStatus(StatusEffect __result, Construct __state)
+		private static void AfterStatus(StatusEffect __result, Construct __state, Character ___m_character)
 		{
+			if (__result && Construct.Loaded > 0 && Construct.IsCleanseable(__result) && ___m_character.TryGetComponent<Construct>(out var golem)) golem.OnAfflicted();
 			if (__result && __state) __state.Wear(ConstructPart.Core, 1.5f);
 		}
 
-		private static bool UpdateConstruct(MonsterAI __instance, out Construct __state)
+		private static bool UpdateConstruct(MonsterAI __instance, float __0, out Construct __state)
 		{
 			__state = null;
-			return Construct.Loaded == 0 || !__instance.TryGetComponent(out __state) || __state.AllowAI();
+			return Construct.Loaded == 0 || !__instance.TryGetComponent(out __state) || __state.AllowAI() && !__state.RunModuleTask(__0);
 		}
 
 		private static bool Regenerate(BaseAI __instance) => Construct.Loaded == 0 || !__instance.TryGetComponent<Construct>(out _);
@@ -258,8 +298,12 @@ namespace Kratyr.Companions
 		{
 			if (!__state) return;
 			__state.RefreshInstalledMaterials();
+			__state.UpdateModuleVisuals();
+			__state.TickPurification();
+			__state.TryShamanHeal();
 			if (!__runOriginal) return;
 			__state.UpdateTraining();
+			__state.TickInstalledModules(__0);
 			__state.UpdateWear(__0);
 			__state.UpdateRepair(__0);
 		}

@@ -66,7 +66,7 @@ namespace Kratyr.Companions
 			{
 				if (target == null) return;
 				try { harmony.Patch(target, prefix: new HarmonyMethod(typeof(ConstructAppearance), patch)); }
-				catch (Exception error) { Plugin.Log.LogWarning($"Construct appearance guard skipped {target.DeclaringType?.Name}.{target.Name}. {error.Message}"); }
+				catch (Exception error) { Plugin.Log.LogWarning($"Golem appearance guard skipped {target.DeclaringType?.Name}.{target.Name}. {error.Message}"); }
 			}
 		}
 
@@ -87,7 +87,7 @@ namespace Kratyr.Companions
 			{
 				if (cleanupWarned) return;
 				cleanupWarned = true;
-				Plugin.Log.LogWarning($"Could not clear old StarLevelSystem construct modifiers. {error.Message}");
+				Plugin.Log.LogWarning($"Could not clear old StarLevelSystem golem modifiers. {error.Message}");
 			}
 		}
 
@@ -120,7 +120,7 @@ namespace Kratyr.Companions
 			}
 		}
 
-		internal static void MakeGrayscale(GameObject prefab, bool bright = false)
+		internal static void MakeGrayscale(GameObject prefab, bool bright = false, Color? tint = null)
 		{
 			if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
 			var materials = new Dictionary<Material, Material>();
@@ -146,7 +146,7 @@ namespace Kratyr.Companions
 								{
 									Color current = neutral.GetColor(slot);
 									float gray = bright && slot != "_EmissionColor" ? 1f : current.grayscale;
-									neutral.SetColor(slot, new Color(gray, gray, gray, current.a));
+									neutral.SetColor(slot, new Color(gray, gray, gray, current.a) * (tint ?? Color.white));
 								}
 							foreach (string slot in new[] { "_Hue", "_Saturation", "_Value" })
 								if (neutral.HasProperty(slot)) neutral.SetFloat(slot, 0f);
@@ -162,25 +162,25 @@ namespace Kratyr.Companions
 			}
 		}
 
-		internal static Sprite BrightIcon(Sprite source)
+		internal static Sprite BrightIcon(Sprite source, bool solidWhite = false)
 		{
 			if (!source || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return null;
 			try
 			{
 				var rect = source.textureRect;
-				var texture = Grayscale(source.texture, bright: true, crop: rect);
+				var texture = Grayscale(source.texture, bright: true, crop: rect, solidWhite: solidWhite);
 				var bounds = source.rect;
 				var pivot = new Vector2(source.pivot.x / bounds.width, source.pivot.y / bounds.height);
 				return Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), pivot, source.pixelsPerUnit);
 			}
 			catch (Exception error)
 			{
-				Plugin.Log.LogDebug($"Could not lighten construct inventory icon. {error.Message}");
+				Plugin.Log.LogDebug($"Could not lighten golem inventory icon. {error.Message}");
 				return null;
 			}
 		}
 
-		private static Texture2D Grayscale(Texture2D source, bool bright = false, Rect? crop = null)
+		private static Texture2D Grayscale(Texture2D source, bool bright = false, Rect? crop = null, Color? tint = null, bool solidWhite = false)
 		{
 			var key = ((Texture)source, bright);
 			if (!crop.HasValue && grayTextures.TryGetValue(key, out var cached) && cached) return cached;
@@ -206,7 +206,7 @@ namespace Kratyr.Companions
 					var pixel = pixels[i];
 					byte y = (byte)((54 * pixel.r + 183 * pixel.g + 19 * pixel.b + 128) >> 8);
 					if (bright) y = (byte)(178 + y * 77 / 255);
-					pixels[i] = new Color32(y, y, y, pixel.a);
+					pixels[i] = solidWhite ? new Color32(255,255,255,pixel.a) : (Color32)((Color)new Color32(y,y,y,pixel.a) * (tint ?? Color.white));
 				}
 				copy.SetPixels32(pixels);
 				copy.Apply(true, true);

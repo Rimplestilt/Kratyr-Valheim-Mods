@@ -38,11 +38,11 @@ Creatures:
   # Meadows
   Deer:
     Domestication:
-      HealthBonus: 1.00
+      HealthBonus: 2.00
       DamageBonus: 0.30
   Boar:
     Domestication:
-      HealthBonus: 0.75
+      HealthBonus: 1.00
       DamageBonus: 0.30
   Greyling:
     Domestication:
@@ -50,7 +50,7 @@ Creatures:
       DamageBonus: 0.30
   Neck:
     Domestication:
-      HealthBonus: 1.00
+      HealthBonus: 3.00
       DamageBonus: 0.40
   Hen:
     Domestication:
@@ -83,7 +83,7 @@ Creatures:
       DamageBonus: 0.10
   Bjorn:
     Domestication:
-      HealthBonus: 0.35
+      HealthBonus: 0.30
       DamageBonus: 0.15
   # Swamp
   Surtling:
@@ -344,7 +344,7 @@ Creatures:
   # Monstrum
   Fox_TW:
     Domestication:
-      HealthBonus: 0.75
+      HealthBonus: 1.00
       DamageBonus: 0.30
   Razorback_TW:
     Domestication:

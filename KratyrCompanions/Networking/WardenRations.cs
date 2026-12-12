@@ -11,7 +11,7 @@ namespace Kratyr.Companions
 		private const string StampKey = "KratyrCompanions.RationsCast", ActorKey = "KratyrCompanions.RationsActor",
 			StateKey = "KratyrCompanions.RationsRecovery", EarnedKey = "KratyrCompanions.RationsEffectiveHP",
 			LimitKey = "KratyrCompanions.RationsHealingLimit";
-		private struct Grant { internal long Stamp, Actor; internal float Limit; }
+		private struct Grant { internal long Stamp, Actor, PayingPeer; internal float Limit; }
 		private sealed class Clock { internal bool Running; internal double Last, NextAutoEat; }
 		private sealed class PreviewCache { internal int Cargo; internal RationRules Rules; internal Food Food; }
 		private static readonly Dictionary<ZDOID, Grant> grants = new Dictionary<ZDOID, Grant>();
@@ -35,13 +35,22 @@ namespace Kratyr.Companions
 			grants.Clear();
 			awarded.Clear();
 			requests.Clear();
+			handMeals.Clear();
 			remote = RationRules.Defaults;
 			rpc.Register<ZPackage>(ApplyRpc, ReceiveApply);
 			rpc.Register<ZDOID, long, long, float>(XpRpc, ReceiveXP);
 			RegisterAutoEat(rpc);
 		}
 
-		internal static long NewRequest() => nextRequest = Math.Max(nextRequest + 1L, DateTime.UtcNow.Ticks);
+		internal static long NewRequest(out int handTier)
+		{
+			long request = nextRequest = Math.Max(nextRequest + 1L, DateTime.UtcNow.Ticks);
+			var player = Player.m_localPlayer;
+			var food = Select(player.GetInventory());
+			handTier = food.Tier;
+			if (handTier > 0) handMeals[request] = new HandMeal { Item = food.Item, Deadline = Time.unscaledTime + 10f, Player = player.GetZDOID() };
+			return request;
+		}
 
 		internal static bool AcceptRequest(long sender, long request)
 		{
@@ -68,8 +77,9 @@ namespace Kratyr.Companions
 			var names = new string[4];
 			var multipliers = new float[4];
 			for (int i = 0; i < 4; i++) { names[i] = packet.ReadString(); multipliers[i] = packet.ReadSingle(); }
-			remote = new RationRules(minimum, scale, reference, perRank, duration, durationReduction, cooldown, cooldownReduction, names, multipliers);
+			var rules = new RationRules(minimum, scale, reference, perRank, duration, durationReduction, cooldown, cooldownReduction, names, multipliers);
 			remoteAutoEatThreshold = RationRules.AutoEatThreshold(packet.ReadSingle());
+			remote = rules;
 		}
 
 		private static Food Select(Inventory cargo)
@@ -99,6 +109,7 @@ namespace Kratyr.Companions
 
 		internal static string Block(ZDO data, long actor, Vector3 origin, float range)
 		{
+			range *= Warden.Support(actor);
 			if (data == null || !GameAccess.Eligible(data) || !GameAccess.Tamed(data)
 				|| Specializations.Classify(data) != CompanionKind.Enemy || !WardenCargo.CanView(data, actor)
 				|| (data.GetPosition() - origin).sqrMagnitude > range * range
@@ -114,14 +125,17 @@ namespace Kratyr.Companions
 
 		internal static string Preview(ZDO data, long actor, int rank, out string problem)
 		{
-			problem = "No eligible food in Haul";
-			if (data == null || !WardenCargo.CanView(data, actor) || WardenCargo.Count(data) <= 0) return null;
-			var next = AvailableFood(data);
+			problem = "No eligible food in your inventory or Haul";
+			if (data == null || !WardenCargo.CanView(data, actor)) return null;
+			var player = Player.m_localPlayer;
+			var next = Select(player && player.GetPlayerID() == actor ? player.GetInventory() : null);
+			bool fromPlayer = next.Tier != 0;
+			if (!fromPlayer) next = AvailableFood(data);
 			if (next.Tier == 0) return null;
-			float amount = Rules.Healing(Maximum(data, Creature(data)), next.Tier, rank);
+			float amount = Rules.Healing(Maximum(data, Creature(data)), next.Tier, rank) * Warden.Support(actor);
 			if (amount > 0f) problem = null;
 			else problem = "This ration has no healing";
-			return $"{amount:0.#} HP · Tier {next.Tier} · {next.Quantity} available";
+			return $"{amount:0.#} HP · Tier {next.Tier} · {next.Quantity} in {(fromPlayer ? "your inventory" : "Haul")}";
 		}
 
 		private static Food AvailableFood(ZDO data)
@@ -139,26 +153,32 @@ namespace Kratyr.Companions
 			return cached.Food;
 		}
 
-		internal static string Dispatch(ZDO player, ZDO data, long actor, int rank, float range, bool automatic = false)
+		internal static string Dispatch(ZDO player, ZDO data, long actor, int rank, float range, bool automatic = false, int handTier = 0, long request = 0L)
 		{
 			var blocked = Block(data, actor, player.GetPosition(), range);
 			if (blocked != null) return blocked;
-			var food = Select(WardenCargo.Read(data));
+			if (handTier < 0 || handTier > 4 || handTier > 0 && (automatic || request <= 0 || player.GetOwner() == 0L)) return "Invalid ration request";
+			var food = handTier > 0 ? new Food(null, handTier, 1) : Select(WardenCargo.Read(data));
 			if (food.Tier == 0) return "No eligible food in Haul";
 			var rules = Rules;
 			float maximum = Maximum(data, Creature(data));
-			float amount = rules.Healing(maximum, food.Tier, rank);
+			float amount = rules.Healing(maximum, food.Tier, rank) * Warden.Support(actor);
 			if (amount <= 0f) return "This ration has no healing";
 			long owner = data.GetOwner();
 			if (owner == 0L) return "Companion unavailable";
 			long stamp = Math.Max(DateTime.UtcNow.Ticks, data.GetLong(StampKey, 0L) + 1L);
 			if (grants.TryGetValue(data.m_uid, out var last)) stamp = Math.Max(stamp, last.Stamp + 1L);
-			grants[data.m_uid] = new Grant { Stamp = stamp, Actor = actor, Limit = amount };
+			grants[data.m_uid] = new Grant { Stamp = stamp, Actor = actor, Limit = amount, PayingPeer = handTier > 0 ? player.GetOwner() : 0L };
 			var packet = new ZPackage();
 			packet.Write(data.m_uid); packet.Write(player.m_uid); packet.Write(stamp); packet.Write(actor);
-			packet.Write(WardenCargo.Snapshot(data)); packet.Write(food.Item.m_gridPos.x); packet.Write(range);
-			packet.Write(maximum); packet.Write(amount); packet.Write(rules.Duration(rank)); packet.Write(rules.Cooldown(rank));
+			packet.Write(handTier == 0 ? WardenCargo.Snapshot(data) : 0); packet.Write(handTier == 0 ? food.Item.m_gridPos.x : -1); packet.Write(range);
+			packet.Write(maximum); packet.Write(amount); packet.Write(rules.Duration(rank)); packet.Write(rules.Cooldown(rank) * Warden.SupportCooldown(actor));
 			packet.Write(automatic);
+			if (handTier > 0)
+			{
+				packet.Write(handTier); packet.Write(request);
+				if (player.GetOwner() != owner) ZRoutedRpc.instance.InvokeRoutedRPC(player.GetOwner(), ApplyRpc, packet);
+			}
 			ZRoutedRpc.instance.InvokeRoutedRPC(owner, ApplyRpc, packet);
 			return null;
 		}
@@ -166,7 +186,7 @@ namespace Kratyr.Companions
 		private static void ReceiveApply(long sender, ZPackage packet)
 		{
 			long host = CompanionNetwork.IsHost ? ZNet.GetUID() : ZNet.instance?.GetServerPeer()?.m_uid ?? 0L;
-			if (host == 0L || sender != host || !CompanionNetwork.CanUseAbilities || packet == null || packet.Size() != 69) return;
+			if (host == 0L || sender != host || !CompanionNetwork.CanUseAbilities || packet == null || packet.Size() is not (69 or 81)) return;
 			var data = ZDOMan.instance.GetZDO(packet.ReadZDOID());
 			var player = ZDOMan.instance.GetZDO(packet.ReadZDOID());
 			long stamp = packet.ReadLong(), actor = packet.ReadLong();
@@ -174,21 +194,29 @@ namespace Kratyr.Companions
 			float range = packet.ReadSingle();
 			float maximum = packet.ReadSingle(), amount = packet.ReadSingle(), time = packet.ReadSingle(), cooldown = packet.ReadSingle();
 			bool automatic = packet.ReadBool();
-			if (data?.IsOwner() != true || stamp <= data.GetLong(StampKey, 0L) || GameAccess.PlayerId(player) != actor
+			bool fromHand = packet.Size() == 81;
+			int handTier = fromHand ? packet.ReadInt() : 0;
+			long request = fromHand ? packet.ReadLong() : 0L;
+			if (data == null || player == null || stamp <= data.GetLong(StampKey, 0L) || GameAccess.PlayerId(player) != actor
 				|| player.GetBool(ZDOVars.s_dead, false) || Block(data, actor, player.GetPosition(), range) != null
-				|| snapshot != WardenCargo.Snapshot(data)) return;
+				|| !fromHand && (!data.IsOwner() || snapshot != WardenCargo.Snapshot(data))) return;
 			var creature = Creature(data);
 			if (!creature || !(amount > 0f) || Math.Abs(creature.GetMaxHealth() - maximum) > 0.05f
 				|| automatic && (!AutoEatEnabled(data) || !RationRules.ShouldAutoEat(creature.GetHealth(), creature.GetMaxHealth(),
 					AutoEatAt(CompanionAbilities.Rank(player, CompanionAbility.Rations))))) return;
-			var cargo = WardenCargo.Read(data);
-			var item = cargo?.GetItemAt(slot, 0);
-			if (item == null || item.m_stack <= 0) return;
-			if (item.m_stack == 1) cargo.RemoveItem(item);
-			else item.m_stack--;
-			// The host chose the exact slot and healing. Recheck its cargo snapshot on the only peer that can write this ZDO.
-			// The inventory change, cast receipt and recovery are committed in one simulation turn.
-			if (!WardenCargo.Write(data, cargo)) return;
+			if (fromHand)
+			{
+				if (automatic || handTier < 1 || handTier > 4 || !PayFromHand(data, player, request, handTier, packet)) return;
+			}
+			else
+			{
+				var cargo = WardenCargo.Read(data);
+				var item = cargo?.GetItemAt(slot, 0);
+				if (item == null || item.m_stack <= 0) return;
+				if (item.m_stack == 1) cargo.RemoveItem(item);
+				else item.m_stack--;
+				if (!WardenCargo.Write(data, cargo)) return;
+			}
 			data.Set(StampKey, stamp);
 			data.Set(ActorKey, actor);
 			data.Set(EarnedKey, 0f);
@@ -199,6 +227,68 @@ namespace Kratyr.Companions
 			clock.Last = Time.timeAsDouble;
 			if (time <= 0f) Complete(data, Heal(creature, data, amount));
 			ZDOMan.instance.ForceSendZDO(data.m_uid);
+		}
+
+		private sealed class HandMeal
+		{
+			internal ZDOID Player, Target;
+			internal ItemDrop.ItemData Item;
+			internal float Deadline;
+			internal ZPackage Approval;
+		}
+
+		private static readonly Dictionary<long, HandMeal> handMeals = new();
+		private static readonly List<long> mealChecks = new();
+
+		private static bool PayFromHand(ZDO target, ZDO payer, long request, int tier, ZPackage approval)
+		{
+			var player = Player.m_localPlayer;
+			if (!player || GameAccess.Data(player) != payer)
+			{
+				// Let the feeding player's peer pay and start recovery in the same simulation tick.
+				long peer = payer.GetOwner();
+				if (target.IsOwner() && peer != 0L && peer != ZNet.GetUID())
+				{
+					target.SetOwner(peer);
+					ZDOMan.instance.ForceSendZDO(peer, target.m_uid);
+				}
+				return false;
+			}
+			if (!handMeals.TryGetValue(request, out var meal) || meal.Player != payer.m_uid || Time.unscaledTime >= meal.Deadline) return false;
+			if (!target.IsOwner())
+			{
+				meal.Target = target.m_uid;
+				meal.Approval = new ZPackage(approval.GetArray());
+				return false;
+			}
+			handMeals.Remove(request);
+			var pack = player.GetInventory();
+			var item = meal.Item;
+			if (pack.ContainsItem(item) && item.m_stack > 0 && item.m_dropPrefab && Rules.Tier(Utils.GetPrefabName(item.m_dropPrefab)) == tier
+				&& pack.RemoveItem(item, 1)) return true;
+			player.Message(MessageHud.MessageType.Center, "The selected ration is no longer in your inventory.");
+			return false;
+		}
+
+		internal static void TickHandFeeding()
+		{
+			if (handMeals.Count == 0) return;
+			mealChecks.Clear();
+			mealChecks.AddRange(handMeals.Keys);
+			foreach (long request in mealChecks)
+			{
+				var meal = handMeals[request];
+				if (Time.unscaledTime >= meal.Deadline || GameAccess.Data(Player.m_localPlayer)?.m_uid != meal.Player)
+					handMeals.Remove(request);
+				else if (meal.Approval != null && ZDOMan.instance?.GetZDO(meal.Target)?.IsOwner() == true)
+				{
+					var approval = meal.Approval;
+					meal.Approval = null;
+					approval.SetPos(0);
+					ReceiveApply(AutoEatHost(), approval);
+					handMeals.Remove(request);
+				}
+			}
 		}
 
 		internal static void Update(Character creature, ZDO data)
@@ -265,18 +355,19 @@ namespace Kratyr.Companions
 		private static void ReceiveXP(long sender, ZDOID id, long stamp, long actor, float effective)
 		{
 			if (!CompanionNetwork.IsHost || actor == 0L || stamp <= 0L || !(effective > 0f) || float.IsInfinity(effective)
-				|| ZDOMan.instance.GetZDO(id) is not ZDO data || data.GetOwner() != sender
+				|| ZDOMan.instance.GetZDO(id) is not ZDO data
 				|| awarded.TryGetValue(id, out long last) && last >= stamp) return;
 			if (grants.TryGetValue(id, out var grant) && grant.Stamp == stamp)
 			{
-				if (grant.Actor != actor || effective > grant.Limit + 0.1f) return;
+				// Instant healing can finish before the host observes the simulation handoff.
+				if (sender != data.GetOwner() && sender != grant.PayingPeer || grant.Actor != actor || effective > grant.Limit + 0.1f) return;
 				grants.Remove(id);
 			}
-			else if (data.GetLong(StampKey, 0L) != stamp || data.GetLong(ActorKey, 0L) != actor
+			else if (data.GetOwner() != sender || data.GetLong(StampKey, 0L) != stamp || data.GetLong(ActorKey, 0L) != actor
 				|| effective > data.GetFloat(LimitKey, 0f) + 0.1f) return;
 			awarded[id] = stamp;
 			// One unit of Warden XP per 100 HP actually restored.
-			CompanionNetwork.AwardAbilityExperience(actor, CompanionKind.Enemy, effective * 0.01f);
+			CompanionNetwork.AwardAbilityExperience(actor, CompanionKind.Enemy, effective * 0.01f, Subclass.Quartermaster);
 		}
 	}
 }

@@ -50,17 +50,19 @@ namespace Kratyr.Companions
 				var source = ZDOMan.instance.GetZDO(pair.Key);
 				if (delay > 7 || delay < -5 || !CompanionNetwork.CanUseAbilities || !Construct.Valid(source) || Construct.State(source).Handler != actor
 					|| source.GetLong(Construct.ChargeReady, 0L) != stamp && source.GetLong(Construct.PreviousCharge, 0L) != stamp) continue;
+				ConstructMaterials.TryDecode(source.GetString(ConstructMaterials.SavedKey, ""), out var materials);
+				double radius = 10d * (1d + materials.Core(CoreStat.Range));
 				double now = Now;
 				foreach (var entry in records)
 				{
 					var target = ZDOMan.instance.GetZDO(entry.Key);
-					if (target == null || (source.GetPosition() - target.GetPosition()).sqrMagnitude > 100f || !CanBind(target, actor)) continue;
+					if (target == null || (source.GetPosition() - target.GetPosition()).sqrMagnitude > radius * radius || !CanBind(target, actor)) continue;
 					var record = entry.Value;
 					var family = SummonStaffCatalog.ForCreature(target);
 					if (family == null) continue;
 					double remaining = record.Clock.At(now);
 					double cap = Rules.LifetimeFor(family.Provider, family.Prefab).Full(record.LastLevel, CasterBond(target));
-					double extended = Math.Min(cap, remaining + 30d + 10d * (rank - 1));
+					double extended = Math.Min(cap, remaining + (30d + 10d * (rank - 1)) * (1d + materials.Core(CoreStat.Power)));
 					if (remaining <= 0 || extended <= remaining) continue;
 					record.Clock.Remaining = extended;
 					record.Clock.Anchor = now;

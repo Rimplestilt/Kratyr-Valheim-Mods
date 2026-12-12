@@ -5,7 +5,7 @@ using UnityEngine;
 namespace Kratyr.Companions
 {
 	[Flags]
-	internal enum CareStatus : byte { Repairing = 1, Maintaining = 2, Rations = 4, SoulLink = 8, Reviving = 16 }
+	internal enum CareStatus : byte { Repairing = 1, Maintaining = 2, Rations = 4, SoulLink = 8, Reviving = 16, Soulbond = 32, Conduit = 64 }
 
 	internal struct CompanionContext
 	{
@@ -20,6 +20,8 @@ namespace Kratyr.Companions
 		{
 			if (Construct.IsPrefab(data)) return Construct.Repairing(data) ? CareStatus.Repairing : 0;
 			CareStatus result = 0;
+			if (data.GetLong(SummonAuras.BondEnd) > now || SoulbondPartners.Bonus(data).x > 0f) result |= CareStatus.Soulbond;
+			if (data.GetLong(SummonAuras.ConduitEnd) > now) result |= CareStatus.Conduit;
 			if (GolemDuty.Maintaining(data, now)) result |= CareStatus.Maintaining;
 			if (WardenRations.Healing(data)) result |= CareStatus.Rations;
 			if (SummonActions.Healing(data)) result |= CareStatus.SoulLink;
@@ -37,12 +39,13 @@ namespace Kratyr.Companions
 		}
 
 		internal static CompanionContext Read(ZDOID id, Character creature, ZDO data, CompanionNetwork.FollowerEffects effects,
-			CreatureMood mood, bool lost, bool construct)
+			CreatureMood mood, bool lost, CompanionKind kind)
 		{
 			var result = new CompanionContext();
 			var fading = CompanionFading.Inspect(id);
 			result.Add(fading.ShortLabel, Red);
 			if (fading.Blocked) return result;
+			if (kind == CompanionKind.Summon && SummonLifetime.View(id).Anchored) result.Add("Soul Anchor", Purple);
 			long now = Loyalty.Now;
 			if (lost) result.Add("Lost", Red);
 			if (mood != CreatureMood.Normal) result.Add(mood switch
@@ -50,29 +53,40 @@ namespace Kratyr.Companions
 				CreatureMood.Independent => "Disobeying · Independent", CreatureMood.Scared => "Scared · Fleeing", _ => mood.ToString()
 			}, Red);
 			result.Add(effects.Retreat switch { RetreatReason.Threat => "Retreating", RetreatReason.Fire => "Avoiding fire", RetreatReason.Lava => "Escaping lava", _ => null }, Red);
-			if (construct && data != null)
+			if (kind == CompanionKind.Construct && data != null)
 			{
 				var wear = Construct.ServiceStatus(data);
-				result.Add(wear, wear switch { "Injured" => "#F7DC6E", "Hurt" => "#FFA044", _ => Red });
+				result.Add(wear, wear switch { "Slightly damaged" => "#F7DC6E", "Damaged" => "#FFAB43", "Very Damaged" => "#FF803D", "Critical" => "#FF6048", _ => "#FF4545" });
 			}
 			if ((effects.Care & CareStatus.Repairing) != 0) result.Add("Repairing", Blue);
-			if ((effects.Care & CareStatus.Maintaining) != 0) result.Add("Maintaining", Blue);
+			if (kind == CompanionKind.Enemy && (effects.Care & CareStatus.Maintaining) != 0) result.Add("Maintaining", Blue);
 			if ((effects.Care & CareStatus.Rations) != 0) result.Add("Rations", Green);
 			if ((effects.Care & CareStatus.SoulLink) != 0) result.Add("Soul Link", Purple);
 			if ((effects.Care & CareStatus.Reviving) != 0) result.Add("Revival Duty", Sky);
 			result.Timed("Enraged", Red, effects.Enrage, now);
 			result.Timed("Guardian", Sky, effects.Guardian, now);
-			result.Timed("Soul Ward", Purple, effects.Ward, now);
-			result.Timed("Trailblaze", Green, effects.Trailblaze, now);
-			result.Timed("Iron Climb", Green, effects.IronClimb, now);
-			result.Timed(FollowerHud.TaskName(effects.Task), effects.Task == TacticalOrder.Rest ? Green : Cream, effects.TaskEnds, now);
-			string activity = creature ? BehaviorPatches.CombatLabel(creature, data) : null;
+			if (kind == CompanionKind.Summon) result.Timed("Soul Ward", Purple, effects.Ward, now);
+			if (kind == CompanionKind.Beast) result.Timed("Trailblaze", Green, effects.Trailblaze, now);
+			if (kind == CompanionKind.Beast) result.Timed("Conditioned", Green, BeastConditioning.ConditionedUntil(data), now);
+			result.Timed("Rallied", Sky, Warden.RallyEnd(data), now);
+			if (kind == CompanionKind.Beast) result.Timed("Blood Scent", Red, Beastmaster.ScentUntil(data), now);
+			if (kind == CompanionKind.Beast) result.Timed("Iron Climb", Green, effects.IronClimb, now);
+			string task = effects.TaskEnds > now && CompanionNetwork.TaskApplies(effects.Task, kind) ? FollowerHud.TaskName(effects.Task) : null;
+			result.Timed(task, effects.Task == TacticalOrder.Rest ? Green : Cream, effects.TaskEnds, now);
+			string activity = creature ? BehaviorPatches.CombatLabel(creature, data) : effects.Activity switch
+			{ 1 => "Moving", 2 => "Following", 3 => "Attacking", 4 => "Pursuing", 5 => "Traveling", _ => null };
 			if (effects.Holding) result.Add("Holding", "#F7A2CA");
-			bool traveling = CompanionNetwork.TravelingToMark(data);
+			bool traveling = activity == "Traveling" || CompanionNetwork.TravelingToMark(data);
 			if (traveling) result.Add("Traveling", Green);
 			if (activity == "Attacking" || activity == "Pursuing") result.Add(activity, Red);
 			else if (activity == "Following" && !traveling && !effects.Holding && (effects.Care & CareStatus.Maintaining) == 0)
 				result.Add(activity, "#FFFFFF");
+			bool busy = effects.Holding || traveling || (effects.Care & (CareStatus.Maintaining | CareStatus.Reviving)) != 0
+				|| task != null || effects.Retreat != RetreatReason.None;
+			if ((activity == null || activity == "Moving") && !busy)
+				result.Add(activity ?? (creature && creature.GetVelocity().sqrMagnitude > .04f ? "Moving" : "Idle"), "#FFFFFF");
+			if ((effects.Care & CareStatus.Soulbond) != 0 || SummonAuras.Bond(data).x > 0f) result.Add("Soul-bonded", Purple);
+			if ((effects.Care & CareStatus.Conduit) != 0) result.Add("Conduit", Sky);
 			if (SummonLifetime.View(id).Sustained) result.Add(SummonLifetime.SustainingLabel, SummonLifetime.SustainingHex);
 			return result;
 		}

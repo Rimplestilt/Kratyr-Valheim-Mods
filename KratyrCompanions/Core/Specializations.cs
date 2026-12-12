@@ -94,11 +94,21 @@ namespace Kratyr.Companions
 		private static CompanionKind? ReadClass(int code)
 			=> code > 0 && code <= SpecializationRules.KindCount ? (CompanionKind)(code - 1) : (CompanionKind?)null;
 
-		internal static void ChooseClass(CompanionKind kind)
+		internal static void ChooseClass(CompanionKind kind, int slot = 0)
 		{
 			var player = Player.m_localPlayer;
 			if (!player || player.IsDead() || !CompanionNetwork.SpecializationEnabled
 				|| (uint)kind >= SpecializationRules.KindCount || kind == CompanionKind.Construct && Skill(kind) == Skills.SkillType.None) return;
+			if (slot == 1)
+			{
+				if (Leadership.Level(player) < 100 || LocalClass == kind) return;
+				player.m_customData[PlayerClasses.SecondKey] = ((int)kind + 1).ToString(CultureInfo.InvariantCulture);
+				PlayerClasses.Sync(player);
+				return;
+			}
+			if (Leadership.Level(player) < 100 && player.m_customData.TryGetValue(PlayerClasses.SecondKey, out string other) && other == ((int)kind + 1).ToString(CultureInfo.InvariantCulture))
+				player.m_customData.Remove(PlayerClasses.SecondKey);
+			if (PlayerClasses.Second(player) == kind) return;
 			int code = (int)kind + 1;
 			player.m_customData[ClassSaveKey] = code.ToString(CultureInfo.InvariantCulture);
 			var data = GameAccess.Data(player);
@@ -118,7 +128,8 @@ namespace Kratyr.Companions
 			long actor = CompanionNetwork.FollowerTrainingActor(data);
 			if (actor == 0L) return 1f;
 			var selected = ClassFor(actor);
-			return selected.HasValue ? SpecializationRules.ClassExperienceMultiplier(selected, Classify(data)) : 1f;
+			var kind = Classify(data);
+			return SpecializationRules.ClassExperienceMultiplier(selected == kind ? selected : PlayerClasses.Second(PlayerRecord(actor)), kind);
 		}
 
 		private static CompanionKind? ClassFor(long actor)
@@ -143,7 +154,7 @@ namespace Kratyr.Companions
 			var data = GameAccess.Data(player);
 			if (data != null && data.IsOwner())
 			{
-				if (CompanionNetwork.SpecializationEnabled) SyncClass(data, SavedClass(player));
+				if (CompanionNetwork.SpecializationEnabled) { SyncClass(data, SavedClass(player)); PlayerClasses.Sync(player); }
 				var levels = new Vector3(PositiveLevel(player, CompanionKind.Summon), PositiveLevel(player, CompanionKind.Beast),
 					PositiveLevel(player, CompanionKind.Enemy));
 				if (data.GetVec3(LevelKey, UnknownLevels) != levels) data.Set(LevelKey, levels);
@@ -256,15 +267,16 @@ namespace Kratyr.Companions
 			}
 		}
 
-		internal static void Award(long actor, CompanionKind kind, float experience)
+		internal static void Award(long actor, CompanionKind kind, float experience, Subclass specialty = Subclass.None)
 		{
 			var player = Player.m_localPlayer;
 			var skill = skills[(int)kind];
 			if (skill != Skills.SkillType.None && experience > 0f && TamedStatRules.Finite(experience)
 				&& player && !player.IsDead() && player.GetPlayerID() == actor)
 			{
-				float earned = experience * SpecializationRules.ClassExperienceMultiplier(LocalClass, kind);
+				float earned = experience * SpecializationRules.ClassExperienceMultiplier(LocalClass == kind ? LocalClass : PlayerClasses.Second(player), kind);
 				player.RaiseSkill(skill, earned);
+				SubclassProgress.Practice(kind, specialty);
 				CompanionAbilities.RecordPractice(player, kind, earned);
 			}
 		}

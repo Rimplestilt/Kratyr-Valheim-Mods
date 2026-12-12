@@ -8,7 +8,7 @@ namespace Kratyr.Companions
 		private const string PackFirst = "KratyrCompanions.PackFirst";
 		private static readonly int PackCast = "KratyrCompanions.PackTargetCast".GetStableHashCode(),
 			PackExpiry = "KratyrCompanions.PackTargetExpiry".GetStableHashCode(), PackSpent = "KratyrCompanions.PackSpent".GetStableHashCode(),
-			FearUntil = "KratyrCompanions.IntimidatedUntil".GetStableHashCode(), FearOrigin = "KratyrCompanions.IntimidatedFrom".GetStableHashCode();
+			FearUntilMs = "KratyrCompanions.IntimidatedUntilMs".GetStableHashCode(), FearUntil = "KratyrCompanions.IntimidatedUntil".GetStableHashCode(), FearOrigin = "KratyrCompanions.IntimidatedFrom".GetStableHashCode();
 		private static readonly int Troll = "Troll".GetStableHashCode();
 		internal static void Register(ZRoutedRpc rpc) => rpc.Register<ZPackage>(IntimidateRpc, ReceiveIntimidation);
 
@@ -41,7 +41,8 @@ namespace Kratyr.Companions
 		internal static bool FearActive(ZDO data)
 		{
 			long end = data?.GetLong(FearUntil, 0L) ?? 0L;
-			return end > 0L && end > Loyalty.Now && CompanionNetwork.CanUseAbilities && !GameAccess.Tamed(data);
+			bool active = end > Loyalty.Now || data != null && ZNet.instance && data.GetLong(FearUntilMs) > (long)(ZNet.instance.GetTimeSeconds() * 1000d);
+			return active && CompanionNetwork.CanUseAbilities && !GameAccess.Tamed(data);
 		}
 
 		internal static bool UpdateFear(MonsterAI ai, ZDO data, float dt)
@@ -59,7 +60,7 @@ namespace Kratyr.Companions
 			if (primary == null || GameAccess.Tamed(primary)) return;
 			Send(primary);
 			if (source.GetPrefab() != Troll) return;
-			float range = AbilityProgression.FearRange(rank);
+			float range = AbilityProgression.FearRange(rank) * (1f + .1f * Warden.Commanded(source));
 			int remaining = 5;
 			foreach (var creature in Character.GetAllCharacters())
 			{
@@ -91,17 +92,19 @@ namespace Kratyr.Companions
 			var source = GameAccess.Instance(worker)?.GetComponent<Character>();
 			var target = GameAccess.Instance(id)?.GetComponent<Character>();
 			if (rank < 1 || !source || !source.IsTamed() || source.IsDead() || !target || target.IsDead() || target.IsPlayer()
-				|| target.IsBoss() || target.IsTamed() || !BaseAI.IsEnemy(source, target)) return;
+				|| target.IsBoss() || !BehaviorPatches.IsWildCombatTarget(target, GameAccess.Data(target))
+				|| BehaviorPatches.IgnoresTarget(GameAccess.Data(source), target) || !primary && !BaseAI.IsEnemy(source, target)) return;
 			var data = GameAccess.Data(target);
 			if (data?.IsOwner() != true) return;
 			Vector3 outward = target.transform.position - source.transform.position;
-			float range = primary ? CompanionNetwork.WorkRange : AbilityProgression.FearRange(rank);
+			float power = (1f + .1f * Warden.Commanded(GameAccess.Data(source)));
+			float range = primary ? CompanionNetwork.WorkRange : AbilityProgression.FearRange(rank) * power;
 			if (outward.sqrMagnitude > range * range) return;
 			bool roar = GameAccess.Data(source)?.GetPrefab() == Troll;
-			if (roar && target.GetMaxHealth() <= source.GetMaxHealth() * AbilityProgression.FearHealthRatio(rank))
+			if (roar && target.GetMaxHealth() <= source.GetMaxHealth() * AbilityProgression.FearHealthRatio(rank) * power)
 			{
 				data.Set(FearOrigin, source.transform.position);
-				data.Set(FearUntil, Loyalty.Now + AbilityProgression.FearDuration(rank));
+				data.Set(FearUntilMs, (long)((ZNet.instance.GetTimeSeconds() + AbilityProgression.FearDuration(rank) * power) * 1000d));
 				target.Stagger(outward.normalized);
 			}
 			else if (primary) target.Stagger(outward.normalized);

@@ -15,10 +15,12 @@ namespace Kratyr.Companions
 			internal readonly CareStatus Care;
 			internal readonly TacticalOrder Task;
 			internal readonly RetreatReason Retreat;
+			internal readonly int Activity;
+			internal const string ActivityKey = "KC.Follower.Activity";
 			internal readonly long TaskEnds, Trailblaze, Ward, Enrage, Guardian, IronClimb;
 			internal readonly bool Holding;
 			private FollowerEffects(TacticalOrder task, long taskEnds, long trailblaze, long ward, long enrage, long guardian, bool holding, long ironClimb, RetreatReason retreat, CareStatus care)
-			{ Task = task; TaskEnds = taskEnds; Trailblaze = trailblaze; Ward = ward; Enrage = enrage; Guardian = guardian; Holding = holding; IronClimb = ironClimb; Retreat = retreat; Care = care; }
+			{ Task = task; TaskEnds = taskEnds; Trailblaze = trailblaze; Ward = ward; Enrage = enrage; Guardian = guardian; Holding = holding; IronClimb = ironClimb; Retreat = (RetreatReason)((int)retreat & 3); Activity = (int)retreat >> 2; Care = care; }
 			internal static bool HasLegacyFooter(int bytes, int count) => bytes == (2 + LegacyBytes) * count;
 			internal static bool HasClimbFooter(int bytes, int count) => bytes == (2 + ClimbBytes) * count;
 			internal static FollowerEffects For(ZDO data)
@@ -28,9 +30,9 @@ namespace Kratyr.Companions
 				long ends = TacticEnd(data);
 				return new FollowerEffects(ends > now ? (TacticalOrder)data.GetInt(TacticKey, 0) : default, ends,
 					TrailEnd(data), SummonActions.WardEnds(data), LeadershipAbilities.EnrageEnds(data), LeadershipAbilities.GuardianEnds(data),
-					LeadershipAbilities.Holding(data), BeastUtilities.ClimbEnd(data), FollowerRetreat.Current(data, now), CompanionContext.Care(data, now));
+					LeadershipAbilities.Holding(data), BeastUtilities.ClimbEnd(data), (RetreatReason)((int)FollowerRetreat.Current(data, now) | data.GetInt(ActivityKey) << 2), CompanionContext.Care(data, now));
 			}
-			internal bool Matches(FollowerEffects other) => Task == other.Task && Retreat == other.Retreat && Holding == other.Holding && Care == other.Care
+			internal bool Matches(FollowerEffects other) => Task == other.Task && Retreat == other.Retreat && Activity == other.Activity && Holding == other.Holding && Care == other.Care
 				&& TaskEnds == other.TaskEnds && Trailblaze == other.Trailblaze && Ward == other.Ward && Enrage == other.Enrage
 				&& Guardian == other.Guardian && IronClimb == other.IronClimb;
 			internal void Write(ZPackage packet)
@@ -38,7 +40,7 @@ namespace Kratyr.Companions
 				packet.Write((byte)Task); packet.Write(TaskEnds); packet.Write(Trailblaze); packet.Write(Ward);
 				packet.Write(Enrage); packet.Write(Guardian); packet.Write(Holding);
 				packet.Write(IronClimb);
-				packet.Write((byte)Retreat);
+				packet.Write((byte)((int)Retreat | Activity << 2));
 				packet.Write((byte)Care);
 			}
 			internal static FollowerEffects Read(ZPackage packet, bool hasClimb, bool hasRetreat, bool hasCare) => new FollowerEffects((TacticalOrder)packet.ReadByte(), packet.ReadLong(),
@@ -87,7 +89,7 @@ namespace Kratyr.Companions
 			DecodeFollowerHudCombatMode(data?.GetLong(CompanionState.CombatKey, 0L) ?? -1L);
 
 		private static CombatMode? DecodeFollowerHudCombatMode(long mode) =>
-			(ulong)mode <= (ulong)CombatMode.FollowPlayer ? (CombatMode?)mode : null;
+			(ulong)mode <= (ulong)CombatMode.GuardFollowers ? (CombatMode?)mode : null;
 
 		internal static void RefreshFollowerHudSnapshot(Player player, List<FollowerHudEntry> destination)
 		{

@@ -14,6 +14,8 @@ namespace Kratyr.Companions
 		private static readonly int AppliedHpKey = "KratyrCompanions.ProgressionAddedHealth".GetStableHashCode();
 		private static readonly int OwnerSnapshotKey = "KratyrCompanions.ProgressionSkillOwner".GetStableHashCode();
 		private static readonly int SkillSnapshotKey = "KratyrCompanions.ProgressionOwnerTaming".GetStableHashCode();
+		// The old owner-level cache was live and is not evidence of a fresh tame.
+		private const string RaisedLevel = "KC.Domestication.Beastmaster", CareLevel = "KC.Domestication.CareLevel", CareActor = "KC.Domestication.Caregiver";
 		private static readonly int LeaderSnapshotKey = "KratyrCompanions.ProgressionOwnerLeadership".GetStableHashCode();
 		private static readonly int ProviderSnapshotKey = "KratyrCompanions.ProgressionSkillProvider".GetStableHashCode();
 		internal static TamedProgressionConfig Config;
@@ -139,9 +141,42 @@ namespace Kratyr.Companions
 			if (ReadOrigin(data) == DomesticOrigin.Unknown)
 			{
 				data.Set(OriginKey, (int)(devTaming ? DomesticOrigin.DevTamed : DomesticOrigin.Tamed));
-				if (!devTaming) TamingExperience.Complete(data, character.transform.position);
+				if (!devTaming)
+				{
+					RecordBeastmaster(data, data, TamingExperience.Feeder(data));
+					TamingExperience.Complete(data, character.transform.position);
+				}
 			}
 			Refresh(entry);
+		}
+
+		internal static void RememberCare(ZDO data, long actor)
+		{
+			if (actor == 0 || !CompanionNetwork.HandlingEnabled || !data.IsOwner()) return;
+			float level = Specializations.TryRawLevels(actor, out var levels) ? levels.y
+				: data.GetLong(CareActor) == actor ? data.GetFloat(CareLevel, 0f) : 0f;
+			data.Set(CareActor, actor);
+			data.Set(CareLevel, level);
+		}
+
+		private static void RecordBeastmaster(ZDO data, ZDO source, long actor)
+		{
+			if (!data.IsOwner() || !CompanionNetwork.HandlingEnabled || Specializations.Classify(data) != CompanionKind.Beast
+				|| data.GetFloat(RaisedLevel, -1f) >= 0f) return;
+			if (actor == 0) actor = data.GetLong(CompanionState.OwnerKey);
+			float level = actor != 0 && Specializations.TryRawLevels(actor, out var levels) ? levels.y
+				: actor != 0 && actor == source.GetLong(CareActor) ? source.GetFloat(CareLevel, 0f) : 0f;
+			data.Set(RaisedLevel, level);
+		}
+
+		internal static void RecordRaisedBeast(ZDO adult, ZDO juvenile, long breeder)
+		{
+			long carer = juvenile.GetLong(CareActor, 0L);
+			float level = juvenile.GetFloat(RaisedLevel, -1f);
+			if (ReadOrigin(juvenile) == DomesticOrigin.Offspring)
+				RecordBeastmaster(adult, juvenile, carer != 0 ? carer : breeder);
+			else if (level >= 0f)
+				adult.Set(RaisedLevel, level);
 		}
 
 		internal static bool TryNaturalParent(Character parent, out ZDO data)
@@ -329,7 +364,9 @@ namespace Kratyr.Companions
 			if (entry.Character.IsDead() || !tamed && applied == 0f) return;
 			DomesticOrigin origin = RecoverJuvenileOrigin(entry, data);
 			bool training = CreatureTraining.UsesRecords(data) && !Plugin.Settings.ExcludedPrefabs.Contains(entry.Prefab);
-			if (!session.Enabled && !training && applied == 0f && !fraction.HasValue) return;
+			float conjured = GameAccess.IsPlayerSummon(data) ? SubclassProgress.Strength(Specializations.PlayerRecord(GameAccess.SummonerId(data)), Subclass.Conjurer) : 0f;
+			float commanded = Warden.Commanded(data);
+			if (!session.Enabled && !training && commanded == 0f && conjured == 0f && applied == 0f && !fraction.HasValue) return;
 			if (training && CreatureTraining.Read(data) is CreatureTrainingRecord record)
 			{
 				// A paid level belongs to the saved creature even if the simulation owner changes mid-upgrade.
@@ -345,11 +382,12 @@ namespace Kratyr.Companions
 			float native = nativeMaximum ?? NativeMaximum(data, previous);
 			float reference = EngineMaximum(entry.Character);
 			if (tamed && !nativeMaximum.HasValue && !fraction.HasValue && ProgressionPatches.StarHealthActive
-				&& Time.unscaledTime >= entry.NextStarHealthCheck && ZephyrHealthBridge.HasUnscaledMaximum(entry.Character, data, native)
-				&& UsesHealth(entry.Character))
+				&& Time.unscaledTime >= entry.NextStarHealthCheck && UsesHealth(entry.Character))
 			{
 				entry.NextStarHealthCheck = Time.unscaledTime + 10f;
-				if (ProgressionPatches.RecheckStarHealth(entry.Character, data, native))
+				if ((ZephyrHealthBridge.HasUnscaledMaximum(entry.Character, data, native)
+					|| ProgressionPatches.AllowVanillaStarHealthOverride(false, entry.Character))
+					&& ProgressionPatches.RecheckStarHealth(entry.Character, data, native))
 				{
 					Plugin.Log.LogInfo($"Restored star-scaled health on {entry.Prefab} (level {entry.Character.GetLevel()}): " +
 						$"baseline {native:0.##} to {NativeMaximum(entry.Character):0.##}.");
@@ -376,6 +414,7 @@ namespace Kratyr.Companions
 			float bonusBase = TamedStatRules.HealthBonusBase(entry.BaseHealth, native, stats.Blend, summoned);
 			float extra = !TamedStatRules.RunawayMaximum(native, reference) && TamedStatRules.Finite(bonusBase)
 				? TamedStatRules.ExtraHealth(native, bonusBase, stats.Total.Health) : 0f;
+			extra += (native + extra) * .05f * (summoned ? conjured : commanded);
 			if (extra == 0f && applied == 0f && !fraction.HasValue && !repair) return;
 			float next = native + extra;
 			if (!TamedStatRules.Finite(next) || next <= 0f) return;
@@ -419,6 +458,7 @@ namespace Kratyr.Companions
 		{
 			long owner = data.GetLong(CompanionState.OwnerKey, 0L);
 			taming = leadership = 0f;
+			bool beast = !summoned && CompanionNetwork.HandlingEnabled && Specializations.Classify(data) == CompanionKind.Beast;
 			if (!summoned && owner != 0)
 			{
 				bool storedOwner = data.GetLong(OwnerSnapshotKey, 0L) == owner;
@@ -445,7 +485,7 @@ namespace Kratyr.Companions
 			float trust = Loyalty.ProgressionValue(data);
 			float bond = CompanionNetwork.LoyaltyRules?.Enabled == true ? CompanionBond.Value(data, owner) : 0f;
 			return TamedStatRules.Calculate(profile, taming, leadership, trust, bond, summoned,
-				summoned ? session.SummonTrust : session.TameTrust, summoned ? session.SummonBond : session.TameBond);
+				summoned ? session.SummonTrust : session.TameTrust, summoned ? session.SummonBond : session.TameBond, beast ? data.GetFloat(RaisedLevel, 0f) : 0f);
 		}
 
 		internal static float EngineMaximum(Character character)
@@ -620,6 +660,7 @@ namespace Kratyr.Companions
 				if (owner != 0L && bonus.Total.HasEffects) text.Append($"\nOwner Taming {stats.Taming:0.#} ({skill}) · Leadership {stats.Leadership:0.#}");
 				StatPreviewText.AppendBonus(text, "Domestication", bonus.Domestic);
 				StatPreviewText.AppendBonus(text, "Taming", bonus.Taming);
+				StatPreviewText.AppendBonus(text, "Beastmaster at domestication", bonus.Beastmaster);
 				StatPreviewText.AppendBonus(text, "Leadership", bonus.Leadership);
 			}
 			StatPreviewText.AppendBonus(text, "Trust bonus", bonus.Trust);
@@ -661,7 +702,9 @@ namespace Kratyr.Companions
 			var current = Current;
 			if (!current.Equals(sent)) { sent = current; sentRevision++; }
 			packet.Write(sentRevision);
-			if (known == sentRevision) return;
+			bool included = known != sentRevision;
+			packet.Write(included);
+			if (!included) return;
 			packet.Write(current.Enabled); packet.Write(current.Paused); packet.Write(current.Existing); packet.Write(current.Offspring); packet.Write(current.Provider);
 			packet.Write(current.Summons); packet.Write(current.BondGrace); packet.Write(current.BondLoss);
 			packet.Write(current.TameTrust); packet.Write(current.TameBond); packet.Write(current.SummonTrust); packet.Write(current.SummonBond);
@@ -675,7 +718,7 @@ namespace Kratyr.Companions
 		internal static void ReadSettings(ZPackage packet)
 		{
 			int version = packet.ReadInt();
-			if (version == remoteRevision) return;
+			if (!packet.ReadBool()) return;
 			bool enabled = packet.ReadBool(), paused = packet.ReadBool(), existing = packet.ReadBool(), offspring = packet.ReadBool();
 			int provider = packet.ReadInt();
 			bool summons = packet.ReadBool();
