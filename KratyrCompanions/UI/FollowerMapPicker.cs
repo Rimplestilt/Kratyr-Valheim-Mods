@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -27,6 +29,8 @@ namespace Kratyr.Companions
 		};
 		private static RectTransform root, list;
 		private static Image selected;
+		private static GameObject sameAsName, showOwn, showOthers, showOtherColors;
+		private static CanvasGroup palette;
 		private static TMP_Text markersLabel, durationLabel;
 		private static int shownDuration = -1;
 		private static readonly int[] durations = { 30, 60, 120, 300, 900, 0 };
@@ -37,24 +41,100 @@ namespace Kratyr.Companions
 		{
 			get
 			{
-				int index = (int)Plugin.Settings.FollowerMapColor.Value;
+				int index = (int)Plugin.Settings.FollowerNameColor.Value;
 				return (uint)index < colors.Length ? index : (int)FollowerColor.Cyan;
 			}
 		}
-		internal static Color SelectedColor => colors[SelectedIndex];
+		private static Color OwnMapColor
+		{
+			get
+			{
+				int custom = Plugin.Settings.IndependentMapColor.Value;
+				return colors[!Plugin.Settings.MapColorSameAsName.Value && (uint)custom < colors.Length ? custom : SelectedIndex];
+			}
+		}
+
+		internal static Color? MarkerColor(ZDO follower, long handler, long viewer)
+			=> handler == viewer ? OwnMapColor : Plugin.Settings.MapShowOtherColors.Value ? SharedNameColor(follower, handler, viewer) : null;
+
+		private const string PublishColor = "KC_PublishFollowerNameColor_v1", SharedColor = "KC_SharedFollowerNameColor_v1";
+		private static readonly Dictionary<long, int> shared = new();
+		private static ConditionalWeakTable<ZNetPeer, object> subscribers = new();
+		private static float nextPublish;
+
+		internal static void RegisterColors(ZRoutedRpc rpc)
+		{
+			shared.Clear();
+			subscribers = new();
+			nextPublish = 0f;
+			rpc.Register<int>(PublishColor, ReceiveChoice);
+			rpc.Register<long, int>(SharedColor, ReceiveSharedColor);
+		}
+
+		private static void ReceiveChoice(long sender, int index)
+		{
+			if (!CompanionNetwork.IsHost || (uint)index >= colors.Length) return;
+			var peer = ZNet.instance.GetPeer(sender);
+			if (peer == null || !peer.IsReady()) return;
+			var record = ZDOMan.instance.GetZDO(peer.m_characterID);
+			long actor = GameAccess.PlayerId(record);
+			if (actor == 0L || record.GetOwner() != sender) return;
+			bool changed = !shared.TryGetValue(actor, out int previous) || previous != index;
+			if (!subscribers.TryGetValue(peer, out _))
+			{
+				subscribers.Add(peer, new object());
+				foreach (var entry in shared)
+					if (entry.Key != actor) ZRoutedRpc.instance.InvokeRoutedRPC(sender, SharedColor, entry.Key, entry.Value);
+			}
+			if (changed) ShareChoice(actor, index);
+			else ZRoutedRpc.instance.InvokeRoutedRPC(sender, SharedColor, actor, index);
+		}
+
+		private static void ShareChoice(long actor, int index)
+		{
+			shared[actor] = index;
+			foreach (var peer in ZNet.instance.GetPeers())
+				if (peer.IsReady() && subscribers.TryGetValue(peer, out _))
+					ZRoutedRpc.instance.InvokeRoutedRPC(peer.m_uid, SharedColor, actor, index);
+			FollowerMap.RefreshSoon();
+		}
+
+		private static void ReceiveSharedColor(long sender, long actor, int index)
+		{
+			if (CompanionNetwork.IsHost || ZNet.instance.GetServerPeer()?.m_uid != sender || actor == 0L || (uint)index >= colors.Length) return;
+			shared[actor] = index;
+			FollowerMap.RefreshSoon();
+		}
 
 		internal static void SyncColor()
 		{
 			var data = GameAccess.Data(Player.m_localPlayer);
 			int index = SelectedIndex;
-			if (data?.IsOwner() == true && data.GetInt(ColorKey, -1) != index) data.Set(ColorKey, index);
+			if (data?.IsOwner() != true) return;
+			bool changed = data.GetInt(ColorKey, -1) != index;
+			if (changed) data.Set(ColorKey, index);
+			long actor = GameAccess.PlayerId(data);
+			if (actor == 0L || !CompanionNetwork.IsReady || shared.TryGetValue(actor, out int known) && known == index) return;
+			if (CompanionNetwork.IsHost) ShareChoice(actor, index);
+			else if ((changed || Time.unscaledTime >= nextPublish) && ZNet.instance.GetServerPeer() is ZNetPeer host && host.IsReady())
+			{
+				nextPublish = Time.unscaledTime + 10f;
+				ZRoutedRpc.instance.InvokeRoutedRPC(host.m_uid, PublishColor, index);
+			}
 		}
 
 		internal static Color? OutlineColor(ZDO follower, long handler, long viewer)
+			=> handler == viewer || Plugin.Settings.ShowOtherFollowerColors.Value ? SharedNameColor(follower, handler, viewer) : null;
+
+		private static Color? SharedNameColor(ZDO follower, long handler, long viewer)
 		{
 			if (handler == 0L || viewer == 0L) return null;
-			var player = handler == viewer ? null : Specializations.PlayerRecord(handler);
-			int index = handler == viewer ? SelectedIndex : GameAccess.PlayerId(player) == handler ? player.GetInt(ColorKey, -1) : -1;
+			int index = SelectedIndex;
+			if (handler != viewer && !shared.TryGetValue(handler, out index))
+			{
+				var player = Specializations.PlayerRecord(handler);
+				index = GameAccess.PlayerId(player) == handler ? player.GetInt(ColorKey, -1) : -1;
+			}
 			if ((uint)index < colors.Length)
 			{
 				// Keep the last known choice on the follower for observers outside its handler's streaming range.
@@ -65,7 +145,7 @@ namespace Kratyr.Companions
 				}
 			}
 			else if (follower.GetLong(HandlerKey) == handler) index = follower.GetInt(ColorKey, -1);
-			if ((handler != viewer && !Plugin.Settings.ShowOtherFollowerColors.Value) || (uint)index >= colors.Length) return null;
+			if ((uint)index >= colors.Length) return null;
 			return colors[index];
 		}
 
@@ -80,14 +160,61 @@ namespace Kratyr.Companions
 			{
 				root = Rect("Kratyr follower color", map.m_largeRoot.transform, -16, -58, 148, 30);
 				selected = MakeButton(root, "Follower color", 0, map.m_biomeNameLarge, () => list.gameObject.SetActive(!list.gameObject.activeSelf));
-				list = Rect("Colors", root, 0, -32, Columns * 88, 3 * 24 + 88);
+				list = Rect("Colors", root, 0, -32, Columns * 88, 3 * 24 + 150);
+				var settings = Plugin.Settings;
+				showOwn = MapToggle("Show my followers", 0, 0, settings.MapShowOwn);
+				showOthers = MapToggle("Show others' followers", -274, 0, settings.MapShowOthers);
+				showOtherColors = MapToggle("Show other players' follower colors", -274, -30, settings.MapShowOtherColors);
+				sameAsName = MapToggle("Same as name", 0, -30, settings.MapColorSameAsName);
+				GameObject MapToggle(string title, int x, int y, BepInEx.Configuration.ConfigEntry<bool> setting)
+				{
+					var link = Rect(title, list, x, y, 270, 28);
+					var background = link.gameObject.AddComponent<Image>();
+					background.color = new Color(.15f, .14f, .12f, .98f);
+					var button = link.gameObject.AddComponent<Button>();
+					button.targetGraphic = background;
+					var box = Rect("Checkbox", link, -246, -6, 16, 16).gameObject.AddComponent<Image>();
+					box.color = new Color(.30f, .30f, .30f);
+					box.raycastTarget = false;
+					var check = Rect("Checkmark", box.transform, 0, 0, 16, 16);
+					void Stroke(float x, float y, float length, float angle)
+					{
+						var stroke = Rect("Stroke", check, x, y, length, 2.5f);
+						stroke.pivot = new Vector2(.5f, .5f);
+						stroke.localRotation = Quaternion.Euler(0, 0, angle);
+						var image = stroke.gameObject.AddComponent<Image>();
+						image.color = Color.white;
+						image.raycastTarget = false;
+					}
+					Stroke(-11f, -9f, 6f, -45f);
+					Stroke(-6f, -8f, 11f, 52f);
+					var captionText = Rect("Label", link, -4, 0, 236, 28).gameObject.AddComponent<TextMeshProUGUI>();
+					if (map.m_biomeNameLarge && map.m_biomeNameLarge.font) captionText.font = map.m_biomeNameLarge.font;
+					captionText.fontSize = 15;
+					captionText.alignment = TextAlignmentOptions.MidlineLeft;
+					captionText.text = title;
+					captionText.raycastTarget = false;
+					check.gameObject.SetActive(setting.Value);
+					button.onClick.AddListener(() =>
+					{
+						bool value = !setting.Value;
+						if (setting == settings.MapColorSameAsName && !value && (uint)settings.IndependentMapColor.Value >= colors.Length)
+							settings.IndependentMapColor.Value = SelectedIndex;
+						setting.Value = value;
+						check.gameObject.SetActive(value);
+						FollowerMap.RefreshSoon();
+					});
+					return check.gameObject;
+				}
+				var grid = Rect("Map colors", list, 0, -62, Columns * 88, 3 * 24);
+				palette = grid.gameObject.AddComponent<CanvasGroup>();
 				for (int i = 0; i < choices.Length; i++)
 				{
 					var choice = choices[i];
 					string label = ColorName(choice);
-					var swatch = MakeButton(list, label, -24 * (i / Columns), map.m_biomeNameLarge, () =>
+					var swatch = MakeButton(grid, label, -24 * (i / Columns), map.m_biomeNameLarge, () =>
 					{
-						Plugin.Settings.FollowerMapColor.Value = choice;
+						Plugin.Settings.IndependentMapColor.Value = (int)choice;
 						list.gameObject.SetActive(false);
 					});
 					swatch.color = colors[(int)choice];
@@ -104,7 +231,7 @@ namespace Kratyr.Companions
 					caption.fontSize = 13;
 					caption.rectTransform.sizeDelta = new Vector2(65, 21);
 				}
-				int y = -24 * (choices.Length / Columns) - 4;
+				int y = -24 * (choices.Length / Columns) - 66;
 				shownDuration = -1;
 				markersLabel = Option("Loss markers", y, () =>
 				{
@@ -134,6 +261,14 @@ namespace Kratyr.Companions
 			}
 			if (list && list.gameObject.activeSelf)
 			{
+				bool linked = Plugin.Settings.MapColorSameAsName.Value;
+				sameAsName.SetActive(linked);
+				showOwn.SetActive(Plugin.Settings.MapShowOwn.Value);
+				showOthers.SetActive(Plugin.Settings.MapShowOthers.Value);
+				showOtherColors.SetActive(Plugin.Settings.MapShowOtherColors.Value);
+				palette.interactable = !linked;
+				palette.blocksRaycasts = !linked;
+				palette.alpha = linked ? .55f : 1f;
 				markersLabel.text = Specializations.Config.FadingMapMarkers.Value ? "Loss markers: On" : "Loss markers: Off";
 				int seconds = Specializations.Config.LossMarkerSeconds.Value;
 				if (seconds != shownDuration)
@@ -142,7 +277,7 @@ namespace Kratyr.Companions
 					shownDuration = seconds;
 				}
 			}
-			if (selected && selected.color != SelectedColor) selected.color = SelectedColor;
+			if (selected && selected.color != OwnMapColor) selected.color = OwnMapColor;
 		}
 
 		private static Image MakeButton(RectTransform parent, string label, int y, TMP_Text sample, UnityEngine.Events.UnityAction click)
@@ -179,6 +314,8 @@ namespace Kratyr.Companions
 			if (root) Object.Destroy(root.gameObject);
 			root = list = null;
 			selected = null;
+			sameAsName = showOwn = showOthers = showOtherColors = null;
+			palette = null;
 			markersLabel = durationLabel = null;
 		}
 	}

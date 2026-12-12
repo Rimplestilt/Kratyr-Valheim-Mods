@@ -177,7 +177,7 @@ namespace Kratyr.Companions
 			return state;
 		}
 		internal static float LostDistance(float configured, float recoveryRange, float followDistance)
-			=> Math.Max(configured, Math.Max(recoveryRange, followDistance) + 10f);
+			=> Math.Max(Math.Max(150f, configured), Math.Max(2f * recoveryRange, followDistance + 10f));
 
 		internal static float LeadershipRadius(float baseRadius, int minimumLevel, float metresPerLevel, int leadership)
 			=> baseRadius + Math.Max(0f, (float)leadership - minimumLevel) * metresPerLevel;

@@ -125,6 +125,7 @@ namespace Kratyr.Companions
 			}
 			return "Mark a compatible tree or deposit within work range.";
 		}
+		internal bool BusyForFollowWork => Data.GetZDOID(TaskTarget) != ZDOID.None || ReadRepair(Data).Busy;
 		private float nextToolStrike;
 		internal bool RunModuleTask(float dt)
 		{

@@ -14,7 +14,8 @@ namespace Kratyr.Companions
         internal static int[] IntegrityCosts = { 1, 1, 2, 2 };
         internal static double Growth = 2, Native = .95, ToDust = .9, ToEssence = .9, Lucky, ResistCap = .90, CritMultiplier = 1.5, FormArmor = .05, DodgeCap = .60, WearCap = .90, CooldownCap = .80;
         internal static double[] Counts = { 82, 14, 3.5, .45, .05 }, Tiers = { 77, 15, 5, 2.4, .4, .15, .05 };
-        private static GolemAugment[] Tiered => GolemAugments.All.Where(d=>d.Id!="extramodule" && d.Id!="wellknit").ToArray();
+        // Regroup and Surefooted have fixed tiers. Keep the positional multiplayer settings for existing augments stable.
+        private static GolemAugment[] Tiered => GolemAugments.All.Where(d=>d.Id!="extramodule" && d.Id!="wellknit" && d.Id!="regroup" && d.Id!="surefooted").ToArray();
         internal static string Wire { get; private set; }
         internal static long Fingerprint { get; private set; }
         internal static int Generation { get; private set; }

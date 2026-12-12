@@ -383,7 +383,7 @@ namespace Kratyr.Companions
 				bool arrived = (route.Waypoint - position).sqrMagnitude <= MinLegArrival * MinLegArrival;
 				if (!arrived && now < route.LegUntil && !Stalled(route, position, now))
 				{
-					if (route.Climbing && BeastUtilities.Climbing(data) > 0f)
+					if (route.Climbing && BeastUtilities.RouteClimbAngle(creature, data) > 0f)
 						BeastUtilities.MoveTowards(ai, Horizontal(route.Waypoint - position).normalized, true);
 					else move(ai, dt, route.Waypoint, 0.2f, run || (route.Waypoint - position).sqrMagnitude > 64f);
 					return;
@@ -405,9 +405,8 @@ namespace Kratyr.Companions
 			using var timing = PerformanceTrace.Measure("Follower recovery probe");
 			BodySize(creature, out float radius, out float height);
 			Vector3 heading = Horizontal(target - position).normalized;
-			float climb = target.y > position.y + 0.7f && creature.IsOnGround() ? BeastUtilities.Climbing(data) : 0f;
-			if (climb > 0f
-				&& TryClimbPoint(position, heading, radius, height, BeastUtilities.ClimbLimit(climb), out var climbPoint))
+			float limit = target.y > position.y + 0.7f && creature.IsOnGround() ? BeastUtilities.RouteClimbAngle(creature, data) : 0f;
+			if (limit > 0f && TryClimbPoint(position, heading, radius, height, limit, out var climbPoint))
 			{
 				route.Waypoint = climbPoint;
 				route.Climbing = route.HasWaypoint = true;

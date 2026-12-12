@@ -193,6 +193,19 @@ namespace Kratyr.Companions
 			if (snapshot.TestTraining) data.Set(TestTrainingKey, true);
 			SetParentTraits(data, snapshot.Candidates);
 		}
+		internal static void ForgetTraining(ZDO data)
+		{
+			if (data.GetString(RecordKey, "").Length == 0) return;
+			var previous = Read(data);
+			if (previous == null) return;
+			Save(data, new CreatureTrainingRecord
+			{
+				Revision = previous.Revision == int.MaxValue ? 1 : previous.Revision + 1,
+				Traits = previous.Traits, TraitRanks = previous.TraitRanks,
+				StarPurchases = previous.StarPurchases, TrainedLevel = previous.TrainedLevel,
+				LastSpecialSpend = previous.LastSpecialSpend, LastSoulSpend = previous.LastSoulSpend
+			});
+		}
 		internal static void SetParentTraits(ZDO data, string candidates)
 		{
 			if (!string.IsNullOrEmpty(candidates)) data.Set(InheritedTraitsKey, candidates);

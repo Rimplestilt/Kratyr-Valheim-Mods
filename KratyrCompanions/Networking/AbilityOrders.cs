@@ -305,7 +305,7 @@ namespace Kratyr.Companions
 			if (ability == CompanionAbility.Haul && target != ZDOID.None && !WardenCargo.CanMark(marked, position, actor))
 			{ Reply(sender, "The marked drop is no longer available for Haul."); return; }
 			var resource = working ? ZDOMan.instance.GetZDO(target) : null;
-			if (working && !staffWork && (!AbilityWork.IsResource(resource) || (resource.GetPosition() - position).sqrMagnitude > WorkRange * WorkRange))
+			if (working && !staffWork && !AbilityWork.InWorkRange(resource, position, WorkRange))
 			{ Reply(sender, "Aim at a live tree or ore deposit within 18 m."); return; }
 			bool markedEnemies = StaffEnemies.Supports(ability) && workQueue is { Length: > 0 };
 			bool enemyAbility = NeedsEnemy(ability) || ability == CompanionAbility.BloodScent && target != ZDOID.None;

@@ -17,6 +17,31 @@ namespace Kratyr.Companions
 		private const string NoticeRpc = "KC_LoyaltyNotice_v8";
 		private const string PetRpc = "KC_LoyaltyPet_v8";
 		private const string BrokenKey = "KratyrCompanions.BondBroken";
+		private static readonly int WildSince = "KratyrCompanions.WildSince".GetStableHashCode();
+		private static readonly int RetameStarted = "KratyrCompanions.RetameStarted".GetStableHashCode();
+		internal static float RememberedBond(ZDO data) => BondBroken(data)
+			? LoyaltyRules.WildBondFraction(WildAge(data)) : 1f;
+		private static long WildAge(ZDO data)
+		{
+			long start = data.GetLong(WildSince, -1L);
+			return start < 0 ? -1L : Math.Max(0L, Now - start);
+		}
+		internal static void BeginRetaming(Tameable tame, ZDO data)
+		{
+			if (GameAccess.Tamed(data) || !BondBroken(data) || data.GetBool(RetameStarted)) return;
+			float credit = LoyaltyRules.RetameCredit(WildAge(data));
+			if (credit <= 0f || tame.m_tamingTime <= 0f) return;
+			float left = data.GetFloat(ZDOVars.s_tameTimeLeft, tame.m_tamingTime);
+			data.Set(ZDOVars.s_tameTimeLeft, Math.Min(left, tame.m_tamingTime * (1f - credit)));
+			data.Set(RetameStarted, true);
+		}
+		private static void ExpireWildMemory(ZDO data)
+		{
+			if (WildAge(data) < LoyaltyRules.WildMemorySeconds) return;
+			CompanionBond.Clear(data);
+			CreatureTraining.ForgetTraining(data);
+			data.Set(WildSince, -1L);
+		}
 		private sealed class Runtime { internal float NextUpdate; }
 		private static readonly ConditionalWeakTable<Tameable, Runtime> timers = new ConditionalWeakTable<Tameable, Runtime>();
 		internal static long Now => ZNet.instance ? (long)ZNet.instance.GetTimeSeconds() : 0L;
@@ -102,10 +127,12 @@ namespace Kratyr.Companions
 			if (!GameAccess.Tamed(data) || RogueSummon(data)) return;
 			if (BondBroken(data))
 			{
+				ExpireWildMemory(data);
+				CompanionBond.Retain(data, RememberedBond(data));
+				data.Set(WildSince, -1L);
 				data.Set(BrokenKey, false);
 				data.Set(ValueKey, -1f);
 				CompanionMood.ResetBond(data);
-				CompanionBond.Clear(data);
 				// Invalidate companion commands issued before the creature went wild.
 				var state = CompanionState.Read(data);
 				state.Revision++;
@@ -261,10 +288,26 @@ namespace Kratyr.Companions
 			if (loyalty <= 0f) Break(tame, creature, data, state);
 		}
 
+		private static float DisobedienceMultiplier(ZDO data, Specializations.Handling handling)
+			=> (1f - handling[HandlingEffect.DisobedienceReduction]) * (1f - .1f * Warden.Commanded(data))
+				* (1f - Mathf.Clamp01(Warden.RallyBonuses(data).z));
+
+		internal static bool RefusesHold(ZDO data)
+		{
+			float chance = MoodRules.HoldRefusalChance(CompanionMood.Current(data));
+			return chance > 0f && !Construct.IsPrefab(data)
+				&& UnityEngine.Random.value < chance * DisobedienceMultiplier(data, Specializations.BenefitsFor(data));
+		}
+
 		internal static void Update(Tameable tame, ZDO data)
 		{
 			var rules = CompanionNetwork.LoyaltyRules;
-			if (!GameAccess.Tamed(data) || BondBroken(data)) return;
+			if (BondBroken(data))
+			{
+				if (data.IsOwner()) ExpireWildMemory(data);
+				return;
+			}
+			if (!GameAccess.Tamed(data)) return;
 			bool activeTrust = rules?.Enabled == true;
 			if (!data.IsOwner()) return;
 			var timer = timers.GetValue(tame, _ => new Runtime());
@@ -345,8 +388,7 @@ namespace Kratyr.Companions
 			}
 			data.Set(FollowSecondsKey, 0L);
 			float risk = MoodRules.Chance(value, effectiveness, rules.RiskPercent / 12f * profile.Difficulty,
-				Stars(creature), Skill(handler), CompanionMood.Content(data, now)) * (1f - handling[HandlingEffect.DisobedienceReduction]);
-			risk *= (1f - .1f * Warden.Commanded(data)) * (1f - Mathf.Clamp01(Warden.RallyBonuses(data).z));
+				Stars(creature), Skill(handler), CompanionMood.Content(data, now)) * DisobedienceMultiplier(data, handling);
 			if (UnityEngine.Random.value >= risk) return;
 			state = GameAccess.ControlState(state, GameAccess.IsSummon(tame, data), GameAccess.SavedFollow(data), handler.GetPlayerID(), handler.GetPlayerName());
 			if (state.Controller != handler.GetPlayerID() || state.IsSummon && state.Owner == 0) return;
@@ -381,6 +423,15 @@ namespace Kratyr.Companions
 			{
 				creature.m_faction = wild.m_faction;
 				creature.m_group = wild.m_group;
+			}
+			LeadershipAbilities.ClearHold(data);
+			CompanionNetwork.ClearStaffGroundOrder(data);
+			if (creature.GetBaseAI() is MonsterAI brain) BehaviorPatches.ClearTargets(brain);
+			if (!summon)
+			{
+				data.Set(WildSince, Now);
+				data.Set(RetameStarted, false);
+				data.Set(ZDOVars.s_tameLastFeeding, 0L);
 			}
 			data.Set(BrokenKey, true);
 			CompanionMood.ResetBond(data);

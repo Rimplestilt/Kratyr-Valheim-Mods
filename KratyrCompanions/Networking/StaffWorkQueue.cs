@@ -18,7 +18,7 @@ namespace Kratyr.Companions
 			foreach (var id in ids)
 			{
 				var data = ZDOMan.instance.GetZDO(id);
-				if (!AbilityWork.IsResource(data) || (data.GetPosition() - player).sqrMagnitude > range * range
+				if (!AbilityWork.InWorkRange(data, player, range)
 					|| !AbilityWork.HasAccess(data.GetPosition(), actor) || targets.Contains(data)) continue;
 				targets.Add(data);
 				if (targets.Count == limit) break;

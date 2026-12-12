@@ -52,16 +52,39 @@ namespace Kratyr.Companions
 
 		internal static float ClimbLimit(float bonus) => Mathf.Min(70f, 45f * (1f + bonus));
 
-		private static void SlideAngle(Character __instance, ref float __result)
+		internal static float RouteClimbAngle(Character creature, ZDO data)
 		{
-			if (!Plugin.Active || !__instance.IsTamed() || !__instance.HaveRider()) return;
-			float bonus = Climbing(GameAccess.Data(__instance));
-			if (bonus > 0f) __result = Mathf.Max(__result, ClimbLimit(bonus));
+			if (Construct.IsPrefab(data) && creature.TryGetComponent<Construct>(out var golem))
+			{
+				float strength = golem.Bonus("surefooted");
+				return strength > 0f ? ConstructConditionRules.ClimbAngle(strength) : 0f;
+			}
+			float bonus = Climbing(data);
+			return bonus > 0f ? ClimbLimit(bonus) : 0f;
 		}
 
-		private static void GroundForce(Character __instance, ref Vector3 __0)
+		private static void SlideAngle(Character __instance, ref float __result)
 		{
-			if (!Plugin.Active || !__instance.IsTamed() || !__instance.IsOnGround()) return;
+			if (!Plugin.Active || !__instance.HaveRider()) return;
+			__result = Mathf.Max(__result, RouteClimbAngle(__instance, GameAccess.Data(__instance)));
+		}
+
+		private static void GroundForce(Character __instance, ref Vector3 __0, Vector3 __1)
+		{
+			if (!Plugin.Active || !__instance.IsOnGround()) return;
+			if (Construct.Loaded > 0 && __1.y > 0f && __instance.TryGetComponent<Construct>(out var golem))
+			{
+				float strength = golem.Bonus("surefooted");
+				if (strength <= 0f || Vector3.Angle(Vector3.up, __instance.GetLastGroundNormal()) > ConstructConditionRules.ClimbAngle(strength)) return;
+				var heading = new Vector3(__1.x, 0f, __1.z);
+				float horizontalSpeed = heading.magnitude;
+				if (horizontalSpeed <= .001f || Vector3.Dot(heading, __instance.GetMoveDir()) <= 0f) return;
+				heading /= horizontalSpeed;
+				float extra = ConstructConditionRules.UphillRecovery(__1.magnitude, horizontalSpeed, Vector3.Dot(__0, heading), strength);
+				__0 += heading * extra;
+				return;
+			}
+			if (!__instance.IsTamed()) return;
 			var normal = __instance.GetLastGroundNormal();
 			var direction = __instance.GetMoveDir();
 			direction.y = 0f;

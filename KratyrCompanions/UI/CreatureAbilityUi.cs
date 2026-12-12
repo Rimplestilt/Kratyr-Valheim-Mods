@@ -142,6 +142,20 @@ namespace Kratyr.Companions
 			else DrawTiles(queue, SwitchSurface.Creature);
 			if (!Section("Settings", button, queue)) return;
 			if (construct && construct.CanOrder(player)) construct.DrawOperationSettings(player, heading, button, queue);
+			if (abilities && AbilityWork.MayConfigure(player, data, construct))
+			{
+				string section = construct ? "Resource modules" : "Work Detail";
+				if (Section(section, button, queue))
+				{
+					bool enabled = AbilityWork.EnabledFor(data, actor);
+					bool previous = GUI.enabled;
+					GUI.enabled = previous && inRange;
+					if (GUILayout.Toggle(enabled, "Follow player work") != enabled)
+						queue(() => AbilityWork.SetFollowWork(player, data, !enabled));
+					GUI.enabled = previous;
+					GUILayout.Label("Help with the resource your handler strikes while following within 18 m.", label);
+				}
+			}
 			bool holdOptions = personal && state.Borrower == 0L && abilities && CompanionAbilities.LocalRank(CompanionAbility.Hold) > 0;
 			if (holdOptions && Section("Hold", button, queue))
 			{

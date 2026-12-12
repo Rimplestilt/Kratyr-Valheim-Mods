@@ -31,7 +31,9 @@ namespace Kratyr.Companions
 		internal readonly ConfigEntry<bool> FollowPortals, FollowDungeonEntrances, PortalNotices;
 		internal readonly ConfigEntry<float> PortalRadius;
 		internal readonly ConfigEntry<bool> EnableLostFollowers;
-		internal readonly ConfigEntry<FollowerColor> FollowerMapColor;
+		internal readonly ConfigEntry<FollowerColor> FollowerNameColor;
+		internal readonly ConfigEntry<bool> MapColorSameAsName, MapShowOwn, MapShowOthers, MapShowOtherColors;
+		internal readonly ConfigEntry<int> IndependentMapColor;
 		internal readonly ConfigEntry<bool> ShowOtherFollowerColors;
 		internal readonly ConfigEntry<int> WorkbenchScalePercent;
 		internal readonly ConfigEntry<bool> ShowFollowerHud, SimpleFollowerHud;
@@ -143,7 +145,13 @@ namespace Kratyr.Companions
 			Hover = config.Bind("Interface", "ShowHoverHelp", true, "Local: show companion controls in hover text.");
 			Menu = config.Bind("Interface", "EnableMenu", true, "Local: enable the two menus.");
 			ShowOtherFollowerColors = config.Bind("Interface", "ShowOtherFollowerColors", true, "Show other players’ chosen colors around their active followers’ names.");
-			FollowerMapColor = config.Bind("Interface", "FollowerMapColor", FollowerColor.Cyan, "Your color for follower name outlines and local map highlights.");
+			// Retain the original shared setting as the name color for existing profiles.
+			FollowerNameColor = config.Bind("Interface", "FollowerMapColor", FollowerColor.Cyan, "Your shared follower name-outline color.");
+			MapShowOwn = config.Bind("Interface", "MapShowOwnFollowers", true, "Show your followers on the map and minimap.");
+			MapShowOthers = config.Bind("Interface", "MapShowOtherFollowers", true, "Show other players' followers on the map and minimap.");
+			MapShowOtherColors = config.Bind("Interface", "MapShowOtherFollowerColors", true, "Use other players' shared name colors on their follower markers.");
+			MapColorSameAsName = config.Bind("Interface", "FollowerMapSameAsName", true, "Match your own follower map markers to their name outlines.");
+			IndependentMapColor = config.Bind("Interface", "IndependentFollowerMapColor", -1, "Local map palette index when Same as name is off. -1 inherits the name color until first use.");
 			WorkbenchScalePercent = config.Bind("Interface", "GolemWorkbenchScalePercent", 120, new ConfigDescription("Local Golem Workbench size as a percentage of its original size. Limited by the available screen space.", new AcceptableValueRange<int>(80, 150)));
 			ShowFollowerHud = config.Bind("Interface", "ShowFollowerHud", false, "Local: show follower health, mood and command range on the lower right of the HUD.");
 			SimpleFollowerHud = config.Bind("Interface", "SimpleFollowerHud", false, "Local: hide combat mode letters beside the follower HUD.");
@@ -184,8 +192,8 @@ namespace Kratyr.Companions
 			FollowDungeonEntrances = config.Bind(portals, "FollowThroughDungeons", true, "Host: bring nearby active followers through dungeon entrances and exits.");
 			PortalNotices = config.Bind(portals, "ShowTravelResult", true, "Local: show arrival and out-of-range counts in the HUD.");
 			EnableLostFollowers = config.Bind(portals, "EnableLostFollowers", true, "Host: mark left-behind or separated followers as Lost until they are in command range again.");
-			LostFollowerDistance = config.Bind(portals, "LostFollowerDistance", 90f,
-				new ConfigDescription("Host: sustained separation in metres before an active follower becomes lost. The effective distance is at least ten metres beyond command and follow range.",
+			LostFollowerDistance = config.Bind(portals, "LostFollowerDistance", 150f,
+				new ConfigDescription("Host: sustained separation in metres before an active follower becomes lost. The effective distance is at least 150 metres, twice command range, and ten metres beyond follow spacing.",
 					new AcceptableValueRange<float>(10f, 2000f)));
 			PortalRadius = config.Bind(portals, "BaseRadius", 15f, new ConfigDescription("Host: maximum departure distance in metres at Leadership zero.", new AcceptableValueRange<float>(1f, 1000f)));
 			PortalLeadershipMinimum = config.Bind(portals, "LeadershipMinimumLevel", 0,

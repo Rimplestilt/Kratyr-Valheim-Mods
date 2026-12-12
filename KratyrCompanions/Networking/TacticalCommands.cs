@@ -98,6 +98,7 @@ namespace Kratyr.Companions
 			return Rules.TacticalRange(settings.Base + extra, settings.Bonus, settings.Reference, settings.Maximum, leadership,
 				creature == null ? 0f : CreatureTraining.RangeBonus(creature));
 		}
+		internal static bool HasStationOrder(ZDO data) => data.GetLong(StationKey, 0L) != 0L;
 		internal static bool IsStationed(ZDO data, long actor) => actor != 0 && data.GetLong(StationKey, 0L) == actor;
 		internal static bool IsTacticalFollower(ZDO data, CompanionState state, long actor)
 			=> Rules.CanGiveTacticalOrder(actor, state, data.GetLong(StationKey, 0L))

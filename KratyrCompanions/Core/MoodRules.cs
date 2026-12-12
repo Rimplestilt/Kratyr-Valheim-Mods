@@ -43,6 +43,7 @@ namespace Kratyr.Companions
 
 		internal static bool IsMild(CreatureMood mood) => mood == CreatureMood.Scared || mood == CreatureMood.Lazy || mood == CreatureMood.Distracted;
 		internal static bool IsHostile(CreatureMood mood) => mood == CreatureMood.Vicious || mood == CreatureMood.Rebellious || mood == CreatureMood.Angry;
+		internal static float HoldRefusalChance(CreatureMood mood) => IsHostile(mood) ? .75f : 0f;
 		internal static bool CountsTime(bool followingNearby, bool riding, CreatureMood mood) => followingNearby && !riding && mood == CreatureMood.Normal;
 		internal static bool RefusesFollow(CreatureMood mood) => mood == CreatureMood.Independent;
 		internal static CreatureMood Active(CreatureMood mood, long expiry, long now)

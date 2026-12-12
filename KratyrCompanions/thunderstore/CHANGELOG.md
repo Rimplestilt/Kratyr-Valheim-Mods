@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.26
+
+- Nearby players earn half the usual taming progress and completion XP while the closest player earns full credit. Active Trainers also gain practice as nearby creatures tame.
+- Combat beasts that go wild can attack players and tames again. Feed them within 15 minutes for a 50% taming head start, tapering to zero by one hour. Bond drops by half immediately and fades over that hour. Finish retaming before the hour ends to keep remaining bonds and training XP.
+- Hold Position keeps followers at their saved post across reloads, portals and dungeon travel. Angry, Rebellious and Vicious followers can refuse Hold, with a message naming each one. Followers now have at least 150 m or twice their command range, whichever is greater, to catch up.
+- Enable Follow player work on a Warden follower with Work Detail or a golem with Logging or Excavation to help harvest the tree, log or rock you strike. Improved targeting for ore deposits and smaller rocks.
+- Active followers use colored diamonds on both maps. Choose a separate map color or match your name outlines. Toggle your followers, other players' followers and their colors independently. Fixed checkmarks and marker conflicts with Cartur and Zephyrfit.
+- Two new Joint augments help golems keep up. Regroup grants 5-35% extra speed when returning from beyond command range. Surefooted improves climbing and recovers 10-75% of uphill speed loss.
+- Press E to reclaim a thrown Golem Kit before it animates. Failed deployments release the kit immediately. The hammer menu now shows a gray Golem Workbench icon.
+
 ## 0.21.17
 
 - The Repair tile shows how much HP this golem can recover over the repair duration and updates the estimate as it heals. When several marked golems are ready, the Command Staff shows their lowest and highest expected recovery.

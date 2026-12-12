@@ -220,8 +220,25 @@ namespace Kratyr.Companions
 
 		internal bool CanService(Player player) => CanOrder(player) && Data?.IsOwner() == true;
 
+		internal float RegroupSpeed { get; private set; }
+
+		internal void FollowForRegroup(GameObject target, ZDO data)
+		{
+			float bonus = Bonus("regroup");
+			if (bonus <= 0f || ai.GetTargetCreature() || Body.InAttack() || !target.TryGetComponent<Player>(out var handler)
+				|| handler.IsDead() || handler.IsTeleporting() || ai.GetFollowTarget() != target
+				|| GameAccess.Tame(ai)?.HaveRider() == true) return;
+			long actor = handler.GetPlayerID();
+			if (actor == 0 || State(data).Controller != actor) return;
+			int level = handler == Player.m_localPlayer ? Leadership.Level(handler) : Leadership.Level(GameAccess.Data(handler));
+			float range = CompanionNetwork.CommandRangeFor(level, data, actor);
+			if ((target.transform.position - transform.position).sqrMagnitude > range * range)
+				RegroupSpeed = bonus;
+		}
+
 		internal bool AllowAI()
 		{
+			RegroupSpeed = 0f;
 			var data = Data;
 			if (!ConstructFeature.Available || data?.IsOwner() != true || !Valid(data)) return false;
 			ai.SetHuntPlayer(false);

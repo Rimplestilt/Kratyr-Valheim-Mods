@@ -1032,10 +1032,10 @@ namespace Kratyr.Companions
 			for (int i = 0; i < choices.Length; i++)
 			{
 				var choice = choices[i];
-				bool selected = choice == Plugin.Settings.FollowerMapColor.Value;
+				bool selected = choice == Plugin.Settings.FollowerNameColor.Value;
 				var rect = new Rect(area.x + gap + i % columns * (width + gap), area.y + gap + i / columns * (height + gap), width, height);
 				if (GUI.Button(rect, FollowerMapPicker.ColorName(choice), selected ? activeButtonStyle : buttonStyle))
-					queuedAction = () => { Plugin.Settings.FollowerMapColor.Value = choice; choosingFollowerColor = false; };
+					queuedAction = () => { Plugin.Settings.FollowerNameColor.Value = choice; choosingFollowerColor = false; };
 				CompanionPalette.Outline(rect, selected ? CompanionPalette.Highlight : CompanionPalette.Menu.Light);
 				var chip = new Rect(rect.x + gap, rect.center.y - 5f, 10f, 10f);
 				CompanionPalette.Fill(chip, FollowerMapPicker.colors[(int)choice]);

@@ -42,6 +42,8 @@ namespace Kratyr.Companions
             new("resilient", "Resilient", "Form wear reduction", Affinity.Form, "5,10,15,22,30,40,50"),
             new("anchored", "Anchored", "knockback resistance", Affinity.Form, "5,10,20,35,50,65,80"),
             new("powerful", "Powerful", "physical damage", Affinity.Form, "3,6,12,20,30,45,60"),
+            new("surefooted", "Surefooted", "climbable grade and uphill speed recovery", Affinity.Joints, "10,20,30,40,50,60,75"),
+            new("regroup", "Regroup", "catch-up speed beyond command range", Affinity.Joints, "5,10,15,20,25,30,35"),
             new("swift", "Swift", "movement speed", Affinity.Joints, "3,6,10,15,22,30,40"),
             new("rapid", "Rapid", "attack speed", Affinity.Joints, "3,6,10,15,20,30,40"),
             new("precise", "Precise", "critical chance", Affinity.Joints, "1,2,4,7,10,15,20"),
@@ -134,7 +136,7 @@ namespace Kratyr.Companions
                 while (count-- > 0)
                 {
                     bool native = rng.NextDouble() < AugmentBalance.Native;
-                    var eligible = All.Where(d => d.Weight > 0 && (d.Id!="wellknit" || part==ConstructPart.Core) && (d.Id!="extramodule" || part==ConstructPart.Chassis) && !rolls.Any(r => r.Def == d)).ToArray();
+                    var eligible = All.Where(d => d.Weight > 0 && (d.Id is not ("regroup" or "surefooted") || part==ConstructPart.Joints) && (d.Id!="wellknit" || part==ConstructPart.Core) && (d.Id!="extramodule" || part==ConstructPart.Chassis) && !rolls.Any(r => r.Def == d)).ToArray();
                     var pool = eligible.Where(d => d.Native(part) == native).ToArray();
                     if (pool.Length == 0) pool = eligible;
                     if (pool.Length == 0) return false;

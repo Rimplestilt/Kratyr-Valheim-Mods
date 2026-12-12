@@ -1,6 +1,6 @@
 {
     "name":  "Kratyr_Companions",
-    "version_number":  "0.21.17",
+    "version_number":  "0.21.26",
     "website_url":  "https://discord.gg/YzpbN4sZ",
     "description":  "Sustain summons as a Summoner, train beasts as a Beastmaster, lead tamed enemies as a Warden, or build constructs as an Artificer. Manage your companions with a shared roster, group orders, and loans.",
     "dependencies":  [

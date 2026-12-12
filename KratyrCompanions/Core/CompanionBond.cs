@@ -23,7 +23,7 @@ namespace Kratyr.Companions
 			if (player == 0) return 0f;
 			for (int i = 0; i < Capacity; i++)
 				if (data.GetLong(Players[i], 0L) == player)
-					return Effective(data, i, Loyalty.Now);
+					return Effective(data, i, Loyalty.Now) * Loyalty.RememberedBond(data);
 			return 0f;
 		}
 
@@ -112,6 +112,18 @@ namespace Kratyr.Companions
 			for (int i = 0; i < Capacity; i++)
 				if (data.GetLong(Players[i], 0L) != 0L && data.GetLong(Updated[i], 0L) > now) data.Set(Updated[i], now);
 			if (data.GetLong(CombatKey, 0L) > now) data.Set(CombatKey, now);
+		}
+
+		internal static void Retain(ZDO data, float fraction)
+		{
+			if (fraction <= 0f) { Clear(data); return; }
+			long now = Loyalty.Now;
+			for (int i = 0; i < Capacity; i++)
+			{
+				if (data.GetLong(Players[i], 0L) == 0L) continue;
+				data.Set(Values[i], Effective(data, i, now) * fraction);
+				data.Set(Updated[i], now);
+			}
 		}
 
 		internal static void Clear(ZDO data)

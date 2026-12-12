@@ -44,6 +44,8 @@ namespace Kratyr.Companions
 			rpc.Register<ZDOID, ZDOID>(Transfer, ShareControl);
 		}
 
+		internal static bool HasTask(MonsterAI ai, ZDO worker) => scans.TryGetValue(ai, out var scan) && scan.Target || Maintaining(worker, Loyalty.Now);
+
 		internal static bool MaintenanceEnabled(ZDO worker) => worker?.GetLong(Duty, 0L) > 0;
 
 		internal static string Description(ZDO worker, CompanionAbility ability) => ability == CompanionAbility.DeployGolem

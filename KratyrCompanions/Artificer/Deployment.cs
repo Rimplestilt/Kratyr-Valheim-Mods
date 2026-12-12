@@ -7,6 +7,7 @@ namespace Kratyr.Companions
 	internal sealed class Deployment : MonoBehaviour
 	{
 		private const string RequestRpc = "KC_ConstructThrow_v1", ApprovedRpc = "KC_ConstructThrowApproved_v1", LandedRpc = "KC_ConstructLanded_v1";
+		private const string RecoverRpc = "KC_ConstructRecover_v1";
 		private const string ThrowToken = "KC_Construct.Throw", ThrowUntil = "KC_Construct.ThrowUntil";
 		private const float PermissionSeconds = 16f, SyncSeconds = 4f;
 		private const long PickupLockSeconds = 14L;
@@ -25,6 +26,7 @@ namespace Kratyr.Companions
 		private static readonly Dictionary<long, Permit> permits = new Dictionary<long, Permit>();
 		private static readonly List<long> finished = new List<long>();
 		private static (Player Player, ItemDrop.ItemData Kit, long Token, float Expires) request;
+		private static (Player Player, ItemDrop Drop, long Token, float Retry, float Expires) pickup;
 		private static long nextToken;
 		private static float nextHostUpdate;
 		internal static EffectList LandingEffects;
@@ -39,6 +41,7 @@ namespace Kratyr.Companions
 		internal static void Register(ZRoutedRpc rpc)
 		{
 			rpc.Register<long>(RequestRpc, ReceiveRequest);
+			rpc.Register<ZDOID, long>(RecoverRpc, ReceiveRecovery);
 			rpc.Register<long, string>(ApprovedRpc, ReceiveApproved);
 			rpc.Register<long, ZDOID, Vector3>(LandedRpc, ReceiveLanding);
 		}
@@ -47,6 +50,7 @@ namespace Kratyr.Companions
 		{
 			permits.Clear();
 			finished.Clear();
+			pickup = default;
 			request = default;
 			nextHostUpdate = 0f;
 		}
@@ -144,7 +148,7 @@ namespace Kratyr.Companions
 		{
 			if (token == 0L || !view || !view.IsOwner()) return;
 			float elapsed = Time.time - thrownAt;
-			if (elapsed >= PickupLockSeconds) { token = 0L; return; }
+			if (elapsed >= PickupLockSeconds || view.GetZDO().GetLong(ThrowToken) != token) { token = 0L; return; }
 			if (elapsed < 0.05f
 				|| (GroundLayers & (1 << collision.gameObject.layer)) == 0) return;
 			for (int i = 0; i < collision.contactCount; i++)
@@ -222,9 +226,76 @@ namespace Kratyr.Companions
 		internal static bool InFlight(ZDO data) => data != null && data.GetPrefab() == KitHash
 			&& CompanionDeadlines.CooldownRemaining(data, ThrowUntil.GetStableHashCode(), Loyalty.Now, PickupLockSeconds) > 0L;
 
+		internal static void RequestPickup(Player player, ItemDrop drop)
+		{
+			var data = GameAccess.Data(drop);
+			if (!InFlight(data)) return;
+			if (pickup.Drop == drop && Time.unscaledTime < pickup.Expires) return;
+			pickup = (player, drop, data.GetLong(ThrowToken), 0f, Time.unscaledTime + SyncSeconds);
+			UpdatePickup(Time.unscaledTime);
+		}
+
+		private static void UpdatePickup(float now)
+		{
+			var player = pickup.Player;
+			var item = pickup.Drop;
+			if (!item || !player || player != Player.m_localPlayer || player.IsDead() || player.IsTeleporting()
+				|| now >= pickup.Expires || Vector3.Distance(player.GetEyePoint(), item.transform.position) > player.m_maxInteractDistance + .5f)
+			{
+				pickup = default;
+				return;
+			}
+			var data = GameAccess.Data(item);
+			if (data == null) { pickup = default; return; }
+			if (data.GetLong(ThrowToken) == 0 && !InFlight(data))
+			{
+				pickup = default;
+				item.Interact(player, false, false);
+				return;
+			}
+			if (now < pickup.Retry || data.GetLong(ThrowToken) != pickup.Token) return;
+			pickup.Retry = now + .5f;
+			if (CompanionNetwork.IsHost) ReceiveRecovery(ZNet.GetUID(), data.m_uid, pickup.Token);
+			else if (ZNet.instance?.GetServerPeer() is ZNetPeer host)
+				ZRoutedRpc.instance.InvokeRoutedRPC(host.m_uid, RecoverRpc, data.m_uid, pickup.Token);
+		}
+
+		private static void ReceiveRecovery(long sender, ZDOID id, long token)
+		{
+			if (!CompanionNetwork.IsHost || token <= 0L) return;
+			var drop = ZDOMan.instance.GetZDO(id);
+			var player = PlayerRecord(sender);
+			if (drop == null || drop.GetPrefab() != KitHash || drop.GetLong(ThrowToken) != token || player == null
+				|| player.GetBool(ZDOVars.s_dead) || PlayerResurrection.IsDownedRecord(player)) return;
+			var body = GameAccess.Instance(player.m_uid);
+			float reach = body && body.TryGetComponent<Player>(out var handler) ? handler.m_maxInteractDistance : 5f;
+			if (Vector3.Distance(player.GetPosition(), drop.GetPosition()) > reach + 2f) return;
+
+			long owner = drop.GetOwner();
+			long? canceled = null;
+			foreach (var pair in permits)
+			{
+				var permit = pair.Value;
+				if (permit.Token != token) continue;
+				if (permit.Drop == id || (permit.Drop == ZDOID.None && (permit.Launcher == 0 ? pair.Key : permit.Launcher) == owner))
+				{ canceled = pair.Key; break; }
+			}
+			if (canceled.HasValue) permits.Remove(canceled.Value);
+			ReleaseKit(drop);
+		}
+
+		private static void ReleaseKit(ZDO drop)
+		{
+			drop.SetOwner(ZNet.GetUID());
+			drop.Set(ThrowToken, 0L);
+			drop.Set(ThrowUntil, 0L);
+			ZDOMan.instance.ForceSendZDO(drop.m_uid);
+		}
+
 		internal static void Tick()
 		{
 			float now = Time.unscaledTime;
+			if (pickup.Token != 0L) UpdatePickup(now);
 			if (request.Token != 0L && now >= request.Expires)
 			{
 				Tell(request.Player, "The host did not approve the throw in time.");
@@ -236,7 +307,7 @@ namespace Kratyr.Companions
 			{
 				var permit = pair.Value;
 				if (permit.Drop != ZDOID.None && ZDOMan.instance.GetZDO(permit.Drop) is ZDO data
-					&& data.GetPrefab() == KitHash && data.GetLong(ThrowToken, 0L) == permit.Token
+					&& InFlight(data) && data.GetLong(ThrowToken, 0L) == permit.Token
 					&& ((data.GetPosition() - permit.Point).sqrMagnitude <= 1f))
 				{
 					Finish(pair.Key, permit, data);
@@ -280,7 +351,7 @@ namespace Kratyr.Companions
 					else blocked = "The golem could not deploy. Your kit is on the ground.";
 				}
 			}
-			if (drop.IsOwner()) drop.Set(ThrowUntil, 0L);
+			ReleaseKit(drop);
 			CompanionNetwork.ConstructResult(sender, blocked);
 		}
 

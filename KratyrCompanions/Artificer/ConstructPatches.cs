@@ -15,7 +15,7 @@ namespace Kratyr.Companions
 			Before(typeof(Humanoid), nameof(Humanoid.UseItem), new[] { typeof(Inventory), typeof(ItemDrop.ItemData), typeof(bool) }, nameof(UseKit));
 			harmony.Patch(Method(typeof(Inventory), "TopFirst", new[] { typeof(ItemDrop.ItemData) }), postfix: Hook(nameof(PreferKitHotbar)));
 			Before(typeof(ItemDrop), nameof(ItemDrop.CanPickup), new[] { typeof(bool) }, nameof(CanPickupKit));
-			Before(typeof(ItemDrop), nameof(ItemDrop.Interact), new[] { typeof(Humanoid), typeof(bool), typeof(bool) }, nameof(CanPickupKit));
+			Before(typeof(ItemDrop), nameof(ItemDrop.Interact), new[] { typeof(Humanoid), typeof(bool), typeof(bool) }, nameof(InteractKit));
 			Before(typeof(CraftingStation), nameof(CraftingStation.Interact), new[] { typeof(Humanoid), typeof(bool), typeof(bool) }, nameof(Interact));
 			harmony.Patch(Method(typeof(Player), nameof(Player.InMinorActionSlowdown), Type.EmptyTypes), postfix: Hook(nameof(AssemblySlowdown)));
 			Before(typeof(Player), nameof(Player.PlacePiece), new[] { typeof(Piece), typeof(UnityEngine.Vector3), typeof(UnityEngine.Quaternion), typeof(bool), typeof(bool) }, nameof(PlacePiece));
@@ -61,6 +61,17 @@ namespace Kratyr.Companions
 
 		private static bool CanPickupKit(ItemDrop __instance) => !Deployment.IsItem(__instance.m_itemData, WoodGreydwarf.Kit)
 			|| !Deployment.InFlight(GameAccess.Data(__instance));
+
+		private static bool InteractKit(ItemDrop __instance, Humanoid __0, bool __1, ref bool __result)
+		{
+			if (CanPickupKit(__instance)) return true;
+			if (!__1 && __0 is Player player && player == Player.m_localPlayer)
+			{
+				Deployment.RequestPickup(player, __instance);
+				__result = true;
+			}
+			return false;
+		}
 
 		private static bool UseKit(Humanoid __instance, Inventory __0, ItemDrop.ItemData __1)
 		{

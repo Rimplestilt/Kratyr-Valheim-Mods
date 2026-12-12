@@ -27,7 +27,7 @@ internal sealed class EnvMan
 	internal long m_dayLengthSec = 1800;
 	public static implicit operator bool(EnvMan env) => env != null;
 }
-internal static class Loyalty { internal static long Now; internal static bool RogueSummon(ZDO data) => data.Rogue; }
+internal static class Loyalty { internal static long Now; internal static float RememberedBond(ZDO data) => 1f; internal static bool RogueSummon(ZDO data) => data.Rogue; }
 internal static class Construct { internal static bool Valid(ZDO data) => data?.Construct == true; internal static bool IsPrefab(ZDO data) => Valid(data); }
 internal static class ZDOVars { internal static readonly int s_maxInstances = "MaxInstances".GetStableHashCode(), s_level = "level".GetStableHashCode(); }
 namespace Kratyr.Companions
@@ -482,6 +482,9 @@ internal static class Program
 		var adult = new ZDO();
 		CompanionBond.Copy(data, adult);
 		Check(Nearly(CompanionBond.Value(adult, 1L), 52f) && Nearly(CompanionBond.Value(adult, 2L), 10.25f), "growth preserves remembered bonds");
+		CompanionBond.Retain(adult, .25f);
+		Check(Nearly(CompanionBond.Value(adult, 1L), 13f) && Nearly(CompanionBond.Value(adult, 2L), 2.5625f),
+			"retaming preserves a separate fraction for each former partner");
 		CompanionBond.Clear(adult);
 		Check(CompanionBond.Value(adult, 1L) == 0f && CompanionBond.Value(adult, 2L) == 0f, "a wild reset clears personal bonds");
 
@@ -687,6 +690,11 @@ internal static class Program
 		chassisCondition = joints = 1f;
 		ConstructConditionRules.ApplyHitWear(0.25f, true, 1f, ref chassisCondition, ref coreCondition, ref joints);
 		Check(Nearly(chassisCondition, 0f) && Nearly(joints, .2f), "Speed mode doubles joint wear and broken parts stop at zero");
+		Check(Nearly(ConstructConditionRules.ClimbAngle(0f), 45f)
+			&& Math.Abs(ConstructConditionRules.ClimbAngle(.75f) - 60.255f) < .01f
+			&& Nearly(ConstructConditionRules.UphillRecovery(4f, 2f, 2f, .75f), 1.5f)
+			&& Nearly(ConstructConditionRules.UphillRecovery(4f, 4f, 4f, .75f), 0f)
+			&& Nearly(ConstructConditionRules.UphillRecovery(4f, 2f, 4.5f, .75f), 0f), "Surefooted slope grade and bounded uphill speed");
 		Check(Nearly(ConstructConditionRules.Movement(100f, 0f), 0.10f)
 			&& Nearly(ConstructConditionRules.Movement(0f, 100f), 0.70f)
 			&& Nearly(ConstructConditionRules.IncomingDamage(0f, 0f), 2f)
@@ -1349,6 +1357,12 @@ internal static class Program
 			&& reassured.Mode == following.Mode && Decide(Command.Reassure, 2, following, out _) != null,
 			"Reassure observes control permissions and preserves the assigned order");
 		var moodOptions = new MoodOptions(true, DestructiveTargets.EnvironmentOnly, 30, 120, 600);
+		Check(LoyaltyRules.RetameCredit(-1) == 0f && LoyaltyRules.RetameCredit(0) == .5f
+			&& LoyaltyRules.RetameCredit(900) == .5f && LoyaltyRules.RetameCredit(2250) == .25f
+			&& LoyaltyRules.RetameCredit(3600) == 0f && LoyaltyRules.RetameCredit(7200) == 0f,
+			"first wild meal locks in half credit for fifteen minutes, tapering to zero by an hour");
+		Check(LoyaltyRules.WildBondFraction(0) == .5f && LoyaltyRules.WildBondFraction(1800) == .25f
+			&& LoyaltyRules.WildBondFraction(3600) == 0f, "individual bonds fade over the wild hour");
 		var loyalty = new LoyaltyRules(true, "TestMonster:55,2,1.5,0.5;TestPet:55,65,85,95,1.5,0.5,0.75", 0.35f, 0.75f, 0.4f, 600, 0.8f, 6f, 120, 1f, 180, 12f, moodOptions);
 		var troll = loyalty.Profile("troll", false, false, 600f);
 		var vile = loyalty.Profile("Unbjorn", false, false, 1200f);
@@ -1393,6 +1407,9 @@ internal static class Program
 			"effectiveness and stars affect risk at equal loyalty");
 		Check(Risk(40f, 20f, leadership: 120) < Risk(40f, 20f) && Risk(40f, 20f, leadership: -20) == Risk(40f, 20f)
 			&& Risk(100f, 20f) > 0f && Risk(100f, 95f) < 0.001f, "Leadership and high-loyalty risk");
+		foreach (CreatureMood mood in Enum.GetValues(typeof(CreatureMood)))
+			Check(MoodRules.HoldRefusalChance(mood) == (mood is CreatureMood.Angry or CreatureMood.Rebellious or CreatureMood.Vicious ? .75f : 0f),
+				$"Hold refusal for {mood}");
 		CreatureMood[] Rolls(int value, bool threat = true, bool destructive = true) =>
 			Enumerable.Range(0, 100).Select(i => MoodRules.Roll(value, i, threat, destructive)).ToArray();
 		var low = Rolls(10);
@@ -1698,7 +1715,9 @@ internal static class Program
 			&& !RecallRules.CanRecall(lost, 1, true) && !RecallRules.CanRecall(lost, 1, false),
 			"lost followers reject individual and group orders, tactical orders, recall and removal by strangers");
 		Check(!Rules.CanRecoverLost(lost, 1, 61f * 61f, 60f) && !Rules.CanRecoverLost(lost, 2, 1f, 60f)
-			&& Rules.CanRecoverLost(lost, 1, 60f * 60f, 60f) && Rules.LostDistance(90, 120, 20) == 130,
+			&& Rules.CanRecoverLost(lost, 1, 60f * 60f, 60f) && Rules.LostDistance(90, 120, 20) == 240
+			&& Rules.LostDistance(90, 40, 3) == 150 && Rules.LostDistance(350, 120, 20) == 350
+			&& Rules.LostDistance(90, 40, 160) == 170,
 			"automatic recovery uses handler command range and has separation hysteresis");
 		var recovered = Rules.SetLost(lost, false);
 		Check(recovered.Controller == 1 && recovered.Revision == 11 && Rules.GroupSummon(recovered, 1) == SummonGroup.Following,

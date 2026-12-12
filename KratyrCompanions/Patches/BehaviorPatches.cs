@@ -553,6 +553,9 @@ namespace Kratyr.Companions
 			if (CombatCompanion(__0, out var ai, out var data)) __result = CanEngage(ai, data, __1);
 			else if (GameAccess.IsCompanion(data))
 				__result = !IgnoresTarget(data, __1) && IsWildCombatTarget(__1, GameAccess.Data(__1));
+			else if (__1.IsPlayer() && Loyalty.BondBroken(data) && !Loyalty.RogueSummon(data) && !__0.IsTamed()
+				&& __0.GetBaseAI() is MonsterAI wild && !ProviderCompatibility.UsesPassiveAnimalAi(wild))
+				__result = !__1.IsDead() && !__1.m_aiSkipTarget && !CompanionFading.Blocking(__1);
 			else if (!__1.IsPlayer() && GameAccess.IsCompanion(GameAccess.Data(__1)))
 				__result = !__1.IsDead() && !__1.m_aiSkipTarget && !CompanionFading.Blocking(__1)
 					&& IsWildCombatTarget(__0, data);
@@ -707,6 +710,7 @@ namespace Kratyr.Companions
 			CompanionNetwork.CheckTacticalArrival(__instance, data);
 			var mood = CompanionMood.Current(data);
 			if (mood == CreatureMood.Normal && tamed && !collecting) GolemDuty.Tick(__instance, data, __0);
+			if (mood == CreatureMood.Normal && !collecting && AbilityWork.EnabledForHandler(data)) AbilityWork.Assist(__instance, data, __0);
 			if (mood == CreatureMood.Normal || !Managed(__instance, data) || GameAccess.Tame(__instance)?.HaveRider() == true) return;
 			switch (mood)
 			{
@@ -796,6 +800,7 @@ namespace Kratyr.Companions
 			if (GolemDuty.Approaching(ai, data)) return;
 			bool interior = Character.InInterior(ai.transform.position);
 			if (interior != Character.InInterior(target.transform.position)) { ai.StopMoving(); return; }
+			if (Construct.Loaded > 0 && ai.TryGetComponent<Construct>(out var golem)) golem.FollowForRegroup(target, data);
 			if (interior)
 			{
 				// Dungeon floors overlap in XZ. Outdoor spacing and terrain detours can choose another floor.
@@ -845,6 +850,8 @@ namespace Kratyr.Companions
 					break;
 			}
 		}
+		private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Tameable, object> reportedHoldOffsets = new();
+
 		private static bool RestorePrefix(Tameable __instance, ref float ___m_unsummonTime)
 		{
 			if (!Plugin.Active) return true;
@@ -865,6 +872,19 @@ namespace Kratyr.Companions
 			long controller = data.GetLong(CompanionState.ControllerKey, 0L);
 			var ai = GameAccess.Monster(__instance);
 			var current = ai.GetFollowTarget();
+			if (!summon && LeadershipAbilities.Holding(data, controller) && !Construct.IsPrefab(data))
+			{
+				var anchor = LeadershipAbilities.HeldPosition(data);
+				LeadershipAbilities.SyncNativeHold(data, anchor);
+				if (current) ai.SetFollowTarget(null);
+				float distance = Vector3.Distance(__instance.transform.position, anchor);
+				if (distance > 12f && !CompanionNetwork.StaffGroundActive(data) && !reportedHoldOffsets.TryGetValue(__instance, out _))
+				{
+					reportedHoldOffsets.Add(__instance, new object());
+					Plugin.Log.LogInfo($"Hold position mismatch for {__instance.name} ({data.m_uid}): {distance:0.0} m from saved post {anchor}, actual {__instance.transform.position}.");
+				}
+				return false;
+			}
 			bool lost = data.GetLong(CompanionState.LostKey, 0L) == 1;
 			var target = current && (summon || controller != 0) ? current.GetComponent<Player>() : null;
 			long targetId = target ? target.GetPlayerID() : 0L;

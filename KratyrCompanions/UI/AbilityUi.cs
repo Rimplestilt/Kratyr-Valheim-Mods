@@ -272,14 +272,14 @@ namespace Kratyr.Companions
 			var pack = enemyMarks.Length > 0 ? new List<ZDO>() : null;
 			var dropTarget = CreatureOrderTarget(CompanionAbility.Haul);
 			var resource = resourceTarget == ZDOID.None ? null : ZDOMan.instance?.GetZDO(resourceTarget);
-			bool workTarget = AbilityWork.IsResource(resource) && (resource.GetPosition() - origin).sqrMagnitude <= workRange * workRange;
+			bool workTarget = AbilityWork.InWorkRange(resource, origin, workRange);
 			bool workAccess = workTarget && AbilityWork.HasAccess(resource.GetPosition(), actor);
 			if (staffWork)
 			{
 				foreach (var id in workMarks)
 				{
 					var marked = ZDOMan.instance.GetZDO(id);
-					if (!AbilityWork.IsResource(marked) || (marked.GetPosition() - origin).sqrMagnitude > workRange * workRange) continue;
+					if (!AbilityWork.InWorkRange(marked, origin, workRange)) continue;
 					workTarget = true;
 					if (AbilityWork.HasAccess(marked.GetPosition(), actor)) { workAccess = true; resource = marked; break; }
 				}

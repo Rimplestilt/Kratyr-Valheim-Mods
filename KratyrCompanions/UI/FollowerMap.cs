@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Reflection.Emit;
+using HarmonyLib;
 using BepInEx.Bootstrap;
 using UnityEngine;
 using UnityEngine.UI;
@@ -12,73 +14,62 @@ namespace Kratyr.Companions
 		private const string CarturGuid = "com.jekkle.valheim.carturmappins";
 		private const BindingFlags Fields = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
 		private static readonly HashSet<Minimap.PinData> wanted = new();
-		private static readonly Dictionary<Minimap.PinData, Decoration> decorations = new();
 		private static readonly Dictionary<ZDOID, Minimap.PinData> local = new();
 		private static readonly FieldInfo visibleTypes = typeof(Minimap).GetField("m_visibleIconTypes", Fields);
 		private static readonly FieldInfo pinUpdate = typeof(Minimap).GetField("m_pinUpdateRequired", Fields);
-		private static readonly List<Minimap.PinData> obsolete = new();
+		private static readonly HashSet<Minimap.PinData> hidden = new();
+		internal static void RefreshSoon() => nextRefresh = 0f;
+
+		internal static void Install(Harmony harmony)
+		{
+			harmony.Patch(AccessTools.DeclaredMethod(typeof(Minimap), "UpdatePins"),
+				transpiler: new HarmonyMethod(typeof(FollowerMap), nameof(FilterPinVisibility)));
+		}
+
+		// Extend the native icon filter so provider pins and their labels hide together.
+		internal static IEnumerable<CodeInstruction> FilterPinVisibility(IEnumerable<CodeInstruction> instructions)
+		{
+			var code = new List<CodeInstruction>(instructions);
+			var pinType = AccessTools.Field(typeof(Minimap.PinData), nameof(Minimap.PinData.m_type));
+			for (int i = 3; i < code.Count; i++)
+			{
+				if (code[i].opcode != OpCodes.Ldelem_U1 || !code[i - 1].LoadsField(pinType)
+					|| !code[i - 2].IsLdloc() || !code[i - 3].LoadsField(visibleTypes)) continue;
+				code.InsertRange(i + 1, new[] { new CodeInstruction(code[i - 2].opcode, code[i - 2].operand),
+					new CodeInstruction(OpCodes.Call, AccessTools.DeclaredMethod(typeof(FollowerMap), nameof(ShowPin))) });
+				return code;
+			}
+			Plugin.Log.LogWarning("Map filter signature changed. Provider follower pins cannot be hidden.");
+			return code;
+		}
+
+		private static bool ShowPin(bool visible, Minimap.PinData pin) => wanted.Contains(pin) || visible && !hidden.Contains(pin);
+
 		private static readonly List<ZDOID> removed = new();
 		private static FieldInfo mounts, trackers, trackedPin;
 		private static bool probed;
 		private static Minimap map;
 		private static float nextRefresh;
-		private static Sprite ring;
 
-		private sealed class Decoration
+		// Bake the color into the sprite: Minimap and map-pin providers routinely reset icon tints.
+		private static readonly Dictionary<Color32, Sprite> sprites = new();
+		private static Sprite MarkerSprite(Color32 fill)
 		{
-			internal Image Icon, Border;
-			internal Color OriginalTint;
-			private Color applied;
-			internal void Clear()
-			{
-				if (Border) Object.Destroy(Border.gameObject);
-				if (Icon) Icon.canvasRenderer.SetColor(OriginalTint);
-				Border = Icon = null;
-			}
-
-			internal void Update(Image icon, Color color)
-			{
-				if (!icon) { if (Icon || Border) Clear(); return; }
-				if (icon == Icon && Border && color == applied) return;
-				if (icon != Icon || !Border)
-				{
-					Clear();
-					Icon = icon;
-					OriginalTint = icon.canvasRenderer.GetColor();
-					var obj = new GameObject("Follower highlight", typeof(RectTransform), typeof(Image));
-					Border = obj.GetComponent<Image>();
-					Border.raycastTarget = false;
-					Border.sprite = Ring();
-					Border.preserveAspect = true;
-					var rect = Border.rectTransform;
-					rect.SetParent(icon.rectTransform, false);
-					rect.anchorMin = Vector2.zero;
-					rect.anchorMax = Vector2.one;
-					rect.offsetMin = new Vector2(-2f, -2f);
-					rect.offsetMax = new Vector2(2f, 2f);
-				}
-				applied = color;
-				Border.color = color;
-				Icon.canvasRenderer.SetColor(OriginalTint * color);
-			}
-		}
-
-		private static Sprite Ring()
-		{
-			if (ring) return ring;
-			const int size = 48;
+			if (sprites.TryGetValue(fill, out var sprite)) return sprite;
+			const int size = 40;
 			var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
 			var pixels = new Color32[size * size];
 			for (int y = 0; y < size; y++)
 				for (int x = 0; x < size; x++)
 				{
-					float radius = new Vector2(x - 23.5f, y - 23.5f).magnitude;
-					float alpha = Mathf.Clamp01(2.0f - Mathf.Abs(radius - 21.5f));
-					pixels[y * size + x] = new Color(1f, 1f, 1f, alpha);
+					float edge = 19f - Mathf.Abs(x - 19.5f) - Mathf.Abs(y - 19.5f);
+					pixels[y * size + x] = edge < 0 ? Color.clear : edge < 2 ? Color.black : edge < 4 ? Color.white : (Color)fill;
 				}
 			texture.SetPixels32(pixels);
 			texture.Apply(false, true);
-			return ring = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(.5f, .5f));
+			sprite = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(.5f, .5f));
+			sprites.Add(fill, sprite);
+			return sprite;
 		}
 
 		internal static void Update()
@@ -87,7 +78,7 @@ namespace Kratyr.Companions
 			var player = Player.m_localPlayer;
 			if (map != current || !player)
 			{
-				if (map || decorations.Count != 0 || local.Count != 0) Reset();
+				if (map || local.Count != 0) Reset();
 				if (!player) return;
 				map = current;
 			}
@@ -100,8 +91,6 @@ namespace Kratyr.Companions
 				nextRefresh = Time.unscaledTime + 1f;
 				Refresh(player);
 			}
-			Color color = FollowerMapPicker.SelectedColor;
-			foreach (var entry in decorations) entry.Value.Update(entry.Key.m_iconElement, color);
 		}
 
 		internal static bool CanShow(Minimap current, Minimap.PinType type)
@@ -129,12 +118,11 @@ namespace Kratyr.Companions
 			var mountPins = mounts?.GetValue(null) as Dictionary<ZDOID, Minimap.PinData>;
 			var tracked = trackedPin == null ? null : trackers?.GetValue(null) as IDictionary;
 			long actor = player.GetPlayerID();
-			string name = player.GetPlayerName();
-			string legacy = GameAccess.UniqueNativeName(name, actor) ? name : "";
 			wanted.Clear();
+			bool hadHidden = hidden.Count > 0;
+			hidden.Clear();
 			bool moved = false;
 			const Minimap.PinType fallbackType = Minimap.PinType.Icon3;
-			bool showFallback = CanShow(map, fallbackType);
 			var world = GameAccess.Objects;
 			if (actor != 0 && world != null && RosterIndex.Available)
 				foreach (var data in RosterIndex.Entries(world)) Consider(data);
@@ -142,37 +130,34 @@ namespace Kratyr.Companions
 				foreach (var creature in Character.GetAllCharacters())
 					if (creature && !creature.IsPlayer()) Consider(GameAccess.Data(creature));
 
-			if (moved) pinUpdate?.SetValue(map, true);
+			if (moved || hadHidden || hidden.Count > 0) pinUpdate?.SetValue(map, true);
 			foreach (var pair in local)
 				if (!wanted.Contains(pair.Value)) removed.Add(pair.Key);
 			foreach (var id in removed) { map.RemovePin(local[id]); local.Remove(id); }
 			removed.Clear();
-			foreach (var pair in decorations)
-				if (!wanted.Contains(pair.Key)) { pair.Value.Clear(); obsolete.Add(pair.Key); }
-			foreach (var pin in obsolete) decorations.Remove(pin);
-			obsolete.Clear();
-			foreach (var pin in wanted)
-				if (!decorations.ContainsKey(pin)) decorations.Add(pin, new Decoration());
-
 			void Consider(ZDO data)
 			{
-				if (!Following(data, actor, legacy)) return;
+				if (data == null || data.GetBool(ZDOVars.s_dead, false) || CompanionFading.Blocking(data)) return;
+				long handler = CompanionNetwork.FollowerTrainingActor(data);
+				if (handler == 0 || CompanionNetwork.IsStationed(data, handler) || LeadershipAbilities.Holding(data, handler)) return;
+				bool show = handler == actor ? Plugin.Settings.MapShowOwn.Value : Plugin.Settings.MapShowOthers.Value;
+				var color = show ? FollowerMapPicker.MarkerColor(data, handler, actor) : null;
 				var id = data.m_uid;
-				bool found = false;
+				Minimap.PinData provider = null;
 				if (mountPins != null && mountPins.TryGetValue(id, out var mount) && mount != null)
 				{
-					wanted.Add(mount);
-					found = true;
+					hidden.Add(mount);
+					provider = mount;
 				}
 				if (tracked?[id.ToString()] is object record && trackedPin.GetValue(record) is Minimap.PinData existing)
 				{
-					wanted.Add(existing);
-					found = true;
+					hidden.Add(existing);
+					provider = existing;
 				}
-				if (found || !showFallback) return;
+				if (!show) return;
 				var body = GameAccess.Instance(id);
-				if (!body) return;
-				var position = body.transform.position;
+				if (!body && provider == null) return;
+				var position = body ? body.transform.position : provider.m_pos;
 				string label = CompanionNetwork.RosterName(data);
 				if (!local.TryGetValue(id, out var marker) || marker.m_name != label)
 				{
@@ -184,32 +169,23 @@ namespace Kratyr.Companions
 					marker.m_pos = position;
 					moved = true;
 				}
+				var icon = MarkerSprite(color ?? Color.white);
+				marker.m_icon = icon;
+				if (marker.m_iconElement && marker.m_iconElement.sprite != icon) marker.m_iconElement.sprite = icon;
 				wanted.Add(marker);
 			}
 		}
 
-		private static bool Following(ZDO data, long actor, string legacy)
-		{
-			if (data == null || data.GetBool(ZDOVars.s_dead, false)) return false;
-			bool assigned = Construct.IsPrefab(data) ? Construct.Valid(data) && Construct.State(data).Controller == actor
-				: GameAccess.Tamed(data) && (data.GetLong(CompanionState.ControllerKey, 0L) == actor
-					|| data.GetLong(CompanionState.RevisionKey, 0L) == 0 && legacy.Length != 0 && GameAccess.SavedFollow(data) == legacy);
-			return assigned && data.GetLong(CompanionState.LostKey, 0L) == 0 && !CompanionFading.Blocking(data)
-				&& !CompanionNetwork.IsStationed(data, actor) && !LeadershipAbilities.Holding(data, actor);
-		}
-
 		internal static void Reset()
 		{
-			foreach (var entry in decorations.Values) entry.Clear();
 			if (map) foreach (var marker in local.Values) map.RemovePin(marker);
-			decorations.Clear();
 			local.Clear();
+			hidden.Clear();
 			wanted.Clear();
-			obsolete.Clear();
 			removed.Clear();
 			FollowerMapPicker.Reset();
-			if (ring) { Object.Destroy(ring.texture); Object.Destroy(ring); }
-			ring = null;
+			foreach (var sprite in sprites.Values) { Object.Destroy(sprite.texture); Object.Destroy(sprite); }
+			sprites.Clear();
 			map = null;
 			nextRefresh = 0f;
 		}

@@ -31,6 +31,7 @@ namespace Kratyr.Companions
 			internal int Rank, Confirmed, Requested;
 			internal float Deadline;
 			internal bool Group;
+			internal List<string> Refusals;
 			internal readonly Dictionary<long, long> Receipts = new Dictionary<long, long>();
 		}
 
@@ -80,8 +81,8 @@ namespace Kratyr.Companions
 		internal static bool Holding(ZDO data, long actor) => actor != 0L && data?.GetLong(HoldKey, 0L) == actor
 			&& data.GetLong(CompanionState.ControllerKey, 0L) == actor;
 		internal static bool Holding(ZDO data) => Holding(data, data?.GetLong(CompanionState.ControllerKey, 0L) ?? 0L);
-		internal static bool HoldingForTravel(ZDO data, long actor)
-			=> data.GetLong(HoldKey, 0L) == actor || holdTravelGuards.TryGetValue(data.m_uid, out float until) && Time.unscaledTime < until;
+		internal static bool HoldingForTravel(ZDO data)
+			=> data.GetLong(HoldKey, 0L) != 0L || holdTravelGuards.TryGetValue(data.m_uid, out float until) && Time.unscaledTime < until;
 		internal static bool ResumesHoldOnDamage(ZDO data) => data?.GetBool(HoldDamageKey, false) == true;
 		internal static void ResetHoldOptions(ZDO data)
 		{
@@ -240,8 +241,13 @@ namespace Kratyr.Companions
 				long owner = data.GetOwner();
 				if (ability == CompanionAbility.Hold)
 				{
+					if (!resume && Loyalty.RefusesHold(data))
+					{
+						(order.Refusals ??= new List<string>()).Add(CompanionNetwork.RosterName(data));
+						continue;
+					}
 					if (resume) holdTravelGuards.Remove(id);
-					else if (owner != ZNet.GetUID() && owner != 0L) holdTravelGuards[id] = order.Deadline;
+					else if (owner != 0L) holdTravelGuards[id] = order.Deadline;
 				}
 				if (ability == CompanionAbility.Hold && owner == 0L)
 				{
@@ -257,7 +263,7 @@ namespace Kratyr.Companions
 			}
 			if (ready.Count == 0)
 			{
-				if (order.Confirmed != 0) FinishOrder(actor, order);
+				if (order.Confirmed != 0 || order.Refusals != null) FinishOrder(actor, order);
 				else if (group || failure != null) SummonLifetime.Notify(sender == ZNet.GetUID() ? 0L : sender, failure ?? "No selected companion is ready.");
 				return;
 			}
@@ -318,8 +324,13 @@ namespace Kratyr.Companions
 		private static void FinishOrder(long actor, PendingOrder order)
 		{
 			pendingOrders.Remove(actor);
-			if (order.Group) SummonLifetime.Notify(order.Peer == ZNet.GetUID() ? 0L : order.Peer,
-				$"{CompanionAbilities.Name(order.Ability)} applied to {order.Confirmed} of {order.Requested} selected companions.");
+			string message = order.Group ? $"{CompanionAbilities.Name(order.Ability)} applied to {order.Confirmed} of {order.Requested} selected companions." : null;
+			if (order.Refusals != null)
+			{
+				string refusal = string.Join(", ", order.Refusals) + " refused the command.";
+				message = message == null ? refusal : message + "\n" + refusal;
+			}
+			if (message != null) SummonLifetime.Notify(order.Peer == ZNet.GetUID() ? 0L : order.Peer, message);
 		}
 		private static void ReceiveOrderCooldown(long sender, int ability, long ready)
 		{
@@ -333,13 +344,34 @@ namespace Kratyr.Companions
 			if (!resume)
 			{
 				var instance = GameAccess.Instance(data.m_uid);
-				SetHoldPosition(data, instance ? instance.transform.position : data.GetPosition());
+				var position = instance ? instance.transform.position : data.GetPosition();
+				SetHoldPosition(data, position);
 				if (instance) instance.GetComponent<MonsterAI>()?.SetFollowTarget(null);
+				if (IsPermanentTame(data)) SyncNativeHold(data, position);
 			}
 			data.Set(HoldKey, resume ? 0L : actor);
+			if (resume && IsPermanentTame(data))
+			{
+				data.Set(ZDOVars.s_patrol, false);
+				var handler = GameAccess.FindPlayer(actor);
+				if (handler) data.Set(ZDOVars.s_follow, handler.GetPlayerName());
+			}
 		}
 
-		internal static void SetHoldPosition(ZDO data, Vector3 position) => data.Set(HoldPosition, position);
+		private static bool IsPermanentTame(ZDO data) => GameAccess.Tamed(data) && !Construct.IsPrefab(data) && !GameAccess.IsSummon(data);
+
+		internal static void SyncNativeHold(ZDO data, Vector3 position)
+		{
+			if (!string.IsNullOrEmpty(GameAccess.SavedFollow(data))) data.Set(ZDOVars.s_follow, "");
+			if (data.GetVec3(ZDOVars.s_patrolPoint, Vector3.positiveInfinity) != position) data.Set(ZDOVars.s_patrolPoint, position);
+			if (!data.GetBool(ZDOVars.s_patrol)) data.Set(ZDOVars.s_patrol, true);
+		}
+
+		internal static void SetHoldPosition(ZDO data, Vector3 position)
+		{
+			data.Set(HoldPosition, position);
+			if (Holding(data) && IsPermanentTame(data)) SyncNativeHold(data, position);
+		}
 		internal const float HoldCombatRadius = 6f;
 		internal static Vector3 HeldPosition(ZDO data) => data.GetVec3(HoldPosition, data.GetPosition());
 		internal static void MoveToHold(MonsterAI ai, ZDO data, float dt) => MoveToHoldPoint(ai, HeldPosition(data), dt);

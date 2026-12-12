@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal static class AbilityWork
+	internal static partial class AbilityWork
 	{
 		private static readonly ConditionalWeakTable<Component, Collider[]> colliders = new ConditionalWeakTable<Component, Collider[]>();
 		private static readonly ConditionalWeakTable<ZDO, Approach> approaches = new ConditionalWeakTable<ZDO, Approach>();
@@ -56,6 +56,10 @@ namespace Kratyr.Companions
 			if (!view) return null;
 			log = view.GetComponentInChildren<TreeLog>();
 			if (log) return log;
+			rock = view.GetComponentInChildren<MineRock5>();
+			if (rock && rock.GetComponentInParent<ZNetView>() == view) return rock;
+			mineRock = view.GetComponentInChildren<MineRock>();
+			if (mineRock && mineRock.GetComponentInParent<ZNetView>() == view) return mineRock;
 			var small = ClassifySmall(view.gameObject);
 			if (small == SmallResource.None) return null;
 			var destructible = view.GetComponent<Destructible>();
@@ -69,7 +73,18 @@ namespace Kratyr.Companions
 			if (root.GetComponent<Piece>()) return SmallResource.None;
 			var view = root.GetComponent<ZNetView>();
 			int prefab = view && view.IsValid() ? view.GetZDO().GetPrefab() : Utils.GetPrefabName(root).GetStableHashCode();
-			return IsWildSapling(prefab) || shrubs.Contains(prefab) ? SmallResource.WildSapling : smallRocks.Contains(prefab) ? SmallResource.Stone : SmallResource.None;
+			if (IsWildSapling(prefab) || shrubs.Contains(prefab)) return SmallResource.WildSapling;
+			if (smallRocks.Contains(prefab)) return SmallResource.Stone;
+			if (!root.GetComponent<Destructible>()) return SmallResource.None;
+			var name = Utils.GetPrefabName(root);
+			if (name.StartsWith("rock", StringComparison.OrdinalIgnoreCase) || name.StartsWith("MineRock", StringComparison.OrdinalIgnoreCase))
+				return SmallResource.Stone;
+			var drops = root.GetComponent<DropOnDestroyed>()?.m_dropWhenDestroyed?.m_drops;
+			if (drops != null)
+				foreach (var drop in drops)
+					if (drop.m_item && (drop.m_item.name is "Stone" or "Flint" or "Obsidian" or "BlackMarble" or "Grausten"
+						|| drop.m_item.name.EndsWith("Ore", StringComparison.OrdinalIgnoreCase))) return SmallResource.Stone;
+			return SmallResource.None;
 		}
 
 		internal static ZDOID Aim(Player player)
@@ -82,7 +97,8 @@ namespace Kratyr.Companions
 				if (Physics.Raycast(camera.position, camera.forward, out var hit, CompanionNetwork.WorkRange, solidMask, QueryTriggerInteraction.Ignore))
 					resource = Resource(hit.collider.gameObject);
 			}
-			return GameAccess.Data(resource)?.m_uid ?? ZDOID.None;
+			var view = resource ? resource.GetComponentInParent<ZNetView>() : null;
+			return view && view.IsValid() ? view.GetZDO().m_uid : ZDOID.None;
 		}
 
 		private static Component Resource(ZDO data)
@@ -93,6 +109,35 @@ namespace Kratyr.Companions
 		}
 
 		internal static bool IsResource(ZDO data) => Resource(data);
+
+		internal static bool InWorkRange(ZDO data, Vector3 origin, float range)
+		{
+			if (data == null) return false;
+			var instance = GameAccess.Instance(data.m_uid);
+			if (instance) return InWorkRange(Resource(instance), origin, range);
+			// A dedicated server may only have the ZDO. The simulating peer checks the live surface before working.
+			var prefab = GameAccess.Prefab(data);
+			var resource = Resource(prefab);
+			if (!resource) return false;
+			if ((data.GetPosition() - origin).sqrMagnitude <= range * range) return true;
+			var prefabPoint = prefab.transform.position + prefab.transform.rotation * Quaternion.Inverse(data.GetRotation()) * (origin - data.GetPosition());
+			foreach (var mesh in resource.GetComponentsInChildren<MeshFilter>(true))
+				if (mesh.sharedMesh && (mesh.transform.TransformPoint(mesh.sharedMesh.bounds.ClosestPoint(mesh.transform.InverseTransformPoint(prefabPoint))) - prefabPoint).sqrMagnitude <= range * range)
+					return true;
+			return false;
+		}
+
+		private static bool InWorkRange(Component resource, Vector3 origin, float range)
+		{
+			if (!resource) return false;
+			float limit = range * range;
+			if ((resource.transform.position - origin).sqrMagnitude <= limit) return true;
+			foreach (var collider in colliders.GetValue(resource, item => item.GetComponentsInChildren<Collider>(true)))
+				if (collider && collider.enabled && !collider.isTrigger && collider.gameObject.activeInHierarchy
+					&& collider.bounds.SqrDistance(origin) <= limit && TryStrikePoint(collider, origin, out var point)
+					&& (point - origin).sqrMagnitude <= limit) return true;
+			return false;
+		}
 
 		private static bool WorkerTool(ZDO worker, Component resource, int rank, out HitData.DamageTypes damage, out short tier)
 		{
@@ -108,7 +153,7 @@ namespace Kratyr.Companions
 			{
 				var body = obj ? obj.GetComponent<Construct>() : null;
 				var kind = tree ? ModuleKind.Logging : ModuleKind.Excavation;
-				if(!body || resource is WearNTear || resource.GetComponentInParent<Piece>() || !tree && !(resource is MineRock or MineRock5)) return false;
+				if(!body || resource is WearNTear || resource.GetComponentInParent<Piece>() || !tree && !(resource is MineRock or MineRock5) && small != SmallResource.Stone) return false;
 				int slot=body.ActiveSlot(kind);
 				if(slot<0) return false;
 				int moduleTier=worker.GetInt(ConstructModules.ItemTier+slot,1);
@@ -121,7 +166,7 @@ namespace Kratyr.Companions
 				if(tree) damage.m_chop=nativeTool.m_damages.m_chop*scale;
 				else damage.m_pickaxe=nativeTool.m_damages.m_pickaxe*scale;
 				return (tree ? damage.m_chop : damage.m_pickaxe)>0 && tier>= (resource switch
-				{TreeBase t=>t.m_minToolTier,TreeLog log=>log.m_minToolTier,MineRock5 rock=>rock.m_minToolTier,MineRock rock=>rock.m_minToolTier,_=>int.MaxValue});
+				{TreeBase t=>t.m_minToolTier,TreeLog log=>log.m_minToolTier,MineRock5 rock=>rock.m_minToolTier,MineRock rock=>rock.m_minToolTier,Destructible prop=>prop.m_minToolTier,_=>int.MaxValue});
 			}
 			float typed = tool == null ? 0f : tree ? tool.m_damages.m_chop : tool.m_damages.m_pickaxe;
 			tier = (short)Mathf.Clamp(typed > 0f ? Mathf.Max(tool.m_toolTier, WorkTier(rank)) : WorkTier(rank), 0, short.MaxValue);
@@ -169,29 +214,40 @@ namespace Kratyr.Companions
 		internal static bool TryTarget(ZDO worker, ZDOID id, long actor, Vector3 player, int rank, out Component resource, float range = CompanionNetwork.WorkRange)
 		{
 			resource = Resource(GameAccess.Instance(id));
-			return resource && (resource.transform.position - player).sqrMagnitude <= range * range
+			return InWorkRange(resource, player, range)
 				&& WorkerTool(worker, resource, rank, out _, out _) && HasAccess(resource.transform.position, actor);
 		}
 
 		internal static bool Update(MonsterAI ai, Character creature, ZDO worker, ZDOID id, long actor, Vector3 player, float dt, int rank, bool pulse,
-			float range, out bool struck)
+			float range, out bool struck, int section = -1)
 		{
 			struck = false;
 			var resource = Resource(GameAccess.Instance(id));
-			if (!resource || (resource.transform.position - player).sqrMagnitude > range * range) return false;
+			if (!InWorkRange(resource, player, range)) return false;
 			var origin = creature.transform.position;
 			var center = creature.GetCenterPoint();
 			var point = resource.transform.position;
 			Collider targetCollider = null;
 			float closest = float.PositiveInfinity;
-			foreach (var collider in colliders.GetValue(resource, item => item.GetComponentsInChildren<Collider>(true)))
+			var parts = colliders.GetValue(resource, item => item.GetComponentsInChildren<Collider>(true));
+			if (section >= parts.Length) return false;
+			for (int i = Math.Max(section, 0); i < (section < 0 ? parts.Length : section + 1); i++)
 			{
+				var collider = parts[i];
 				if (!collider || !collider.enabled || collider.isTrigger || !collider.gameObject.activeInHierarchy) continue;
 				if (!TryStrikePoint(collider, center, out var candidate)) continue;
 				float distance = (candidate - center).sqrMagnitude;
 				if (distance >= closest) continue;
+				if (distance <= 9f && resource is (MineRock or MineRock5) && Physics.Linecast(center, candidate, out var front, solidMask, QueryTriggerInteraction.Ignore))
+				{
+					if (!front.collider.transform.IsChildOf(resource.transform) || section >= 0 && front.collider != collider) continue;
+					candidate = front.point;
+					distance = (candidate - center).sqrMagnitude;
+					if (distance >= closest) continue;
+					targetCollider = front.collider;
+				}
+				else targetCollider = collider;
 				closest = distance;
-				targetCollider = collider;
 				point = candidate;
 			}
 			if (!targetCollider) return false;

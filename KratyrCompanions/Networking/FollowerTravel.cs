@@ -82,10 +82,28 @@ namespace Kratyr.Companions
 					new[] { typeof(Player), typeof(Vector3).MakeByRefType(), typeof(Quaternion).MakeByRefType() });
 				var move = AccessTools.PropertySetter(typeof(Transform), nameof(Transform.position));
 				if (teleport?.IsStatic != true || PatchProcessor.GetOriginalInstructions(teleport).Count(i => i.Calls(move)) != 1) return;
-				harmony.Patch(teleport, prefix: TravelPatch(nameof(AllowMagicPluginTravel)));
+				harmony.Patch(teleport, prefix: TravelPatch(nameof(AllowMagicPluginTravel)), transpiler: TravelPatch(nameof(FilterMagicTravel)));
 				Plugin.Log.LogInfo("Kratyr manages MagicPlugin follower travel at portals and dungeon entrances.");
 			}
 			catch (Exception ex) { Plugin.Log.LogWarning("MagicPlugin follower travel compatibility: " + ex.Message); }
+		}
+
+		// MagicPlugin can also run outside the synchronous portal scope, including on a remote player's teleport.
+		private static IEnumerable<CodeInstruction> FilterMagicTravel(IEnumerable<CodeInstruction> instructions)
+		{
+			var characters = AccessTools.DeclaredMethod(typeof(Character), nameof(Character.GetAllCharacters));
+			var filter = AccessTools.DeclaredMethod(typeof(RecallNetwork), nameof(MagicTravelCandidates));
+			foreach (var instruction in instructions)
+			{
+				yield return instruction;
+				if (instruction.Calls(characters)) yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Call, filter);
+			}
+		}
+
+		private static IEnumerable<Character> MagicTravelCandidates(List<Character> characters)
+		{
+			foreach (var character in characters)
+				if (character && (!Plugin.Active || !HeldForTravel(GameAccess.Data(character)))) yield return character;
 		}
 
 		private static bool AllowMagicPluginTravel(Player __0)
@@ -179,7 +197,7 @@ namespace Kratyr.Companions
 				foreach (var data in RosterIndex.Entries(objects))
 				{
 					bool construct = Construct.Valid(data);
-					if ((!construct && !GameAccess.Tamed(data)) || data.GetBool(ZDOVars.s_dead, false) || HeldForTravel(data, actor)) continue;
+					if ((!construct && !GameAccess.Tamed(data)) || data.GetBool(ZDOVars.s_dead, false) || HeldForTravel(data)) continue;
 					var state = construct ? Construct.State(data) : CompanionState.Read(data, readNames: false);
 					if (state.Controller != actor) continue;
 					if (!RecallRules.CanRecall(state, actor, staff: true) || state.IsSummon && !Plugin.Settings.Summons.Value
@@ -256,7 +274,7 @@ namespace Kratyr.Companions
 			foreach (var arrival in recall.Arrivals)
 			{
 				var data = ZDOMan.instance.GetZDO(arrival.Id);
-				if (HeldForTravel(data, recall.Actor)) arrival.Done = true;
+				if (HeldForTravel(data)) arrival.Done = true;
 				else if (data != null && (data.GetPosition() - travel.Destination).sqrMagnitude <= 64f
 					&& (data.GetPosition() - travel.Origin).sqrMagnitude > 64f)
 				{
@@ -287,14 +305,14 @@ namespace Kratyr.Companions
 			void Mark(Arrival follower)
 			{
 				var data = ZDOMan.instance.GetZDO(follower.Id);
-				if (HeldForTravel(data, recall.Actor)) return;
+				if (HeldForTravel(data)) return;
 				float recovery = CompanionNetwork.CommandRangeFor(leadership, data, recall.Actor);
 				CompanionNetwork.MarkFollowerLost(follower.Id, follower.Revision, recall.Actor, name, travel.Destination, recovery);
 			}
 		}
 
-		private static bool HeldForTravel(ZDO data, long actor)
-			=> data != null && actor != 0L && (LeadershipAbilities.HoldingForTravel(data, actor) || CompanionNetwork.IsStationed(data, actor));
+		private static bool HeldForTravel(ZDO data)
+			=> data != null && (LeadershipAbilities.HoldingForTravel(data) || CompanionNetwork.HasStationOrder(data));
 
 		private static bool ReadyForTravelMove(Recall recall, Arrival arrival, ZDO data)
 		{
@@ -307,7 +325,7 @@ namespace Kratyr.Companions
 			bool construct = Construct.Valid(data);
 			var state = construct ? Construct.State(data) : CompanionState.Read(data, readNames: false);
 			if ((!construct && !GameAccess.Eligible(data)) || data.GetBool(ZDOVars.s_dead, false) || CompanionFading.Blocking(data)
-				|| HeldForTravel(data, recall.Actor) || !RecallRules.CanRecall(state, recall.Actor, staff: true))
+				|| HeldForTravel(data) || !RecallRules.CanRecall(state, recall.Actor, staff: true))
 			{
 				arrival.Done = true;
 				return false;

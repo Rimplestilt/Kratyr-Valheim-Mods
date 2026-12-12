@@ -53,6 +53,7 @@ namespace Kratyr.Companions
 			if (Chainloader.PluginInfos.TryGetValue(Leadership.BalrondGuid, out var balrond))
 			{
 				balrondPresent = true;
+				NearbyTaming.RegisterBalrond(harmony, balrond.Instance);
 				var api = balrond.Instance?.GetType().Assembly.GetType("BalrondExtraSkills.TamingIntegrationApi");
 				var enabled = api == null ? null : AccessTools.Method(api, "IsEnabled", Type.EmptyTypes);
 				var level = api == null ? null : AccessTools.Method(api, "GetLevel", new[] { typeof(Player) });
@@ -70,12 +71,7 @@ namespace Kratyr.Companions
 			try { RegisterStandalone(); }
 			catch (Exception ex) { Plugin.Log.LogWarning("Standalone Taming unavailable: " + ex.Message); }
 			if (standalone == Skills.SkillType.None) return;
-			var progress = AccessTools.DeclaredMethod(typeof(Tameable), "DecreaseRemainingTime", new[] { typeof(float) });
-			if (progress != null)
-			{
-				harmony.Patch(progress, prefix: Patch(nameof(ProgressPrefix)), postfix: Patch(nameof(ProgressPostfix)));
-			}
-			else Plugin.Log.LogWarning("Standalone Taming progress hook was unavailable.");
+			NearbyTaming.RegisterStandalone(harmony);
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
@@ -259,26 +255,12 @@ namespace Kratyr.Companions
 		}
 		internal static long Feeder(ZDO data)
 			=> data.GetLong(FeedingTimeKey, 0L) == data.GetLong(ZDOVars.s_tameLastFeeding, 0L) ? data.GetLong(FeederKey, 0L) : 0L;
-		private static void ProgressPrefix(Tameable __instance, out float __state)
+		internal static void NearbyStandalone(Player player, bool complete, float share)
 		{
-			__state = -1f;
 			if (!EarnsXp) return;
-			var view = GameAccess.View(__instance);
-			if (!view || !view.IsValid() || !view.IsOwner()) return;
-			var data = view.GetZDO();
-			if (Feeder(data) != 0L && !GameAccess.Tamed(data) && !GameAccess.IsSummon(__instance, data))
-				__state = data.GetFloat(ZDOVars.s_tameTimeLeft, __instance.m_tamingTime);
-		}
-		private static void ProgressPostfix(Tameable __instance, float __state)
-		{
-			if (__state <= 0f || !EarnsXp) return;
-			var data = GameAccess.Data(__instance);
-			if (data != null && data.GetFloat(ZDOVars.s_tameTimeLeft, __state) < __state)
-				Award(Feeder(data), __instance.transform.position, TamedProgression.Rules.ProgressXp);
-		}
-		internal static void Complete(ZDO data, Vector3 position)
-		{
-			if (EarnsXp) Award(Feeder(data), position, TamedProgression.Rules.CompletionXp);
+			var rules = TamedProgression.Rules;
+			float xp = (complete ? rules.CompletionXp : rules.ProgressXp) * rules.XpMultiplier * share;
+			if (xp > 0f) player.RaiseSkill(standalone, xp);
 		}
 		internal static void Breed(long actor, Vector3 position)
 		{

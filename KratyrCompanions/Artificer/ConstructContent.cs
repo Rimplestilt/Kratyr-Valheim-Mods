@@ -53,6 +53,8 @@ namespace Kratyr.Companions
 				station.PiecePrefab.GetComponent<CraftingStation>().m_name = "$kc_artificer_station";
 				ConstructStorage.AddTo(station.PiecePrefab);
 				ConstructAppearance.MakeGrayscale(station.PiecePrefab);
+				var piece = station.PiecePrefab.GetComponent<Piece>();
+				if (ConstructAppearance.GrayscaleIcon(piece.m_icon) is Sprite benchIcon) piece.m_icon = benchIcon;
 				Deployment.LandingEffects = workbenchSource.GetComponent<Piece>()?.m_placeEffect;
 				var collapseEffects = new List<EffectList.EffectData>();
 				var flash = FindCosmeticEffect("vfx_BombBlob_explode_lava") ?? FindCosmeticEffect("fx_dynamite_explosion");
@@ -133,12 +135,12 @@ namespace Kratyr.Companions
 				bool gilded = id.EndsWith("_Gilded", StringComparison.Ordinal);
 				Color? tint = module ? gilded ? new Color32(255,215,0,255) : new Color32(255,213,160,255) : (Color?)null;
 				ConstructAppearance.MakeGrayscale(item.ItemPrefab, bright: true, tint: tint);
-				if ((module || id == ConstructModules.Prefab(ModuleKind.Armor) || id == ConstructModules.Prefab(ModuleKind.Attack) || id == ConstructModules.Prefab(ModuleKind.Speed)) && shared.m_icons?.Length > 0 && ConstructAppearance.BrightIcon(shared.m_icons[0], solidWhite: true) is Sprite moduleIcon)
+				if ((module || id == ConstructModules.Prefab(ModuleKind.Armor) || id == ConstructModules.Prefab(ModuleKind.Attack) || id == ConstructModules.Prefab(ModuleKind.Speed)) && shared.m_icons?.Length > 0 && ConstructAppearance.GrayscaleIcon(shared.m_icons[0], bright: true, solidWhite: true) is Sprite moduleIcon)
 					shared.m_icons = new[] { moduleIcon };
 			}
 			if (id == WoodGreydwarf.Core && LoadCoreIcon() is Sprite icon) shared.m_icons = new[] { icon };
 			else if (id is WoodGreydwarf.Frame or WoodGreydwarf.Joints && shared.m_icons?.Length > 0
-				&& ConstructAppearance.BrightIcon(shared.m_icons[0]) is Sprite brightIcon && brightIcon)
+				&& ConstructAppearance.GrayscaleIcon(shared.m_icons[0], bright: true) is Sprite brightIcon && brightIcon)
 				shared.m_icons = new[] { brightIcon };
 			return ItemManager.Instance.AddItem(item);
 		}

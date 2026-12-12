@@ -60,6 +60,8 @@ namespace Kratyr.Companions
 		internal static void Speed(Character ___m_character,ref float __0)
 		{
 			__0*=1f+Value(___m_character,ModuleKind.HasteRune)-Value(___m_character,ModuleKind.Binding);
+			if (Construct.Loaded > 0 && ___m_character && ___m_character.TryGetComponent<Construct>(out var golem))
+				__0 *= 1f + golem.RegroupSpeed;
 		}
 		internal static void ShareDamage(Character target,ref HitData hit)
 		{

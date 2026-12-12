@@ -480,7 +480,7 @@ namespace Kratyr.Companions
 			bool construct = (action is Request.Travel or Request.Call) && Construct.Valid(data);
 			if (!data.IsOwner() || !construct && !GameAccess.Tamed(data) || data.GetLong(CompanionState.RevisionKey, 0L) != revision
 				|| CompanionFading.Blocking(data) || Loyalty.BondBroken(data) || LeadershipAbilities.Holding(data)
-				|| action == Request.Travel && (HeldForTravel(data, actor) || !construct && Loyalty.RefusesFollow(data) && LeadershipAbilities.EnrageRank(data) == 0)) return false;
+				|| action == Request.Travel && (HeldForTravel(data) || !construct && Loyalty.RefusesFollow(data) && LeadershipAbilities.EnrageRank(data) == 0)) return false;
 			var state = construct ? Construct.State(data) : action == Request.Travel ? CompanionState.Read(data, readNames: false)
 				: RecallState(data, actor, GameAccess.PlayerName(actor, ""));
 			if (!(action == Request.Call ? CanCallFollower(data, state, actor) : RecallRules.CanRecall(state, actor, action != Request.Monument))) return false;

@@ -20,6 +20,11 @@ internal static class CompatibilityContracts
 	{
 		var map = game.GetType("Minimap", true);
 		var pin = game.GetType("Minimap+PinData", true);
+		var pinCode = ReadInstructions(map.GetMethod("UpdatePins", Members), out _);
+		Check(Enumerable.Range(3, pinCode.Count - 3).Count(i => pinCode[i].opcode == OpCodes.Ldelem_U1
+			&& pinCode[i - 1].operand is FieldInfo type && type.Name == "m_type"
+			&& pinCode[i - 2].IsLdloc() && pinCode[i - 3].operand is FieldInfo filters && filters.Name == "m_visibleIconTypes") == 1,
+			"native map filter for hidden follower pins and labels");
 		var mountPins = typeof(Dictionary<,>).MakeGenericType(game.GetType("ZDOID", true), pin);
 		Check(map.GetField("m_visibleIconTypes", Members)?.FieldType == typeof(bool[]), "map icon filters");
 		Check(map.GetField("m_pinUpdateRequired", Members)?.FieldType == typeof(bool), "moving pin refresh");
@@ -739,7 +744,11 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, recall, "Move"), recall, "HeldForTravel", 1);
 		Calls(Method(companions, recall, "InstallFollowerTravel"), recall, "InstallMagicPluginTravel", 1);
 		if (references.TryGetValue("MagicPlugin", out var magicPath))
-			Calls(Method(Load(magicPath), "MagicPlugin.Patches.PlayerPatch", "TeleportTo_Postfix"), "UnityEngine.Transform", "set_position", 1);
+			{
+				var magicTeleport = Method(Load(magicPath), "MagicPlugin.Patches.PlayerPatch", "TeleportTo_Postfix");
+				Calls(magicTeleport, "UnityEngine.Transform", "set_position", 1);
+				Calls(magicTeleport, "Character", "GetAllCharacters", 1);
+			}
 		Calls(Method(companions, recall, "TryCallLanding"), "UnityEngine.Physics", "CheckCapsule", 1);
 		Calls(Method(companions, network, "ApplyLostMovement"), "Kratyr.Companions.GameAccess", "ApplyMovement", 1);
 		var grow = ReadInstructions(Method(game, "Growup", "GrowUpdate"), out _);
@@ -976,6 +985,11 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, ns + "Deployment", "Approve"), "ItemDrop", "DropItem", 2);
 		Calls(Method(companions, ns + "Deployment", "Finish"), "ItemDrop", "LoadFromZDO", 1);
 		Calls(Method(companions, ns + "Deployment", "Finish"), ns + "ConstructAssembly", "KitCondition", 1);
+		Calls(Method(companions, ns + "ConstructPatches", "InteractKit"), ns + "Deployment", "RequestPickup", 1);
+		Calls(Method(companions, ns + "Deployment", "ReceiveRecovery"), ns + "Deployment", "ReleaseKit", 1);
+		Calls(Method(companions, ns + "Deployment", "Finish"), ns + "Deployment", "ReleaseKit", 1);
+		Calls(Method(companions, ns + "Deployment", "UpdatePickup"), "ItemDrop", "Interact", 1);
+		Calls(Method(companions, ns + "Deployment", "Tick"), ns + "Deployment", "InFlight", 1);
 		Calls(Method(companions, ns + "Deployment", "Finish"), ns + "ConstructPockets", "KitTier", 1);
 		Calls(Method(companions, ns + "Construct", "Initialize"), ns + "ConstructPockets", "SetTier", 1);
 		Calls(Method(companions, ns + "ConstructAssembly", "CommitKit"), ns + "ConstructModules", "PutInKit", 1);
@@ -1252,8 +1266,12 @@ internal static class CompatibilityContracts
 		for(int i=0;i<20000;i++) losses[(int)pick.Invoke(null,new object[]{weights,rng})]++;
 		Check(Math.Abs(losses[0]/20000d-.2)<.015 && Math.Abs(losses[1]/20000d-.3)<.015 && losses.Sum()==20000,"one weighted catastrophic loss");
 		var definitions=(Array)rules.GetField("All",Members).GetValue(null);
-		Check(definitions.Length==28,"all 28 golem augment definitions registered");
-		foreach (var pair in new[]{("Chassis",16),("Core",16),("Joints",6)})
+		var surefooted = definitions.Cast<object>().Single(d => (string)d.GetType().GetField("Id", Members).GetValue(d) == "surefooted");
+		Check(((double[])surefooted.GetType().GetField("Values", Members).GetValue(surefooted)).SequenceEqual(new double[]{10,20,30,40,50,60,75}), "Surefooted strength at all seven tiers");
+		var regroup = definitions.Cast<object>().Single(d => (string)d.GetType().GetField("Id", Members).GetValue(d) == "regroup");
+		Check(((double[])regroup.GetType().GetField("Values", Members).GetValue(regroup)).SequenceEqual(new double[]{5,10,15,20,25,30,35}), "Regroup speed at all seven tiers");
+		Check(definitions.Length==30,"all 30 golem augment definitions registered");
+		foreach (var pair in new[]{("Chassis",16),("Core",16),("Joints",8)})
 		{
 			var part=Enum.Parse(form.GetType(),pair.Item1);
 			Check(definitions.Cast<object>().Count(d=>(bool)d.GetType().GetMethod("Native",Members).Invoke(d,new[]{part}))==pair.Item2,"native pool "+pair.Item1);
@@ -1267,7 +1285,7 @@ internal static class CompatibilityContracts
 			foreach (var entry in entries)
 			{
 				var bits=entry.Split(':'); int tier=int.Parse(bits[1]);
-				Check(bits[0] != "wellknit", "Well Knit cannot roll on a Form");
+				Check(bits[0] is not ("wellknit" or "regroup" or "surefooted"), "Core- and Joint-exclusive augments cannot roll on a Form");
 				Check(ids.Add(bits[0]) && tier>=1 && tier<=7,"unique valid augment tiers");
 				if (new[]{"swift","rapid","precise","lethal","evasive","fluid","empowered","accelerated","stabilized","vampiric","attuned"}.Contains(bits[0])) foreign++;
 				tiers[tier-1]++; n++;
@@ -1286,7 +1304,7 @@ internal static class CompatibilityContracts
 			Check((int)balance.GetMethod("Cost",Members).Invoke(null,new object[]{Enum.Parse(op,"Additional"),i})==100*(1<<i),"additional cost");
 		foreach(bool dust in new[]{true,false}) foreach(var q in new[]{1,10,100,1000})
 			Check((int)balance.GetMethod("Convert",Members).Invoke(null,new object[]{q,dust})==q*9/10,"whole-unit currency conversion");
-		var defaults=definitions.Cast<object>().Where(d=>(string)d.GetType().GetField("Id",Members).GetValue(d) is not ("extramodule" or "wellknit")).Select(d=>"1,"+d.GetType().GetField("Defaults",Members).GetValue(d)).ToArray();
+		var defaults=definitions.Cast<object>().Where(d=>(string)d.GetType().GetField("Id",Members).GetValue(d) is not ("extramodule" or "wellknit" or "regroup" or "surefooted")).Select(d=>"1,"+d.GetType().GetField("Defaults",Members).GetValue(d)).ToArray();
 		var config=new[]{"100,200,200,2","82,14,3.5,.45,.05","77,15,5,2.4,.4,.15,.05","95,5,5,0",".9,.9","90,60,90,80,1.5,5","1,1,2,2"}.Concat(defaults).ToArray();
 		void Configure(string[] values)=>balance.GetMethod("Apply",Members).Invoke(null,new object[]{string.Join("|",values)});
 		var forced=(string[])config.Clone();
@@ -1540,8 +1558,13 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, "Kratyr.Companions.FadingPatches", "FixedUpdate"), "Kratyr.Companions.SummonActions", "UpdateHealing", 1);
 		const string picker = "Kratyr.Companions.FollowerMapPicker";
 		Calls(Method(companions, "Kratyr.Companions.CompanionOverhead", "Update"), picker, "OutlineColor", 1);
-		Calls(Method(companions, picker, "OutlineColor"), "Kratyr.Companions.Specializations", "PlayerRecord", 1);
+		Calls(Method(companions, picker, "MarkerColor"), picker, "SharedNameColor", 1);
+		Calls(Method(companions, picker, "MarkerColor"), picker, "get_OwnMapColor", 1);
+		Calls(Method(companions, picker, "SharedNameColor"), "Kratyr.Companions.Specializations", "PlayerRecord", 1);
 		Calls(Method(companions, picker, "SyncColor"), "ZDO", "Set", 1);
+		Calls(Method(companions, picker, "ReceiveChoice"), "ZDO", "GetOwner", 1);
+		Calls(Method(companions, picker, "ReceiveSharedColor"), "ZNet", "GetServerPeer", 1);
+		Calls(Method(companions, "Kratyr.Companions.FollowerMap", "MarkerSprite"), "UnityEngine.Sprite", "Create", 1);
 		var entryType = companions.GetType(network + "+FollowerHudEntry", true);
 		var constructor = entryType.GetConstructors(Members).Single();
 		var parameters = constructor.GetParameters();
@@ -1932,7 +1955,11 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, leadershipOrders, "StaffLeadership"), leadershipOrders, "DispatchOrders", 1);
 		Calls(Method(companions, leadershipOrders, "DispatchOrder"), leadershipOrders, "DispatchOrders", 1);
 		Calls(Method(companions, leadershipOrders, "DispatchOrders"), leadershipOrders, "ApplyHold", 1);
+		Calls(Method(companions, leadershipOrders, "DispatchOrders"), "Kratyr.Companions.Loyalty", "RefusesHold", 1);
+		Calls(Method(companions, leadershipOrders, "ReceiveOrderApply"), "Kratyr.Companions.Loyalty", "RefusesHold", 0);
 		Calls(Method(companions, leadershipOrders, "ReceiveOrderApply"), leadershipOrders, "ApplyHold", 1);
+		Calls(Method(companions, leadershipOrders, "ApplyHold"), leadershipOrders, "SyncNativeHold", 1);
+		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "RestorePrefix"), leadershipOrders, "SyncNativeHold", 1);
 		Calls(Method(companions, "Kratyr.Companions.CommandStaff", "PlaceGroundOrder"), network, "RequestStaffGroundOrder", 1);
 		Calls(Method(companions, network, "DispatchStaffGround"), network, "StaffTarget", 1);
 		Calls(Method(companions, network, "DispatchStaffGround"), network, "ApplyStaffGround", 1);
@@ -1962,6 +1989,11 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, leadershipOrders, "ReceiveOrderApply"), leadershipOrders, "BlockOrder", 1);
 		Calls(Method(companions, leadershipOrders, "ReceiveOrderResult"), leadershipOrders, "Cooldown", 1);
 		Calls(Method(companions, network, "ValidateAbilityOrder"), "Kratyr.Companions.AbilityWork", "TryTarget", 1);
+		const string harvesting = "Kratyr.Companions.AbilityWork";
+		Calls(Method(companions, harvesting, "ReceiveFollowWork"), "ZDO", "IsOwner", 1);
+		Calls(Method(companions, harvesting, "Assist"), "MonsterAI", "GetFollowTarget", 1);
+		Calls(Method(companions, harvesting, "Assist"), harvesting, "TryTarget", 1);
+		Calls(Method(companions, harvesting, "Assist"), harvesting, "Update", 1);
 		Calls(Method(companions, "Kratyr.Companions.AbilityWork", "Update"), "IDestructible", "Damage", 1);
 		Calls(Method(companions, "Kratyr.Companions.AbilityWork", "Update"), "Kratyr.Companions.AbilityWork", "TryStrikePoint", 1);
 		Calls(Method(companions, "Kratyr.Companions.Loyalty", "Update"), "Kratyr.Companions.CompanionMood", "Repair", 1);

@@ -17,7 +17,7 @@ namespace Kratyr.Companions
 		private const float VerticalMarkThreshold = 0.9961947f; // cos(5 degrees)
 		private static readonly Color32 SummonMark = new Color32(203, 139, 255, 255), BeastMark = new Color32(126, 249, 136, 255),
 			EnemyTameMark = new Color32(255, 174, 86, 255), ObjectMark = new Color32(113, 235, 212, 255);
-		private static readonly List<(ZDOID Id, MarkKind Kind)> marks = new List<(ZDOID, MarkKind)>();
+		private static readonly List<(ZDOID Id, MarkKind Kind, Vector3? Surface)> marks = new List<(ZDOID, MarkKind, Vector3?)>();
 		private static readonly RaycastHit[] hits = new RaycastHit[32];
 		private static readonly int aimMask = LayerMask.GetMask("character", "character_net", "character_noenv", "character_ghost", "item", "Default", "Default_small", "static_solid", "terrain", "piece", "piece_nonsolid", "vehicle", "vegetation", "pickable");
 		internal static readonly int GroundLayers = LayerMask.GetMask("terrain", "Default", "Default_small", "static_solid", "piece");
@@ -199,7 +199,7 @@ namespace Kratyr.Companions
 			}
 			candidates.Sort((a, b) => a.Distance.CompareTo(b.Distance));
 			int added = Math.Min(remaining, candidates.Count);
-			for (int i = 0; i < added; i++) marks.Add((candidates[i].Id, MarkKind.Companion));
+			for (int i = 0; i < added; i++) marks.Add((candidates[i].Id, MarkKind.Companion, null));
 			if (added > 0) AbilityUi.RefreshTargets();
 			player.Message(MessageHud.MessageType.Center, added < candidates.Count
 				? $"Marked {added} more followers (staff limit {CompanionNetwork.StaffSelectionLimit})."
@@ -238,12 +238,12 @@ namespace Kratyr.Companions
 			}
 			return nearest.collider;
 		}
-		private static (ZDOID Id, MarkKind Kind) Aim(Player player)
+		private static (ZDOID Id, MarkKind Kind, Vector3? Surface) Aim(Player player)
 		{
 			float range = CompanionNetwork.CommandRangeFor(Leadership.Level(player)) + 48f;
 			if (!GameCamera.instance) return default;
 			bool hasHit = AimHit(player, range, out var hit);
-			var exact = hasHit ? MarkTarget(player, hit.collider.gameObject) : default;
+			var exact = hasHit ? MarkTarget(player, hit.collider.gameObject, hit.point) : default;
 			if (exact.Id != ZDOID.None) return exact;
 			var hover = MarkTarget(player, player.GetHoverObject());
 			if (hover.Kind == MarkKind.Drop && hover.Id != ZDOID.None) return hover;
@@ -255,15 +255,20 @@ namespace Kratyr.Companions
 			for (int i = 0; i < count; i++)
 			{
 				if (hits[i].distance >= distance || hits[i].distance <= 0f) continue;
-				var candidate = MarkTarget(player, hits[i].collider.gameObject);
+				var candidate = MarkTarget(player, hits[i].collider.gameObject, hits[i].point);
 				if (candidate.Id == ZDOID.None || candidate.Kind is not (MarkKind.Resource or MarkKind.Drop)) continue;
+				if (candidate.Kind == MarkKind.Resource && Physics.Linecast(camera.position, hits[i].point, out var obstruction, GroundLayers, QueryTriggerInteraction.Ignore))
+				{
+					var view = obstruction.collider.GetComponentInParent<ZNetView>();
+					if (!view || !view.IsValid() || view.GetZDO().m_uid != candidate.Id) continue;
+				}
 				distance = hits[i].distance;
 				best = candidate;
 			}
 			return best;
 		}
 
-		private static (ZDOID Id, MarkKind Kind) MarkTarget(Player player, GameObject target)
+		private static (ZDOID Id, MarkKind Kind, Vector3? Surface) MarkTarget(Player player, GameObject target, Vector3? surface = null)
 		{
 			if (!target) return default;
 			var log = target.GetComponentInParent<TreeLog>();
@@ -282,7 +287,7 @@ namespace Kratyr.Companions
 			else if (obj.GetComponent<ItemDrop>()) kind = MarkKind.Drop;
 			else if (log || AbilityWork.IsResource(data)) kind = MarkKind.Resource;
 			else return default;
-			return ValidMark(player, data.m_uid, kind) ? (data.m_uid, kind) : default;
+			return ValidMark(player, data.m_uid, kind) ? (data.m_uid, kind, kind == MarkKind.Resource && surface.HasValue ? (Vector3?)obj.transform.InverseTransformPoint(surface.Value) : null) : default;
 		}
 
 		private static bool ValidMark(Player player, ZDOID id, MarkKind kind)
@@ -296,6 +301,7 @@ namespace Kratyr.Companions
 			var origin = player.transform.position;
 			if (kind == MarkKind.Companion) return CompanionNetwork.StaffTarget(data, actor, player.GetPlayerName(), origin, leadership);
 			float range = CompanionNetwork.CommandRangeFor(leadership);
+			if (kind == MarkKind.Resource) return AbilityWork.InWorkRange(data, origin, range);
 			return (data.GetPosition() - origin).sqrMagnitude <= range * range
 				&& (kind != MarkKind.Enemy || BehaviorPatches.IsWildCombatTarget(instance.GetComponent<Character>(), data));
 		}
@@ -388,7 +394,7 @@ namespace Kratyr.Companions
 				if (!obj) continue;
 				var creature = obj.GetComponent<Character>();
 				bool item = mark.Kind == MarkKind.Drop;
-				Vector3 anchor = creature ? creature.GetTopPoint() : item ? DropMarkAnchor(obj) : obj.transform.position + Vector3.up * 1.5f;
+				Vector3 anchor = creature ? creature.GetTopPoint() : item ? DropMarkAnchor(obj) : mark.Surface.HasValue ? obj.transform.TransformPoint(mark.Surface.Value) : obj.transform.position + Vector3.up * 1.5f;
 				Vector3 point = camera.WorldToScreenPoint(anchor);
 				if (point.z <= 0f) continue;
 				if (mark.Kind == MarkKind.Enemy) { DrawEnemyMark(point.x, Screen.height - point.y - 13f); continue; }

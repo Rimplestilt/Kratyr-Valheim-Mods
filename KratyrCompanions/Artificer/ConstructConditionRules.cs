@@ -4,6 +4,13 @@ namespace Kratyr.Companions
 	{
 		internal const float BaseWearRate = .8f;
 
+		// A 45-degree incline rises one metre per horizontal metre.
+		internal static float ClimbAngle(float bonus) => (float)(System.Math.Atan(1d + bonus) * 180d / System.Math.PI);
+
+		internal static float UphillRecovery(float intended, float horizontal, float forward, float bonus)
+			=> System.Math.Min(System.Math.Max(0f, intended - horizontal) * bonus,
+				System.Math.Max(0f, intended - forward));
+
 		internal static float Movement(float chassis, float joints)
 			=> (0.70f + chassis * 0.003f) * (joints <= 0f ? 0.10f : 0.70f + joints * 0.003f);
 

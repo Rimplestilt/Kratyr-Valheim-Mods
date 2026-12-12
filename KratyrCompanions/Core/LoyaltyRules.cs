@@ -27,6 +27,11 @@ namespace Kratyr.Companions
 	internal sealed class LoyaltyRules
 	{
 		internal const string OldDefaultSpecies = "Troll:42,3,0.65,1.35";
+		internal const long WildMemorySeconds = 3600;
+		internal static float RetameCredit(long age) => age < 0 || age >= WildMemorySeconds ? 0f
+			: age <= 900 ? .5f : .5f * (WildMemorySeconds - age) / (WildMemorySeconds - 900);
+		internal static float WildBondFraction(long age) => age < 0 || age >= WildMemorySeconds ? 0f
+			: .5f * (WildMemorySeconds - age) / WildMemorySeconds;
 		internal const float NeglectFloor = 30f;
 		internal readonly bool Enabled;
 		internal readonly string Species;

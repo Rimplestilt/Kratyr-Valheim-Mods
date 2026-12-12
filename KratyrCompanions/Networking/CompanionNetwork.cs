@@ -406,6 +406,8 @@ namespace Kratyr.Companions
 			rpc.Register<ZPackage>(FollowerOrderRpc, ReceiveFollowerOrder);
 			rpc.Register<ZPackage>(TacticalRpc, ReceiveTactical);
 			rpc.Register<ZPackage>(AbilityRpc, ReceiveAbility);
+			AbilityWork.RegisterFollowWork(rpc);
+			FollowerMapPicker.RegisterColors(rpc);
 			rpc.Register<ZDOID, ZDOID>(PocketsRpc, ReceivePockets);
 			rpc.Register<ZPackage>(StaffOrderRpc, ReceiveStaffOrder);
 			rpc.Register<ZPackage>(StaffGroundRpc, ReceiveStaffGround);

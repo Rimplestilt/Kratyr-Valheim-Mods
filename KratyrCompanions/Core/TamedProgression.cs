@@ -144,7 +144,6 @@ namespace Kratyr.Companions
 				if (!devTaming)
 				{
 					RecordBeastmaster(data, data, TamingExperience.Feeder(data));
-					TamingExperience.Complete(data, character.transform.position);
 				}
 			}
 			Refresh(entry);

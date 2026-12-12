@@ -162,20 +162,20 @@ namespace Kratyr.Companions
 			}
 		}
 
-		internal static Sprite BrightIcon(Sprite source, bool solidWhite = false)
+		internal static Sprite GrayscaleIcon(Sprite source, bool bright = false, bool solidWhite = false)
 		{
 			if (!source || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return null;
 			try
 			{
 				var rect = source.textureRect;
-				var texture = Grayscale(source.texture, bright: true, crop: rect, solidWhite: solidWhite);
+				var texture = Grayscale(source.texture, bright: bright, crop: rect, solidWhite: solidWhite);
 				var bounds = source.rect;
 				var pivot = new Vector2(source.pivot.x / bounds.width, source.pivot.y / bounds.height);
 				return Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), pivot, source.pixelsPerUnit);
 			}
 			catch (Exception error)
 			{
-				Plugin.Log.LogDebug($"Could not lighten golem inventory icon. {error.Message}");
+				Plugin.Log.LogDebug($"Could not convert golem icon to grayscale. {error.Message}");
 				return null;
 			}
 		}
