@@ -145,7 +145,7 @@ namespace Kratyr.Companions
 			internal ConstructChassis Shape => Item == null ? planShape ?? ConstructChassis.Greydwarf : FrameShape(Item);
 			internal int RawUnits => Item == null ? Shape.Materials : FrameUnits(Item);
 
-			internal PartInput(ItemDrop.ItemData item, string additions, string plates = "", ConstructChassis shape = null, int slots = 1, Inventory source = null, string jointExtras = null)
+			internal PartInput(ItemDrop.ItemData item, string additions, string plates = "", ConstructChassis shape = null, int slots = 0, Inventory source = null, string jointExtras = null)
 			{
 				Slots = slots;
 				Source = source;
@@ -186,7 +186,7 @@ namespace Kratyr.Companions
 				&& !ConstructMaterials.OnlyGroup(complete, ConstructMaterialGroup.Hide)) return false;
 			if (!string.IsNullOrEmpty(input.Plates) && (part != ConstructPart.Chassis
 				|| input.Plates.Length != input.Shape.Plates || !ConstructMaterials.OnlyGroup(input.Plates, ConstructMaterialGroup.Metal))) return false;
-			if (part == ConstructPart.Chassis && input.Item == null && (input.Slots < 1 || input.Slots > input.Shape.MaxSlots)) return false;
+			if (part == ConstructPart.Chassis && input.Item == null && (input.Slots < 0 || input.Slots > input.Shape.MaxSlots)) return false;
 			if (input.Item == null)
 			{
 				if (part == ConstructPart.Joints)

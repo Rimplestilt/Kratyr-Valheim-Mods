@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.12
+
+- Adventure Backpacks now keeps each bag's equipped bonus separate and refreshes carried weight after loading or saving bag contents. The configured contents weight multiplier still applies.
+
 ## 0.2.11
 
 - Tamed bears use Zephyrfit’s coat inheritance when they grow up. Other growing tames keep their material seed and matching Balrond fur variant when both life stages support it.

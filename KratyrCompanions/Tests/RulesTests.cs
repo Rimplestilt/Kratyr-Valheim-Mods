@@ -804,6 +804,11 @@ internal static class Program
 		Check(Math.Abs(SubclassRules.Grant(30.45, 1) - 31.45) < .000001 && SubclassRules.Grant(99.7, 1) == 100
 			&& Math.Abs(SubclassRules.Earn(1.5, 101.5) - 2.5) < .000001 && SubclassRules.Earn(99, 999) == 100
 			&& SubclassRules.Strength(1) == 1 && SubclassRules.Strength(100) == 2, "subclass XP overflow, purchase fraction, cap and power");
+		Check(SubclassRules.DisobedienceFactor(0f) == 1f
+			&& Math.Abs(SubclassRules.DisobedienceFactor(SubclassRules.Strength(1)) - .90f) < .00001f
+			&& Math.Abs(SubclassRules.DisobedienceFactor(SubclassRules.Strength(34)) - .866667f) < .00001f
+			&& Math.Abs(SubclassRules.DisobedienceFactor(SubclassRules.Strength(100)) - .80f) < .00001f,
+			"Trainer and Commander scale relative disobedience reduction from 10% to 20%");
 		Check(!ConstructMaterials.TryDecode(plainParts.Code + "!8", out _) && !ConstructMaterials.TryDecode(plainParts.Code + "!1!1", out _)
 			&& Nearly(ConstructConditionRules.WearFactor(1f, 1), .9f / 1.1f)
 			&& Nearly(ConstructConditionRules.WearFactor(0f, 0), 1f), "quality decoding and independent Mechanist wear reduction");
@@ -1349,6 +1354,12 @@ internal static class Program
 			&& detours.All(step => Math.Abs(step.Side) <= FollowRecovery.MaximumDetour && step.Forward <= 0f)
 			&& FollowRecovery.Detour(0, -1, 0.5f).Side == -3f,
 			"blocked followers widen their search on either side and stay within the recovery budget");
+		Check(FollowRecovery.GateDirection(-2f, 4f) == 1 && FollowRecovery.GateDirection(2f, -4f) == -1
+			&& FollowRecovery.GateDirection(.05f, 2f) == 1 && FollowRecovery.GateDirection(1f, 4f) == 0
+			&& FollowRecovery.GateDirection(-7f, 4f) == 0 && FollowRecovery.GateDirection(2f, .1f) == 0,
+			"Only cross nearby open gates toward a handler on the other side");
+		Check(FollowRecovery.GateFloor(35f,35f,35.15f) && !FollowRecovery.GateFloor(35f,35f,34.4f)
+			&& !FollowRecovery.GateFloor(35f,35.7f,35.9f), "Gate lanes allow uneven floors but reject drops and high steps");
 		Check(FollowRecovery.WalkableStep(5000f, 5000f, 4999.5f)
 			&& FollowRecovery.WalkableStep(5000f, 4999.5f, 4999.1f)
 			&& !FollowRecovery.WalkableStep(5000f, 5000f, 4999f)

@@ -7,6 +7,18 @@ namespace Kratyr.Companions
 
 	internal static class FollowRecovery
 	{
+		// Distances along the gate normal. A follower at the threshold can
+		// finish crossing, but a gate behind the handler is never a shortcut.
+		internal static int GateDirection(float follower, float handler)
+		{
+			if (Math.Abs(handler) < .75f || Math.Abs(follower) > 5f) return 0;
+			int direction = Math.Sign(handler);
+			return follower * direction <= .2f ? direction : 0;
+		}
+
+		internal static bool GateFloor(float start, float previous, float floor)
+			=> Math.Abs(floor - previous) <= .32f && Math.Abs(floor - start) <= .8f;
+
 		internal const int DetourCount = 8;
 		internal const float RetrySeconds = 3f;
 		internal const float StallSeconds = 2.5f;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.16
+
+- Trainer reduces a tamed beast's chance to disobey by 10% at rank 1, rising to 20% at rank 100. This also applies when an angry beast might refuse Hold.
+- Craft any Golem Form with zero module slots. Add optional slots during crafting or later in Repair / Mod.
+- Adjust each companion's volume from 0% to 100% at the bottom of Overview. Your settings are personal and saved per world.
+- Followers retry routes when gates open and check more paths through double gates, both while following and during staff move orders.
+
 ## 0.22.11
 
 - Discover 30 Golem Forms across eight biomes. Dvergr fabrication rolls one of four permanent variants. Greyling costs five Resin, and Morgen, Krigen and Eyeless One support six purchased module slots.

@@ -135,9 +135,13 @@ namespace Kratyr.Companions
 			var destination = data.GetVec3(GroundDestination, ai.transform.position);
 			var delta = destination - ai.transform.position;
 			float horizontal = delta.x * delta.x + delta.z * delta.z;
-			if (horizontal > ArrivalRadius * ArrivalRadius || Mathf.Abs(delta.y) > 2f && !ai.GetComponent<Character>().IsFlying())
+			// The normal arrival tolerance can straddle a gate. Finish the crossing first.
+			if (!ai.IsSleeping() && FollowerNavigation.StaffGate(ai, destination)) return true;
+			if (horizontal > ArrivalRadius * ArrivalRadius || Mathf.Abs(delta.y) > 2f && !ai.GetComponent<Character>().IsFlying()
+				|| FollowerNavigation.StaffGateBetween(ai.transform.position, destination))
 			{
-				if (!ai.IsSleeping()) BehaviorPatches.MoveForMood(ai, dt, destination, 0.6f, run: horizontal > 64f);
+				if (!ai.IsSleeping())
+					BehaviorPatches.MoveForMood(ai, dt, destination, 0.6f, run: horizontal > 64f);
 				return true;
 			}
 			long actor = data.GetLong(GroundActor, 0L);

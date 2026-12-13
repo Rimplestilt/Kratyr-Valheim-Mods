@@ -1535,6 +1535,18 @@ namespace Kratyr.Companions
 					DrawOverview(detail, theme);
 					DrawDivider();
 					DrawCombatControls(detail);
+					if (CompanionVolume.Available && selected && GameAccess.Data(selected) is ZDO audioData)
+					{
+						DrawDivider();
+						var audioId = audioData.m_uid;
+						int volume = CompanionVolume.Get(audioId);
+						var audioRow = GUILayoutUtility.GetRect(0f, 27f, SliderWidth);
+						GUI.Label(new Rect(audioRow.x, audioRow.y, 132f, audioRow.height), $"Volume  {volume}%", overviewLeft);
+						int value = Mathf.RoundToInt(GUI.HorizontalSlider(
+							new Rect(audioRow.x + 136f, audioRow.y + 6f, audioRow.width - 244f, 15f), volume, 0f, 100f));
+						GUI.Label(new Rect(audioRow.xMax - 104f, audioRow.y, 104f, audioRow.height), "Only you", overviewRight);
+						if (value != volume) CompanionVolume.Set(audioId, value);
+					}
 					break;
 				case CreatureTab.Details:
 					var statsStyle = detail.Construct ? theme.Band : insetStyle;

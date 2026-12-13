@@ -5,11 +5,16 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal static class FollowerNavigation
+	internal static partial class FollowerNavigation
 	{
 		private sealed class Route
 		{
 			internal Player Handler;
+			internal int GateRevision;
+			internal float GateScan, GateUntil, NextGate, GateReport;
+			internal Door Gate;
+			internal Vector3 Entry, Exit, Across;
+			internal bool Align;
 			internal long Revision;
 			internal float LastUpdate, NextSight, NextProbe, ProgressAt, LegUntil, RecoverUntil, RetryAt, NextClear, NextHop, Desired;
 			internal Vector3 LastPosition, LastHandlerPosition, CheckPosition, Origin, Heading, Waypoint, RecoveryTarget, BlockedDirection;
@@ -46,6 +51,9 @@ namespace Kratyr.Companions
 			routes = new ConditionalWeakTable<BaseAI, Route>();
 			lastProbeFrame = -1;
 			nextProbeTime = 0f;
+			openGates.Clear();
+			staffRoutes = new();
+			gateRevision = 0;
 		}
 
 		// BaseAI.MoveTo treats matching XZ as arrival even if the destination is a whole floor higher.
@@ -326,6 +334,7 @@ namespace Kratyr.Companions
 				RememberTrail(route, handler, target);
 				route.NextSight = now + 0.49f + (ai.GetInstanceID() & 7) * 0.025f;
 			}
+			if (SteerGate(ai, creature, route, position, target, now, spacing == FollowMovement.Approach)) return true;
 			if (spacing != FollowMovement.Approach && sameHeight)
 			{
 				route.Approaching = false;
@@ -404,6 +413,7 @@ namespace Kratyr.Companions
 			route.NextProbe = now + 0.27f + (ai.GetInstanceID() & 15) * 0.012f;
 			using var timing = PerformanceTrace.Measure("Follower recovery probe");
 			BodySize(creature, out float radius, out float height);
+
 			Vector3 heading = Horizontal(target - position).normalized;
 			float limit = target.y > position.y + 0.7f && creature.IsOnGround() ? BeastUtilities.RouteClimbAngle(creature, data) : 0f;
 			if (limit > 0f && TryClimbPoint(position, heading, radius, height, limit, out var climbPoint))

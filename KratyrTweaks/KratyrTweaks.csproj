@@ -23,7 +23,7 @@
 		<Reference Include="UnityEngine.UI" HintPath="$(GameManaged)\UnityEngine.UI.dll" Private="false" />
 	</ItemGroup>
 	<Target Name="CheckGameReferences" BeforeTargets="ResolveAssemblyReferences">
-		<Error Condition="!Exists('$(BepInExCore)\BepInEx.dll')" Text="BepInEx.dll not found. Supply ProfileDir pointing to the r2modman profile root." />
+		<Error Condition="!Exists('$(BepInExCore)\BepInEx.dll')" Text="BepInEx.dll not found. Supply ProfileDir pointing to the Gale profile root." />
 		<Error Condition="!Exists('$(BepInExCore)\0Harmony.dll')" Text="0Harmony.dll not found in BepInEx core." />
 		<Error Condition="!Exists('$(GameManaged)\assembly_valheim.dll')" Text="assembly_valheim.dll not found. Supply GameDir pointing to the Valheim game root." />
 		<Error Condition="!Exists('$(GameManaged)\UnityEngine.CoreModule.dll')" Text="Unity game libraries not found. Supply GameDir pointing to the Valheim game root." />

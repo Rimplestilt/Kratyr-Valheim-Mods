@@ -7,6 +7,7 @@ using KratyrTweaks.Features;
 
 namespace KratyrTweaks.Core
 {
+	[BepInDependency(BackpackCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInDependency(GrowthCoats.FurGuid, BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 	[BepInDependency(CreatureNames.ZephyrGuid, BepInDependency.DependencyFlags.SoftDependency)]
@@ -23,7 +24,7 @@ namespace KratyrTweaks.Core
 	{
 		public const string PluginGuid = "com.kratyr.tweaks";
 		public const string PluginName = "Kratyr Tweaks";
-		public const string PluginVersion = "0.2.11";
+		public const string PluginVersion = "0.2.12";
 
 		internal static ConfigEntry<bool> AlwaysShowStamina { get; private set; }
 		internal static ConfigEntry<bool> AlwaysShowEitr { get; private set; }
@@ -50,6 +51,7 @@ namespace KratyrTweaks.Core
 			InstallCompatibility(ZephyrfitMountRegistryCompatibility.Install);
 			InstallCompatibility(GrowthCoats.Install);
 			InstallCompatibility(PickupEquip.Install);
+			InstallCompatibility(BackpackCompatibility.Install);
 			try { PortalPins.Configure(Config, harmony); }
 			catch (Exception ex) { Logger.LogWarning("Portal pins unavailable: " + ex.Message); }
 		}
@@ -64,6 +66,7 @@ namespace KratyrTweaks.Core
 		{
 			TombstonePolicy.FlushSettingsChange();
 			PickupEquip.Update();
+			BackpackCompatibility.Flush();
 			PortalPins.Update();
 		}
 

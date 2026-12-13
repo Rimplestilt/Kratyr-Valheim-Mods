@@ -21,6 +21,7 @@ namespace Kratyr.Companions
 			_ => 1.10d
 		};
 
+		internal static float DisobedienceFactor(float strength) => 1f - .1f * strength;
 		internal static float Strength(int rank) => rank <= 0 ? 0f : 1f + (Math.Min(rank, MaxRank) - 1) / 99f;
 		internal static double Grant(double progress, int ranks) => Math.Min(MaxRank, progress + ranks);
 		internal static double Earn(double progress, double xp)

@@ -24,7 +24,7 @@ namespace Kratyr.Companions
 	[BepInDependency(FeedingTroughCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.22.11";
+		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.22.16";
 		internal static CompanionConfig Settings;
 		internal static ManualLogSource Log;
 		internal static bool Active;
@@ -50,6 +50,10 @@ namespace Kratyr.Companions
 				CompanionCollision.Install(harmony);
 				StaffCastingPatches.Install(harmony);
 				BehaviorPatches.Install(harmony);
+				try { FollowerNavigation.InstallGates(harmony); }
+				catch (Exception ex) { Logger.LogWarning("Open gate recovery unavailable: " + ex.Message); }
+				try { CompanionVolume.Install(harmony); }
+				catch (Exception ex) { Logger.LogWarning("Companion audio unavailable: " + ex.Message); }
 				BeastUtilities.Install(harmony);
 				AbilityWork.Probe();
 				AbilityWork.InstallFollowWork(harmony);
@@ -122,6 +126,7 @@ namespace Kratyr.Companions
 					Run(Leadership.Tick);
 					Run(Specializations.SyncLevels);
 					Run(FollowerMapPicker.SyncColor);
+					Run(CompanionVolume.Bind);
 					Run(PlayerAbilityCooldowns.Bind);
 					Run(CompanionAbilities.Tick);
 					Run(LeadershipAbilities.Tick);
@@ -206,6 +211,7 @@ namespace Kratyr.Companions
 			CommandStaff.Reset();
 			AbilityUi.Reset();
 			RemovedCompanions.Reset();
+			CompanionVolume.Reset();
 			CompanionAbilities.Reset();
 			FollowerHud.Reset();
 			CompanionOverhead.Reset();

@@ -10,10 +10,10 @@ Requires the .NET SDK, .NET Framework 4.8 targeting pack (or NuGet access for SD
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Install
 ```
 
-Defaults to the Steam game directory `C:\Program Files (x86)\Steam\steamapps\common\Valheim` and the r2modman profile `1.0-modded`. To choose other locations:
+Defaults to the Steam game directory `C:\Program Files (x86)\Steam\steamapps\common\Valheim` and the Gale profile `1.0-modded`. To choose other locations:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1 -GameDir "D:\SteamLibrary\steamapps\common\Valheim" -ProfileDir "$env:APPDATA\r2modmanPlus-local\Valheim\profiles\1.0-TEST" -Install
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -GameDir "D:\SteamLibrary\steamapps\common\Valheim" -ProfileDir "$env:APPDATA\com.kesomannen.gale\valheim\profiles\1.0-TEST" -Install
 ```
 
 Omit `-Install` to build only. The output is `bin\Release\net48\KratyrTweaks.dll`. The installer updates an existing copy in place. For a new manual installation, copy the DLL into `BepInEx\plugins\KratyrTweaks\` in the target profile. Keep one copy of the DLL in the profile. Restart the game after installing or updating.

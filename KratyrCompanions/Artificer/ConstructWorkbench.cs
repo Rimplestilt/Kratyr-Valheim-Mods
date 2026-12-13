@@ -44,7 +44,7 @@ namespace Kratyr.Companions
 		private sealed class PartChoice
 		{
 			internal ItemDrop.ItemData Blank;
-			internal int Slots = 1;
+			internal int Slots;
 			internal ConstructChassis Chassis = ConstructChassis.Greydwarf;
 			internal string Additions = "", Plates = "";
 			internal bool ImageOpen=true, MaterialsOpen = true, SuppliesOpen = true, PlatingOpen = true, UsePlating;
@@ -952,7 +952,7 @@ namespace Kratyr.Companions
 					pending=()=>plan.ImageOpen=!plan.ImageOpen;
 				if (plan.ImageOpen) IngredientLabel($"{trophyName} {stock}/{input.Shape.CatalystCount}", $"Unlocks the {input.Shape.RecipeName} Form");
 				var shape = input.Shape;
-				GUILayout.Label($"Frame {shape.Materials} · Optional plating {shape.Plates} · Module slots 1–{shape.MaxSlots}", label);
+				GUILayout.Label($"Frame {shape.Materials} · Optional plating {shape.Plates} · Module slots 0–{shape.MaxSlots}", label);
 				if (shape.Dvergr)
 				{
 					GUILayout.Label("Dvergr Form · Fabrication permanently selects one variant", heading);
@@ -987,7 +987,7 @@ namespace Kratyr.Companions
 				using(new GUILayout.HorizontalScope())
 				{
 					GUILayout.Label($"Modules · {plan.Slots}/{input.Shape.MaxSlots}",heading);
-					if(Button("−",plan.Slots>1,GUILayout.Width(40))) pending=()=>plan.Slots--;
+					if(Button("−",plan.Slots>0,GUILayout.Width(40))) pending=()=>plan.Slots--;
 					if(Button("+",plan.Slots<input.Shape.MaxSlots,GUILayout.Width(40))) pending=()=>plan.Slots++;
 				}
 				DrawSlotCosts(pack,0,plan.Slots);

@@ -133,6 +133,7 @@ internal static class CompatibilityContracts
 		VerifyRations(companions);
 		VerifyCargoEdits(companions);
 		VerifyCargoSplits(game, companions);
+		VerifyCompanionVolume(game, companions);
 		VerifyStorageAndRecovery(game, companions, Load(Path.GetFullPath("KratyrTweaks/bin/Release/net48/KratyrTweaks.dll")));
 		VerifyCargoInventoryPanel(companions);
 		VerifyPlayerResurrection(game, companions);
@@ -191,6 +192,35 @@ internal static class CompatibilityContracts
 		}
 	}
 
+	private static void VerifyCompanionVolume(Assembly game, Assembly companions)
+	{
+		const string volume = "Kratyr.Companions.CompanionVolume";
+		var mix = Method(companions, volume, "Mix");
+		foreach (var name in new[] { "Play", "CustomUpdate" })
+		{
+			var code = ReadInstructions(Method(game, "ZSFX", name), out _);
+			var result = ((IEnumerable<CodeInstruction>)mix.Invoke(null, new object[] { code })).ToList();
+			var writes = result.FindAll(i => i.operand is MethodInfo m && m.Name=="set_volume" && m.DeclaringType.FullName=="UnityEngine.AudioSource");
+			Check(writes.Count > 0 && writes.All(i => Equals(result[result.IndexOf(i)-1].operand, Method(companions, volume, "Scale"))),
+				"Scale each native sound volume write during "+name);
+		}
+		var sourceType = game.GetType("ZSFX",true);
+		var idType = game.GetType("ZDOID",true);
+		var actor = Activator.CreateInstance(idType,new object[]{123L,7u});
+		var sound = RuntimeHelpers.GetUninitializedObject(sourceType);
+		var other = RuntimeHelpers.GetUninitializedObject(sourceType);
+		Method(companions,volume,"Playing").Invoke(null,new[]{sound,actor});
+		var levels = (IDictionary)companions.GetType(volume,true).GetField("levels",Members).GetValue(null);
+		float Mix(object s) => (float)Method(companions,volume,"Scale").Invoke(null,new object[]{.8f,s});
+		Check(Mix(sound)==.8f,"Default volume leaves native sound intact");
+		levels[actor] = 25;
+		Check(Mix(sound)==.2f && Mix(sound)==.2f && Mix(other)==.8f,"Per-creature gain does not compound or affect unrelated sounds");
+		levels[actor] = 0;
+		Check(Mix(sound)==0f,"Zero volume mutes the selected companion");
+		Method(companions,volume,"Reset").Invoke(null,null);
+		Check(Mix(sound)==.8f,"World change clears volume overrides");
+	}
+
 	private static void VerifyStorageAndRecovery(Assembly game, Assembly companions, Assembly tweaks)
 	{
 		const string ns = "Kratyr.Companions.";
@@ -232,6 +262,30 @@ internal static class CompatibilityContracts
 		Check((float)companions.GetType(ns + "ConstructRepairSupplies").GetField("Range", Members).GetRawConstantValue() == 7f,
 			"nearby repair uses seven metres");
 
+		var isolate = Method(tweaks, "KratyrTweaks.Features.BackpackCompatibility", "Isolate");
+		var bagType = game.GetType("ItemDrop+ItemData", true);
+		var sharedBag = bagType.GetField("m_shared", Members);
+		var template = RuntimeHelpers.GetUninitializedObject(sharedBag.FieldType);
+		var firstBag = RuntimeHelpers.GetUninitializedObject(bagType);
+		var secondBag = RuntimeHelpers.GetUninitializedObject(bagType);
+		sharedBag.SetValue(firstBag, template);
+		sharedBag.SetValue(secondBag, template);
+		isolate.Invoke(null, new[]{firstBag});
+		var firstData = sharedBag.GetValue(firstBag);
+		isolate.Invoke(null, new[]{secondBag});
+		isolate.Invoke(null, new[]{firstBag});
+		Check(!ReferenceEquals(firstData,template) && !ReferenceEquals(firstData,sharedBag.GetValue(secondBag))
+			&& ReferenceEquals(firstData,sharedBag.GetValue(firstBag)), "Backpacks isolate per-quality effects once per item.");
+		var inventoryClass = game.GetType("Inventory",true);
+		var outer = RuntimeHelpers.GetUninitializedObject(inventoryClass);
+		var inner = RuntimeHelpers.GetUninitializedObject(inventoryClass);
+		var bags = Array.CreateInstance(inventoryClass,1);
+		bags.SetValue(inner,0);
+		var updates = new List<object>();
+		Action<object> recordUpdate = updates.Add;
+		Method(tweaks, "KratyrTweaks.Features.BackpackCompatibility", "RefreshWeights").Invoke(null,
+			new object[]{outer,bags,recordUpdate});
+		Check(updates.SequenceEqual(new[]{inner,outer}),"Refresh backpack contents before calculating player weight.");
 		const string pickup = "KratyrTweaks.Features.PickupEquip";
 		var recovered = Method(tweaks, "KratyrTweaks.Features.TombstoneEquip", "FinishPickup");
 		Calls(recovered, "Humanoid", "EquipItem", 1);
@@ -1063,6 +1117,23 @@ internal static class CompatibilityContracts
 		Calls(Method(companions,ns+"ConstructWorkbench","DrawInventory"),ns+"PersonalGolemStorage","ClickPackSlot",1);
 		Calls(Method(companions,ns+"PersonalGolemStorage","ClickAbilityPack"),ns+"PersonalGolemStorage","ClickPackSlot",1);
 		var assemblyInput=companions.GetType(ns+"ConstructAssembly+PartInput",true);
+		var rosterType = companions.GetType(ns+"ConstructChassis",true);
+		var framePart = Enum.Parse(companions.GetType(ns+"ConstructPart",true),"Chassis");
+		foreach (object shape in (Array)rosterType.GetField("All",Members).GetValue(null))
+		{
+			int units = (int)rosterType.GetField("Materials",Members).GetValue(shape);
+			var frameBill = new Dictionary<string,int>();
+			var slotBill = new Dictionary<string,int>();
+			bool QuoteSlots(int count)
+			{
+				var frameInput = assemblyInput.GetConstructors(Members).Single().Invoke(
+					new object[]{null,new string('0',units),"",shape,count,null,null});
+				return (bool)Method(companions,ns+"ConstructAssembly","QuotePart").Invoke(null,
+					new object[]{backpack,framePart,frameInput,frameBill,null,slotBill,true});
+			}
+			Check(QuoteSlots(0) && slotBill.Count==0 && frameBill["Wood"]==units && !QuoteSlots(-1),
+				"Zero slots cost no extra materials and negative slots are rejected for "+rosterType.GetField("Name",Members).GetValue(shape));
+		}
 		var greyling = Method(companions,ns+"ConstructChassis","Find").Invoke(null,new object[]{9});
 		var greylingInput = assemblyInput.GetConstructors(Members).Single().Invoke(new object[]{null,new string('0',20),"",greyling,3,null,null});
 		var greylingBill = new Dictionary<string,int>();
@@ -2090,6 +2161,18 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, network, "TacticEnd"), network, "TaskApplies", 1);
 		Calls(Method(companions, "Kratyr.Companions.SummonActions", "ReceiveSoulResult"), "Kratyr.Companions.PlayerAbilityCooldowns", "Record", 1);
 		Calls(Method(companions, leadershipOrders, "ReceiveOrderCooldown"), "Kratyr.Companions.PlayerAbilityCooldowns", "Record", 1);
+		const string gateNav = "Kratyr.Companions.FollowerNavigation";
+		Check(Method(game,"Door","SetState").GetParameters().Single().ParameterType == typeof(int)
+			&& game.GetType("BaseAI",true).GetField("m_lastFindPathTime",Members)?.FieldType == typeof(float),
+			"Open gate hook and path cache match Valheim");
+		Calls(Method(companions, network, "UpdateStaffGroundOrder"), gateNav, "StaffGate", 1);
+		Calls(Method(companions, network, "UpdateStaffGroundOrder"), gateNav, "StaffGateBetween", 1);
+		Calls(Method(companions,gateNav,"StaffGate"),gateNav,"SteerGate",1);
+		Calls(Method(companions,gateNav,"Follow"),gateNav,"SteerGate",1);
+		Calls(Method(companions,gateNav,"SteerGate"),gateNav,"TryGate",1);
+		Calls(Method(companions,gateNav,"WalkGate"),gateNav,"IsOpen",2);
+		Calls(Method(companions,gateNav,"ClearGateLeg"),"UnityEngine.Physics","CapsuleCast",1);
+		Calls(Method(companions,gateNav,"ClearGateLeg"),"UnityEngine.Physics","Raycast",1);
 		Calls(Method(companions, "Kratyr.Companions.FollowerNavigation", "FindWaypoint"), "Pathfinding", "GetPath", 1);
 		Calls(Method(companions, "Kratyr.Companions.FollowerNavigation", "HopDungeonLedge"), "Character", "OnAutoJump", 1);
 		Calls(Method(companions, "Kratyr.Companions.FollowerNavigation", "LocalDungeonPath"), "Pathfinding", "GetPath", 1);

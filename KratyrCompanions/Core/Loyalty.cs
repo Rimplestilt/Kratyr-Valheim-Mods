@@ -290,7 +290,8 @@ namespace Kratyr.Companions
 		}
 
 		private static float DisobedienceMultiplier(ZDO data, Specializations.Handling handling)
-			=> (1f - handling[HandlingEffect.DisobedienceReduction]) * (1f - .1f * Warden.Commanded(data))
+			=> (1f - handling[HandlingEffect.DisobedienceReduction]) * SubclassRules.DisobedienceFactor(
+				Beastmaster.Beast(data) ? Beastmaster.Strength(Warden.Handler(data), Subclass.Trainer) : Warden.Commanded(data))
 				* (1f - Mathf.Clamp01(Warden.RallyBonuses(data).z));
 
 		internal static bool RefusesHold(ZDO data)
