@@ -20,7 +20,8 @@ namespace Kratyr.Companions
 		internal readonly CoreIngredient[] Options;
 		internal CoreCategory(string name, int minimum, int maximum, params CoreIngredient[] options)
 		{ Name = name; Minimum = minimum; Maximum = maximum; Options = options; }
-		internal bool Valid(string selection) => selection.Length >= Minimum && selection.Length <= Maximum && selection.All(c =>
+		internal static bool HeartGem(char code) => code is 'A' or 'B' or 'C';
+		internal bool Valid(string selection) => (Name != "Heart" || selection.Count(HeartGem) <= 1) && selection.Length >= Minimum && selection.Length <= Maximum && selection.All(c =>
 		{
 			int i = ConstructMaterial.Index(c);
 			return (uint)i < Options.Length && ConstructMaterial.Code(i) == c;
@@ -43,7 +44,10 @@ namespace Kratyr.Companions
 				new CoreIngredient("ShieldCore", "Shield Core", (CoreStat.Damage, -3f), (CoreStat.Health, 8f), (CoreStat.Durability, 16f), (CoreStat.Wear, -4f), (CoreStat.Direct, 1.5f)),
 				new CoreIngredient("MorgenHeart", "Morgen Heart", (CoreStat.Damage, 5f), (CoreStat.Health, 6f), (CoreStat.Durability, 15f), (CoreStat.Wear, 5f), (CoreStat.Steal, 1f)),
 				new CoreIngredient("MoltenCore", "Molten Core", (CoreStat.Damage, 12f), (CoreStat.Durability, 20f), (CoreStat.Wear, 10f), (CoreStat.Fire, 7f), (CoreStat.FireRes, 8f), (CoreStat.FrostRes, -7f)),
-				new CoreIngredient("FrostCore", "Frostcore", (CoreStat.Damage, 9f), (CoreStat.Health, 5f), (CoreStat.Durability, 20f), (CoreStat.Wear, -3f), (CoreStat.Frost, 5f), (CoreStat.FrostRes, 8f), (CoreStat.FireRes, -7f))),
+				new CoreIngredient("FrostCore", "Frostcore", (CoreStat.Damage, 9f), (CoreStat.Health, 5f), (CoreStat.Durability, 20f), (CoreStat.Wear, -3f), (CoreStat.Frost, 5f), (CoreStat.FrostRes, 8f), (CoreStat.FireRes, -7f)),
+				new CoreIngredient("GemstoneRed", "Bloodstone", (CoreStat.Steal,2.5f), (CoreStat.Damage,6f), (CoreStat.Health,-5f), (CoreStat.Wear,5f)),
+				new CoreIngredient("GemstoneBlue", "Iolite", (CoreStat.Lightning,12f), (CoreStat.Cooldown,-8f), (CoreStat.Power,6f), (CoreStat.Wear,8f)),
+				new CoreIngredient("GemstoneGreen", "Jade", (CoreStat.Attack,7f), (CoreStat.Move,6f), (CoreStat.Regen,1.5f), (CoreStat.Durability,8f))),
 			new("Structure", 3, 3,
 				new CoreIngredient("Wood", "Wood"),
 				new CoreIngredient("RoundLog", "Core Wood", (CoreStat.Durability, 3.33f), (CoreStat.Health, 1.67f), (CoreStat.Wear, -1.67f)),
@@ -109,7 +113,11 @@ namespace Kratyr.Companions
 				new CoreIngredient("CelestialFeather", "Celestial Feather", (CoreStat.Move, 3f), (CoreStat.Dodge, 0.67f)),
 				new CoreIngredient("YagluthDrop", "Torn Spirit", (CoreStat.Spirit, 5f), (CoreStat.SpiritRes, 4f)),
 				new CoreIngredient("DragonTear", "Dragon Tear", (CoreStat.Power, 3.33f), (CoreStat.AbilityWear, -2.67f)),
-				new CoreIngredient("SurtlingCore", "Surtling Core", (CoreStat.Fire, 2f), (CoreStat.Wear, 2f))),
+				new CoreIngredient("SurtlingCore", "Surtling Core", (CoreStat.Fire, 2f), (CoreStat.Wear, 2f)),
+				new CoreIngredient("AncientGemstoneGreen", "Grimvarn", (CoreStat.Health,2f), (CoreStat.Regen,.5f)),
+				new CoreIngredient("AncientGemstoneOrange", "Solryth", (CoreStat.Fire,3f), (CoreStat.Power,2f)),
+				new CoreIngredient("AncientGemstonePurple", "Veydris", (CoreStat.Cooldown,-2f), (CoreStat.Range,2f)),
+				new CoreIngredient("AncientGemstoneBlack", "Draumyx", (CoreStat.Durability,5f), (CoreStat.Wear,-2f))),
 		};
 		internal static readonly string[] Labels = { "general damage", "maximum HP", "maximum Core durability", "Core wear", "max HP/min outside combat", "bonus fire damage", "bonus lightning damage", "ability power", "ability cooldown", "direct damage reduction", "life steal", "fire resistance", "frost resistance", "bonus frost damage", "poison resistance", "bonus spirit damage", "critical damage", "ability duration", "pierce resistance", "stagger resistance", "armor", "knockback resistance", "blunt resistance", "bonus poison damage", "spirit resistance", "critical chance", "damage reduction", "ability range", "ability wear", "attack speed", "movement speed", "dodge chance" };
 		internal static string Encode(string[] parts) => "H" + string.Join(".", parts);
@@ -141,7 +149,7 @@ namespace Kratyr.Companions
 		internal static string Preview(string code)
 		{
 			var values = Stats(code);
-			var text = string.Join(" · ", values.Select((v,i) => Math.Abs(v) < .000001f ? null : GolemStatText.Percent(Labels[i], v, LowerIsBetter((CoreStat)i))).Where(v => v != null));
+			var text = DamageSections.Stats(Labels,values,i => LowerIsBetter((CoreStat)i));
 			return text.Length == 0 ? "Standard Core properties" : text;
 		}
 		internal static string Summary(string code) => string.Join(" · ", Ingredients(code).GroupBy(x => x.Group).Select(group =>

@@ -217,12 +217,12 @@ namespace Kratyr.Companions
 			(!CompanionNetwork.HandlingEnabled || CompanionNetwork.SpecializationRuleset.AllowWardenBreeding
 			|| !GameAccess.Tamed(data) || Classify(data) != CompanionKind.Enemy);
 
-		internal static string DescribeHandling(ZDO data)
+		internal static void ReadHandling(ZDO data, BookSection section)
 		{
 			var handler = BenefitsFor(data);
 			var rider = BenefitsFor(data, rider: true);
-			if (handler.Level <= 0f && rider.Level <= 0f) return null;
-			var text = new StringBuilder();
+			if (handler.Level <= 0f && rider.Level <= 0f) return;
+			var group = section;
 			if (handler.Level > 0f)
 			{
 				Heading("Handler", handler);
@@ -250,20 +250,18 @@ namespace Kratyr.Companions
 				if (SpecializationPatches.MountRecoveryActive) Rate(rider, HandlingEffect.MountRecovery, "Mount stamina recovery");
 				if (SpecializationPatches.MountCostActive) Rate(rider, HandlingEffect.MountCostReduction, "Mount stamina cost", reduction: true);
 			}
-			return text.Length == 0 ? null : text.ToString();
-
 			void Heading(string role, Handling info)
 			{
-				if (text.Length > 0) text.AppendLine();
-				text.Append($"{role} {GameAccess.PlayerName(info.Actor, "")} · {Name(info.Kind)} {info.Level:0.#}");
+				group = new BookSection($"{role} {GameAccess.PlayerName(info.Actor, "")} · {Name(info.Kind)} {info.Level:0.#}");
+				section.Children.Add(group);
 			}
 			void Rate(Handling info, HandlingEffect effect, string label, bool reduction = false)
 			{
-				if (info[effect] > 0f) text.Append($"\n{label} {(reduction ? "−" : "+")}{info[effect]:0.#%}");
+				if (info[effect]>0) group.Rate(label,reduction ? -info[effect] : info[effect],reduction);
 			}
 			void Amount(Handling info, HandlingEffect effect, string label, string unit)
 			{
-				if (info[effect] > 0f) text.Append($"\n{label} +{info[effect]:0.#}{unit}");
+				if (info[effect]>0) group.Add(label,BookSection.Tint(BookSection.Signed(info[effect])+unit,1));
 			}
 		}
 

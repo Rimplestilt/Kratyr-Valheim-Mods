@@ -119,6 +119,16 @@ namespace Kratyr.Companions
 				var item = new CustomItem(key, id);
 				var weapon = item.ItemDrop.m_itemData.m_shared;
 				if (ReferenceEquals(weapon,original.m_itemData.m_shared)) throw new InvalidOperationException("Shared attack data " + id);
+				if (chassis.Id == 8)
+				{
+					var strike = weapon.m_attack = weapon.m_attack.Clone();
+					strike.m_attackRange *= chassis.Scale;
+					strike.m_attackHeight *= chassis.Scale;
+					strike.m_attackOffset *= chassis.Scale;
+					strike.m_attackRayWidth *= chassis.Scale;
+					weapon.m_aiAttackRange *= chassis.Scale;
+					weapon.m_aiAttackRangeMin *= chassis.Scale;
+				}
 				if (chassis.Id > 8)
 				{
 					var attack = weapon.m_attack = weapon.m_attack.Clone();
@@ -268,12 +278,12 @@ namespace Kratyr.Companions
 			ai.m_attackPlayerObjects = ai.m_aggravatable = ai.m_enableHuntPlayer = false;
 			ai.m_alertedEffects = new EffectList();
 			ai.m_fleeIfLowHealth = 0f;
+			prefab.transform.localScale *= chassis.Scale;
+			if (chassis.Source is "Troll" or "StoneGolem") ai.m_pathAgentType = Pathfinding.AgentType.HumanoidBig;
 			if (chassis.Id > 8)
 			{
-				prefab.transform.localScale *= chassis.Scale;
 				ai.m_sleeping = ai.m_randomFly = ai.m_avoidFire = false;
 				humanoid.m_flying = false;
-				if (chassis.Source == "Troll") ai.m_pathAgentType = Pathfinding.AgentType.HumanoidBig;
 				if (chassis.Source == "Abomination") ai.m_pathAgentType = Pathfinding.AgentType.GoblinBruteSize;
 				foreach (var damage in prefab.GetComponentsInChildren<MovementDamage>(true)) UnityEngine.Object.DestroyImmediate(damage);
 				foreach (var talk in prefab.GetComponentsInChildren<RandomSpeak>(true)) UnityEngine.Object.DestroyImmediate(talk);

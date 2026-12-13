@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal static class ConstructAssembly
+	internal static partial class ConstructAssembly
 	{
 		private const string PartKey = "KC_Construct.PartMaterials";
 		private const string NewCoreKey = "KC_Construct.CurrentCoreRecipe";
@@ -41,7 +41,7 @@ namespace Kratyr.Companions
 		internal static int FrameUnits(ItemDrop.ItemData item) => item?.m_customData.ContainsKey(ChassisTypeKey) == true
 			? FrameShape(item)?.Materials ?? 0 : ConstructMaterials.ChassisUnits;
 		internal static string Plating(ItemDrop.ItemData item) => item != null && item.m_customData.TryGetValue(PlatingKey, out string value)
-			&& value.Length == FrameShape(item)?.Plates && ConstructMaterials.OnlyGroup(value, ConstructMaterialGroup.Metal) ? value : "";
+			&& value.Length == FrameShape(item)?.Plates && ConstructMaterials.ValidPlating(value) ? value : "";
 		internal static bool ImageKnown(Player player, ConstructChassis shape)
 		{
 			if (!player || shape == null || !shape.Recipe || !ConstructContent.Registered(shape)
@@ -185,7 +185,7 @@ namespace Kratyr.Companions
 			if (part == ConstructPart.Joints && (input.Item == null || ResinJoints(input.Item))
 				&& !ConstructMaterials.OnlyGroup(complete, ConstructMaterialGroup.Hide)) return false;
 			if (!string.IsNullOrEmpty(input.Plates) && (part != ConstructPart.Chassis
-				|| input.Plates.Length != input.Shape.Plates || !ConstructMaterials.OnlyGroup(input.Plates, ConstructMaterialGroup.Metal))) return false;
+				|| input.Plates.Length != input.Shape.Plates || !ConstructMaterials.ValidPlating(input.Plates))) return false;
 			if (part == ConstructPart.Chassis && input.Item == null && (input.Slots < 0 || input.Slots > input.Shape.MaxSlots)) return false;
 			if (input.Item == null)
 			{

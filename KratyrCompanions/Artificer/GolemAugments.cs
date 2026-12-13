@@ -96,8 +96,36 @@ namespace Kratyr.Companions
             }
             return true;
         }
+        internal static string KitPreview(ConstructMaterials spec, ItemDrop.ItemData kit = null, ConstructAssembly.PartInput[] inputs = null)
+        {
+            var damage = new Dictionary<string,float>();
+            var active = new bool[3];
+            var condition = kit == null ? UnityEngine.Vector3.one : ConstructAssembly.KitCondition(kit);
+            int missing = kit == null ? 0 : ConstructAssembly.KitMissing(kit);
+            foreach (var part in ConstructAssembly.Parts)
+            {
+                int i=(int)part;
+                var item=kit ?? inputs[i].Item;
+                active[i] = kit != null ? condition[i]>0 && (missing & (1<<i))==0
+                    : item==null || ConstructAssembly.PartCondition(item)>0;
+                if (!active[i] || !Decode(Read(item,kit==null ? Key : KeyFor(part)),out var rolls)) continue;
+                foreach (var roll in rolls)
+                {
+                    string key=roll.Def.Effect;
+                    if (roll.Def.Pool==Affinity.Elemental && !key.EndsWith(" resistance",StringComparison.Ordinal)) key="bonus "+key;
+                    if (!DamageSections.Typed(key)) continue;
+                    damage.TryGetValue(key,out float value);
+                    damage[key]=value+(float)roll.Def.Values[roll.Tier-1]/100f;
+                }
+            }
+            return spec.KitPreview(damage,(float)AugmentBalance.ResistCap,active[0],active[1],active[2]);
+        }
+
         internal static string Describe(string code) => Decode(code, out var rolls)
-            ? string.Join("\n", rolls.Select(r => r.Text)) : "Unrecognized augment data";
+            ? string.Join("\n", rolls.Select(r => r.Def.Pool==Affinity.Elemental || r.Def.Id=="powerful"
+                ? (r.Def.Id.EndsWith("ward",StringComparison.Ordinal) ? "Damage Resistances" : "Damage Bonuses")
+                    + " · " + r.Def.Name + " " + r.Tier + " · " + GolemStatText.Percent(r.Def.Effect,(float)r.Def.Values[r.Tier-1]/100f)
+                : r.Text)) : "Unrecognized augment data";
         internal static string Details(string code)
         {
             string text = Describe(code);

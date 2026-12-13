@@ -234,6 +234,9 @@ internal static class CompatibilityContracts
 		int lockShelf = updateShelf.FindIndex(i => i.operand is MethodInfo m && m.Name=="SetInUse");
 		Check(loadShelf>=0 && lockShelf>loadShelf,"refresh native inventory before claiming its in-use flag");
 		Calls(shelfType.GetMethod("Augment",Members),ns+"ConstructStorage","QueueWrite",1);
+		Calls(Method(companions,ns+"SoulEssence","CompleteBench"),ns+"ConstructStorage","ConsumeGems",1);
+		Calls(Method(companions,ns+"ConstructAssembly","StageGems"),ns+"ConstructAssembly","GatherCosts",1);
+		Calls(Method(companions,ns+"ConstructAssembly","StageGems"),ns+"ConstructAssembly","Exchange",1);
 		var setup = ReadInstructions(storage, out _);
 		int root = setup.FindIndex(i => i.opcode == OpCodes.Stfld && i.operand is FieldInfo f && f.Name == "m_rootObjectOverride");
 		int activate = setup.FindLastIndex(i => i.operand is MethodInfo m && m.Name == "SetActive");
@@ -1410,6 +1413,22 @@ internal static class CompatibilityContracts
 			"Tier five combines alternatives after reserving base ingredients and keeps a separate exact slot bill.");
 		Calls(Method(companions,ns+"NearbyBenchCraft","Accessible"),ns+"WardenCargo","CanAccessChest",1);
 		Calls(Method(companions,ns+"ConstructAssembly","GatherCosts"),ns+"NearbyBenchCraft","Supplies",1);
+		Calls(Method(companions,ns+"CompanionMenu","DrawCreaturePage"),ns+"CompanionMenu","DrawBook",1);
+		var overviewMenu = ns+"CompanionMenu";
+		var overviewBody = Method(companions,overviewMenu,"DrawOverview");
+		Calls(Method(companions,overviewMenu,"DrawCreaturePage"),overviewMenu,"DrawOverview",1);
+		foreach (string control in new[] { "DrawOverviewActions", "DistanceControls", "DrawOverviewTrust", "DrawCombatControls" })
+			Calls(overviewBody,overviewMenu,control,1);
+		Calls(overviewBody,ns+"CompanionVolume","Set",1);
+		Calls(Method(companions,overviewMenu,"DrawCombatControls"),overviewMenu,"DrawCombatGrid",1);
+		Calls(Method(companions,overviewMenu,"DrawOverviewTrust"),overviewMenu,"CanSpendTraining",1);
+		Calls(Method(companions,overviewMenu,"DrawOverviewActions"),overviewMenu,"DrawTransfer",1);
+		Calls(Method(companions,ns+"CreatureBookStats","ReadTypes"),"Character","GetDamageModifiers",1);
+		Calls(Method(companions,ns+"CreatureBookStats","ReadTypes"),"HitData","ApplyResistance",1);
+		Calls(Method(companions,ns+"CreatureAttackPreview","Append"),ns+"Construct","ApplyBaseAttack",1);
+		Calls(Method(companions,ns+"Construct","ModifyAttack"),ns+"Construct","ApplyBaseAttack",1);
+		Calls(Method(companions,ns+"Construct","ApplyBaseAttack"),"UnityEngine.Random","get_value",0);
+		Calls(Method(companions,ns+"LeadershipAbilities","CanResize"),ns+"CompanionState","FollowingUnclaimed",1);
 		int tierOne=0;
 		for(int i=0;i<20000;i++) if(Roll("swift:4","Refine",0,100)=="swift:1") tierOne++;
 		Check(Math.Abs(tierOne/20000d-.60453)<.019,"Runesmith weighted refinement");

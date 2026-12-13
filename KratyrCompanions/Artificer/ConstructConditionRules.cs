@@ -32,7 +32,7 @@ namespace Kratyr.Companions
 
 		internal static void ApplyHitWear(float healthFractionLost, bool speedMode, float coreDurability, ref float chassis, ref float core, ref float joints, float mechanist = 0f, ConstructMaterials materials = default, float? jointWear = null, float? coreWear = null)
 		{
-			chassis = Remaining(ConstructPart.Chassis, chassis, 16f * healthFractionLost * (1f - materials.FormWearResistance) * WearFactor(mechanist, materials.QualityRank(ConstructPart.Chassis)), speedMode, chassis, coreDurability);
+			chassis = Remaining(ConstructPart.Chassis, chassis, 16f * healthFractionLost * (1f - materials.FormWearResistance) / materials.FormDurability * WearFactor(mechanist, materials.QualityRank(ConstructPart.Chassis)), speedMode, chassis, coreDurability);
 			core = Remaining(ConstructPart.Core, core, 8f * healthFractionLost * (coreWear ?? (1f + materials.Core(CoreStat.Wear))) * WearFactor(mechanist, materials.QualityRank(ConstructPart.Core)), speedMode, chassis, coreDurability);
 			joints = Remaining(ConstructPart.Joints, joints, 2f * healthFractionLost * (jointWear ?? (1f + materials.Joint(JointStat.Wear))) / (1f + materials.Joint(JointStat.Durability)) * WearFactor(mechanist, materials.QualityRank(ConstructPart.Joints)), speedMode, chassis, coreDurability);
 		}

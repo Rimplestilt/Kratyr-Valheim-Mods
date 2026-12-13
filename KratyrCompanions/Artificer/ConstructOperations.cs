@@ -17,9 +17,9 @@ namespace Kratyr.Companions
 		internal CompanionAbility ActiveMode => ModeFor(Data);
 		internal static CompanionAbility ModeFor(ZDO data) => (CompanionAbility)(data?.GetInt(ModeKey, (int)CompanionAbility.NormalMode) ?? (int)CompanionAbility.NormalMode);
 		private int ModeRank => Mathf.Clamp(Data.GetInt(RankKey, 1), 1, 21);
-		private float ModeMovement => ActiveMode switch { CompanionAbility.SpeedMode => 1.20f + .02f * Mechanist, CompanionAbility.Overdrive => 1.05f, CompanionAbility.DefenseMode => DefenseMovement(ModeRank), _ => 1f };
-		private float ModeAttackSpeed => ActiveMode switch { CompanionAbility.Overdrive => 1.05f, CompanionAbility.DefenseMode => DefenseSpeed(ModeRank), _ => 1f };
-		private float ModeDamage => ActiveMode switch { CompanionAbility.AttackMode => 1.25f + .025f * Mechanist, CompanionAbility.SpeedMode => 0.9f, CompanionAbility.Overdrive => 1.05f, _ => 1f };
+		internal float ModeMovement => ActiveMode switch { CompanionAbility.SpeedMode => 1.20f + .02f * Mechanist, CompanionAbility.Overdrive => 1.05f, CompanionAbility.DefenseMode => DefenseMovement(ModeRank), _ => 1f };
+		internal float ModeAttackSpeed => ActiveMode switch { CompanionAbility.Overdrive => 1.05f, CompanionAbility.DefenseMode => DefenseSpeed(ModeRank), _ => 1f };
+		internal float ModeDamage => ActiveMode switch { CompanionAbility.AttackMode => 1.25f + .025f * Mechanist, CompanionAbility.SpeedMode => 0.9f, CompanionAbility.Overdrive => 1.05f, _ => 1f };
 		internal float ModeIncoming => ActiveMode switch { CompanionAbility.AttackMode => 1.5f, CompanionAbility.SpeedMode => 1.15f, CompanionAbility.Overdrive => 1.1f, CompanionAbility.DefenseMode => 1f - (1f - DefenseIncoming(ModeRank)) * (1f + .1f * Mechanist), _ => 1f };
 		private float DischargeWear => WearFactor(ConstructPart.Core, ability: true) / appliedMaterials.CoreDurability;
 		internal float AbilityCooldown => 1f - Mathf.Min((float)AugmentBalance.CooldownCap, Bonus("accelerated") - CoreEffect(CoreStat.Cooldown));

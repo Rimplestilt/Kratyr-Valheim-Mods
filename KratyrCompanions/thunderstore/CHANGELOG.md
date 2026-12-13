@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.23.0
+
+- The Creature Book now shows health and training bars, per-hit damage estimates, eight resistances and expandable stat breakdowns. Overview groups commands, relationships, diet, combat and audio under a compact header.
+- Resize or shrink an unclaimed tame while it follows you. The usual skill, range and rider requirements still apply.
+- Golem Forms gain resistances and weaknesses from their material mix. Rebalanced materials, separated durability from wear and added Chitin frames and plating. Flint, Crystal and Obsidian share a physical resistance profile.
+- Stone Golems are 80% of native size and keep their 1,200 base HP.
+- Fit one Ashlands gem in a Core Heart, mix Deep North gems into Infusions or select gems to cover part or all of an Augment’s discounted Anima Dust cost.
+- Updated tiered Module recipes with specialized ingredients and Timberwood at Tier 5. Existing items retain their original salvage costs.
+- The compact workbench lets you clear one ingredient with C or fill remaining space with Max, including supplies from eligible nearby chests.
+
 ## 0.22.16
 
 - Trainer reduces a tamed beast's chance to disobey by 10% at rank 1, rising to 20% at rank 100. This also applies when an angry beast might refuse Hold.

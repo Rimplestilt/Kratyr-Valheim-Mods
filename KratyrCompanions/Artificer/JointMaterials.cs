@@ -110,8 +110,7 @@ namespace Kratyr.Companions
 			return stats;
 		}
 
-		internal static string Format(float[] stats) => string.Join(" · ", stats.Select((value, i) =>
-			Math.Abs(value) < .000001f ? null : GolemStatText.Percent(Labels[i], value, i == (int)JointStat.Wear)).Where(value => value != null));
+		internal static string Format(float[] stats) => DamageSections.Stats(Labels,stats,i => i == (int)JointStat.Wear);
 		internal static string Preview(string hides, string bindings, string reinforcement)
 		{
 			string text = Format(Calculate(hides, bindings, reinforcement));

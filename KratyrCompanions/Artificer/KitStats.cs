@@ -22,8 +22,12 @@ namespace Kratyr.Companions
 				var old = before.values[name];
 				var next = after.values[name];
 				if (!next.Factor && Mathf.Abs(next.Value) < .000001f && Mathf.Abs(old.Value) < .000001f) continue;
+				if (DamageSections.Typed(name) && Mathf.Abs(next.Value) > .000001f) continue;
 				lines.Add(GolemStatText.Comparison(name,next.Value,old.Value,next.Factor,next.Lower || old.Lower));
 			}
+			string sections = DamageSections.Format(after.values.ToDictionary(p=>p.Key,p=>p.Value.Value),
+				(key,value) => GolemStatText.Comparison(key,value,before.values[key].Value,false));
+			if (sections.Length>0) lines.Add(sections.TrimStart());
 			ConstructAssembly.TryKit(original,out var source);
 			ConstructAssembly.TryKit(preview,out var fitted);
 			string Base(string name, float value, float originalValue)
@@ -119,14 +123,17 @@ namespace Kratyr.Companions
 			Percent("bonus poison damage",Core(CoreStat.Poison)+A("venomous"));
 			Percent("bonus lightning damage",Core(CoreStat.Lightning)+A("galvanic"));
 			Percent("bonus spirit damage",Core(CoreStat.Spirit)+Joint(JointStat.Spirit)+A("spiritual"));
+			var frame = form ? m.Frame : default;
+			Factor("Form durability",m.FormDurability);
+			Resist("slash",frame.Slash);
 			void Resist(string name,float value) => Percent(name+" resistance",Mathf.Min((float)AugmentBalance.ResistCap,value));
-			Resist("fire",Core(CoreStat.FireRes)+Joint(JointStat.Fire)+A("fireward"));
-			Resist("pierce",Core(CoreStat.PierceRes)+Joint(JointStat.Pierce));
-			Resist("blunt",Core(CoreStat.BluntRes));
-			Resist("lightning",A("stormward"));
-			Resist("frost",Core(CoreStat.FrostRes)+A("frostward"));
+			Resist("fire",frame.Fire+Core(CoreStat.FireRes)+Joint(JointStat.Fire)+A("fireward"));
+			Resist("pierce",frame.Pierce+Core(CoreStat.PierceRes)+Joint(JointStat.Pierce));
+			Resist("blunt",frame.Blunt+Core(CoreStat.BluntRes));
+			Resist("lightning",frame.Lightning+A("stormward"));
+			Resist("frost",frame.Frost+Core(CoreStat.FrostRes)+A("frostward"));
 			Resist("poison",Core(CoreStat.PoisonRes)+A("venomward"));
-			Resist("spirit",Core(CoreStat.SpiritRes)+A("spiritward"));
+			Resist("spirit",frame.Spirit+Core(CoreStat.SpiritRes)+A("spiritward"));
 			Percent("life steal",Mathf.Min(.5f,A("vampiric")+Core(CoreStat.Steal)));
 			Percent("out-of-combat HP/min",Mod(ModuleKind.Recovery)+Core(CoreStat.Regen));
 			Percent("maximum Joint durability",Joint(JointStat.Durability));

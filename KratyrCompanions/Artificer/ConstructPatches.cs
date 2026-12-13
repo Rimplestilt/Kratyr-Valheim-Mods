@@ -121,7 +121,7 @@ namespace Kratyr.Companions
 		{
 			if (ConstructFeature.LegacyInstalled) return;
 			if (ModuleDefinition.All.TryGetValue(ConstructModules.ItemKind(__0),out var moduleDef))
-				__result += $"\n{(ConstructModules.IsGilded(__0) ? "<color=#FFD700>Gilded</color> " : "")}{ConstructModules.Name(moduleDef.Kind)} {ConstructModules.Tier(__0)} · {moduleDef.Effect(ConstructModules.Tier(__0), ConstructModules.IsGilded(__0))}";
+				__result += $"\n{(ConstructModules.IsGilded(__0) ? "<color=#FFD700>Gilded</color> " : "")}{ConstructModules.Name(moduleDef.Kind)} {ConstructModules.Tier(__0)} · {moduleDef.PreviewEffect(ConstructModules.Tier(__0), ConstructModules.IsGilded(__0))}";
 			if (ConstructModules.ItemKind(__0) != ModuleKind.Empty) __result += "\nDurability " + ConstructAssembly.DurabilityText(ConstructAssembly.PartCondition(__0));
 			if (ConstructModules.ItemKind(__0) != ModuleKind.Empty || ConstructAssembly.PartType(__0).HasValue)
 				__result += $"\nIntegrity {AugmentIntegrity.Read(__0)}%" + GolemAugments.Details(GolemAugments.Read(__0));
@@ -137,7 +137,7 @@ namespace Kratyr.Companions
 				var condition = ConstructAssembly.KitCondition(__0);
 				__result += $"\n\n{materials.ChassisName} Kit\n{materials.MixText}\n"
 					+ $"{materials.Chassis.Health * materials.HealthFactor:0.#} HP · {materials.Chassis.Damage * materials.DamageFactor:0.#} attack · {materials.SpeedFactor:0.##}× base movement"
-					+ "\n" + materials.KitPreview();
+					+ "\n" + GolemAugments.KitPreview(materials,__0);
 				__result += $"\nPart condition · Form {ConstructAssembly.DurabilityText(condition.x)} · Core {ConstructAssembly.DurabilityText(condition.y)} · Joints {ConstructAssembly.DurabilityText(condition.z)}";
 				__result+="\n"+ConstructModules.KitSummary(__0,materials.Chassis);
 				return;

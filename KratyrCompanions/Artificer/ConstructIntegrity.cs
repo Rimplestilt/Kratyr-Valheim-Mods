@@ -11,8 +11,8 @@ namespace Kratyr.Companions
 		private static readonly Vector3 NewParts = new Vector3(100f, 100f, 100f);
 		private float jointRunSeconds, fallPeak;
 		private float nextTrainingSample;
-		private float Mechanist => Beastmaster.Strength(CompanionNetwork.HandlingActor(Data, false), Subclass.Mechanist);
-		private float WearFactor(ConstructPart part, bool ability = false) => WearReduction(part, ability) * (part == ConstructPart.Chassis ? 1f - appliedMaterials.FormWearResistance : part == ConstructPart.Joints ? 1f / (1f + appliedMaterials.Joint(JointStat.Durability)) : 1f) * ConstructConditionRules.WearFactor(Mechanist, appliedMaterials.QualityRank(part));
+		internal float Mechanist => Beastmaster.Strength(CompanionNetwork.HandlingActor(Data, false), Subclass.Mechanist);
+		internal float WearFactor(ConstructPart part, bool ability = false) => WearReduction(part, ability) * (part == ConstructPart.Chassis ? (1f - appliedMaterials.FormWearResistance) / appliedMaterials.FormDurability : part == ConstructPart.Joints ? 1f / (1f + appliedMaterials.Joint(JointStat.Durability)) : 1f) * ConstructConditionRules.WearFactor(Mechanist, appliedMaterials.QualityRank(part));
 		private float lastDamageAt = float.NegativeInfinity;
 		private StatBonus training;
 		private bool sampledMotion, airborne;
@@ -32,7 +32,7 @@ namespace Kratyr.Companions
 		internal bool Working(ConstructPart part) => !PartMissing(part) && Condition(part) > 0f;
 		internal float PlatingDefense => !Working(ConstructPart.Chassis) ? 0f : appliedMaterials.PlatingArmor * Condition(ConstructPart.Chassis) / 100f;
 		internal float CoreEffect(CoreStat stat) => !Working(ConstructPart.Core) ? 0f : appliedMaterials.Core(stat);
-		private float JointEffect(JointStat stat) => !Working(ConstructPart.Joints) ? 0f : appliedMaterials.Joint(stat);
+		internal float JointEffect(JointStat stat) => !Working(ConstructPart.Joints) ? 0f : appliedMaterials.Joint(stat);
 		internal float JointDefense => !Working(ConstructPart.Joints) ? 0f : appliedMaterials.JointArmor;
 		internal float ModuleDefense => .1f * ConstructModules.Count(Data, ModuleKind.Armor);
 		internal float DamageReduction => Mathf.Clamp(PlatingDefense + JointDefense + CoreEffect(CoreStat.Reduction), 0f, .95f);

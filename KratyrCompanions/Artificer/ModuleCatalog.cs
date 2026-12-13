@@ -30,6 +30,9 @@ namespace Kratyr.Companions
 			Kind = kind; Stat = stat; Ingredient = ingredient; this.amounts = amounts;
 		}
 		internal float Value(int tier, bool gilded) => amounts[Math.Max(1,Math.Min(tier,amounts.Length)) - 1] * (gilded ? 1.5f : 1f) / (Kind == ModuleKind.Restoration ? 10f : Kind is ModuleKind.Logging or ModuleKind.Excavation ? 100f : 1f);
+		internal string PreviewEffect(int tier,bool gilded)
+			=> Kind is ModuleKind.Ember or ModuleKind.Frost or ModuleKind.Spirit or ModuleKind.Venom or ModuleKind.Storm
+				? "\nDamage Bonuses · per burst   " + GolemStatText.Color(Effect(tier,gilded),1f) : Effect(tier,gilded);
 		internal string Effect(int tier, bool gilded) => Kind == ModuleKind.Storage
 			? $"{ModuleRules.Capacity(tier,gilded)} Pockets slots" : Kind is ModuleKind.Logging or ModuleKind.Excavation ? $"{Value(tier,gilded):0.##}× {Stat}"
 			: Kind is ModuleKind.Lantern or ModuleKind.Treasure ? $"{Value(tier,gilded):0.#} m {Stat}"
@@ -74,6 +77,14 @@ namespace Kratyr.Companions
 			_ => throw new InvalidOperationException("Missing module description for " + Kind)
 		};
 
+		private int SpecializedQuantity(int tier) => Kind switch
+		{
+			ModuleKind.Mobility or ModuleKind.Storm or ModuleKind.Excavation or ModuleKind.Sacrificial => (tier + 1) / 2,
+			ModuleKind.Preservation or ModuleKind.Guardian or ModuleKind.Safeguard or ModuleKind.Ember
+				or ModuleKind.Venom or ModuleKind.Restoration or ModuleKind.Efficiency or ModuleKind.Treasure or ModuleKind.Binding => tier,
+			_ => 2 * tier
+		};
+
 		internal Dictionary<string,int> Recipe(int tier)
 		{
 			var costs = new Dictionary<string,int>();
@@ -84,30 +95,30 @@ namespace Kratyr.Companions
 				case 2: Add("ElderBark",12); Add("Iron",6); Add("Chain",2); break;
 				case 3: Add("FineWood",16); Add("Silver",10); Add("LoxPelt",4); break;
 				case 4: Add("YggdrasilWood",20); Add("BlackMetal",12); Add("Eitr",4); break;
-				case 5: Add("Blackwood",30); Add("FlametalNew",16); Add("CharredBone",8); break;
+				case 5: Add("Frostwood",30); Add("FlametalNew",16); Add("CharredBone",8); break;
 				default: throw new System.ArgumentOutOfRangeException(nameof(tier));
 			}
-			if (Ingredient != null) Add(Ingredient, 2 * tier);
+			if (Ingredient != null) Add(Ingredient, SpecializedQuantity(tier));
 			return costs;
 		}
 		internal static readonly Dictionary<ModuleKind,ModuleDefinition> All = new()
 		{
-			[ModuleKind.Purification] = new(ModuleKind.Purification, "cleanse chance", "Honey", 2,5,10,15,25),
-			[ModuleKind.Storage] = new(ModuleKind.Storage, "storage slots", null, 3,4,5,6,8),
+			[ModuleKind.Purification] = new(ModuleKind.Purification, "cleanse chance", "Dandelion", 2,5,10,15,25),
+			[ModuleKind.Storage] = new(ModuleKind.Storage, "storage slots", "DeerHide", 3,4,5,6,8),
 			[ModuleKind.Vitality] = new(ModuleKind.Vitality, "max HP", "GreydwarfEye", 10,15,22,32,45),
 			[ModuleKind.Haste] = new(ModuleKind.Haste, "attack speed", "Feathers", 4,6,9,13,18),
-			[ModuleKind.Mobility] = new(ModuleKind.Mobility, "movement speed", "DeerHide", 5,8,12,16,22),
+			[ModuleKind.Mobility] = new(ModuleKind.Mobility, "movement speed", "TrophyDeer", 5,8,12,16,22),
 			[ModuleKind.Precision] = new(ModuleKind.Precision, "critical chance", "Flint", 2,3,5,7,10),
 			[ModuleKind.Impact] = new(ModuleKind.Impact, "outgoing stagger", "Stone", 10,15,22,32,45),
-			[ModuleKind.Preservation] = new(ModuleKind.Preservation, "component wear reduction", "Resin", 5,8,12,18,25),
+			[ModuleKind.Preservation] = new(ModuleKind.Preservation, "component wear reduction", "Amber", 5,8,12,18,25),
 			[ModuleKind.Recovery] = new(ModuleKind.Recovery, "HP per minute outside combat", "Honey", 5,10,15,22,30),
-			[ModuleKind.Fortification] = new(ModuleKind.Fortification, "stationary armor", "Stone", 10,15,25,40,60),
-			[ModuleKind.Guardian] = new(ModuleKind.Guardian, "max HP as barrier", "ShieldBanded", 0,3,5,7,10),
-			[ModuleKind.Safeguard] = new(ModuleKind.Safeguard, "Core condition restored", "SurtlingCore", 0,0,5,10,20),
+			[ModuleKind.Fortification] = new(ModuleKind.Fortification, "stationary armor", "BoneFragments", 10,15,25,40,60),
+			[ModuleKind.Guardian] = new(ModuleKind.Guardian, "max HP as barrier", "AncientSeed", 0,3,5,7,10),
+			[ModuleKind.Safeguard] = new(ModuleKind.Safeguard, "Core condition restored", "Crystal", 0,0,5,10,20),
 			[ModuleKind.Lubrication] = new(ModuleKind.Lubrication, "oil duration", "Resin", 10,20,30,45,60),
-			[ModuleKind.Restoration] = new(ModuleKind.Restoration, "max HP restored per activation", "Honey", 0,10,15,20,30),
-			[ModuleKind.Lantern] = new(ModuleKind.Lantern, "light range", "Resin", 5,7,9,12,15),
-			[ModuleKind.Thorns] = new(ModuleKind.Thorns, "melee damage reflected", "Flint", 3,5,8,12,18),
+			[ModuleKind.Restoration] = new(ModuleKind.Restoration, "max HP restored per activation", "Bloodbag", 0,10,15,20,30),
+			[ModuleKind.Lantern] = new(ModuleKind.Lantern, "light range", "MushroomYellow", 5,7,9,12,15),
+			[ModuleKind.Thorns] = new(ModuleKind.Thorns, "melee damage reflected", "Thistle", 3,5,8,12,18),
 			[ModuleKind.Ember] = new(ModuleKind.Ember, "fire damage", "SurtlingCore", 15,30,60,100,160),
 			[ModuleKind.Frost] = new(ModuleKind.Frost, "frost damage", "FreezeGland", 0,0,45,75,120),
 			[ModuleKind.Venom] = new(ModuleKind.Venom, "poison damage", "Guck", 0,25,50,90,140),
@@ -115,17 +126,17 @@ namespace Kratyr.Companions
 			[ModuleKind.Storm] = new(ModuleKind.Storm, "lightning damage", "Thunderstone", 0,0,0,120,180),
 			[ModuleKind.Repair] = new(ModuleKind.Repair, "repair effectiveness", "BronzeNails", 0,10,20,35,50),
 			[ModuleKind.Efficiency] = new(ModuleKind.Efficiency, "extra mode wear reduction", "Chain", 0,0,15,25,40),
-			[ModuleKind.Treasure] = new(ModuleKind.Treasure, "treasure detection range", "Silver", 0,0,15,25,40),
-			[ModuleKind.HasteRune] = new(ModuleKind.HasteRune, "allied movement speed", "Feathers", 0,5,8,12,18),
-			[ModuleKind.VitalityRune] = new(ModuleKind.VitalityRune, "allied HP per minute", "Honey", 0,0,3,5,8),
-			[ModuleKind.Tempering] = new(ModuleKind.Tempering, "allied golem wear reduction", "BronzeNails", 0,5,10,15,25),
-			[ModuleKind.Binding] = new(ModuleKind.Binding, "hostile movement slow", "Guck", 0,0,10,15,25),
+			[ModuleKind.Treasure] = new(ModuleKind.Treasure, "treasure detection range", "AmberPearl", 0,0,15,25,40),
+			[ModuleKind.HasteRune] = new(ModuleKind.HasteRune, "allied movement speed", "Carrot", 0,5,8,12,18),
+			[ModuleKind.VitalityRune] = new(ModuleKind.VitalityRune, "allied HP per minute", "Turnip", 0,0,3,5,8),
+			[ModuleKind.Tempering] = new(ModuleKind.Tempering, "allied golem wear reduction", "IronNails", 0,5,10,15,25),
+			[ModuleKind.Binding] = new(ModuleKind.Binding, "hostile movement slow", "Root", 0,0,10,15,25),
 			[ModuleKind.Weakening] = new(ModuleKind.Weakening, "hostile damage reduction", "Entrails", 0,0,5,10,15),
-			[ModuleKind.Maintenance] = new(ModuleKind.Maintenance, "allied repair effectiveness", "Chain", 0,0,10,25,40),
-			[ModuleKind.Eitr] = new(ModuleKind.Eitr, "allied Eitr regeneration", "Eitr", 0,0,0,15,25),
-			[ModuleKind.Sacrificial] = new(ModuleKind.Sacrificial, "allied damage redirected", "SurtlingCore", 0,0,0,10,20),
-			[ModuleKind.Logging] = new(ModuleKind.Logging,"woodcutting damage multiplier","Flint",100,125,175,225,300),
-			[ModuleKind.Excavation] = new(ModuleKind.Excavation,"mining damage multiplier","Iron",0,100,150,200,300),
+			[ModuleKind.Maintenance] = new(ModuleKind.Maintenance, "allied repair effectiveness", "Iron", 0,0,10,25,40),
+			[ModuleKind.Eitr] = new(ModuleKind.Eitr, "allied Eitr regeneration", "Sap", 0,0,0,15,25),
+			[ModuleKind.Sacrificial] = new(ModuleKind.Sacrificial, "allied damage redirected", "BlackCore", 0,0,0,10,20),
+			[ModuleKind.Logging] = new(ModuleKind.Logging,"woodcutting damage multiplier","RoundLog",100,125,175,225,300),
+			[ModuleKind.Excavation] = new(ModuleKind.Excavation,"mining damage multiplier","HardAntler",0,100,150,200,300),
 		};
 	}
 }

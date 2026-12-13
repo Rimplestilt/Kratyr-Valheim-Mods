@@ -621,12 +621,12 @@ namespace Kratyr.Companions
 				&& session.Values.Profile(entry.Prefab, entry.AdultPrefab, out _).Enabled;
 		}
 
-		internal static string Describe(Character character, ZDO data, long viewer)
+		internal static void ReadStats(Character character, ZDO data, long viewer, CreatureBookStats book)
 		{
-			if (Config == null || !Config.ShowStats.Value) return null;
+			if (Config == null || !Config.ShowStats.Value) return;
 			var session = Current;
-			if (session.Values == null) return null;
-			if (!byCharacter.TryGetValue(character, out var entry)) return null;
+			if (session.Values == null) return;
+			if (!byCharacter.TryGetValue(character, out var entry)) return;
 			bool summoned = IsSummon(entry, data);
 			var origin = ReadOrigin(data);
 			var stats = EvaluateStats(entry, data, session, origin, summoned);
@@ -640,39 +640,49 @@ namespace Kratyr.Companions
 			float hp = TamedStatRules.AppliedHealth(maximum, data.GetFloat(AppliedMaxKey, 0f), data.GetFloat(AppliedHpKey, 0f));
 			float bonusBase = TamedStatRules.HealthBonusBase(entry.BaseHealth, nativeHp, stats.Blend, summoned);
 			float engineMaximum = EngineMaximum(character);
-			var text = new StringBuilder(label);
-			if (stats.Preset != null) text.Append(" · ").Append(stats.Preset);
-			text.Append("\nCurrent HP ").Append(StatPreviewText.Amount(character.GetHealth()));
-			text.Append("\nMax HP ").Append(StatPreviewText.Amount(maximum));
-			if (hp != 0f) text.Append(" = ").Append(StatPreviewText.Amount(nativeHp)).Append(" base")
-				.Append(hp > 0f ? " + " : " − ").Append(StatPreviewText.Amount(Math.Abs(hp))).Append(" Kratyr");
-			if (!TamedStatRules.SameMaximum(engineMaximum, nativeHp))
-				text.Append("\nVanilla star-scaled HP ").Append(StatPreviewText.Amount(engineMaximum)).Append(" · Provider baseline ").Append(StatPreviewText.Amount(nativeHp));
+			book.Progression = ProgressionPatches.LevelDamageActive ? (stats.Total.Damage,stats.Blend) : (0f,0f);
+			var health = book.Health;
+			health.Notes.Add(stats.Preset == null ? label : label + " · " + stats.Preset);
+			health.Add("Species base HP",StatPreviewText.Amount(entry.BaseHealth));
+			health.Add("Engine scaled HP",StatPreviewText.Amount(engineMaximum));
+			health.Add("Provider baseline",StatPreviewText.Amount(nativeHp));
+			health.Add("HP bonus base",StatPreviewText.Amount(bonusBase));
 			float epicFactor = ProgressionPatches.EpicHealthFactor(character);
-			if (epicFactor != 1f) text.Append($"\nEpic Loot summon HP ×{epicFactor:0.###}");
-			if (hp != 0f && !TamedStatRules.SameMaximum(bonusBase, nativeHp))
-				text.Append("\nKratyr HP bonus base ").Append(StatPreviewText.Amount(bonusBase));
-			if (session.Paused) text.Append("\nKratyr HP recalculation is waiting for player settings sync.");
-			else if (stats.Total.Health != 0f && !CanApplyHealth(data)) text.Append("\nKratyr HP bonuses paused for provider compatibility.");
+			if (epicFactor != 1f) health.Factor("Epic Loot HP",epicFactor);
+			if (session.Paused) health.Notes.Add("HP recalculation is waiting for player settings sync.");
+			else if (stats.Total.Health != 0f && !CanApplyHealth(data)) health.Notes.Add("HP bonuses paused for provider compatibility.");
+			void Source(BookSection group,string name,StatBonus value)
+			{
+				group.Bonus(name,value);
+				if (value.Health!=0) health.Rate(name,value.Health);
+				if (value.Damage!=0) book.Damage.Rate(name,value.Damage);
+			}
 			if (!summoned)
 			{
-				if (owner != 0L && bonus.Total.HasEffects) text.Append($"\nOwner Taming {stats.Taming:0.#} ({skill}) · Leadership {stats.Leadership:0.#}");
-				StatPreviewText.AppendBonus(text, "Domestication", bonus.Domestic);
-				StatPreviewText.AppendBonus(text, "Taming", bonus.Taming);
-				StatPreviewText.AppendBonus(text, "Beastmaster at domestication", bonus.Beastmaster);
-				StatPreviewText.AppendBonus(text, "Leadership", bonus.Leadership);
+				if (owner != 0L && bonus.Total.HasEffects)
+				{
+					book.Bonuses.Add("Owner Taming · "+skill,stats.Taming.ToString("0.#"));
+					book.Bonuses.Add("Leadership",stats.Leadership.ToString("0.#"));
+				}
+				Source(book.Bonuses,"Domestication",bonus.Domestic);
+				Source(book.Bonuses,"Taming",bonus.Taming);
+				Source(book.Bonuses,"Beastmaster at taming",bonus.Beastmaster);
+				Source(book.Bonuses,"Leadership",bonus.Leadership);
+				if (character.GetLevel()>1)
+				{
+					health.Add("Star scaling blend",stats.Blend.ToString("0.##%"));
+					book.Damage.Add("Star scaling blend",stats.Blend.ToString("0.##%"));
+				}
 			}
-			StatPreviewText.AppendBonus(text, "Trust bonus", bonus.Trust);
-			if (owner != 0L && viewer == owner) StatPreviewText.AppendBonus(text, "Bond bonus", bonus.Bond);
-			StatPreviewText.AppendBonus(text, "Attributes", stats.Attributes);
-			StatPreviewText.AppendBonus(text, "Traits", stats.Traits);
+			Source(book.Training,"Trust",bonus.Trust);
+			if (owner != 0L && viewer == owner) Source(book.Training,"Bond",bonus.Bond);
+			Source(book.Training,"Attributes",stats.Attributes);
+			Source(book.Training,"Traits",stats.Traits);
 			bool unmounted = !entry.Tame || !entry.Tame.HaveRider();
-			StatPreviewText.AppendBonus(text, "Total effect", new StatBonus(nativeHp > 0f ? hp / nativeHp : 0f,
-				ProgressionPatches.LevelDamageActive ? stats.Total.Damage : 0f,
-				unmounted && BondSpeedPatches.MovementAvailable ? stats.Total.Movement : 0f,
-				unmounted && BondSpeedPatches.AttackAvailable ? stats.Total.AttackSpeed : 0f));
-			if (!summoned && character.GetLevel() > 1) text.Append($"\nStar scaling blend for Kratyr bonuses {stats.Blend:0.##%}");
-			return text.ToString();
+			book.Final.Rate("Applied HP",nativeHp > 0f ? hp / nativeHp : 0f);
+			if (ProgressionPatches.LevelDamageActive) book.Final.Rate("Attack bonus base",stats.Total.Damage);
+			if (unmounted && BondSpeedPatches.MovementAvailable) book.Final.Rate("Movement",stats.Total.Movement);
+			if (unmounted && BondSpeedPatches.AttackAvailable) book.Final.Rate("Attack speed",stats.Total.AttackSpeed);
 		}
 
 		internal static string Inspect(Character character, ZDO data)

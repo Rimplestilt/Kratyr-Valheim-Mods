@@ -36,6 +36,8 @@ namespace Kratyr.Companions
 		internal bool Loanable, AwaitingSlot, Lost, IgnoreDeer;
 		internal string OwnerName, BorrowerName;
 		internal bool IsSummon => Summon == 1;
+		internal bool FollowingUnclaimed(long actor) => actor != 0 && Owner == 0 && Borrower == 0 && !IsSummon
+			&& Controller == actor && !Lost && !AwaitingSlot;
 		internal long Handler => Controller != 0 ? Controller : Borrower != 0 ? Borrower : Owner;
 		internal CombatMode Mode => (CombatMode)Combat;
 		internal TargetPriority PriorityMode => ReadPriority(Priority);

@@ -67,7 +67,13 @@ namespace Kratyr.Companions
 		{
 			if (actor == 0L || !(Construct.Valid(data) || GameAccess.Eligible(data)) || CompanionFading.Blocking(data) || data.GetBool(ZDOVars.s_dead, false)) return false;
 			long owner = GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey, 0L);
-			return FadingRules.CanRevive(actor, owner, data.GetLong(CompanionState.BorrowerKey, 0L));
+			long borrower = data.GetLong(CompanionState.BorrowerKey, 0L);
+			if (FadingRules.CanRevive(actor, owner, borrower)) return true;
+			if (owner != 0 || borrower != 0 || GameAccess.IsSummon(data) || Construct.Valid(data)) return false;
+			var state = CompanionState.Read(data, readNames: false);
+			if (state.Revision == 0 && GameAccess.FindPlayer(actor) is Player player && player)
+				state = GameAccess.ControlState(state, false, GameAccess.SavedFollow(data), actor, player.GetPlayerName());
+			return state.FollowingUnclaimed(actor);
 		}
 
 		internal static void Register(ZRoutedRpc rpc)

@@ -12,8 +12,9 @@ namespace Kratyr.Companions
 		private const string PetKey = "KratyrCompanions.LastPet";
 		private const string FollowSecondsKey = "KratyrCompanions.ActiveMoodSeconds";
 		private const string ReliabilityKey = "KratyrCompanions.LoyaltyEffectiveness";
+		internal const int ReliabilityGain = 10;
 		internal static bool CanImproveReliability(ZDO data) => data.GetFloat(ReliabilityKey, -1f) is >= 0f and < 100f;
-		internal static void ImproveReliability(ZDO data) => data.Set(ReliabilityKey, Math.Min(100f, data.GetFloat(ReliabilityKey, 0f) + 10f));
+		internal static void ImproveReliability(ZDO data) => data.Set(ReliabilityKey, Math.Min(100f, data.GetFloat(ReliabilityKey, 0f) + ReliabilityGain));
 		private const string NoticeRpc = "KC_LoyaltyNotice_v8";
 		private const string PetRpc = "KC_LoyaltyPet_v8";
 		private const string BrokenKey = "KratyrCompanions.BondBroken";

@@ -22,17 +22,19 @@ namespace Kratyr.Companions
 			Group = group; Armor = armor; FormWearResistance = formWearResistance;
 		}
 
+		internal bool Plate => Group == ConstructMaterialGroup.Metal || Prefab == "Chitin";
+		internal float Capacity => Prefab switch { "Obsidian" => .80f, "Flint" => .60f, "Crystal" => .75f, _ => 1f };
 		internal const int StructuralCount = 8;
 		internal static readonly ConstructMaterial[] All =
 		{
 			new ConstructMaterial("Wood", "Wood", 1f, 1f, 1f, 0.50f, 0xe0ab70),
-			new ConstructMaterial("Core Wood", "RoundLog", 1.15f, 1.05f, 0.98f, 0.80f, 0xc2733f),
+			new ConstructMaterial("Core Wood", "RoundLog", 1.15f, 1.05f, 0.98f, 0.80f, 0xc2733f, formWearResistance: .15f),
 			new ConstructMaterial("Stone", "Stone", 1.50f, 1.12f, 0.85f, 1.55f, 0xabbccc, formWearResistance: .50f),
-			new ConstructMaterial("Obsidian", "Obsidian", 1.58f, 1.65f, 0.91f, 1.35f, 0x565173),
-			new ConstructMaterial("Copper", "Copper", 1.70f, 1.22f, 0.80f, 1.75f, 0xf69a62, group: ConstructMaterialGroup.Metal, armor: 0.10f, formWearResistance: .20f),
-			new ConstructMaterial("Bronze", "Bronze", 1.90f, 1.36f, 0.77f, 1.95f, 0xd9a355, group: ConstructMaterialGroup.Metal, armor: 0.14f, formWearResistance: .30f),
-			new ConstructMaterial("Iron", "Iron", 2.15f, 1.52f, 0.73f, 2.25f, 0x8492a0, group: ConstructMaterialGroup.Metal, armor: 0.18f, formWearResistance: .50f),
-			new ConstructMaterial("Silver", "Silver", 1.82f, 1.42f, 0.84f, 1.80f, 0xe8f0f9, group: ConstructMaterialGroup.Metal, armor: 0.14f),
+			new ConstructMaterial("Obsidian", "Obsidian", 1.58f, 1.65f, 0.91f, 1.10f, 0x565173, formWearResistance: .25f),
+			new ConstructMaterial("Copper", "Copper", 1.65f, 1.25f, 0.80f, 1.80f, 0xf69a62, group: ConstructMaterialGroup.Metal, armor: 0.10f, formWearResistance: .20f),
+			new ConstructMaterial("Bronze", "Bronze", 1.75f, 1.35f, 0.80f, 1.85f, 0xd9a355, group: ConstructMaterialGroup.Metal, armor: 0.14f, formWearResistance: .35f),
+			new ConstructMaterial("Iron", "Iron", 2.15f, 1.52f, 0.75f, 2.25f, 0x8492a0, group: ConstructMaterialGroup.Metal, armor: 0.18f, formWearResistance: .50f),
+			new ConstructMaterial("Silver", "Silver", 1.82f, 1.60f, 0.84f, 2.40f, 0xe8f0f9, group: ConstructMaterialGroup.Metal, armor: 0.14f),
 			new ConstructMaterial("Resin", "Resin", 1f, 1f, 1f, 1f, 0, 1.02f, ConstructMaterialGroup.Resin),
 			new ConstructMaterial("Deer Hide", "DeerHide", 1f, 1f, 1.05f, 1f, 0, 1.05f, ConstructMaterialGroup.Hide),
 			new ConstructMaterial("Leather Scraps", "LeatherScraps", 1f, 1f, 1.02f, 1f, 0, 1.04f, ConstructMaterialGroup.Hide),
@@ -42,7 +44,7 @@ namespace Kratyr.Companions
 			new ConstructMaterial("Ancient Bark", "ElderBark", 1.25f, 1.14f, 0.94f, 0.80f, 0x78563d),
 			new ConstructMaterial("Yggdrasil Wood", "YggdrasilWood", 1.35f, 1.35f, 1.01f, 0.80f, 0x9b9d69),
 			new ConstructMaterial("Ashwood", "Blackwood", 1.45f, 1.46f, 0.97f, 0.80f, 0x523934),
-			new ConstructMaterial("Flint", "Flint", 1.35f, 1.27f, 0.92f, 1.28f, 0xcdcbb7, formWearResistance: -.20f),
+			new ConstructMaterial("Flint", "Flint", 1.35f, 1.27f, 0.92f, 1.28f, 0xcdcbb7, formWearResistance: .20f),
 			new ConstructMaterial("Black Marble", "BlackMarble", 1.69f, 1.46f, 0.81f, 1.83f, 0x48434a),
 			new ConstructMaterial("Grausten", "Grausten", 1.76f, 1.27f, 0.82f, 1.82f, 0xb9a49c),
 			new ConstructMaterial("Tin", "Tin", 1.55f, 1.13f, 0.85f, 1.58f, 0xc6d2dc, group: ConstructMaterialGroup.Metal, armor: 0.08f, formWearResistance: .10f),
@@ -53,17 +55,22 @@ namespace Kratyr.Companions
 			new ConstructMaterial("Bear Hide", "BjornHide", 1.08f, 1f, 1.01f, 1.05f, 0, 1.06f, ConstructMaterialGroup.Hide, 0.05f),
 			new ConstructMaterial("Asksvin Hide", "AskHide", 1.08f, 1f, 1.05f, 1f, 0, 1.10f, ConstructMaterialGroup.Hide, 0.04f),
 			new ConstructMaterial("Timberwood", "Frostwood", 1.55f, 1.50f, 0.99f, 0.80f, 0xc8d9e0),
-			new ConstructMaterial("Bloodgold", "Gold", 2.48f, 1.95f, 0.79f, 2.18f, 0xcbad67, group: ConstructMaterialGroup.Metal, armor: 0.26f),
+			new ConstructMaterial("Bloodgold", "Gold", 2.48f, 1.95f, 0.79f, 2.60f, 0xcbad67, group: ConstructMaterialGroup.Metal, armor: 0.26f),
 			new ConstructMaterial("Moose Hide", "MooseHide", 1.12f, 1f, 1.07f, 1f, 0, 1.10f, ConstructMaterialGroup.Hide, 0.05f),
 			new ConstructMaterial("Seal Pelt", "SealHide", 1.05f, 1f, 1.10f, 1f, 0, 1.12f, ConstructMaterialGroup.Hide, 0.02f),
-			new ConstructMaterial("Crystal", "Crystal", 1.48f, 1.56f, 0.93f, 1.41f, 0xc0d6de),
+			new ConstructMaterial("Crystal", "Crystal", 1.48f, 1.56f, 0.93f, 1.41f, 0xc0d6de, formWearResistance: .30f),
 			new ConstructMaterial("Fox Pelt", "FoxPelt_TW", 1f, 1f, 1.05f, 1f, 0, 1.05f, ConstructMaterialGroup.Hide),
-			new ConstructMaterial("Elaking Hair Bundle", "ElakingHairBundle", 1f, 1f, 1f, 1f, 0, group: ConstructMaterialGroup.Hide)
+			new ConstructMaterial("Elaking Hair Bundle", "ElakingHairBundle", 1f, 1f, 1f, 1f, 0, group: ConstructMaterialGroup.Hide),
+			new ConstructMaterial("Chitin", "Chitin", 1.40f, 1.20f, .95f, 1.05f, 0xd4b590, armor: .10f, formWearResistance: .15f)
 		};
 
+		internal static string ClearSelection(string selection, char code) => selection.Replace(code.ToString(), string.Empty);
+		internal static int RemainingSelection(int limit, int selected, int available, int reserved)
+			=> Math.Max(0, Math.Min(limit - selected, available - reserved));
 		internal static int Index(char code) => code <= '9' ? code - '0' : code - 'A' + 10;
 		internal static char Code(int index) => (char)(index < 10 ? '0' + index : 'A' + index - 10);
 		internal static bool CanFit(ConstructPart part, int index) => (uint)index < All.Length
+			&& (part == ConstructPart.Chassis || All[index].Prefab != "Chitin")
 			&& (part == ConstructPart.Joints ? All[index].Group is ConstructMaterialGroup.Hide or ConstructMaterialGroup.Resin
 				: All[index].Group is ConstructMaterialGroup.Raw or ConstructMaterialGroup.Metal);
 	}
@@ -75,6 +82,8 @@ namespace Kratyr.Companions
 		private const int OldChassisUnits = 8;
 		private const string Default = "0000000000000000";
 		private readonly string code, jointExtras, coreMix;
+		internal readonly FrameProfile Frame;
+		internal float FormDurability => 1f + Frame.CapacityDelta;
 		private readonly float[] coreEffects;
 		private readonly (float Health, float Damage, float Durability, float Mass, float AttackSpeed) legacyCoreStats;
 		internal float Core(CoreStat stat) => coreEffects?[(int)stat] ?? 0f;
@@ -98,6 +107,9 @@ namespace Kratyr.Companions
 			legacyCoreStats = AnimationCoreMaterials.Migrated(coreMix) ? AnimationCoreMaterials.Stats(coreMix) : default;
 			coreEffects = CoreFabrication.Expanded(coreMix) ? CoreFabrication.Stats(coreMix) : null;
 			jointStats = null;
+			Frame = default;
+			var frame = Part(ConstructPart.Chassis);
+			Frame = FrameProfile.Calculate(frame,frame.Length);
 			if (ResinJoints) jointStats = JointMaterials.Calculate(Part(ConstructPart.Joints), JointBindings, Reinforcement);
 		}
 		private string Mix => code ?? Default;
@@ -207,6 +219,8 @@ namespace Kratyr.Companions
 					yield return ("Damage", ChassisDamage, false, false);
 					yield return ("Movement", ChassisMovement, false, false);
 					yield return ("Mass", ChassisMass, false, true);
+					yield return ("Form durability", FormDurability, false, false);
+					foreach (var entry in Frame.Values()) yield return (entry.Key,entry.Value,true,false);
 					yield return ("Damage reduction", PlatingArmor, true, false);
 					break;
 				case ConstructPart.Core:
@@ -232,9 +246,9 @@ namespace Kratyr.Companions
 			}
 		}
 
-		private enum Stat { Health, Damage, Speed, Weight, CoreDamage, JointSpeed, Attack }
+		private enum Stat { Health, Damage, Speed, Weight, PlateWeight, CoreDamage, JointSpeed, Attack }
 		private static float PlatingBonus(string plates, int slots) => ArmorOf(plates, slots, ConstructMaterialGroup.Metal);
-		private static float PlatingMass(string plates) => plates.Length == 0 ? 1f : 1f + 0.13f * Average(plates, plates.Length, Stat.Weight);
+		private static float PlatingMass(string plates) => plates.Length == 0 ? 1f : 1f + 0.13f * Average(plates, plates.Length, Stat.PlateWeight);
 		private static float PlatingSpeed(string plates) => 1f - (PlatingMass(plates) - 1f) * 0.25f;
 		private static float ArmorOf(string fitted, int units, ConstructMaterialGroup group = ConstructMaterialGroup.Hide)
 		{
@@ -242,7 +256,7 @@ namespace Kratyr.Companions
 			foreach (char value in fitted)
 			{
 				var material = ConstructMaterial.All[ConstructMaterial.Index(value)];
-				if (material.Group == group) armor += material.Armor;
+				if (group == ConstructMaterialGroup.Metal ? material.Plate : material.Group == group) armor += material.Armor;
 			}
 			return armor / units;
 		}
@@ -256,7 +270,9 @@ namespace Kratyr.Companions
 				total += stat switch
 				{
 					Stat.Health => material.Health, Stat.Damage => material.Damage, Stat.Speed => material.Speed, Stat.Weight => material.Weight,
-					Stat.CoreDamage => 1f + (material.Damage - 1f) * 0.30f,
+					// Frame rebalance must not alter old Core recipes or existing plating speed.
+					Stat.PlateWeight => material.Prefab switch { "Copper"=>1.75f, "Bronze"=>1.95f, "Silver"=>1.80f, "Gold"=>2.18f, _=>material.Weight },
+					Stat.CoreDamage => 1f + ((material.Prefab switch { "Copper"=>1.22f, "Bronze"=>1.36f, "Silver"=>1.42f, _=>material.Damage }) - 1f) * 0.30f,
 					Stat.JointSpeed => index < ConstructMaterial.StructuralCount ? 1f : material.Speed,
 					_ => material.AttackSpeed
 				};
@@ -309,9 +325,10 @@ namespace Kratyr.Companions
 				Add("damage", (material.Damage - 1f) / frameUnits);
 				Add("movement", (material.Speed - 1f) / frameUnits);
 				Add("mass", (material.Weight - 1f) * PlatingMass(plates) / frameUnits, true);
+				Add("Form durability", (material.Capacity-1f)/frameUnits);
 				Add("wear", -material.FormWearResistance / frameUnits, true);
 			}
-			return effects.Count == 0 ? "Standard material" : "Per unit · " + string.Join(" · ", effects);
+			return (effects.Count == 0 ? "Standard material" : "Per unit · " + string.Join(" · ", effects)) + (plating ? "" : FrameProfile.Calculate(code.ToString(),frameUnits).Text());
 		}
 
 		internal static string WearText(float multiplier) => GolemStatText.Factor("wear", multiplier, true);
@@ -336,15 +353,17 @@ namespace Kratyr.Companions
 		private static string PreviewChassis(string fitted, string plating, int frameUnits, int plateUnits)
 		{
 			float bonus = PlatingBonus(plating, plateUnits);
+			var profile = FrameProfile.Calculate(fitted,frameUnits);
 			float resistance = WearResistance(fitted,frameUnits);
 			return string.Join(" · ", GolemStatText.Factor("HP", Average(fitted, frameUnits, Stat.Health) + bonus),
 				GolemStatText.Factor("damage", Average(fitted, frameUnits, Stat.Damage)),
 				GolemStatText.Factor("movement", Average(fitted, frameUnits, Stat.Speed) + PlatingSpeed(plating) - 1f),
-				GolemStatText.Factor("mass", Average(fitted, frameUnits, Stat.Weight) * PlatingMass(plating), true), WearText(1f - resistance))
-				+ (plating.Length == 0 ? "" : " · " + GolemStatText.Percent("plating defense", bonus));
+				GolemStatText.Factor("mass", Average(fitted, frameUnits, Stat.Weight) * PlatingMass(plating), true), GolemStatText.Factor("Form durability",1f+profile.CapacityDelta), WearText(1f - resistance))
+				+ (plating.Length == 0 ? "" : " · " + GolemStatText.Percent("plating defense", bonus)) + profile.Text();
 		}
 
-		internal string KitPreview()
+		internal string KitPreview(Dictionary<string,float> augmentDamage = null, float cap = .9f,
+			bool form = true, bool core = true, bool joints = true)
 		{
 			var lines = new List<string>
 			{
@@ -353,7 +372,8 @@ namespace Kratyr.Companions
 					GolemStatText.Factor("attack speed", AttackSpeedFactor))
 			};
 			if (Armor != 0f) lines.Add(GolemStatText.Percent("damage reduction at full condition", Armor));
-			var extra = new Dictionary<string, float>();
+			var extra = form ? Frame.Values() : new Dictionary<string,float>();
+			lines.Add(GolemStatText.Factor("Form durability",FormDurability));
 			void Add(string label, float value)
 			{
 				if (value == 0f) return;
@@ -363,12 +383,13 @@ namespace Kratyr.Companions
 			for (CoreStat stat = CoreStat.Durability; stat <= CoreStat.Dodge; stat++)
 			{
 				if (stat is CoreStat.Reduction or CoreStat.Move or CoreStat.Attack or CoreStat.Wear) continue;
-				Add(CoreFabrication.Labels[(int)stat], stat == CoreStat.Durability ? CoreDurability - 1f : Core(stat));
+				if (core || !DamageSections.Typed(CoreFabrication.Labels[(int)stat])) Add(CoreFabrication.Labels[(int)stat], stat == CoreStat.Durability ? CoreDurability - 1f : Core(stat));
 			}
 			for (JointStat stat = JointStat.Durability; stat <= JointStat.Spirit; stat++)
-				Add(JointMaterials.Labels[(int)stat], Joint(stat));
+				if (joints || !DamageSections.Typed(JointMaterials.Labels[(int)stat])) Add(JointMaterials.Labels[(int)stat], Joint(stat));
+			if (augmentDamage != null) foreach (var bonus in augmentDamage) Add(bonus.Key,bonus.Value);
 			foreach (var pair in extra)
-				if (Math.Abs(pair.Value) > .000001f)
+				if (!DamageSections.Typed(pair.Key) && Math.Abs(pair.Value) > .000001f)
 					lines.Add(GolemStatText.Percent(pair.Key, pair.Value, pair.Key == CoreFabrication.Labels[(int)CoreStat.Cooldown]
 						|| pair.Key == CoreFabrication.Labels[(int)CoreStat.AbilityWear]));
 			foreach (var part in new[]{ConstructPart.Chassis, ConstructPart.Core, ConstructPart.Joints})
@@ -376,7 +397,7 @@ namespace Kratyr.Companions
 				float wear = ComponentWear(part);
 				if (Math.Abs(wear - 1f) > .000001f) lines.Add(GolemStatText.Factor(part == ConstructPart.Chassis ? "Form wear" : part + " wear", wear, true));
 			}
-			return string.Join(" · ", lines);
+			return string.Join(" · ", lines) + DamageSections.Format(extra, (key,value) => GolemStatText.Percent(key,DamageSections.Bonus(key) ? value : Math.Min(cap,value)));
 		}
 
 		internal string Part(ConstructPart part)
@@ -407,6 +428,13 @@ namespace Kratyr.Companions
 		private static bool AllFit(ConstructPart part, string materials)
 		{
 			foreach (char value in materials) if (!ConstructMaterial.CanFit(part, ConstructMaterial.Index(value))) return false;
+			return true;
+		}
+
+		internal static bool ValidPlating(string plates)
+		{
+			if (!ValidMaterials(plates, ConstructMaterial.All.Length)) return false;
+			foreach (char c in plates) if (!ConstructMaterial.All[ConstructMaterial.Index(c)].Plate) return false;
 			return true;
 		}
 
@@ -451,7 +479,7 @@ namespace Kratyr.Companions
 				|| oldChassis && (plating.Length != 0 || !ValidMaterials(chassis, ConstructMaterial.StructuralCount))
 				|| oldCore && (coreRecipeVersion > 1 || !ValidMaterials(core, ConstructMaterial.StructuralCount))
 				|| oldJoints && (resinJoints || !ValidMaterials(joints, ConstructMaterial.StructuralCount))
-				|| plating.Length != 0 && (plating.Length != shape.Plates || !OnlyGroup(plating, ConstructMaterialGroup.Metal))) return false;
+				|| plating.Length != 0 && (plating.Length != shape.Plates || !ValidPlating(plating))) return false;
 			var suffix = resinJoints || plating.Length > 0 ? "|" + plating + "|" + (resinJoints ? "1" : "0") : "";
 			if (preservedLegacyParts != 0) suffix += "~" + ConstructMaterial.Code(preservedLegacyParts);
 			string header = legacyFrameRecipe ? $"{coreRecipeVersion}:" : FormattableString.Invariant($"{coreRecipeVersion}/{shape.Id}:");

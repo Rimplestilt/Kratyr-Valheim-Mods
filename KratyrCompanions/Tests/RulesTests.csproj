@@ -6,7 +6,10 @@
 	</PropertyGroup>
 	<ItemGroup>
 		<Compile Include="..\Core\CompanionAllegiance.cs" Link="CompanionAllegiance.cs" />
+		<Compile Include="..\UI\OverviewControls.cs" Link="OverviewControls.cs" />
 		<Compile Include="..\Core\CompanionState.cs" Link="CompanionState.cs" />
+		<Compile Include="..\Artificer\GemPayment.cs" Link="GemPayment.cs" />
+		<Compile Include="..\Artificer\FrameProfile.cs" Link="FrameProfile.cs" />
 		<Compile Include="..\Artificer\ModuleCatalog.cs" Link="ModuleCatalog.cs" />
 		<Compile Include="..\Artificer\RepairProgress.cs" Link="RepairProgress.cs" />
 		<Compile Include="..\Artificer\GolemStatText.cs" Link="GolemStatText.cs" />

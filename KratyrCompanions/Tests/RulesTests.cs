@@ -546,8 +546,37 @@ internal static class Program
 		Check(!GameAccess.IsCompanion(summonedBear), "Broken-bond rogue summons are not player allies");
 	}
 
+	private static void CheckOverviewControls()
+	{
+		OverviewControls View(CompanionState state, long actor = 1, CreatureMood mood = CreatureMood.Normal,
+			bool allowed = true, bool inRange = true, bool combat = true, bool claiming = true, bool follow = true)
+			=> new OverviewControls(state, actor, mood, allowed, inRange, claiming, follow, claiming, combat);
+		var pet = new CompanionState { Owner = 1, Controller = 1 };
+		var owned = View(pet);
+		Check(owned.Following && owned.CanClaim && owned.Combat && owned.Owner, "Owned active Overview");
+		Check(View(pet,mood:CreatureMood.Scared).Reassure && !View(pet,mood:CreatureMood.Independent).CanFollow, "Mood controls");
+		var other = View(pet,2);
+		Check(!other.CanClaim && !other.CanFollow && !other.Control && !other.Combat, "Another player's Overview");
+		var free = View(default);
+		Check(free.CanClaim && free.CanFollow && !free.Owner && !View(default,follow:false).CanFollow, "Unclaimed Overview");
+		var offer = new CompanionState { Owner=1, Loanable=true };
+		Check(View(offer,2).BorrowOnFollow, "Loan offer");
+		var loan = new CompanionState { Owner=1, Borrower=2, Controller=2 };
+		Check(View(loan).CanTransfer && !View(loan).Combat && !View(loan,claiming:false).CanTransfer, "Lender controls");
+		Check(View(loan,2).Borrower && View(loan,2).Combat && !View(loan,2).CanClaim, "Borrower controls");
+		pet.Summon=1;
+		Check(!View(pet).CanClaim && View(pet).Combat && !View(pet,2).Combat, "Summon Overview");
+		loan.Summon=1;
+		Check(!View(loan).CanTransfer,"Loaned summons cannot be transferred");
+		var golem = new CompanionState { Owner=1, Controller=1 };
+		Check(View(golem).Control && View(golem).Combat && !View(golem,2).Control, "Golem owner and observer");
+		Check(!View(golem,inRange:false).Combat && !View(golem,allowed:false).Control
+			&& !View(golem,combat:false).Combat && View(golem,combat:false).CanClaim, "Host and range restrictions");
+	}
+
 	private static void Main()
 	{
+		CheckOverviewControls();
 		if (ModuleDefinition.All.Count!=34 || ModuleRules.GoldChance(10)!=0 || ModuleRules.GoldChance(30)!=20 || ModuleRules.Discount(10)!=25
 			|| ModuleRules.Quantity(1,30)!=1 || ModuleRules.Quantity(10,10)!=8
 			|| 5*ModuleRules.Capacity(5,true)!=60 || ModuleRules.Capacity(30,false)!=32)
@@ -686,7 +715,7 @@ internal static class Program
 			"breaking either Storage Module spills only its slots and keeps surviving cargo in order");
 		foreach (var shape in ConstructChassis.All)
 		{
-			float baseline = shape.Id switch { 11 or 13 => .5f, 19 or 25 or 33 => .8f, 29 => .75f, _ => 1f };
+			float baseline = shape.Id switch { 11 or 13 => .5f, 8 or 19 or 25 or 33 => .8f, 29 => .75f, _ => 1f };
 			Check(Nearly(shape.Scale * ConstructConditionRules.SizeFactor(1,false),baseline)
 				&& Nearly(shape.Scale * ConstructConditionRules.SizeFactor(6,false,true),baseline * .5f)
 				&& Nearly(shape.Scale * ConstructConditionRules.SizeFactor(6,true),baseline)
@@ -705,7 +734,7 @@ internal static class Program
 		}
 		Check(ConstructMaterials.TryAssemble(new string('2',10)+new string('0',10),"0000","9999",out var mixedStone)
 			&& Nearly(mixedStone.FormWearResistance,.25f),"modern mixed Form uses proportional stone resistance");
-		foreach (var (name, resistance) in new[]{("Iron",.50f),("Copper",.20f),("Bronze",.30f),("Tin",.10f),("Flint",-.20f)})
+		foreach (var (name, resistance) in new[]{("Iron",.50f),("Copper",.20f),("Bronze",.35f),("Tin",.10f),("Flint",.20f)})
 		{
 			char code = ConstructMaterial.Code(Array.FindIndex(ConstructMaterial.All, entry => entry.Prefab == name));
 			Check(ConstructMaterials.TryAssemble(new string(code,20),"0000","9999",out var metalForm)
@@ -714,7 +743,7 @@ internal static class Program
 				&& Nearly(mixedForm.FormWearResistance,(resistance+.5f)/2f),name + " and Stone mixed Form wear resistance");
 		}
 		char flint = ConstructMaterial.Code(Array.FindIndex(ConstructMaterial.All, entry => entry.Prefab == "Flint"));
-		Check(ConstructMaterials.PreviewPart(new string(flint, 5), ConstructPart.Chassis, frameUnits: 25).Contains(ConstructMaterials.WearText(1.04f)), "partial Flint recipe previews weighted wear");
+		Check(ConstructMaterials.PreviewPart(new string(flint, 5), ConstructPart.Chassis, frameUnits: 25).Contains(ConstructMaterials.WearText(.96f)), "partial Flint recipe previews weighted wear");
 		foreach (var (prefab, weight) in new[] { ("Wood", 0.5f), ("FineWood", 0.6f), ("RoundLog", 0.8f), ("ElderBark", 0.8f),
 			("YggdrasilWood", 0.8f), ("Blackwood", 0.8f), ("Frostwood", 0.8f) })
 		{
@@ -812,8 +841,77 @@ internal static class Program
 		Check(!ConstructMaterials.TryDecode(plainParts.Code + "!8", out _) && !ConstructMaterials.TryDecode(plainParts.Code + "!1!1", out _)
 			&& Nearly(ConstructConditionRules.WearFactor(1f, 1), .9f / 1.1f)
 			&& Nearly(ConstructConditionRules.WearFactor(0f, 0), 1f), "quality decoding and independent Mechanist wear reduction");
+		Check(ConstructMaterial.ClearSelection("A0B00C",'0')=="ABC"
+			&& ConstructMaterial.ClearSelection("AAA",'A')==""
+			&& ConstructMaterial.ClearSelection("ABC",'0')=="ABC","Clear only the chosen ingredient and preserve mix order");
+		Check(ConstructMaterial.RemainingSelection(150,30,200,0)==120
+			&& ConstructMaterial.RemainingSelection(150,30,95,12)==83
+			&& ConstructMaterial.RemainingSelection(5,5,45,2)==0
+			&& ConstructMaterial.RemainingSelection(5,1,2,3)==0,"Material Max honors space, shared reservations and stock");
+		var resizeFollower = new CompanionState { Controller = 42 };
+		Check(resizeFollower.FollowingUnclaimed(42) && !resizeFollower.FollowingUnclaimed(7) && !resizeFollower.FollowingUnclaimed(0),"Unclaimed resize requires own follower");
+		resizeFollower.Lost = true;
+		Check(!resizeFollower.FollowingUnclaimed(42),"Lost followers cannot grant resize");
+		resizeFollower.Lost = false;
+		resizeFollower.Owner = 9;
+		Check(!resizeFollower.FollowingUnclaimed(42),"Following does not override ownership");
+		var offeredGems = new Dictionary<string,int> { ["GemstoneBlue"]=2,["AncientGemstoneGreen"]=3,["Diamond_TW"]=1 };
+		Check(GemPayment.Value(GemPayment.Plan(100,offeredGems))==85 && GemPayment.Value(GemPayment.Plan(24,offeredGems))==20
+			&& GemPayment.Plan(4,offeredGems).Count==0 && GemPayment.Value(offeredGems)==85,"Whole gems only, never spend excess");
+		var proof = GemPayment.Gems.Select(g => offeredGems.TryGetValue(g.Id, out int count) ? count : 0).ToArray();
+		Check(GemPayment.Validate(90,5,proof,out int gemDue)==null && gemDue==5
+			&& GemPayment.Validate(90,4,proof,out _)!=null && GemPayment.Validate(84,100,proof,out _)!=null
+			&& GemPayment.Validate(90,90,null,out gemDue)==null && gemDue==90, "Discounted gem and Dust payments");
+		proof[0] = -1;
+		Check(GemPayment.Validate(90,100,proof,out _)!=null,"Negative gem count");
+		proof[0] = int.MaxValue;
+		Check(GemPayment.Validate(90,100,proof,out _)!=null,"Overflowing gem count");
+		offeredGems.Remove("Diamond_TW");
+		Check(GemPayment.Value(GemPayment.Plan(30,offeredGems))==30,"Prefer three tens to a single 25");
+		for(int mask=0;mask<256;mask++)
+		{
+			var candidates=new Dictionary<string,int>();
+			var totals=new HashSet<int>{0};
+			int k=0;
+			foreach(var gem in GemPayment.Gems.GroupBy(g=>g.Value).Select(g=>g.First()))
+			{
+				int amount=(mask>>(k++*2))&3;
+				candidates.Add(gem.Id,amount);
+				for(int j=0;j<amount;j++) foreach(int v in totals.ToArray()) totals.Add(v+gem.Value);
+			}
+			for(int cost=0;cost<=125;cost++)
+			{
+				var bill=GemPayment.Plan(cost,candidates);
+				Check(GemPayment.Value(bill)==totals.Where(v=>v<=cost).Max() && bill.All(pair=>pair.Value<=candidates[pair.Key]), "Optimal gem payment");
+			}
+		}
+		var woodIron = FrameProfile.Calculate("06",2);
+		Check(Nearly(woodIron.Blunt,.10f) && Nearly(woodIron.Slash,.025f) && Nearly(woodIron.Pierce,.125f)
+			&& Nearly(woodIron.Fire,-.325f) && Nearly(woodIron.Frost,-.075f) && Nearly(woodIron.Lightning,.075f)
+			&& Nearly(100*(1-woodIron.Fire),132.5f), "Mixed Form defenses and vulnerability");
+		foreach (var brittle in new[]{("Obsidian",.80f),("Flint",.60f),("Crystal",.75f)})
+		{
+			var id=ConstructMaterial.Code(Array.FindIndex(ConstructMaterial.All,m=>m.Name==brittle.Item1));
+			var profile=FrameProfile.Calculate(id.ToString(),1);
+			Check(Nearly(profile.Blunt,-.20f) && Nearly(profile.Pierce,.25f) && profile.Slash==0
+				&& Nearly(1+profile.CapacityDelta,brittle.Item2), "Brittle material profile");
+		}
+		Check(ConstructChassis.Find(8).Scale==.8f && ConstructChassis.Find(8).Health==1200, "Stone Golem size and HP");
+		Check(ConstructMaterials.TryAssemble(new string('0',20),"H0.000.000.","9999",out var platedShell,3,plating:new string('Y',5))
+			&& Nearly(platedShell.PlatingHealthBonus,.1f) && Nearly(platedShell.Frame.Slash,-.15f), "Chitin plating cannot double frame resistance");
+		Check(!CoreFabrication.Valid("HAB.000.000.") && !CoreFabrication.Valid("HCC.000.000.") && CoreFabrication.Valid("HC0000.000.000.XYZ[")
+			&& Nearly(CoreValue("HA.000.000.",CoreStat.Steal),.025f)
+			&& Nearly(CoreValue("HB.000.000.",CoreStat.Lightning),.12f)
+			&& Nearly(CoreValue("HC.000.000.XX",CoreStat.Regen),.025f)
+			&& Nearly(CoreValue("HC.000.000.YZ[[",CoreStat.Durability),.18f), "Gemstone limit and full effects");
+		Check(ModuleDefinition.All[ModuleKind.Storage].Recipe(1)["DeerHide"]==2
+			&& ModuleDefinition.All[ModuleKind.Mobility].Recipe(3)["TrophyDeer"]==2
+			&& ModuleDefinition.All[ModuleKind.Storm].Recipe(5)["Thunderstone"]==3
+			&& ModuleDefinition.All[ModuleKind.Sacrificial].Recipe(5)["Frostwood"]==30
+			&& ModuleDefinition.All[ModuleKind.Spirit].Recipe(3)["Silver"]==16
+			&& ModuleDefinition.All[ModuleKind.Maintenance].Recipe(2)["Iron"]==10, "Tiered module ingredients merge before discount");
 		string mixedCore = "1" + ConstructMaterial.Code(20) + "47";
-		Check(CoreFabrication.Categories.Select(c => c.Options.Length).SequenceEqual(new[]{10,16,14,33}), "Core material catalog sizes");
+		Check(CoreFabrication.Categories.Select(c => c.Options.Length).SequenceEqual(new[]{13,16,14,37}), "Core material catalog sizes");
 		for (int count = 0; count <= 6; count++)
 		{
 			string selection = CoreFabrication.Encode(new[]{new string('5',count),"000","000",""});
@@ -837,7 +935,7 @@ internal static class Program
 			&& Nearly(CoreValue("H1.000.000.", CoreStat.Regen), .01f), "Ancient Seed Heart and Infusion have independent effects");
 		Check(ConstructMaterials.TryAssemble(new string('0',20), "H12.000.000.", "9999", out var coloredKit, 3)
 			&& coloredKit.KitPreview().Contains("<color=#A3E394>+1% bonus fire damage</color>")
-			&& coloredKit.KitPreview().Contains("<color=#FF9E96>-1% fire resistance</color>")
+			&& coloredKit.KitPreview().Contains("<color=#FF9E96>-51% fire resistance</color>")
 			&& GolemStatText.Factor("wear", .8f, true).Contains("#A3E394")
 			&& !GolemStatText.Factor("wear", 1f, true).Contains("<color"), "kit preview distinguishes benefits, penalties, and neutral values");
 		for (int rank = 1; rank <= CoreFabrication.MaxInfusions; rank++)

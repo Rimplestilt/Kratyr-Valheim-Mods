@@ -105,7 +105,7 @@ namespace Kratyr.Companions
 			"attuned" => "Adds effective ranks to learned Discharge or Defense Mode (50% each, max rank 64). Refining keeps the chosen ability.",
 			"regroup" => "Increases speed when returning after combat beyond the handler’s command range.",
 			"surefooted" => "Increases climbable grade and restores a share of speed lost uphill.",
-			"powerful" => "Increases blunt, slash and pierce damage.",
+			"powerful" => "Damage Bonuses\nIncreases blunt, slash and pierce damage.",
 			"vampiric" => "Heals the golem for a share of HP lost by the target. Total life steal caps at 50%.",
 			"precise" => "Adds critical hit chance to the base 5%, up to 95%.",
 			"lethal" => "Adds to the critical hit multiplier, up to 10×. Every +10% adds 0.1×.",
@@ -114,8 +114,8 @@ namespace Kratyr.Companions
 			"resilient" or "fluid" or "stabilized" => $"{def.Effect}. Total reduction caps at {Odds(AugmentBalance.WearCap)}.",
 			"accelerated" => $"{def.Effect}. Total reduction caps at {Odds(AugmentBalance.CooldownCap)}.",
 			_ when def.Pool == Affinity.Elemental && def.Id.EndsWith("ward", StringComparison.Ordinal)
-				=> $"Increases {def.Effect}, up to {Odds(AugmentBalance.ResistCap)}.",
-			_ when def.Pool == Affinity.Elemental => $"Adds {def.Effect} based on the hit’s original total damage.",
+				=> $"Damage Resistances\nIncreases {def.Effect}, up to {Odds(AugmentBalance.ResistCap)}.",
+			_ when def.Pool == Affinity.Elemental => $"Damage Bonuses\nAdds {def.Effect} based on the hit’s original total damage.",
 			_ => $"Increases {def.Effect}."
 		};
 	}

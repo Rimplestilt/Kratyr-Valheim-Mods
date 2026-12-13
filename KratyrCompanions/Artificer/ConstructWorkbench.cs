@@ -262,6 +262,7 @@ namespace Kratyr.Companions
 				Array.Clear(modules,0,modules.Length);
 			}
 			if (!tinkering && (page is Page.Storage or Page.Augment or Page.Repair or Page.Assemble)) ConstructStorage.Close();
+			selectedGems.Clear(); showGems=false;
 			seeAugments = false; augmentChoice = null; augmentConfirmation = null; augmentResult = null; expectedRoll = null; resultSlot = -1;
 			storagePicker = false;
 			page = value;
@@ -483,6 +484,10 @@ namespace Kratyr.Companions
 			if (page!=Page.Augment || !IsOpen || !bench || bench.GetComponent<ZNetView>()?.GetZDO()?.m_uid!=station) return;
 			if (slot >= 0 && (message.StartsWith("Component updated.") || message.StartsWith("Crafting roll complete.")))
 				SubclassProgress.PersonalPractice(Player.m_localPlayer, CompanionKind.Construct, Subclass.Runesmith);
+			if (message.StartsWith("Component updated.")) selectedGems.Clear();
+			else if (slot >= 0 && Player.m_localPlayer && !ConstructStorage.Opening &&
+				ConstructStorage.Contents?.GetAllItems().Any(s=>ConstructStorage.HeldFor(s,Player.m_localPlayer.GetPlayerID()))==true)
+				ConstructStorage.ReturnGems(Player.m_localPlayer.GetInventory(),Player.m_localPlayer.GetPlayerID());
 			augmentResult=message;
 			resultSlot=message.StartsWith("Component updated.") || message.StartsWith("Crafting roll complete.") ? slot : -1;
 			augmentConfirmation=null;
@@ -532,6 +537,8 @@ namespace Kratyr.Companions
 			}
 			if (Button(storagePicker ? "Close Bench Storage picker" : "Select from Bench Storage", true))
 				pending = () => { storagePicker = !storagePicker; pickerScroll = Vector2.zero; };
+			DrawGemSelection(pack);
+			DrawGemReturns(pack,shelf);
 			if (augmentChoice == null) GUILayout.Label("Choose a finished component from your inventory or Bench Storage.",label);
 			if (augmentChoice != null && (shelf.ContainsItem(augmentChoice) || pack.ContainsItem(augmentChoice)))
 			{
@@ -557,7 +564,7 @@ namespace Kratyr.Companions
 					{
 						ActionButton("Augment",AugmentOperation.Augment,-1,null);
 						if (item.m_customData.ContainsKey(GolemAugments.CraftedKey) && Button("Resolve crafting bonus",true))
-							Submit(4,-1,0);
+							Submit(4,-1,0,new Dictionary<string,int>());
 					}
 					else
 					{
@@ -569,26 +576,34 @@ namespace Kratyr.Companions
 						int price=AugmentBalance.Price(op,rolls.Count,PlayerClasses.RuneRank(GameAccess.Data(Player.m_localPlayer)));
 						int wear=AugmentBalance.IntegrityCosts[(int)op], integrity=AugmentIntegrity.Read(item);
 						string token=$"{ConstructStorage.Slot(shelf,item)}:{code}:{op}:{index}:{price}:{wear}";
+						var payment=GemPayment.Plan(price,selectedGems);
+						int due=price-(int)GemPayment.Value(payment);
+						if (showGems && price>=0)
+						{
+							string used=string.Join(", ",GemPayment.Gems.Where(g=>payment.ContainsKey(g.Id)).Select(g=>$"{payment[g.Id]} {g.Name}"));
+							token+=":"+used;
+							GUILayout.Label($"{name} · total {price:N0} · gems used {(used.Length==0 ? "none" : used)} · {due:N0} Dust due",label);
+						}
 						bool confirm=warning!=null && augmentConfirmation==token;
 						if (confirm) GUILayout.Label(warning,label);
-						string caption=price<0?name+" - slots full":$"{(confirm?"Confirm ":"")}{name} - {price:N0} Anima Dust";
+						string caption=price<0?name+" - slots full":$"{(confirm?"Confirm ":"")}{name} - {due:N0} Anima Dust";
 						if (price>=0) caption += $" / {wear} Integrity";
-						if (Button(caption,price>=0 && SoulEssence.Dust>=price && integrity>=wear && !wallet.Pending))
+						if (Button(caption,price>=0 && SoulEssence.Dust>=due && integrity>=wear && !wallet.Pending && !ConstructStorage.Opening && CanCraft(pack,payment)))
 						{
 							if (warning!=null && !confirm) pending=()=>augmentConfirmation=token;
-							else Submit((int)op,index,price);
+							else Submit((int)op,index,price,payment);
 						}
 						if (confirm && Button("Cancel",true)) pending=()=>augmentConfirmation=null;
 						if (price>=0 && integrity<wear) GUILayout.Label($"Needs {wear} Integrity; this component has {integrity}.",label);
-						if (price>SoulEssence.Dust) GUILayout.Label($"Need {price-SoulEssence.Dust:N0} more Anima Dust.",label);
+						if (due>SoulEssence.Dust) GUILayout.Label($"Need {due-SoulEssence.Dust:N0} more Anima Dust.",label);
 					}
-					void Submit(int op,int index,int price)
+					void Submit(int op,int index,int price,Dictionary<string,int> payment)
 					{
-						pending=()=>{
+						QueueCraft(payment,()=>{
 							if (ConstructStorage.Contents != shelf || GolemAugments.Read(item)!=code) return;
 							augmentConfirmation=null;
-							status=ConstructStorage.Augment(bench,pack,item,op,index,price);
-						};
+							status=ConstructStorage.Augment(bench,pack,item,op,index,price,payment);
+						});
 					}
 				}
 				else GUILayout.Label("Unknown augment data. This component cannot be rerolled.",label);
@@ -840,12 +855,12 @@ namespace Kratyr.Companions
 			{
 				var condition = ConstructAssembly.KitCondition(item);
 				text = $"{kit.ChassisName} Kit\n{kit.MixText}\n{kit.Chassis.Health * kit.HealthFactor:0.#} HP · {kit.Chassis.Damage * kit.DamageFactor:0.#} attack"
-					+ "\n" + kit.KitPreview()
+					+ "\n" + GolemAugments.KitPreview(kit,item)
 					+ $"\nCondition · Form {ConstructAssembly.DurabilityText(condition.x)} · Core {ConstructAssembly.DurabilityText(condition.y)} · Joints {ConstructAssembly.DurabilityText(condition.z)}";
 				text+="\n"+ConstructModules.KitSummary(item,kit.Chassis);
 			}
 			else if (ModuleDefinition.All.TryGetValue(ConstructModules.ItemKind(item),out var def))
-				text=$"{(ConstructModules.IsGilded(item) ? "Gilded " : "")}{ConstructModules.Name(def.Kind)} {ConstructModules.Tier(item)}\n{def.Effect(ConstructModules.Tier(item),ConstructModules.IsGilded(item))}";
+				text=$"{(ConstructModules.IsGilded(item) ? "Gilded " : "")}{ConstructModules.Name(def.Kind)} {ConstructModules.Tier(item)}\n{def.PreviewEffect(ConstructModules.Tier(item),ConstructModules.IsGilded(item))}";
 			else if (ConstructModules.ItemKind(item) is ModuleKind.Armor or ModuleKind.Attack or ModuleKind.Speed)
 				text = ConstructModules.Name(ConstructModules.ItemKind(item)) + "\n" + ConstructModules.Effect(ConstructModules.ItemKind(item)) + "\n" + ConstructMaterials.WearText(1f) + " · Durability " + ConstructAssembly.DurabilityText(ConstructAssembly.PartCondition(item));
 			else if (tier > 0) text = $"Storage Module · Tier {tier}\n{ConstructPockets.Slots(tier)} Pockets slots\n{ConstructMaterials.WearText(1f)} · Durability {ConstructAssembly.DurabilityText(ConstructAssembly.PartCondition(item))}";
@@ -1075,7 +1090,9 @@ namespace Kratyr.Companions
 				_ => "Increases movement speed at the cost of attack damage."
 			},label);
 			string effect=scalable ? def.Effect(tier,false) : ConstructModules.Effect(chosenModule);
-			GUILayout.Label(scalable ? $"Ordinary · {effect}\nGilded · {def.Effect(tier,true)}" : effect,label);
+			if (chosenModule is ModuleKind.Ember or ModuleKind.Frost or ModuleKind.Spirit or ModuleKind.Venom or ModuleKind.Storm)
+				GUILayout.Label($"Damage Bonuses · per burst\n<color=#A3E394>Ordinary · {effect}\nGilded · {def.Effect(tier,true)}</color>",label);
+			else GUILayout.Label(scalable ? $"Ordinary · {effect}\nGilded · {def.Effect(tier,true)}" : effect,label);
 			if (chosenModule == ModuleKind.Guardian) GUILayout.Label($"Barrier limit: {CompanionNetwork.ModuleBarrierCap:0.##} HP",label);
 			if (chosenModule == ModuleKind.Restoration) GUILayout.Label($"Minimum Core condition after healing: {CompanionNetwork.ModuleCoreReserve:0.##}%",label);
 			if (chosenModule is ModuleKind.Ember or ModuleKind.Frost or ModuleKind.Spirit or ModuleKind.Venom or ModuleKind.Storm)
@@ -1136,7 +1153,7 @@ namespace Kratyr.Companions
 			for (int index = 0; index < visibleChassis.Count;)
 			{
 				string biome = visibleChassis[index].Biome;
-				if (index == 0 || visibleChassis[index-1].Biome != biome) GUILayout.Label(biome, label);
+				if (index > 0 && visibleChassis[index-1].Biome != biome) GUILayout.Space(Gap);
 				var row = GUILayoutUtility.GetRect(0f, 30f, GUILayout.ExpandWidth(true));
 				float width = (row.width - (Columns - 1) * Gap) / Columns;
 				for (int column = 0; column < Columns && index < visibleChassis.Count && visibleChassis[index].Biome == biome; column++, index++)
@@ -1190,6 +1207,7 @@ namespace Kratyr.Companions
 				string minimum = category.Minimum > 0 && category.Minimum < category.Maximum ? $" (minimum {category.Minimum})" : "";
 				DrawMaterialHeader($"{category.Name} · {(category.Minimum > 0 ? "Required" : "Optional")} · {selected.Length}/{limit}{minimum}",
 					plan.CoreOpen[i], () => plan.CoreOpen[index] = !plan.CoreOpen[index], selected, () => plan.CoreSelection[index] = "");
+				if (i == 0 && plan.CoreOpen[i]) GUILayout.Label("One Ashlands gemstone per Heart.", label);
 				if (plan.CoreOpen[i]) DrawMaterialGrid(player, pack, category.Name, CoreOptions[i], selected, limit,
 					value => plan.CoreSelection[index] = value, totalReserved: reserved);
 			}
@@ -1222,7 +1240,7 @@ namespace Kratyr.Companions
 			"Wisp YggdrasilWood BlackMarble ScaleHide Carapace Bilebag Softtissue Sap Eitr MechanicalSpring BlackCore " +
 			"Blackwood Grausten AskHide CharredCogwheel SulfurStone MorgenHeart MorgenSinew CeramicPlate FlametalNew MoltenCore " +
 			"GemstoneRed GemstoneGreen GemstoneBlue CelestialFeather FaderEmber " +
-			"Frostwood FrozenFuel SealHide MooseHide ElakingHairBundle MooseSinew Leatherstraps NornThread Gold GoldOre ShieldCore FrostCore OrbFrostFire OrbThunderBlood").Split(' ');
+			"Frostwood FrozenFuel SealHide MooseHide ElakingHairBundle MooseSinew Leatherstraps NornThread Gold GoldOre ShieldCore FrostCore OrbFrostFire OrbThunderBlood AncientGemstoneGreen AncientGemstoneOrange AncientGemstonePurple AncientGemstoneBlack").Split(' ');
 
 		private static int DisplayOrder(string prefab)
 		{
@@ -1271,6 +1289,7 @@ namespace Kratyr.Companions
 			DrawMaterialGrid(player, pack, plates ? "Plating" : part == ConstructPart.Core ? "Protection" : ConstructAssembly.Label(part),
 				options, plates ? plan.Plates : plan.Additions, capacity,
 				value => { if (plates) plan.Plates = value; else plan.Additions = value; },
+				shared: part == ConstructPart.Chassis && plan.UsePlating ? (plates ? plan.Additions : plan.Plates) : "",
 				unitHint: part == ConstructPart.Chassis ? code => ConstructMaterials.FormUnitHint(code, installed + plan.Additions,
 					input.RawUnits, plan.UsePlating ? plan.Plates : "", input.Shape.Plates, plates) : null);
 		}
@@ -1289,7 +1308,7 @@ namespace Kratyr.Companions
 			for (int i = 0; i < ConstructMaterial.All.Length; i++)
 			{
 				var material = ConstructMaterial.All[i];
-				bool accept = plates || part == ConstructPart.Core ? material.Group == ConstructMaterialGroup.Metal
+				bool accept = plates ? material.Plate : part == ConstructPart.Core ? material.Group == ConstructMaterialGroup.Metal
 					: part == ConstructPart.Joints && newPart ? material.Group == ConstructMaterialGroup.Hide
 					: ConstructMaterial.CanFit(part, i);
 				if (!accept) continue;
@@ -1306,7 +1325,7 @@ namespace Kratyr.Companions
 
 		private static readonly List<(string Prefab, string Name, char Code, string Hint)> shownMaterials = new();
 		private static void DrawMaterialGrid(Player player, Inventory pack, string group,
-			IEnumerable<(string Prefab, string Name, char Code, string Hint)> options, string selected, int capacity, Action<string> apply, string otherMix = "", JointMaterial[] otherOptions = null, Dictionary<string,int> totalReserved = null, Func<char,string> unitHint = null)
+			IEnumerable<(string Prefab, string Name, char Code, string Hint)> options, string selected, int capacity, Action<string> apply, string otherMix = "", JointMaterial[] otherOptions = null, Dictionary<string,int> totalReserved = null, Func<char,string> unitHint = null, string shared = "")
 		{
 			var shown = shownMaterials;
 			shown.Clear();
@@ -1328,49 +1347,62 @@ namespace Kratyr.Companions
 					int stock = MaterialCount(pack, option.Prefab);
 					string id = group + option.Prefab;
 					int step = Event.current.shift ? 5 : 1;
-					const float minusWidth = 23f;
 					float x = row.x + column * (width + Gap);
-					var minus = new Rect(x, row.y, minusWidth, row.height);
-					var plus = new Rect(minus.xMax, row.y, width - minusWidth, row.height);
-					if (Event.current.type == EventType.Repaint && (minus.Contains(Event.current.mousePosition) || plus.Contains(Event.current.mousePosition)))
+					var groupRect = new Rect(x, row.y, width, row.height);
+					var clear = new Rect(x + 1, row.y + 1, 21, row.height - 2);
+					var minus = new Rect(clear.xMax + 1, clear.y, 21, clear.height);
+					var max = new Rect(groupRect.xMax - 37, clear.y, 36, clear.height);
+					var plus = new Rect(minus.xMax + 1, clear.y, max.x - minus.xMax - 2, clear.height);
+					CompanionPalette.Fill(groupRect, count > 0 ? MutedBlue : Edge);
+					if (Event.current.type == EventType.Repaint && groupRect.Contains(Event.current.mousePosition))
 						hoveredIngredient = $"{option.Name} · {group}\n{unitHint?.Invoke(option.Code) ?? option.Hint}";
 					var evt = Event.current;
-					if (evt.type == EventType.MouseDown && evt.button == 1 && (minus.Contains(evt.mousePosition) || plus.Contains(evt.mousePosition)))
+					if (evt.type == EventType.MouseDown && evt.button == 1 && groupRect.Contains(evt.mousePosition))
 					{
 						materialRightClickHandled = true;
 						if (count > 0) apply(selected.Remove(selected.LastIndexOf(option.Code), 1));
 						evt.Use();
 					}
-					if (RepeatedMaterial(minus, id + "-", new GUIContent("-"), count > 0, false))
-					{
-						int remove = Mathf.Min(count, step);
-						pending = () =>
-						{
-							string next = selected;
-							for (int n = 0; n < remove; n++) next = next.Remove(next.LastIndexOf(option.Code), 1);
-							apply(next);
-						};
-					}
+					if (MaterialSegment(clear, ClearMaterial, count > 0))
+						pending = () => apply(ConstructMaterial.ClearSelection(selected, option.Code));
+					if (MaterialSegment(minus, RemoveMaterial, count > 0))
+						pending = () => apply(selected.Remove(selected.LastIndexOf(option.Code), 1));
 					int reserved = 0;
+					foreach (char c in shared) if (c == option.Code) reserved++;
 					foreach (char c in otherMix) if (otherOptions[ConstructMaterial.Index(c)].Prefab == option.Prefab) reserved++;
 					int used = totalReserved != null && totalReserved.TryGetValue(option.Prefab, out int total) ? total : count + reserved;
-					int open = Mathf.Min(capacity - selected.Length, stock - used);
+					int open = ConstructMaterial.RemainingSelection(capacity, selected.Length, stock, used);
+					if (group == "Heart" && CoreCategory.HeartGem(option.Code))
+						open = Mathf.Min(open,selected.Any(CoreCategory.HeartGem) ? 0 : 1);
 					if (open > 0 && !craftInputs.ContainsKey(option.Prefab)) craftInputs.Add(option.Prefab, () => apply(selected + new string(option.Code, Mathf.Min(open, step))));
-					if (RepeatedMaterial(plus, id, new GUIContent($"+1 {option.Name} {count}/{stock}", option.Hint), open > 0, count > 0))
+					if (MaterialSegment(plus, new GUIContent($"+{step} {option.Name} {count}/{stock}", option.Hint), open > 0, count > 0, id))
 						pending = () => apply(selected + new string(option.Code, Mathf.Min(open, step)));
+					if (MaterialSegment(max, MaxMaterial, open > 0))
+						pending = () => apply(selected + new string(option.Code, open));
 				}
 				GUILayout.Space(Gap);
 			}
 		}
 
-		private static bool RepeatedMaterial(Rect rect, string id, GUIContent content, bool enabled, bool selected)
+		private static readonly GUIContent ClearMaterial = new("C"), RemoveMaterial = new("-"), MaxMaterial = new("Max");
+		private static GUIStyle segment;
+		private static bool MaterialSegment(Rect rect, GUIContent content, bool enabled, bool selected = false, string id = null)
 		{
 			bool previous = GUI.enabled;
 			var raw = Event.current.rawType;
 			GUI.enabled = previous && enabled;
 			bool pressed;
-			try { pressed = GUI.RepeatButton(rect, content, selected ? activeButton : button); }
-			finally { GUI.enabled = previous; }
+			int font = segment.fontSize;
+			try
+			{
+				bool hover = GUI.enabled && rect.Contains(Event.current.mousePosition);
+				CompanionPalette.Fill(rect, hover ? new Color32(66,87,101,255)
+					: selected ? new Color32(22,40,54,255) : new Color32(49,52,55,255));
+				while (segment.fontSize > 10 && segment.CalcSize(content).x > rect.width) segment.fontSize--;
+				if (id == null) return GUI.Button(rect, content, segment);
+				pressed = GUI.RepeatButton(rect, content, segment);
+			}
+			finally { GUI.enabled = previous; segment.fontSize = font; }
 			if (raw == EventType.MouseUp && repeatControl == id)
 			{
 				repeatControl = null;
@@ -1448,13 +1480,13 @@ namespace Kratyr.Companions
 					GUILayout.Label(spec.ChassisName + " Kit", heading);
 					GUILayout.Label($"{spec.MixText} · {spec.Chassis.Health * spec.HealthFactor:0.#} HP · {spec.Chassis.Damage * spec.DamageFactor:0.#} attack", label);
 				}
-				GUILayout.Label("Material effects · " + spec.KitPreview(), label);
+				GUILayout.Label("Material effects · " + GolemAugments.KitPreview(spec,inputs:inputs), label);
 				foreach (var module in modules)
 				{
 					if (module == null) continue;
 					var kind = ConstructModules.ItemKind(module);
 					string effect = ModuleDefinition.All.TryGetValue(kind, out var def)
-						? GolemStatText.Color(def.Effect(ConstructModules.Tier(module), ConstructModules.IsGilded(module)), 1f)
+						? def.PreviewEffect(ConstructModules.Tier(module), ConstructModules.IsGilded(module))
 						: ConstructModules.Effect(kind);
 					GUILayout.Label($"{ConstructModules.Name(kind)} · {effect}", label);
 				}
@@ -1988,6 +2020,11 @@ namespace Kratyr.Companions
 				state.background = selectedFace;
 				state.textColor = Color.white;
 			}
+			// Only draw text here. The shared rectangle supplies the border and dividers.
+			segment = new GUIStyle { alignment = TextAnchor.MiddleCenter, font = button.font, fontSize = 14,
+				padding = new RectOffset(1,1,0,0), clipping = TextClipping.Clip };
+			segment.normal.textColor = label.normal.textColor;
+			segment.hover.textColor = segment.active.textColor = Color.white;
 			dropStyle = new GUIStyle(GUI.skin.box) { fontSize = 14, alignment = TextAnchor.MiddleCenter, wordWrap = true, richText = true };
 			dropStyle.normal.textColor = label.normal.textColor;
 			itemSlot = new GUIStyle(dropStyle) { fontSize = 11, clipping = TextClipping.Clip };

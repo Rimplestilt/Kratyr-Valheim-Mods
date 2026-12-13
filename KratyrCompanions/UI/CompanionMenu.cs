@@ -72,9 +72,12 @@ namespace Kratyr.Companions
 			internal CompanionKind Kind;
 			internal Construct Construct;
 			internal long Actor;
-			internal string Name, Species, Stats, Attacks, Distance, Feeding, Ownership, Loan, Movement, Trust, Bond, Reliability, MoodText, Progression, ComponentStats;
+			internal string Name, Species, Stats, Distance, Feeding, Ownership, Loan, Movement, Activity, MoodText;
+			internal float? Trust, Bond, Reliability;
+			internal float HealthFraction, TrainingFraction = -1;
+			internal CreatureBookStats Book;
 			internal string MoodTooltip;
-			internal string Origin, Sex, Training, TrainingStatus, History, Handling;
+			internal string Origin, Sex, Training, TrainingStatus, History;
 			internal float CommandRange;
 			internal readonly string[] Attributes = new string[CreatureTrainingRecord.AttributeCount];
 			internal readonly string[] AttributeEffects = new string[CreatureTrainingRecord.AttributeCount];
@@ -93,7 +96,9 @@ namespace Kratyr.Companions
 		}
 		private sealed class CreaturePageStyle
 		{
-			internal GUIStyle Panel, Button, Selected, Tab, ActiveTab, Band, Title;
+			internal GUIStyle Panel, Button, Selected, Tab, ActiveTab, Band, Title, Caption, Note;
+			internal Color Base, Accent, Tile;
+			internal GUIStyle Condition, Choice, CurrentChoice;
 		}
 		private static readonly CreaturePageStyle[] creaturePageStyles = new CreaturePageStyle[SpecializationRules.KindCount];
 		private static GUIStyle overviewLeft, overviewCenter, overviewRight;
@@ -107,7 +112,7 @@ namespace Kratyr.Companions
 		private static List<RecallNetwork.Entry> monumentRows;
 		private static readonly HashSet<ZDOID> recallSelection = new HashSet<ZDOID>();
 		private static Character selected;
-		private static bool showGolemParts;
+
 		private static GUIStyle essenceCaption;
 		private static bool editingEssence, buyingPoints, converting;
 		private static string essenceAmount = "";
@@ -467,6 +472,8 @@ namespace Kratyr.Companions
 			transferConfirmation = default;
 			ClearTrainingDraft();
 			detailScroll = Vector2.zero;
+			bookScroll = 0;
+			openBookSections.Clear();
 			draggingDistance = false;
 			nextDetailRefresh = 0;
 			if (creature && Plugin.Settings.DebugCreatures.Value && !Construct.IsPrefab(GameAccess.Data(creature)))
@@ -608,20 +615,17 @@ namespace Kratyr.Companions
 				details = new Inspection
 				{
 					Construct = construct, Kind = CompanionKind.Construct, State = ownership, Actor = viewer,
-					Name = construct.GetHoverName(), Species = Construct.TrainedLevel(data) > 1 ? $"Golem  ·  {Construct.TrainedLevel(data) - 1}★" : "Golem",
+					Name = construct.GetHoverName(), Species = construct.Shape.Name + (Construct.TrainedLevel(data)>1 ? $"  ·  {Construct.TrainedLevel(data)-1}★" : ""),
 					Stats = $"HP {selected.GetHealth():0.#} of {selected.GetMaxHealth():0.#}",
-					Ownership = GameAccess.OwnershipText(ownership), Loan = ownership.Borrower == 0L ? null : GameAccess.LoanText(ownership),
-					Movement = ownership.Controller == viewer ? LeadershipAbilities.Holding(data, viewer) ? "Following you · Holding" : "Following you"
+					Ownership = GameAccess.OwnershipText(ownership), Loan = GameAccess.LoanText(ownership),
+					Movement = ownership.Controller == viewer ? "Following you"
 						: ownership.Controller != 0L ? "Following another player" : "Staying",
-					Trust = $"Trust {Construct.Trust}%", Bond = $"Bond {StatPreviewText.Amount(construct.Bond)}%",
-					Reliability = $"Reliability {Construct.Reliability}/100", Distance = $"Distance: {metres:0} m",
+					Trust = Construct.Trust, Bond = construct.Bond,
+					Reliability = Construct.Reliability, Distance = $"Distance: {metres:0} m",
 					Feeding = creatureTab == CreatureTab.Overview ? "Fuel for HP recovery · Resin or Coal" : null,
 					CommandRange = range, Allowed = true, InRange = metres <= range,
 					CanRename = CreatureNames.CanEdit(player, selected),
-					Attacks = creatureTab == CreatureTab.Details ? $"Melee damage {construct.Shape.Damage * construct.DamageFactor:0.##} per hit" : null,
-					Progression = creatureTab == CreatureTab.Details ? ConstructPage.Stats(construct) : null,
-					ComponentStats = showGolemParts && creatureTab == CreatureTab.Details ? ConstructPage.ComponentStats(construct) : null,
-					Handling = creatureTab == CreatureTab.Details ? Specializations.DescribeHandling(data) : null
+					Book = creatureTab == CreatureTab.Details ? new CreatureBookStats(selected,data,construct,false,viewer) : null
 				};
 				RefreshTraining(details, data, selected);
 				return;
@@ -632,6 +636,7 @@ namespace Kratyr.Companions
 			{
 				details = new Inspection
 				{
+					Book = creatureTab == CreatureTab.Details ? new CreatureBookStats(selected,data,null,true,player.GetPlayerID()) : null,
 					Wild = true, Kind = CompanionKind.Beast, Name = selected.GetHoverName(), Origin = "Wild creature",
 					Species = $"{TamedProgression.PrefabName(selected.gameObject)}  ·  {Mathf.Max(0, selected.GetLevel() - 1)}★",
 					Stats = $"HP {selected.GetHealth():0.#} of {selected.GetMaxHealth():0.#}",
@@ -651,27 +656,25 @@ namespace Kratyr.Companions
 			string name = selected.GetHoverName();
 			details = new Inspection
 			{
+				Book = creatureTab == CreatureTab.Details ? new CreatureBookStats(selected,data,null,false,actor) : null,
 				State = state,
 				Kind = GameAccess.Kind(data, state.IsSummon, selected),
 				Actor = actor,
 				Name = name,
 				Species = $"{TamedProgression.PrefabName(selected.gameObject)}  ·  {Mathf.Max(0, selected.GetLevel() - 1)}★",
-				Handling = creatureTab == CreatureTab.Details ? Specializations.DescribeHandling(data) : null,
 				Modifiers = creatureTab == CreatureTab.Traits ? CreaturePageModifiers.Read(selected) : default,
 				CommandRange = commandRange,
 				Stats = $"HP {selected.GetHealth():0.#} of {selected.GetMaxHealth():0.#}",
-				Attacks = creatureTab == CreatureTab.Details ? CreatureAttackPreview.Describe(selected, data) : null,
-				Progression = creatureTab == CreatureTab.Details ? TamedProgression.Describe(selected, data, actor) : null,
 				Distance = $"Distance: {distance:0} m",
 				Feeding = creatureTab == CreatureTab.Overview ? GameAccess.FeedingDetails(selected, tame, data) : null,
 				Ownership = GameAccess.OwnershipText(state),
-				Trust = loyalty.HasValue ? $"Trust {loyalty.Value}%" : null,
-				Bond = loyalty.HasValue ? $"Bond {StatPreviewText.Amount(CompanionBond.Value(data, actor))}%" : null,
-				Reliability = reliability.HasValue ? $"Reliability {reliability.Value}/100" : null,
+				Trust = loyalty,
+				Bond = loyalty.HasValue ? CompanionBond.Value(data, actor) : (float?)null,
+				Reliability = reliability,
 				Mood = mood,
 				MoodText = loyalty.HasValue ? $"{name} {MoodRules.Description(mood, loyalty.Value, CompanionMood.Content(data, Loyalty.Now))}." : null,
 				MoodTooltip = mood != CreatureMood.Normal ? MoodDurationTooltip(CompanionMood.Remaining(data, Loyalty.Now)) : null,
-				Loan = state.Borrower != 0L ? GameAccess.LoanText(state) : null,
+				Loan = GameAccess.LoanText(state),
 				Movement = state.Lost ? "Lost" : state.AwaitingSlot ? "Checking staff limit"
 					: state.Controller == actor ? LeadershipAbilities.Holding(data) ? "Following you · Holding" : "Following you"
 					: state.Controller != 0 || state.Revision == 0 && nativeFollow.Length != 0 ? "Following another player"
@@ -685,6 +688,13 @@ namespace Kratyr.Companions
 
 		private static void RefreshTraining(Inspection detail, ZDO data, Character creature)
 		{
+			if (creatureTab == CreatureTab.Overview)
+			{
+				detail.HealthFraction = Mathf.Clamp01(creature.GetHealth() / Mathf.Max(1f, creature.GetMaxHealth()));
+				var effects = CompanionNetwork.FollowerEffects.For(data);
+				detail.Activity = CompanionContext.Read(data.m_uid, creature, data, effects, detail.Mood,
+					detail.State.Lost, detail.Kind).Text.Replace("\n", "  ·  ");
+			}
 			var origin = TamedProgression.Origin(data);
 			detail.Origin = detail.Construct ? "Constructed" : detail.State.IsSummon ? "Summon" : origin == DomesticOrigin.Tamed ? "Natural tame"
 				: origin == DomesticOrigin.DevTamed ? "Dev-command tame" : origin == DomesticOrigin.Offspring ? "Domesticated offspring" : "Unverified tame origin";
@@ -712,6 +722,8 @@ namespace Kratyr.Companions
 				? trainingDraftTotal : 0;
 			int unspent = Math.Max(0, record.Points - detail.PreviewPoints);
 			string balance = detail.PreviewPoints > 0 ? $"{unspent} TP  ·  {detail.PreviewPoints} TP pending" : $"{unspent} TP";
+			if (detail.TrainingAllowed && config.Levels)
+				detail.TrainingFraction = Mathf.Clamp01(record.XP / Mathf.Max(1f, config.LevelCurve.Required(record.Level)));
 			detail.Training = detail.TrainingAllowed
 				? config.Levels ? $"Training lvl {record.Level}  ·  {record.XP:0.#} / {config.LevelCurve.Required(record.Level):0.#} XP  ·  {balance}"
 					: $"Training levels disabled  ·  {balance}"
@@ -927,6 +939,7 @@ namespace Kratyr.Companions
 			overviewLeft = new GUIStyle(labelStyle) { alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Clip, padding = new RectOffset() };
 			overviewCenter = new GUIStyle(overviewLeft) { alignment = TextAnchor.MiddleCenter };
 			overviewRight = new GUIStyle(overviewLeft) { alignment = TextAnchor.MiddleRight };
+			PrepareBook();
 			for (int i = 0; i < creaturePageStyles.Length; i++)
 			{
 				var palette = CompanionPalette.For((CompanionKind)i);
@@ -947,6 +960,16 @@ namespace Kratyr.Companions
 				SetStyle(style.Band, button, button, button, cream);
 				style.Tab = TabStyle(style.Button);
 				style.ActiveTab = TabStyle(style.Selected);
+				style.Base = palette.Medium;
+				style.Tile = Color.Lerp(palette.Dark,palette.Medium,.42f);
+				style.Condition = new GUIStyle { normal = { background = RosterTexture(style.Tile) } };
+				style.Choice = new GUIStyle(style.Button) { fixedHeight = 23, padding = new RectOffset(2,2,0,0) };
+				style.CurrentChoice = new GUIStyle(style.Selected) { fixedHeight = 23, padding = style.Choice.padding };
+				style.Accent = Color.Lerp(palette.Light,cream,.58f);
+				style.Caption = new GUIStyle(bookLeft) { fontSize=15, fontStyle=FontStyle.Bold };
+				style.Note = new GUIStyle(bookLeft) { wordWrap=true, padding=new RectOffset(6,6,3,4) };
+				style.Title.normal.textColor = Color.Lerp(style.Accent,cream,.65f);
+				SetStyle(style.Tab,inactive,button,highlight,cream);
 				creaturePageStyles[i] = style;
 				rosterStyles[i, 0] = new GUIStyle(style.Button) { alignment = rowStyle.alignment, padding = rowStyle.padding };
 				rosterStyles[i, 1] = new GUIStyle(style.Selected) { alignment = rowStyle.alignment, padding = rowStyle.padding };
@@ -1141,7 +1164,7 @@ namespace Kratyr.Companions
 			var colorButton = new Rect(header.xMax - height - ButtonGap - 150f, header.y, 150f, height);
 			if (GUI.Button(colorButton, "Follower colors", choosingFollowerColor ? activeButtonStyle : buttonStyle))
 				queuedAction = () => choosingFollowerColor = !choosingFollowerColor;
-			GUI.Label(header, targeted ? "Creature Page" : "Kratyr Companions", headingStyle);
+			GUI.Label(header, targeted ? "Creature Book" : "Kratyr Companions", headingStyle);
 			if (GUI.Button(new Rect(header.xMax - height, header.y, height, height), CloseHeaderLabel, closeHeaderStyle)) queuedAction = Close;
 			if (!targeted)
 			{
@@ -1285,6 +1308,7 @@ namespace Kratyr.Companions
 				GUI.DrawTexture(GUILayoutUtility.GetRect(MajorDividerSize, 1f, DividerWidth, Grow), highlightTexture);
 				GUILayout.Space(ButtonGap);
 			}
+			bookHint=null;
 			DrawCreaturePage();
 			GUILayout.EndHorizontal();
 			if (Status.Length != 0)
@@ -1294,6 +1318,7 @@ namespace Kratyr.Companions
 			}
 			DragHeader();
 			WardenCargoUi.DrawDragInWindow(window.size);
+			DrawBookHint();
 		}
 
 		private static void DragHeader() => GUI.DragWindow(new Rect(window.width * 0.27f, 0f, window.width * 0.46f, HeaderHeight - ButtonGap));
@@ -1441,7 +1466,7 @@ namespace Kratyr.Companions
 			bool enabled = CompanionNetwork.CanOrderFollowerCombat;
 			DrawCombatGrid((cell, label, command, mode) => FollowerOrderButton(cell, label, command, enabled));
 		}
-		private static void DrawCombatGrid(Action<Rect, string, Command, CombatMode> draw)
+		private static void DrawCombatGrid(Action<Rect, string, Command, CombatMode> draw, float height = 0)
 		{
 			const int columns = 3;
 			Rect row = default;
@@ -1451,7 +1476,7 @@ namespace Kratyr.Companions
 				if (column == 0)
 				{
 					if (i > 0) GUILayout.Space(ButtonGap);
-					row = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
+					row = GUILayoutUtility.GetRect(0f, height > 0 ? height : buttonStyle.fixedHeight, SliderWidth);
 				}
 				var button = CombatModes[i];
 				draw(GridCell(row, column, columns), button.Label, button.Command, button.Mode);
@@ -1517,10 +1542,12 @@ namespace Kratyr.Companions
 			DrawCreatureTabs(0, columns, theme, order);
 			GUILayout.Space(ButtonGap);
 			DrawCreatureTabs(columns, 2 * columns, theme, order);
-			DrawDivider(major: true);
+			GUILayout.Space(BookGap);
+			CompanionPalette.Fill(GUILayoutUtility.GetRect(0f,2f,SliderWidth),theme.Base);
+			GUILayout.Space(BookGap);
 			if (creatureTab == CreatureTab.Attributes && !detail.Wild) DrawAttributeHeader(detail);
 			detailScroll = GUILayout.BeginScrollView(detailScroll, Grow);
-			if (detail.Wild)
+			if (detail.Wild && creatureTab != CreatureTab.Details)
 			{
 				if (creatureTab != CreatureTab.Ability)
 				{
@@ -1533,35 +1560,9 @@ namespace Kratyr.Companions
 			{
 				case CreatureTab.Overview:
 					DrawOverview(detail, theme);
-					DrawDivider();
-					DrawCombatControls(detail);
-					if (CompanionVolume.Available && selected && GameAccess.Data(selected) is ZDO audioData)
-					{
-						DrawDivider();
-						var audioId = audioData.m_uid;
-						int volume = CompanionVolume.Get(audioId);
-						var audioRow = GUILayoutUtility.GetRect(0f, 27f, SliderWidth);
-						GUI.Label(new Rect(audioRow.x, audioRow.y, 132f, audioRow.height), $"Volume  {volume}%", overviewLeft);
-						int value = Mathf.RoundToInt(GUI.HorizontalSlider(
-							new Rect(audioRow.x + 136f, audioRow.y + 6f, audioRow.width - 244f, 15f), volume, 0f, 100f));
-						GUI.Label(new Rect(audioRow.xMax - 104f, audioRow.y, 104f, audioRow.height), "Only you", overviewRight);
-						if (value != volume) CompanionVolume.Set(audioId, value);
-					}
 					break;
 				case CreatureTab.Details:
-					var statsStyle = detail.Construct ? theme.Band : insetStyle;
-					GUILayout.Label(detail.Attacks, statsStyle);
-					if (detail.Construct)
-					{
-						DrawDivider();
-						GUILayout.Label("Golem stats and bonuses", sectionStyle);
-						GUILayout.Label(detail.Progression, attributeStyle);
-						if (GUILayout.Button(showGolemParts ? "− Component breakdown" : "+ Component breakdown",theme.Button))
-							queuedAction=()=>showGolemParts=!showGolemParts;
-						if (showGolemParts && detail.ComponentStats!=null) GUILayout.Label(detail.ComponentStats,attributeStyle);
-					}
-					else if (detail.Progression != null) GUILayout.Label(detail.Progression, statsStyle);
-					if (detail.Handling != null) GUILayout.Label(detail.Handling, statsStyle);
+					DrawBook(detail.Book,theme);
 					break;
 				case CreatureTab.Ability:
 					CreatureAbilityUi.Draw(selected, detail.State, detail.Actor, detail.InRange, labelStyle, sectionStyle, theme.Button, action => queuedAction = action);
@@ -1572,7 +1573,7 @@ namespace Kratyr.Companions
 				case CreatureTab.Traits:
 					GUILayout.Label(detail.Construct ? "Aspects" : "Traits", sectionStyle);
 					DrawTraits(detail);
-					if (!detail.Construct) DrawModifiers(detail.Modifiers);
+					if (!detail.Construct) DrawModifiers(detail.Modifiers,theme);
 					break;
 				case CreatureTab.History:
 					GUILayout.Label(detail.Sex == null ? detail.Origin : detail.Origin + "  ·  " + detail.Sex, labelStyle);
@@ -1617,17 +1618,32 @@ namespace Kratyr.Companions
 					else hi = mid - 1;
 				}
 				content.text = fullName.Substring(0,lo) + "…";
+				if (nameArea.Contains(Event.current.mousePosition)) bookHint=fullName;
 			}
 			GUI.Label(nameArea, content, title);
 			title.fontSize = originalSize;
 
 			int available = Math.Max(0, detail.Points - detail.PreviewPoints);
-			using (new GUILayout.HorizontalScope())
+			var identity = GUILayoutUtility.GetRect(0f, 21f, SliderWidth);
+			if (Event.current.type == EventType.Repaint)
 			{
-				long rest = CompanionNetwork.RestRemaining(data);
-				if (!fading && rest > 0) GUILayout.Label($"Resting {rest / 60}:{rest % 60:00}", restingStatusStyle, GUILayout.ExpandWidth(false));
-				GUILayout.FlexibleSpace();
-				GUILayout.Label(detail.Wild ? detail.Species : $"{detail.Species}  ·  {available}TP", overviewRight);
+				CompanionPalette.Fill(identity, theme.Tile);
+				string species = detail.Wild ? detail.Species : $"{detail.Species}  ·  {available} TP";
+				long rest = fading ? 0 : CompanionNetwork.RestRemaining(data);
+				float restWidth = rest > 0 ? Mathf.Min(124f, identity.width * .25f) : 0;
+				float remaining = identity.width - restWidth;
+				bookMeasure.text = species;
+				float speciesWidth = detail.Wild ? remaining : Mathf.Min(remaining * .5f, bookRight.CalcSize(bookMeasure).x + gap);
+				var speciesRect = new Rect(identity.xMax - speciesWidth, identity.y, speciesWidth, identity.height);
+				BookText(speciesRect, species, bookRight);
+				if (rest > 0)
+					BookText(new Rect(speciesRect.x - restWidth, identity.y, restWidth, identity.height),
+						$"Resting {rest / 60}:{rest % 60:00}", restingStatusStyle);
+				if (!detail.Wild)
+				{
+					string owner = string.IsNullOrEmpty(detail.Loan) ? detail.Ownership : $"{detail.Ownership}  ·  {detail.Loan}";
+					BookText(new Rect(identity.x, identity.y, remaining - speciesWidth, identity.height), owner, bookLeft);
+				}
 			}
 			if (rename)
 			{
@@ -1789,8 +1805,16 @@ namespace Kratyr.Companions
 				var choice = order == null ? (CreatureTab)i : order[i];
 				var rect = GridCell(row, i - first, count);
 				string label = order != null && choice == CreatureTab.Traits ? "Aspects" : CreatureTabs[(int)choice];
-				if (GUI.Button(rect, label, creatureTab == choice ? theme.ActiveTab : theme.Tab) && creatureTab != choice)
-					queuedAction = () => { CreatureAbilityUi.Reset(); ConstructPage.ResetModifications(); editingEssence = false; creatureTab = choice; specialDraft = CreatureTraining.AllocatePoints; detailScroll = Vector2.zero; draggingDistance = false; nextDetailRefresh = 0; };
+				bool active = creatureTab == choice;
+				bool clicked = GUI.Button(rect, GUIContent.none, active ? theme.ActiveTab : theme.Tab);
+				var tabStyle = active ? theme.ActiveTab : theme.Tab;
+				BookText(rect,label,tabStyle);
+				if (active) CompanionPalette.Fill(new Rect(rect.x,rect.yMax-2,rect.width,2),theme.Accent);
+				if (clicked && !active)
+					queuedAction = () => { CreatureAbilityUi.Reset(); ConstructPage.ResetModifications(); editingEssence = false;
+						if (creatureTab == CreatureTab.Details) bookScroll = detailScroll.y;
+						creatureTab = choice; specialDraft = CreatureTraining.AllocatePoints;
+						detailScroll = new Vector2(0,choice == CreatureTab.Details ? bookScroll : 0); draggingDistance = false; nextDetailRefresh = 0; };
 			}
 		}
 
@@ -2003,10 +2027,9 @@ namespace Kratyr.Companions
 			}
 		}
 
-		private static void DrawModifiers((string[] StarLevel, string[] Elite) modifiers)
+		private static void DrawModifiers((string[] StarLevel, string[] Elite) modifiers,CreaturePageStyle theme)
 		{
-			DrawDivider();
-			GUILayout.Label("Modifiers", sectionStyle);
+			BookHeading("Modifiers",theme);
 			if (modifiers.StarLevel?.Length > 0) DrawGroup("StarLevelSystem", modifiers.StarLevel);
 			if (modifiers.Elite?.Length > 0) DrawGroup("Elite Creatures Reborn mutations", modifiers.Elite);
 			if (!(modifiers.StarLevel?.Length > 0) && !(modifiers.Elite?.Length > 0))
@@ -2014,43 +2037,79 @@ namespace Kratyr.Companions
 
 			void DrawGroup(string name, string[] entries)
 			{
-				GUILayout.Label(name, sectionStyle);
-				foreach (string entry in entries) GUILayout.Label(entry, labelStyle);
+				GUILayout.Label(name,theme.Caption);
+				for (int i=0;i<entries.Length;i+=2)
+				{
+					var row=BookLine();
+					for (int j=0;j<2 && i+j<entries.Length;j++)
+					{
+						var cell=GridCell(row,j,2);
+						CompanionPalette.Fill(cell,theme.Tile);
+						BookText(cell,entries[i+j],bookLeft);
+					}
+				}
 			}
 		}
 
 		private static void DrawOverview(Inspection detail, CreaturePageStyle theme)
 		{
-			var stats = GUILayoutUtility.GetRect(0f, 25f, SliderWidth);
-			GUI.Box(stats, GUIContent.none, theme.Band);
-			float hpWidth = stats.width * 0.34f;
-			GUI.Label(new Rect(stats.x + 7f, stats.y, hpWidth - 10f, stats.height), detail.Stats, overviewLeft);
-			GUI.Label(new Rect(stats.x + hpWidth, stats.y, stats.width - hpWidth - 7f, stats.height), detail.Training ?? "", overviewRight);
+			var controls = new OverviewControls(detail.State, detail.Actor, detail.Mood, detail.Allowed, detail.InRange,
+				CompanionNetwork.ClaimingAllowed, Plugin.Settings.UnclaimedFollow.Value, Plugin.Settings.Claiming.Value,
+				CompanionNetwork.CanOrderFollowerCombat);
+			var stats = BookLine(30);
+			float hpWidth = detail.Training == null ? stats.width + ButtonGap : stats.width * .33f;
+			OverviewMeter(new Rect(stats.x, stats.y, hpWidth - ButtonGap, stats.height), detail.Stats, detail.HealthFraction, theme);
+			if (detail.Training != null)
+				OverviewMeter(new Rect(stats.x + hpWidth, stats.y, stats.width - hpWidth, stats.height), detail.Training, detail.TrainingFraction, theme);
 
-			var relationship = GUILayoutUtility.GetRect(0f, 23f, SliderWidth);
-			GUI.Label(GridCell(relationship, 0, 3), detail.Ownership, overviewLeft);
-			GUI.Label(GridCell(relationship, 1, 3), detail.Movement, overviewCenter);
-			if (detail.Loan != null) GUI.Label(GridCell(relationship, 2, 3), detail.Loan, overviewRight);
-			DrawOverviewActions(detail, theme);
-			GUILayout.Space(ButtonGap);
+			var movement = BookLine(22);
+			CompanionPalette.Fill(movement, theme.Base);
+			BookText(GridCell(movement, 0, 2), detail.Movement, theme.Caption);
+			BookText(GridCell(movement, 1, 2), detail.Distance, bookRight);
+			if (!string.IsNullOrEmpty(detail.Activity)) GUILayout.Label(detail.Activity, theme.Note, SliderWidth);
+			DrawOverviewActions(detail, theme, controls);
+			GUILayout.Space(BookGap);
 			DistanceControls(detail, theme);
-			DrawDivider();
+			GUILayout.Space(ButtonGap);
 			DrawOverviewTrust(detail, theme);
-			if (detail.Feeding != null)
+			if (detail.Feeding != null || detail.MoodText != null)
 			{
-				GUILayout.Space(ButtonGap);
-				GUILayout.Label(detail.Feeding, theme.Band, SliderWidth);
-			}
-			if (detail.MoodText != null)
-			{
-				GUILayout.Space(ButtonGap);
-				GUILayout.Label(new GUIContent(detail.MoodText, detail.MoodTooltip), theme.Band, SliderWidth);
-				if (detail.MoodTooltip != null && Event.current.type == EventType.Repaint)
+				using (new GUILayout.VerticalScope(theme.Condition, SliderWidth))
 				{
-					var row = GUILayoutUtility.GetLastRect();
-					if (row.Contains(Event.current.mousePosition)) GUI.Label(row, detail.MoodTooltip, overviewRight);
+					if (detail.MoodText != null)
+					{
+						GUILayout.Label(detail.MoodText, theme.Note, SliderWidth);
+						if (detail.MoodTooltip != null && Event.current.type == EventType.Repaint &&
+							GUILayoutUtility.GetLastRect().Contains(Event.current.mousePosition)) bookHint = detail.MoodTooltip;
+					}
+					if (detail.Feeding != null) GUILayout.Label(detail.Feeding, theme.Note, SliderWidth);
 				}
 			}
+			DrawCombatControls(detail, theme, controls);
+			if (CompanionVolume.Available && selected && GameAccess.Data(selected) is ZDO audioData)
+			{
+				GUILayout.Space(BookGap);
+				var audioId = audioData.m_uid;
+				int volume = CompanionVolume.Get(audioId);
+				var audioRow = GUILayoutUtility.GetRect(0f, 27f, SliderWidth);
+				CompanionPalette.Fill(audioRow, theme.Tile);
+				BookText(new Rect(audioRow.x, audioRow.y, 132f, audioRow.height), $"Audio  ·  {volume}%", theme.Caption);
+				int value = Mathf.RoundToInt(GUI.HorizontalSlider(
+					new Rect(audioRow.x + 136f, audioRow.y + 6f, audioRow.width - 244f, 15f), volume, 0f, 100f));
+				BookText(new Rect(audioRow.xMax - 104f, audioRow.y, 104f, audioRow.height), "Only you", bookRight);
+				if (value != volume) CompanionVolume.Set(audioId, value);
+			}
+		}
+
+		private static void OverviewMeter(Rect rect, string text, float fraction, CreaturePageStyle theme, float reserve = 0)
+		{
+			CompanionPalette.Fill(rect, theme.Tile);
+			BookText(new Rect(rect.x, rect.y, rect.width - reserve, rect.height - 3), text, bookLeft);
+			if (fraction < 0) return;
+			var bar = new Rect(rect.x + 4, rect.yMax - 4, rect.width - 8, 3);
+			CompanionPalette.Fill(bar, theme.Base);
+			bar.width *= Mathf.Clamp01(fraction);
+			CompanionPalette.Fill(bar, theme.Accent);
 		}
 
 		private static Rect GridCell(Rect row, int index, int columns)
@@ -2060,106 +2119,108 @@ namespace Kratyr.Companions
 		}
 		private static string MoodDurationTooltip(long seconds) => $"{seconds / 60}:{seconds % 60:D2} remaining";
 
-		private static void DrawOverviewActions(Inspection detail, CreaturePageStyle theme)
+		private static void DrawOverviewActions(Inspection detail, CreaturePageStyle theme, OverviewControls options)
 		{
 			var state = detail.State;
 			long actor = detail.Actor;
-			bool following = state.Controller == actor;
-			bool owner = actor != 0L && state.Owner == actor;
-			bool borrower = actor != 0L && state.Borrower == actor;
-			bool control = detail.Allowed && detail.InRange && state.CanControl(actor);
-			bool available = detail.Allowed && detail.InRange;
 			string tooltip = detail.InRange ? "" : $"Move within {detail.CommandRange:0.#} m to give commands.";
-			bool canClaim = control && !state.IsSummon && CompanionNetwork.ClaimingAllowed && (owner || state.Owner == 0L);
-			bool canFollow = available && !MoodRules.RefusesFollow(detail.Mood) && state.CanFollow(actor, Plugin.Settings.UnclaimedFollow.Value);
-			bool borrowOnFollow = canFollow && !following && !owner && !borrower && state.Owner != 0L;
 			var commands = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
-			CommandCell(GridCell(commands, 0, 2), following ? "Unfollow" : borrowOnFollow ? "Borrow and follow" : "Follow",
-				following ? Command.Wander : Command.Follow, following ? control : canFollow, theme.Button, tooltip);
+			CommandCell(GridCell(commands, 0, 2), options.Following ? "Unfollow" : options.BorrowOnFollow ? "Borrow and follow" : "Follow",
+				options.Following ? Command.Wander : Command.Follow, options.Following ? options.Control : options.CanFollow, theme.Button, tooltip);
 			if (!state.IsSummon)
-				CommandCell(GridCell(commands, 1, 2), owner ? "Release claim" : "Claim",
-					owner ? Command.Release : Command.Claim, canClaim, theme.Button, tooltip);
+				CommandCell(GridCell(commands, 1, 2), options.Owner ? "Release claim" : "Claim",
+					options.Owner ? Command.Release : Command.Claim, options.CanClaim, theme.Button, tooltip);
 
 			GUILayout.Space(ButtonGap);
 			var loans = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
 			var loan = GridCell(loans, 0, 2);
 			var other = GridCell(loans, 1, 2);
-			bool canTransfer = owner && state.Borrower != 0L && !state.IsSummon && Plugin.Settings.Claiming.Value;
-			if (borrower) CommandCell(loan, "Return loan", Command.ReturnLoan, available, theme.Button, tooltip);
-			else if (owner && state.Borrower != 0L)
-				CommandCell(loan, "Recall loan", Command.RecallLoan, available, theme.Button, tooltip);
-			else CommandCell(loan, owner && state.Loanable ? "Stop Lending" : "Loan",
-				state.Loanable ? Command.RecallLoan : Command.OfferLoan, owner && (state.Loanable ? available : control), theme.Button, tooltip);
-			bool reassure = !(owner && state.Borrower != 0L) && MoodRules.IsMild(detail.Mood);
+			if (options.Borrower) CommandCell(loan, "Return loan", Command.ReturnLoan, options.Available, theme.Button, tooltip);
+			else if (options.Owner && state.Borrower != 0L)
+				CommandCell(loan, "Recall loan", Command.RecallLoan, options.Available, theme.Button, tooltip);
+			else CommandCell(loan, options.Owner && state.Loanable ? "Stop Lending" : "Loan",
+				state.Loanable ? Command.RecallLoan : Command.OfferLoan, options.Owner && (state.Loanable ? options.Available : options.Control), theme.Button, tooltip);
 			if (CompanionAbilities.LocalRank(CompanionAbility.Hold) > 0)
 			{
 				var data = GameAccess.Data(selected);
 				bool resume = LeadershipAbilities.Holding(data, actor);
 				string blocked = !CompanionNetwork.CanUseAbilities ? "Abilities unavailable"
 					: LeadershipAbilities.BlockOrder(GameAccess.Data(Player.m_localPlayer), data, CompanionAbility.Hold, resume);
-				if (FixedButton(other, CompanionAbilities.Name(CompanionAbility.Hold), control && blocked == null, theme.Button, blocked ?? (resume ? "Resume following" : "Stay here during portal and dungeon travel")))
+				if (FixedButton(other, resume ? "Resume following" : CompanionAbilities.Name(CompanionAbility.Hold), options.Control && blocked == null, theme.Button, blocked ?? (resume ? "Resume following" : "Stay here during portal and dungeon travel")))
 					queuedAction = () => LeadershipAbilities.RequestOrder(CompanionAbility.Hold, data.m_uid, resume);
-				if (!reassure && !canTransfer) return;
+				if (!options.Reassure && !options.CanTransfer) return;
 				GUILayout.Space(ButtonGap);
 				other = GridCell(GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth), 1, 2);
 			}
-			if (canTransfer) DrawTransfer(other, state, available, theme);
-			else if (reassure) CommandCell(other, "Reassure", Command.Reassure, control, theme.Button, tooltip);
+			if (options.CanTransfer) DrawTransfer(other, state, options.Available, theme);
+			else if (options.Reassure) CommandCell(other, "Reassure", Command.Reassure, options.Control, theme.Button, tooltip);
 		}
 
 		private static void DrawOverviewTrust(Inspection detail, CreaturePageStyle theme)
 		{
-			if (detail.Trust == null && detail.Reliability == null) return;
-			var row = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
-			GUI.Label(GridCell(row, 0, 3), detail.Trust ?? "", overviewLeft);
-			GUI.Label(GridCell(row, 1, 3), detail.Bond ?? "", overviewCenter);
-			var reliability = new Rect(row.x + row.width * 0.57f, row.y, row.width * 0.43f, row.height);
-			if (detail.ReliabilityPrice <= 0)
-			{
-				GUI.Label(reliability, detail.Reliability ?? "", overviewRight);
-				return;
-			}
-			float width = Mathf.Min(88f, reliability.width);
-			var action = new Rect(reliability.xMax - width, reliability.y, width, reliability.height);
-			reliability.width -= width + ButtonGap;
-			if (reliability.width > 0f) GUI.Label(reliability, detail.Reliability ?? "", overviewRight);
+			if (detail.Trust == null && detail.Bond == null && detail.Reliability == null) return;
+			bool offer = detail.ReliabilityPrice > 0;
+			var row = BookLine(33);
+			float width = (row.width - 2 * ButtonGap) * (offer ? .28f : .31f);
+			var trust = new Rect(row.x, row.y, width, row.height);
+			var bond = new Rect(trust.xMax + ButtonGap, row.y, width, row.height);
+			var reliability = new Rect(bond.xMax + ButtonGap, row.y, row.xMax - bond.xMax - ButtonGap, row.height);
+			OverviewMeter(trust, detail.Trust.HasValue ? $"Trust  {detail.Trust:0.#}%" : "Trust  —", (detail.Trust ?? -1) / 100f, theme);
+			OverviewMeter(bond, detail.Bond.HasValue ? $"Bond  {StatPreviewText.Amount(detail.Bond.Value)}%" : "Bond  —", (detail.Bond ?? -1) / 100f, theme);
+			bool below = offer && window.width * (targeted ? 1f : .61f) < 600;
+			const float actionWidth = 90;
+			OverviewMeter(reliability, detail.Reliability.HasValue ? $"Reliability  {detail.Reliability:0}/100" : "Reliability  —",
+				(detail.Reliability ?? -1) / 100f, theme, offer && !below ? actionWidth + ButtonGap : 0);
+			if (!offer) return;
+			var action = below ? BookLine(23) : new Rect(reliability.xMax - actionWidth - 3, row.y + 2, actionWidth, 23);
 			int option = CreatureTraining.ImproveReliability;
 			int cost = detail.ReliabilityPrice;
 			bool canSpend = CanSpendTraining(detail, cost);
 			if (specialDraft != option)
 			{
-				if (FixedButton(action, "+10 / 1TP", canSpend, theme.Button, "Raises Reliability by up to 10, capped at 100.")) specialDraft = option;
+				if (FixedButton(action, $"+{Loyalty.ReliabilityGain} / {cost} TP", canSpend, theme.Choice,
+					$"Raises Reliability by up to {Loyalty.ReliabilityGain}, capped at 100.")) specialDraft = option;
 				return;
 			}
 			var confirm = new Rect(action.x, action.y, action.width - 22f - ButtonGap, action.height);
 			var cancel = new Rect(action.xMax - 22f, action.y, 22f, action.height);
-			if (FixedButton(confirm, $"{cost}TP ✓", canSpend, theme.Selected)) queuedAction = () => SubmitTraining(option);
-			if (FixedButton(cancel, "×", trainingRequest == 0, theme.Button, "Cancel")) specialDraft = CreatureTraining.AllocatePoints;
+			if (FixedButton(confirm, $"{cost} TP ✓", canSpend, theme.CurrentChoice)) queuedAction = () => SubmitTraining(option);
+			if (FixedButton(cancel, "×", trainingRequest == 0, theme.Choice, "Cancel")) specialDraft = CreatureTraining.AllocatePoints;
 		}
 
-		private static void DrawCombatControls(Inspection detail)
+		private static void DrawCombatControls(Inspection detail, CreaturePageStyle theme, OverviewControls options)
 		{
 			var state = detail.State;
-			var theme = creaturePageStyles[(int)detail.Kind];
 			string modeLabel = state.Mode.ToString();
 			foreach (var entry in CombatModes)
 				if (entry.Mode == state.Mode) { modeLabel = entry.Label; break; }
-			GUILayout.Label((detail.Mood == CreatureMood.Normal ? "Combat: " : "Assigned combat: ") + modeLabel, labelStyle);
-			if (detail.Allowed && detail.InRange && state.CanControl(detail.Actor) && CompanionNetwork.CanOrderFollowerCombat)
-			{
-				DrawCombatGrid((cell, label, command, mode) => Choice(cell, label, command, state.Mode == mode));
-				GUILayout.Label("Aggressive target priority", labelStyle);
-				var priorities = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
-				Choice(GridCell(priorities, 0, 3), "Closest", Command.PrioritizeClosest, state.PriorityMode == TargetPriority.Closest);
-				Choice(GridCell(priorities, 1, 3), "Prioritize weak", Command.PrioritizeWeak, state.PriorityMode == TargetPriority.Weak);
-				Choice(GridCell(priorities, 2, 3), "Prioritize strong", Command.PrioritizeStrong, state.PriorityMode == TargetPriority.Strong);
-				bool ignoreDeer = GUILayout.Toggle(state.IgnoreDeer, "Ignore Deer");
-				if (ignoreDeer != state.IgnoreDeer) QueueCommand(ignoreDeer ? Command.IgnoreDeer : Command.TargetDeer);
-			}
+			GUILayout.Space(BookGap);
+			var header = BookLine(25);
+			CompanionPalette.Fill(header, theme.Base);
+			BookText(GridCell(header, 0, 2), "Combat & Targeting", theme.Caption);
+			BookText(GridCell(header, 1, 2), detail.Mood == CreatureMood.Normal ? modeLabel : "Assigned · " + modeLabel, bookStrong);
+			if (!options.Combat) return;
+
+			DrawCombatGrid((cell, label, command, mode) => Choice(cell, label, command, state.Mode == mode), theme.Choice.fixedHeight);
+			var target = BookLine(22);
+			BookText(GridCell(target, 0, 2), "Aggressive target priority", bookLeft);
+			var deer = new Rect(target.xMax - 119, target.y, 119, target.height);
+			var box = new Rect(deer.x + 4, deer.y + 4, 14, 14);
+			CompanionPalette.Fill(box, state.IgnoreDeer ? theme.Base : theme.Tile);
+			CompanionPalette.Outline(box, theme.Accent);
+			if (state.IgnoreDeer) GUI.Label(box, "✓", overviewCenter);
+			BookText(new Rect(box.xMax, deer.y, deer.width - 18, deer.height), "Ignore Deer", bookLeft);
+			if (GUI.Button(deer, GUIContent.none, GUIStyle.none))
+				QueueCommand(state.IgnoreDeer ? Command.TargetDeer : Command.IgnoreDeer);
+			var priorities = GUILayoutUtility.GetRect(0f, theme.Choice.fixedHeight, SliderWidth);
+			Choice(GridCell(priorities, 0, 3), "Closest", Command.PrioritizeClosest, state.PriorityMode == TargetPriority.Closest);
+			Choice(GridCell(priorities, 1, 3), "Prioritize weak", Command.PrioritizeWeak, state.PriorityMode == TargetPriority.Weak);
+			Choice(GridCell(priorities, 2, 3), "Prioritize strong", Command.PrioritizeStrong, state.PriorityMode == TargetPriority.Strong);
+
 			void Choice(Rect rect, string text, Command command, bool active)
 			{
-				var style = detail.Construct ? active ? theme.Selected : theme.Button : active ? activeButtonStyle : buttonStyle;
-				if (GUI.Button(rect, text, style) && !active) QueueCommand(command);
+				if (GUI.Button(rect, text, active ? theme.CurrentChoice : theme.Choice) && !active) QueueCommand(command);
+				if (active) CompanionPalette.Fill(new Rect(rect.x, rect.yMax - 2, rect.width, 2), theme.Accent);
 			}
 		}
 		private static void DrawTransfer(Rect slot, CompanionState state, bool available, CreaturePageStyle theme)
@@ -2228,11 +2289,11 @@ namespace Kratyr.Companions
 			if (!enabled) draggingDistance = false;
 			if (!draggingDistance) sliderCm = actual;
 			var row = GUILayoutUtility.GetRect(0f, 27f, SliderWidth);
-			float labelWidth = row.width * 0.23f;
+			float labelWidth = Mathf.Min(170f, row.width * 0.29f);
 			var distanceLabel = new Rect(row.x, row.y, labelWidth, row.height);
 			var rangeLabel = new Rect(row.xMax - labelWidth, row.y, labelWidth, row.height);
-			GUI.Label(distanceLabel, known ? $"Follow distance {sliderCm / 100f:0.##} m" : "Follow distance —", overviewLeft);
-			GUI.Label(rangeLabel, !known ? "Host range —" : !bounds.Enabled ? "Host range disabled"
+			BookText(distanceLabel, known ? $"Follow distance {sliderCm / 100f:0.##} m" : "Follow distance —", overviewLeft);
+			BookText(rangeLabel, !known ? "Host range —" : !bounds.Enabled ? "Host range disabled"
 				: $"Host range {bounds.Min / 100f:0.##}–{bounds.Max / 100f:0.##} m", overviewRight);
 			var sliderRect = new Rect(distanceLabel.xMax + ButtonGap, row.y + 6f,
 				rangeLabel.xMin - distanceLabel.xMax - 2f * ButtonGap, row.height - 12f);

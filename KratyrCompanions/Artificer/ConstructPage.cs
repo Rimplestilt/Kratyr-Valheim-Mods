@@ -207,77 +207,108 @@ namespace Kratyr.Companions
 			if (Event.current.type == EventType.Repaint) viewport = WardenCargoUi.ToScreen(rect);
 		}
 
-		internal static string Stats(Construct creature)
+		internal static void ReadStats(Construct g, CreatureBookStats book)
 		{
-			var materials = creature.Materials;
-			var data = creature.Data;
-			var creation = ConstructMaterials.CreatorBonuses(creature.CreatorLevel);
-			var lines = new List<string> {
-				$"{materials.MixText}",
-				$"{creature.Body.GetMaxHealth():0.#} max HP · " + GolemStatText.Factor("base HP", creature.Body.GetMaxHealth() / creature.Shape.Health),
-				GolemStatText.Factor("attack damage", creature.DamageFactor) + " · " + GolemStatText.Factor("attack speed", creature.AttackSpeedFactor),
-				GolemStatText.Factor("movement", creature.MovementFactor) + " · " + GolemStatText.Factor("mass", materials.ActiveWeightFactor(creature.Working(ConstructPart.Chassis)), true),
-				$"{creature.Armor:0.##} armor · " + GolemStatText.Percent("armor bonus", creature.BaseArmor > 0 ? creature.Armor / creature.BaseArmor - 1f : 0f)
-					+ " · " + GolemStatText.Percent("damage reduction", creature.DamageReduction),
-				$"Creator · Artificer {creature.CreatorLevel:0.#} · " + GolemStatText.Percent("HP", creation.Health) + " · " + GolemStatText.Percent("damage", creation.Damage)
-			};
-			lines.Add(CompanionAbilities.Name(creature.ActiveMode) + " · " + GolemStatText.Factor("incoming damage", creature.ModeIncoming, true)
-				+ " · " + GolemStatText.Factor("Discharge cooldown", creature.AbilityCooldown, true));
-			var training = creature.TrainingBonus;
-			if (training.HasEffects)
-				lines.Add("Training · " + string.Join(" · ", GolemStatText.Percent("HP", training.Health), GolemStatText.Percent("damage", training.Damage),
-					GolemStatText.Percent("movement", training.Movement), GolemStatText.Percent("attack speed", training.AttackSpeed)));
-			void Group(string title, params (string Name,float Value)[] entries)
-			{
-				var text=string.Join(" · ",entries.Where(e=>Mathf.Abs(e.Value)>.00001f).Select(e=>GolemStatText.Percent(e.Name,e.Value)));
-				if (text.Length>0) lines.Add(title+" · "+text);
-			}
-			lines.Add(GolemStatText.Percent("critical chance",creature.CriticalChance)+" · "+GolemStatText.Factor("critical damage",creature.CriticalFactor));
-			Group("Extra damage",("physical",creature.ExtraPhysical),("fire",creature.ExtraFire),("frost",creature.ExtraFrost),
-				("poison",creature.ExtraPoison),("lightning",creature.ExtraLightning),("spirit",creature.ExtraSpirit),("stagger",creature.OutgoingStagger));
-			Group("Resistance",("blunt",creature.BluntResistance),("pierce",creature.PierceResistance),("fire",creature.FireResistance),
-				("frost",creature.FrostResistance),("poison",creature.PoisonResistance),("lightning",creature.LightningResistance),
-				("spirit",creature.SpiritResistance),("stagger",creature.StaggerResistance),("knockback",creature.KnockbackResistance));
-			Group("Defense",("dodge",creature.DodgeChance),("direct hit reduction",creature.CoreEffect(CoreStat.Direct)));
-			Group("Recovery",("life steal",Mathf.Min(.5f,creature.Bonus("vampiric")+creature.CoreEffect(CoreStat.Steal))),
-				("out-of-combat HP/min",ConstructModules.Stat(data,ModuleKind.Recovery)+creature.CoreEffect(CoreStat.Regen)));
-			Group("Abilities",("power",creature.CoreEffect(CoreStat.Power)),("duration",creature.CoreEffect(CoreStat.Duration)),("range",creature.CoreEffect(CoreStat.Range)));
-			return string.Join("\n",lines);
-		}
-
-		internal static string ComponentStats(Construct creature)
-		{
-			var materials=creature.Materials;
-			var data=creature.Data;
-			var lines=new List<string>();
-			foreach (var part in ConstructAssembly.Parts)
+			var data = g.Data;
+			var materials = g.Materials;
+			var creation = ConstructMaterials.CreatorBonuses(g.CreatorLevel);
+			var combat = book.Final;
+			var full = book.Full;
+			bool form = g.Working(ConstructPart.Chassis), joints = g.Working(ConstructPart.Joints);
+			combat.Factor("Max HP",g.Body.GetMaxHealth()/g.Shape.Health);
+			combat.Factor("Golem attack",g.DamageFactor);
+			combat.Factor("Attack speed",g.AttackSpeedFactor);
+			combat.Factor("Movement",g.MovementFactor);
+			combat.Factor("Mass",materials.ActiveWeightFactor(form),neutral:true);
+			combat.Add("Armor",g.Armor.ToString("0.###"));
+			combat.Rate("Armor bonus",g.BaseArmor>0 ? g.Armor/g.BaseArmor-1 : 0);
+			combat.Add("Form attack reference",g.Shape.Damage.ToString("0.##"));
+			combat.Rate("Critical chance",g.CriticalChance);
+			combat.Factor("Critical damage",g.CriticalFactor);
+			float direct = Mathf.Min(.95f,g.DamageReduction+g.CoreEffect(CoreStat.Direct));
+			combat.Rate("Direct hit reduction",direct);
+			combat.Factor("Incoming direct hit",g.ModeIncoming*ConstructConditionRules.IncomingDamage(g.Condition(ConstructPart.Chassis),direct),true);
+			combat.Add("Module slots",ConstructPockets.Available(data).ToString());
+			combat.Add("Storage slots",ConstructPockets.Capacity(data).ToString());
+			full.Rate("Damage reduction",g.DamageReduction);
+			full.Rate("Outgoing stagger",g.OutgoingStagger);
+			full.Rate("Stagger resistance",g.StaggerResistance);
+			full.Rate("Knockback resistance",g.KnockbackResistance);
+			full.Rate("Dodge",g.DodgeChance);
+			full.Rate("Life steal",Mathf.Min(.5f,g.Bonus("vampiric")+g.CoreEffect(CoreStat.Steal)));
+			full.Rate("Resting HP/min",ConstructModules.Stat(data,ModuleKind.Recovery)+g.CoreEffect(CoreStat.Regen));
+			full.Factor("Ability power",1+g.CoreEffect(CoreStat.Power));
+			full.Factor("Ability range",1+g.CoreEffect(CoreStat.Range));
+			full.Factor("Ability duration",1+g.CoreEffect(CoreStat.Duration));
+			full.Factor("Discharge cooldown",g.AbilityCooldown,true);
+			book.Health.Factor("Components",materials.ActiveHealthFactor(form,joints));
+			book.Health.Rate("Creator",creation.Health);
+			book.Health.Rate("Mechanist",.05f*g.Mechanist);
+			book.Health.Rate("Training",g.TrainingBonus.Health);
+			book.Health.Rate("Form size Augment",g.FormHealthBonus);
+			book.Health.Rate("Reinforced",g.Bonus("reinforced"));
+			book.Health.Rate("Modules",ConstructModules.Stat(data,ModuleKind.Vitality)-.05f*ConstructModules.Count(data,ModuleKind.Attack));
+			book.Damage.Factor("Components",materials.ActiveDamageFactor(form));
+			book.Damage.Rate("Creator",creation.Damage);
+			book.Damage.Rate("Training",g.TrainingBonus.Damage);
+			book.Damage.Rate("Empowered",g.Bonus("empowered"));
+			book.Damage.Rate("Operating mode",g.ModeDamage-1f);
+			book.Damage.Rate("Modules",.10f*ConstructModules.Count(data,ModuleKind.Attack)-.05f*ConstructModules.Count(data,ModuleKind.Speed));
+			book.Damage.Rate("Physical bonus",g.ExtraPhysical);
+			book.Damage.Factor("General attack",g.DamageFactor);
+			book.Training.Bonus("Training",g.TrainingBonus);
+			book.Bonuses.Add("Operating mode",CompanionAbilities.Name(g.ActiveMode));
+			book.Bonuses.Rate("Mechanist HP",.05f*g.Mechanist);
+			book.Bonuses.Rate("Mechanist movement",.05f*g.Mechanist);
+			book.Bonuses.Rate("Mechanist attack speed",.05f*g.Mechanist);
+			full.Factor("Core ability wear",g.WearFactor(ConstructPart.Core,true),true);
+			full.Rate("Swim speed bonus",g.JointEffect(JointStat.Swim));
+			var mode = new BookSection("Creator and Operating Mode");
+			mode.Add("Artificer",g.CreatorLevel.ToString("0.#"));
+			mode.Add("Mode",CompanionAbilities.Name(g.ActiveMode));
+			mode.Rate("Creator HP",creation.Health);
+			mode.Rate("Creator attack",creation.Damage);
+			mode.Factor("Incoming damage",g.ModeIncoming,true);
+			mode.Factor("Movement",g.ModeMovement);
+			mode.Factor("Attack",g.ModeDamage);
+			mode.Factor("Attack speed",g.ModeAttackSpeed);
+			var augments = new BookSection("Augments");
+			foreach (var part in new[] { ConstructPart.Chassis, ConstructPart.Joints, ConstructPart.Core })
 			{
 				string label = ConstructAssembly.Label(part);
-				if (!creature.Working(part)) { lines.Add(label + (creature.PartMissing(part) ? " · Missing" : " · Broken")); continue; }
-				var stats = materials.PartStats(part).Where(stat => !stat.Percent || stat.Value != 0f).Select(stat =>
-					stat.Percent ? GolemStatText.Percent(stat.Label, part == ConstructPart.Chassis && stat.Label == "Damage reduction" ? creature.PlatingDefense : stat.Value, stat.LowerIsBetter)
-						: GolemStatText.Factor(stat.Label, stat.Value, stat.LowerIsBetter));
-				lines.Add(label + " · " + ConstructAssembly.DurabilityText(creature.Condition(part)));
-				lines.Add(string.Join(" · ", stats));
-				if (GolemAugments.Decode(data.GetString(GolemAugments.KeyFor(part)), out var rolls))
-					foreach (var roll in rolls)
-						lines.Add(roll.Def.ChangesSize || roll.Def.Id == "attuned" || roll.Def.Id == "wellknit" || roll.Def.Id == "extramodule" ? roll.Text
-							: roll.Def.Name + " · " + GolemStatText.Percent(roll.Def.Effect, (float)roll.Def.Values[roll.Tier-1] / 100f));
-			}
-			for (int i = 0; i < ConstructPockets.ModuleSlots; i++)
-			{
-				var kind = ConstructModules.Kind(data, i);
-				if (kind == ModuleKind.Empty) continue;
-				if (ConstructModules.Condition(data,i) <= 0f) lines.Add(ConstructModules.Name(kind) + " · Broken");
-				else if (data.GetBool(ConstructModules.OffKey+i)) lines.Add(ConstructModules.Name(kind) + " · Off");
-				else if (ModuleDefinition.All.TryGetValue(kind,out var def))
+				var section = new BookSection(label);
+				book.Parts.Children.Add(section);
+				if (g.PartMissing(part)) { section.Notes.Add("Missing"); continue; }
+				section.Notes.Add(DescribeFitted(materials,part));
+				section.Add("Durability",ConstructAssembly.DurabilityText(g.Condition(part)));
+				section.Add("Integrity",data.GetInt(AugmentIntegrity.PartKey(part),100)+"%");
+				full.Add(label+" condition",ConstructAssembly.DurabilityText(g.Condition(part)));
+				full.Factor(label+" wear factor",g.WearFactor(part),true);
+				full.Factor(label+" durability",part==ConstructPart.Core ? materials.CoreDurability : part==ConstructPart.Chassis ? materials.FormDurability : 1+materials.Joint(JointStat.Durability));
+				if (!g.Working(part)) section.Notes.Add("Broken · listed bonuses inactive");
+				foreach (var stat in materials.PartStats(part))
 				{
-					int tier = kind == ModuleKind.Storage ? ConstructPockets.SlotTier(data,i) : data.GetInt(ConstructModules.ItemTier+i,1);
-					lines.Add(ConstructModules.Name(kind) + " · " + GolemStatText.Color(def.Effect(tier,ConstructModules.IsGilded(data,i)), 1));
+					if (stat.Percent) section.Rate(stat.Label,part==ConstructPart.Chassis && stat.Label=="Damage reduction" ? g.PlatingDefense : stat.Value,stat.LowerIsBetter);
+					else section.Factor(stat.Label,stat.Value,stat.LowerIsBetter,stat.Label=="Mass");
 				}
-				else lines.Add(ConstructModules.Name(kind) + " · " + ConstructModules.Effect(kind));
+				if (GolemAugments.Decode(data.GetString(GolemAugments.KeyFor(part)),out var rolls))
+					foreach (var roll in rolls) augments.Notes.Add(label+(g.Working(part) ? " · " : " · Inactive · ")+roll.Text);
 			}
-			return string.Join("\n", lines);
+			var modules = new BookSection("Modules");
+			for (int i=0;i<ConstructPockets.ModuleSlots;i++)
+			{
+				var kind = ConstructModules.Kind(data,i);
+				if (kind==ModuleKind.Empty) continue;
+				float condition = ConstructModules.Condition(data,i);
+				string state = condition<=0 ? "Broken" : data.GetBool(ConstructModules.OffKey+i) ? "Off" : "On";
+				modules.Notes.Add($"{i+1} · {ConstructModules.Label(data,i)} · {state} · {condition:0.##}% durability · {data.GetInt(AugmentIntegrity.ModuleKey(i),100)}% integrity");
+				if (!ModuleDefinition.All.ContainsKey(kind)) modules.Notes.Add(ConstructModules.Effect(kind));
+			}
+			if (!modules.Any) modules.Notes.Add("No Modules installed");
+			if (!augments.Any) augments.Notes.Add("No Augments fitted");
+			book.Parts.Include(modules);
+			book.Parts.Include(augments);
+			book.Parts.Include(mode);
 		}
 
 		internal static void DrawRepair(Construct creature, GUIStyle label, GUIStyle heading, GUIStyle button, Action<Action> queue)
@@ -400,6 +431,7 @@ namespace Kratyr.Companions
 								{
 									var stat = stats[i];
 									float baseline = original == null ? stat.Value : original[i].Value;
+									if (DamageSections.Typed(stat.Label) && stat.Value != 0) continue;
 									if (stat.Percent && stat.Value == 0 && baseline == 0) continue;
 									if (column == 0) GUILayout.BeginHorizontal();
 									float neutral = stat.Percent ? 0f : 1f;
@@ -413,6 +445,9 @@ namespace Kratyr.Companions
 									GUILayout.FlexibleSpace();
 									GUILayout.EndHorizontal();
 								}
+								var damage = DamageSections.Format(stats.ToDictionary(e=>e.Label,e=>e.Value),
+									(key,value) => GolemStatText.Comparison(key,value,original == null ? value : original.First(e=>e.Label==key).Value,false));
+								if (damage.Length>0) GUILayout.Label(damage.TrimStart(),label);
 								string code = preview ? GolemAugments.Read(item) : data.GetString(GolemAugments.KeyFor(part));
 								if (code.Length > 0) GUILayout.Label("Augments"+GolemAugments.Details(code),label);
 							}

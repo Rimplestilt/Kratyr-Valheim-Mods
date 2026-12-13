@@ -11,7 +11,7 @@ namespace Kratyr.Companions
 	{
 		private static readonly string[] Descriptions =
 		{
-			"Heal all nearby wounded summons with one cast. Use the Creature Page to heal one of your summons at a reduced cost.",
+			"Heal all nearby wounded summons with one cast. Use the Creature Book to heal one of your summons at a reduced cost.",
 			$"Rest idle beasts within {CompanionNetwork.RestRange:0} m. Bond adds up to 10% healing, and Recovery also applies.",
 			"Aim at a resource to send one idle follower. Mark resources with the Command Staff to send a group.",
 			"Extend the remaining lifetime of your nearby eligible summons up to their usual cap.",

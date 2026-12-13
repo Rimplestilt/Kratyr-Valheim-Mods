@@ -41,7 +41,7 @@ namespace Kratyr.Companions
 			new ConstructChassis(13, "Abomination", "Abomination", "TrophyAbomination", "Abomination_attack1 Abomination_attack2 Abomination_attack3", 180, 25, 600f, 55f, 4, 0.70f, 2.50f, "Swamp", 0.5f),
 			new ConstructChassis(14, "Wolf", "Wolf", "TrophyWolf", "Wolf_Attack1 Wolf_Attack2 Wolf_Attack3", 65, 10, 310f, 44f, 3, 0.65f, 1.50f, "Mountains", 1f),
 			new ConstructChassis(15, "Fenring", "Fenring", "TrophyFenring", "Fenring_attack_claw Fenring_attack_jump", 85, 14, 440f, 55f, 4, 0.50f, 3.00f, "Mountains", 1f),
-			new ConstructChassis(8, "Stone Golem", "StoneGolem", "TrophySGolem", "stonegolem_attack2_left_groundslam", 100, 20, 1200f, 60f, 5, 0.95f, 3.7f, "Mountains"),
+			new ConstructChassis(8, "Stone Golem", "StoneGolem", "TrophySGolem", "stonegolem_attack2_left_groundslam", 100, 20, 1200f, 60f, 5, 0.76f, 2.96f, "Mountains", scale: .8f),
 			new ConstructChassis(16, "Fuling", "Goblin", "TrophyGoblin", "GoblinSword", 85, 10, 410f, 58f, 4, 0.40f, 1.45f, "Plains", 1f),
 			new ConstructChassis(17, "Fuling Shaman", "GoblinShaman", "TrophyGoblinShaman", "GoblinShaman_attack_fireball GoblinShaman_attack_poke", 90, 14, 340f, 50f, 4, 0.40f, 1.45f, "Plains", 1f),
 			new ConstructChassis(18, "Fuling Berserker", "GoblinBrute", "TrophyGoblinBrute", "GoblinBrute_Attack GoblinBrute_RageAttack", 130, 25, 750f, 75f, 5, 0.80f, 3.50f, "Plains", 1f),

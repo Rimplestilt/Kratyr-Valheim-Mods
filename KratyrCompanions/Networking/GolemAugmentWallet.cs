@@ -59,6 +59,7 @@ namespace Kratyr.Companions
             internal ZDOID Bench;
             internal int Slot, Operation, Index, Quote, Policy;
             internal byte[] ComponentHash;
+            internal int[] Gems;
             internal float Until;
         }
         private static readonly Dictionary<long, Request> benchRequests = new();
@@ -89,25 +90,29 @@ namespace Kratyr.Companions
             p.Write(Array.Empty<byte>()); p.SetPos(0);
             if (Host) ReceiveBench(peer,p); else rpc.InvokeRoutedRPC(peer,BenchRpc,p);
         }
-        internal static void RequestBench(CraftingStation bench, int op, int slot, int index, int quote)
+        internal static bool RequestBench(CraftingStation bench, int op, int slot, int index, int quote, Dictionary<string,int> payment)
         {
             var data = bench ? bench.GetComponent<ZNetView>()?.GetZDO() : null;
             var player = Player.m_localPlayer;
-            if (data == null || !player || ConstructWorkbench.Block(player, bench) != null || rpc == null) return;
+            if (data == null || !player || ConstructWorkbench.Block(player, bench) != null || rpc == null) return false;
             long peer = Host ? ZNet.GetUID() : ZNet.instance.GetServerPeer()?.m_uid ?? 0;
-            if (peer == 0) return;
+            if (peer == 0) return false;
             long ticket = DateTime.UtcNow.Ticks;
             var selected = ConstructStorage.At(bench.GetComponentInChildren<Container>()?.GetInventory(),slot);
-            if (selected == null) return;
+            if (selected == null) return false;
             byte[] proof = ComponentHash(selected);
-            if (!ConstructStorage.HandOff(data, player.GetPlayerID(), peer, ticket)) return;
+            if (!ConstructAssembly.StageGems(player,bench.GetComponentInChildren<Container>().GetInventory(),payment,ticket)) return false;
+            if (!ConstructStorage.HandOff(data, player.GetPlayerID(), peer, ticket)) return false;
             ConstructWorkbench.ExpectRoll(player.GetPlayerID(),ticket);
             var message = new ZPackage();
             message.Write(data.m_uid); message.Write(Revision); message.Write(ticket); message.Write(op);
             message.Write(slot); message.Write(index); message.Write(quote); message.Write((AugmentBalance.Wire ?? "").GetStableHashCode());
             message.Write(proof);
+            if (payment.Count>0)
+                foreach (var gem in GemPayment.Gems) message.Write(payment.TryGetValue(gem.Id,out int count) ? count : 0);
             message.SetPos(0);
             if (Host) ReceiveBench(peer, message); else rpc.InvokeRoutedRPC(peer, BenchRpc, message);
+            return true;
         }
         private static byte[] ComponentHash(ItemDrop.ItemData item)
         {
@@ -116,7 +121,7 @@ namespace Kratyr.Companions
         }
         private static void ReceiveBench(long sender, ZPackage p)
         {
-            if (!Host || p == null || p.Size() > 100 || PlayerAt(sender) is not ZDO player) return;
+            if (!Host || p == null || p.Size() > 100 + 4*GemPayment.Gems.Length || PlayerAt(sender) is not ZDO player) return;
             long actor = GameAccess.PlayerId(player);
             if (actor == 0 || benchRequests.ContainsKey(actor)) return;
             try
@@ -135,9 +140,15 @@ namespace Kratyr.Companions
                 };
                 int position = p.GetPos();
                 int length = p.ReadInt();
-                if (length != (req.Operation <= 4 ? 32 : 0) || p.Size() - p.GetPos() != length) return;
+                if (length != (req.Operation <= 4 ? 32 : 0) || p.Size() - p.GetPos() < length) return;
                 p.SetPos(position);
                 req.ComponentHash = p.ReadByteArray();
+                if (p.GetPos()!=p.Size())
+                {
+                    if (req.Operation<0 || req.Operation>=4 || p.Size()-p.GetPos()!=4*GemPayment.Gems.Length) return;
+                    req.Gems=new int[GemPayment.Gems.Length];
+                    for (int i=0;i<req.Gems.Length;i++) req.Gems[i]=p.ReadInt();
+                }
                 if (req.Operation >= 0 && req.Operation <= 6 && req.Ticket > 0) benchRequests.Add(actor, req);
             }
             catch (System.IO.EndOfStreamException) { }
@@ -212,7 +223,14 @@ namespace Kratyr.Companions
                     && saved >= 0 && saved <= 100 ? saved : 0;
             }
             int price = crafted ? 0 : AugmentBalance.Price(op, rolls.Count,rank);
-            if (price < 0 || price != req.Quote || dust < price) return "Operation unavailable or insufficient Anima Dust.";
+            if (price < 0 || price != req.Quote) return "Operation unavailable or price changed.";
+            string paymentError = GemPayment.Validate(price, dust, req.Gems, out int due);
+            if (paymentError != null) return paymentError;
+            if (req.Gems != null)
+            {
+                if (!AbilityWork.HasAccess(station.GetPosition(),actor)) return "Workbench access denied.";
+                if (!ConstructStorage.ConsumeGems(inventory,actor,req.Ticket,req.Gems)) return "Gem payment changed.";
+            }
             if (crafted && (!item.m_customData.ContainsKey(GolemAugments.CraftedKey) || rolls.Count != 0 || AugmentBalance.LuckyChance(rank) <= 0)) return "No crafting roll is available.";
             int wear = crafted ? 0 : AugmentBalance.IntegrityCosts[(int)op];
             int integrity = AugmentIntegrity.Read(item);
@@ -228,7 +246,7 @@ namespace Kratyr.Companions
             var outputPackage = new ZPackage(); inventory.Save(outputPackage);
             station.Set(ZDOVars.s_items, outputPackage.GetArray());
             station.Set(BenchTicket, 0L);
-            wallet.Set(DustKey, dust - price);
+            wallet.Set(DustKey, dust - due);
             if (!crafted && rank > 0)
             {
                 int completed = wallet.GetInt(RuneRollsKey) + 1;

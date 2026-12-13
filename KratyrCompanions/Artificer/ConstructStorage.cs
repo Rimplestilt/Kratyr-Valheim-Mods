@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal static class ConstructStorage
+	internal static partial class ConstructStorage
 	{
 		private const string StorageName = "$kc_artificer_storage";
 		private const int InventoryWidth = 16;
@@ -258,7 +258,7 @@ namespace Kratyr.Companions
 
 		internal static string Withdraw(Inventory pack, ItemDrop.ItemData part, Action<ItemDrop.ItemData> received = null)
 		{
-			if (view == null || !view.ContainsItem(part)) return ChangedSelection;
+			if (view == null || !view.ContainsItem(part) || GemHold(part)) return ChangedSelection;
 			int slot = Slot(view,part);
 			string expected = Fingerprint(part);
 			return QueueWrite(storage =>
@@ -306,6 +306,7 @@ namespace Kratyr.Companions
 
 		internal static string QuickWithdraw(Inventory pack, ItemDrop.ItemData selected)
 		{
+			if (GemHold(selected)) return "Recover unspent gems on the Augment page.";
 			if(view==null || !view.ContainsItem(selected)) return ChangedSelection;
 			int from=Slot(view,selected);
 			string expected=Fingerprint(selected);
@@ -349,7 +350,7 @@ namespace Kratyr.Companions
 			return selections.Count==0 ? Commit(null) : QueueWrite(Commit);
 		}
 
-		internal static string Augment(CraftingStation bench,Inventory pack,ItemDrop.ItemData item,int op,int index,int price)
+		internal static string Augment(CraftingStation bench,Inventory pack,ItemDrop.ItemData item,int op,int index,int price,Dictionary<string,int> payment)
 		{
 			bool carried = pack.ContainsItem(item);
 			if (!carried && (view == null || !view.ContainsItem(item))) return ChangedSelection;
@@ -367,7 +368,8 @@ namespace Kratyr.Companions
 				}
 				var live = At(storage,slot);
 				if (live == null || (carried ? live != item : Fingerprint(live) != expected)) return ChangedSelection;
-				SoulEssence.RequestBench(bench,op,slot,index,price);
+				if (!SoulEssence.RequestBench(bench,op,slot,index,price,payment))
+					return "Payment or bench access changed. Check your materials and try again.";
 				return "Waiting for the host to confirm the roll.";
 			});
 		}

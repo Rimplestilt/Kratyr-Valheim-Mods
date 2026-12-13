@@ -94,14 +94,15 @@ namespace Kratyr.Companions
 					() => CompanionNetwork.RequestAbility(CompanionAbility.Conditioning, id));
 			if (authorised || state.Controller == actor)
 			{
-				if (LeadershipAbilities.ResizeUnlocked && authorised)
+				bool sizeAccess = authorised || state.FollowingUnclaimed(actor);
+				if (LeadershipAbilities.ResizeUnlocked && sizeAccess)
 				{
 					bool normal = LeadershipAbilities.Size(data) == LeadershipAbilities.SizeMode.Normal;
 					Add(Resize, "Resize", normal ? "Restore true size" : "Set to normal size",
 						!abilities ? abilityBlock : mounted ? "Dismount first" : !LeadershipAbilities.InRange(playerData, data) ? "Move within 8 m"
 						: LeadershipAbilities.CanResize(data, actor) ? null : "Companion unavailable", CompanionPalette.Leadership, () => LeadershipAbilities.RequestResize(id, normal ? LeadershipAbilities.SizeMode.True : LeadershipAbilities.SizeMode.Normal), toggle: AbilitySwitch.State(normal));
 				}
-				if (LeadershipAbilities.ShrinkUnlocked && authorised)
+				if (LeadershipAbilities.ShrinkUnlocked && sizeAccess)
 				{
 					bool half = LeadershipAbilities.Size(data) == LeadershipAbilities.SizeMode.Half;
 					Add(-20, "Shrink", half ? "Restore true size" : "Set to half normal size",
