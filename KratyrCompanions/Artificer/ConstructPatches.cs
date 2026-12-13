@@ -19,6 +19,7 @@ namespace Kratyr.Companions
 			Before(typeof(CraftingStation), nameof(CraftingStation.Interact), new[] { typeof(Humanoid), typeof(bool), typeof(bool) }, nameof(Interact));
 			harmony.Patch(Method(typeof(Player), nameof(Player.InMinorActionSlowdown), Type.EmptyTypes), postfix: Hook(nameof(AssemblySlowdown)));
 			Before(typeof(Player), nameof(Player.PlacePiece), new[] { typeof(Piece), typeof(UnityEngine.Vector3), typeof(UnityEngine.Quaternion), typeof(bool), typeof(bool) }, nameof(PlacePiece));
+			Before(typeof(WearNTear), nameof(WearNTear.Damage), new[] { typeof(HitData) }, nameof(ProtectStructures));
 			Before(typeof(Character), nameof(Character.SetTamed), new[] { typeof(bool) }, nameof(SetTamed));
 			Before(typeof(Character), nameof(Character.SetLevel), new[] { typeof(int) }, nameof(SetLevel));
 			harmony.Patch(Method(typeof(Character), nameof(Character.GetLevel), Type.EmptyTypes), postfix: Hook(nameof(GetLevel), Priority.Last));
@@ -93,12 +94,22 @@ namespace Kratyr.Companions
 
 		private static void KitIcon(ItemDrop.ItemData __instance, ref Sprite __result)
 		{
-			if (!Deployment.IsItem(__instance, WoodGreydwarf.Kit) || !ObjectDB.instance) return;
-			__instance.m_customData.TryGetValue(ConstructMaterials.SavedKey, out string code);
+			if (!ObjectDB.instance) return;
+			bool frame = Deployment.IsItem(__instance, WoodGreydwarf.Frame);
+			if (!frame && !Deployment.IsItem(__instance, WoodGreydwarf.Kit)) return;
+			var shape = frame ? ConstructAssembly.FrameShape(__instance) : null;
+			if (frame && shape == null) return;
+			string code = shape?.Source;
+			if (!frame) __instance.m_customData.TryGetValue(ConstructMaterials.SavedKey,out code);
 			var cached = kitIcons.GetValue(__instance, _ => new CachedKitIcon());
 			if (cached.Icon && cached.Materials == code) { __result = cached.Icon; return; }
-			if (!ConstructAssembly.TryKit(__instance, out var materials)) return;
-			var trophy = ObjectDB.instance.GetItemPrefab(materials.Chassis.Trophy);
+			if (!frame)
+			{
+				if (!ConstructAssembly.TryKit(__instance,out var materials)) return;
+				shape = materials.Chassis;
+			}
+			string iconId = shape.Id switch {20 => "CrossbowArbalest",21 => "StaffFireball",22 => "StaffIceShards",23 => "StaffShield",_ => shape.Catalyst};
+			var trophy = ObjectDB.instance.GetItemPrefab(iconId) ?? ObjectDB.instance.GetItemPrefab(shape.Catalyst);
 			if (trophy && trophy.TryGetComponent<ItemDrop>(out var drop) && drop.m_itemData.GetIcon() is Sprite icon && icon)
 			{
 				cached.Materials = code;
@@ -125,7 +136,7 @@ namespace Kratyr.Companions
 				__result += GolemAugments.KitDetails(__0);
 				var condition = ConstructAssembly.KitCondition(__0);
 				__result += $"\n\n{materials.ChassisName} Kit\n{materials.MixText}\n"
-					+ $"{materials.Chassis.Health * materials.HealthFactor:0.#} HP · {materials.Chassis.Damage * materials.DamageFactor:0.#} melee · {materials.SpeedFactor:0.##}× base movement"
+					+ $"{materials.Chassis.Health * materials.HealthFactor:0.#} HP · {materials.Chassis.Damage * materials.DamageFactor:0.#} attack · {materials.SpeedFactor:0.##}× base movement"
 					+ "\n" + materials.KitPreview();
 				__result += $"\nPart condition · Form {ConstructAssembly.DurabilityText(condition.x)} · Core {ConstructAssembly.DurabilityText(condition.y)} · Joints {ConstructAssembly.DurabilityText(condition.z)}";
 				__result+="\n"+ConstructModules.KitSummary(__0,materials.Chassis);
@@ -232,6 +243,8 @@ namespace Kratyr.Companions
 			if (Construct.DirectHit(__1) && target.Armor>0) __1.ApplyArmor(target.Armor);
 			return true;
 		}
+
+		private static bool ProtectStructures(HitData __0) => Construct.Loaded == 0 || __0 == null || !Identify(__0.GetAttacker());
 
 		private static bool Damage(Character __instance, ref HitData __0)
 		{

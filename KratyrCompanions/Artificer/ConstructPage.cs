@@ -261,7 +261,7 @@ namespace Kratyr.Companions
 				lines.Add(string.Join(" · ", stats));
 				if (GolemAugments.Decode(data.GetString(GolemAugments.KeyFor(part)), out var rolls))
 					foreach (var roll in rolls)
-						lines.Add(roll.Def.Id == "attuned" || roll.Def.Id == "wellknit" || roll.Def.Id == "extramodule" ? roll.Text
+						lines.Add(roll.Def.ChangesSize || roll.Def.Id == "attuned" || roll.Def.Id == "wellknit" || roll.Def.Id == "extramodule" ? roll.Text
 							: roll.Def.Name + " · " + GolemStatText.Percent(roll.Def.Effect, (float)roll.Def.Values[roll.Tier-1] / 100f));
 			}
 			for (int i = 0; i < ConstructPockets.ModuleSlots; i++)

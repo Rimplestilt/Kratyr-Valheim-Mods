@@ -620,6 +620,33 @@ internal static class Program
 		Check(AbilityProgression.TryReadBranch(bought, out var budget, 3) && budget.Best == 0 && budget.Bonus == 0 && budget.XP == 12d
 			&& !AbilityProgression.TryReadBranch(bought, out _, 2), "purchased ability budget survives reload without changing skill or practice");
 		var legacyMaterials = default(ConstructMaterials);
+		Check(ConstructChassis.HitEvents("attack_icicle")==3 && ConstructChassis.HitEvents("roll_right")==3
+			&& ConstructChassis.HitEvents("rageattack")==3 && ConstructChassis.HitEvents("attack_slam")==2
+			&& ConstructChassis.HitEvents("attack_cast")==1, "clip hit counts divide each attack budget");
+		for (int tier = 1; tier <= 7; tier++)
+		{
+			var compact = new FormBuild(true,tier);
+			var massive = new FormBuild(false,tier);
+			float change = .15f + .05f*tier;
+			Check(Nearly(compact.Size,-change) && Nearly(massive.Size,change)
+				&& Nearly(compact.Health,-.04f-.01f*tier) && Nearly(massive.Speed,compact.Health)
+				&& Nearly(compact.Speed,.08f+.02f*tier) && Nearly(massive.Health,compact.Speed), "Form tradeoffs tier "+tier);
+			foreach (var build in new[]{compact,massive})
+				Check(Nearly(ConstructConditionRules.SizeFactor(6,true,false,build.Size),1f)
+					&& Nearly(ConstructConditionRules.SizeFactor(6,false,true,build.Size),.5f)
+					&& Nearly(ConstructConditionRules.SizeFactor(6,false,false,build.Size),1.35f*(1+build.Size)), "Form size modes tier "+tier);
+		}
+		var forms = ConstructChassis.All;
+		Check(forms.Length == 33 && forms.Select(f => f.Id).Distinct().Count() == 33
+			&& forms.Select(f => f.Prefab).Distinct().Count() == 33 && forms.Count(f => f.Recipe) == 30
+			&& forms.Where(f => f.Recipe).GroupBy(f => f.Biome).Select(g => g.Count()).SequenceEqual(new[]{3,5,4,3,4,3,4,4}),
+			"33 distinct Forms, 30 biome recipes");
+		Check(forms.Where(f => f.MaxSlots == 6).Select(f => f.Id).SequenceEqual(new[]{29,32,33})
+			&& ConstructChassis.Find(8).Health == 1200 && ConstructChassis.Find(11).Scale == .5f
+			&& ConstructChassis.Find(13).Scale == .5f, "heavy Form balance");
+		for (int i=0; i<4; i++)
+			Check(ConstructChassis.RollDvergr(new double[]{1,1,1,1},i/4d).Id == 20+i, "Dvergr quartile "+i);
+		Check(ConstructChassis.RollDvergr(new double[]{0,1,0,0},1).Id==21, "inclusive endpoint skips zero weights");
 		foreach (var shape in ConstructChassis.All)
 		{
 			string frame = new string('2', shape.Materials);
@@ -630,6 +657,14 @@ internal static class Program
 				&& restoredChassis.FrameUnits == shape.Materials && restoredChassis.Part(ConstructPart.Chassis) == frame
 				&& restoredChassis.Plating == plates && Nearly(restoredChassis.HealthFactor, 1.5f + .18f + .05f)
 				&& Nearly(restoredChassis.PlatingArmor, 0.18f), $"{shape.Name} saves its recipe, type, and fitted armor");
+			if (shape.Id == 20)
+				foreach (var variant in forms.Where(f => f.Dvergr))
+				{
+					var rolled = specimen.WithRank(ConstructPart.Chassis, 17).WithDvergr(variant);
+					Check(ConstructMaterials.TryDecode(rolled.Code,out var persisted) && persisted.Chassis == variant
+						&& persisted.Code == rolled.Code && persisted.QualityRank(ConstructPart.Chassis) == 17
+						&& persisted.Plating == plates, "permanent variant " + variant.Name);
+				}
 			Check(!ConstructMaterials.TryAssemble(frame.Substring(1), "1444", "9999", out _, AnimationCoreMaterials.RecipeVersion,
 					plates, shape: shape, frameUnits: shape.Materials)
 				&& !ConstructMaterials.TryAssemble(frame, "1444", "9999", out _, AnimationCoreMaterials.RecipeVersion,
@@ -649,6 +684,15 @@ internal static class Program
 			&& ConstructOperationRules.SlotAfterStorageBreak(3, 3, 4) == -1
 			&& ConstructOperationRules.SlotAfterStorageBreak(6, 3, 4) == -1,
 			"breaking either Storage Module spills only its slots and keeps surviving cargo in order");
+		foreach (var shape in ConstructChassis.All)
+		{
+			float baseline = shape.Id switch { 11 or 13 => .5f, 19 or 25 or 33 => .8f, 29 => .75f, _ => 1f };
+			Check(Nearly(shape.Scale * ConstructConditionRules.SizeFactor(1,false),baseline)
+				&& Nearly(shape.Scale * ConstructConditionRules.SizeFactor(6,false,true),baseline * .5f)
+				&& Nearly(shape.Scale * ConstructConditionRules.SizeFactor(6,true),baseline)
+				&& Nearly(shape.Scale * ConstructConditionRules.SizeFactor(6,false),baseline * 1.35f),
+				shape.Name + " uses its own baseline for Shrink, Normal and trained True size");
+		}
 		Check(Nearly(ConstructConditionRules.SizeFactor(1, false), 1f)
 			&& Nearly(ConstructConditionRules.SizeFactor(6, false), 1.35f)
 			&& Nearly(ConstructConditionRules.SizeFactor(6, true), 1f), "trained construct stars grow true size and preserve its original size for Resize");

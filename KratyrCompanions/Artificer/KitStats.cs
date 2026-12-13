@@ -47,6 +47,7 @@ namespace Kratyr.Companions
 			ConstructAssembly.TryKit(kit,out var m);
 			var condition = ConstructAssembly.KitCondition(kit);
 			var missing = ConstructAssembly.KitMissing(kit);
+			FormBuild build = default;
 			var augments = new Dictionary<string,float>();
 			var modules = new Dictionary<ModuleKind,float>();
 			foreach (var part in ConstructAssembly.Parts)
@@ -55,6 +56,15 @@ namespace Kratyr.Companions
 				if (condition[(int)part] <= 0 || !GolemAugments.Decode(GolemAugments.Read(kit,GolemAugments.KeyFor(part)),out var rolls)) continue;
 				foreach (var roll in rolls)
 				{
+					if (roll.Def.ChangesSize)
+					{
+						if (part == ConstructPart.Chassis)
+						{
+							build = roll.Build;
+							effects.Add(roll.Text);
+						}
+						continue;
+					}
 					augments.TryGetValue(roll.Def.Id,out float value);
 					augments[roll.Def.Id] = value + (float)roll.Def.Values[roll.Tier-1] / 100f;
 					effects.Add(roll.Text);
@@ -86,11 +96,11 @@ namespace Kratyr.Companions
 			void Factor(string name,float value,bool lower=false) => values[name] = (value,true,lower);
 			void Percent(string name,float value,bool lower=false) => values[name] = (value,false,lower);
 
-			Factor("HP",m.ActiveHealthFactor(form,joints) - .5f*Mod(ModuleKind.Attack) + A("reinforced") + Mod(ModuleKind.Vitality));
+			Factor("HP",m.ActiveHealthFactor(form,joints) - .5f*Mod(ModuleKind.Attack) + build.Health + A("reinforced") + Mod(ModuleKind.Vitality));
 			Factor("damage",Mathf.Max(0,m.ActiveDamageFactor(form) + Mod(ModuleKind.Attack) - .5f*Mod(ModuleKind.Speed)
 				+ Mathf.Lerp(-.25f,0,condition.y/100f) + A("empowered")));
 			Factor("movement",Mathf.Clamp(m.ActiveSpeedFactor(form,joints) + ConstructConditionRules.Movement(condition.x,condition.z)-1f
-				+ Mod(ModuleKind.Speed) - .5f*Mod(ModuleKind.Armor) + A("swift") + Mod(ModuleKind.Mobility),.05f,8f));
+				+ Mod(ModuleKind.Speed) - .5f*Mod(ModuleKind.Armor) + build.Speed + A("swift") + Mod(ModuleKind.Mobility),.05f,8f));
 			Factor("attack speed",Mathf.Clamp(m.ActiveAttackSpeedFactor(joints) + Mathf.Lerp(-.15f,0,condition.z/100f)
 				+ A("rapid") + Mod(ModuleKind.Haste),.1f,4f));
 			Factor("mass",m.ActiveWeightFactor(form),true);

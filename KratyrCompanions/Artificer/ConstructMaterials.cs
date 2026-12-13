@@ -103,6 +103,14 @@ namespace Kratyr.Companions
 		private string Mix => code ?? Default;
 		internal string Code => Mix + (coreMix == null ? "" : "@" + coreMix) + (jointExtras == null ? "" : "#" + jointExtras) + (qualityRanks == 0 ? "" : "!r" + qualityRanks.ToString("X6"));
 		internal int QualityRank(ConstructPart part) => (qualityRanks >> (8 * (int)part)) & 255;
+		internal ConstructMaterials WithDvergr(ConstructChassis variant)
+		{
+			if (!Chassis.Dvergr || !variant.Dvergr) throw new InvalidOperationException("Invalid Dvergr Form.");
+			string header = FormattableString.Invariant($"{CoreRecipeVersion}/{variant.Id}:");
+			return new ConstructMaterials(header + code.Substring(headerLength), current, legacyParts, variant,
+				frameUnits, header.Length, qualityRanks, jointExtras, coreMix);
+		}
+
 		internal ConstructMaterials WithRank(ConstructPart part, int rank)
 		{
 			int shift = 8 * (int)part;
@@ -491,8 +499,11 @@ namespace Kratyr.Companions
 			int offset = 2, frameUnits = ChassisUnits;
 			if (code[1] != ':')
 			{
-				if (code.Length < 4 || code[1] != '/' || code[3] != ':' || (shape = ConstructChassis.Find(code[2] - '0')) == null) return false;
-				offset = 4;
+				int end = code.IndexOf(':', 2);
+				if (code[1] != '/' || end < 3 || end > 4 || code[2] == '0'
+					|| !int.TryParse(code.Substring(2,end-2), System.Globalization.NumberStyles.None,
+						System.Globalization.CultureInfo.InvariantCulture, out int id) || (shape = ConstructChassis.Find(id)) == null) return false;
+				offset = end + 1;
 				frameUnits = shape.Materials;
 			}
 			int size = offset + frameUnits + CoreUnits + JointUnits;

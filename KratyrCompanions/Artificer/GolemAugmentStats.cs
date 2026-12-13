@@ -8,6 +8,7 @@ namespace Kratyr.Companions
     {
         private readonly Dictionary<string, float> augmentValues = new(StringComparer.Ordinal);
         private readonly string[] augmentCodes = new string[3];
+        private FormBuild formBuild;
         private int augmentGeneration = -1;
         private static readonly string[] augmentKeys = { GolemAugments.KeyFor(ConstructPart.Chassis), GolemAugments.KeyFor(ConstructPart.Core), GolemAugments.KeyFor(ConstructPart.Joints) };
         private void RefreshAugments()
@@ -22,11 +23,18 @@ namespace Kratyr.Companions
             if (!changed) return;
             augmentGeneration = AugmentBalance.Generation;
             augmentValues.Clear();
-            foreach (var code in augmentCodes)
+            formBuild = default;
+            for (int i = 0; i < augmentCodes.Length; i++)
             {
+                string code = augmentCodes[i];
                 if (!GolemAugments.Decode(code, out var rolls)) continue;
                 foreach (var roll in rolls)
                 {
+                    if (roll.Def.ChangesSize)
+                    {
+                        if (i == (int)ConstructPart.Chassis) formBuild = roll.Build;
+                        continue;
+                    }
                     string id = roll.Def.Id + roll.Binding;
                     augmentValues.TryGetValue(id, out float total);
                     augmentValues[id] = total + (float)roll.Def.Values[roll.Tier - 1];

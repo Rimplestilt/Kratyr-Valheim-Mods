@@ -84,13 +84,19 @@ namespace Kratyr.Companions
 					if (!RegisterComponent(ConstructModules.Prefab(def.Kind) + "_Gilded", "BlackCore", "<color=#DDA64C>Gilded " + ConstructModules.Name(def.Kind) + "</color>", def.Stat))
 						throw new InvalidOperationException("Unavailable Gilded module " + def.Kind);
 				}
+				int missing = 0, unresolved = 0;
 				foreach (var chassis in ConstructChassis.All)
 				{
 					try { RegisterChassis(prefabs, chassis); }
-					catch (Exception error) { Plugin.Log.LogWarning($"Golem form {chassis.Name} unavailable. {error.Message}"); }
+					catch (Exception error)
+					{
+						if (error.Message.StartsWith("Missing vanilla")) missing++;
+						else unresolved++;
+						Plugin.Log.LogWarning($"Golem form {chassis.Name} unavailable. {error.Message}");
+					}
 				}
 				Ready = Registered(ConstructChassis.Greydwarf) && Specializations.Skill(CompanionKind.Construct) != Skills.SkillType.None;
-				Plugin.Log.LogInfo($"Artificer registration ready={Ready}; skill={(int)Specializations.Skill(CompanionKind.Construct)}; form={registeredChassis.Count}/{ConstructChassis.All.Length}.");
+				Plugin.Log.LogInfo($"Artificer registration ready={Ready}; skill={(int)Specializations.Skill(CompanionKind.Construct)}; form={registeredChassis.Count}/{ConstructChassis.All.Length}, missing sources={missing}, unsupported or unresolved attacks={unresolved}. Seeker grounded, burrowing and native summons disabled.");
 			}
 			catch (Exception ex) { Plugin.Log.LogError($"Artificer registration failed. Restore the compatible profile before loading a prototype save. {ex}"); }
 			finally { Uninstall(); }
@@ -99,20 +105,87 @@ namespace Kratyr.Companions
 		private static void RegisterChassis(PrefabManager prefabs, ConstructChassis chassis)
 		{
 			var source = RequirePrefab(chassis.Source);
-			var attackSource = RequirePrefab(chassis.AttackSource);
-			if (!RequirePrefab(chassis.Trophy).GetComponent<ItemDrop>() || !source.GetComponent<Humanoid>()
-				|| !source.GetComponent<MonsterAI>() || !source.GetComponent<ZNetView>() || !attackSource.GetComponent<ItemDrop>())
-				throw new InvalidOperationException("This form lacks the expected creature, trophy, or attack data.");
-			var melee = new CustomItem(chassis.Attack, chassis.AttackSource);
-			var attack = melee.ItemDrop.m_itemData.m_shared;
-			var original = attack.m_damages.GetTotalDamage();
-			if (original > 0f && chassis != ConstructChassis.Greydwarf) attack.m_damages.Modify(chassis.Damage / original);
-			else attack.m_damages = new HitData.DamageTypes { m_blunt = chassis.Damage };
-			attack.m_damagesPerLevel = default;
-			attack.m_backstabBonus = 1f;
+			if (!RequirePrefab(chassis.Catalyst).GetComponent<ItemDrop>() || !source.GetComponent<Humanoid>()
+				|| !source.GetComponent<MonsterAI>() || !source.GetComponent<ZNetView>() || !source.GetComponentInChildren<Animator>(true))
+				throw new InvalidOperationException("Missing catalyst, creature AI, network view or animator for " + chassis.Source);
+
+			var attacks = new List<CustomItem>();
+			float reference = 0;
+			foreach (string id in chassis.AttackSource.Split(' '))
+			{
+				var original = RequirePrefab(id).GetComponent<ItemDrop>();
+				if (!original) throw new InvalidOperationException("Unresolved attack " + id);
+				string key = attacks.Count == 0 ? chassis.Attack : chassis.Attack + "_" + attacks.Count;
+				var item = new CustomItem(key, id);
+				var weapon = item.ItemDrop.m_itemData.m_shared;
+				if (ReferenceEquals(weapon,original.m_itemData.m_shared)) throw new InvalidOperationException("Shared attack data " + id);
+				if (chassis.Id > 8)
+				{
+					var attack = weapon.m_attack = weapon.m_attack.Clone();
+					if (string.IsNullOrEmpty(attack.m_attackAnimation)) throw new InvalidOperationException("Missing animation for " + id);
+					weapon.m_damages.m_chop = weapon.m_damages.m_pickaxe = 0;
+					weapon.m_damages.m_nonPlayer = 0;
+					weapon.m_spawnOnHit = null;
+					attack.m_spawnOnTrigger = attack.m_spawnOnHit = null;
+					attack.m_hitTerrain = false;
+					attack.m_attackRange *= chassis.Scale;
+					attack.m_attackHeight *= chassis.Scale;
+					attack.m_attackOffset *= chassis.Scale;
+					attack.m_attackRayWidth *= chassis.Scale;
+					if (!attack.m_attackProjectile)
+					{
+						if (attack.m_attackType == Attack.AttackType.Projectile) throw new InvalidOperationException("Missing projectile for " + id);
+						weapon.m_aiAttackRange *= chassis.Scale;
+						weapon.m_aiAttackRangeMin *= chassis.Scale;
+					}
+					else
+					{
+						var shot = attack.m_attackProjectile.GetComponent<Projectile>();
+						if (!shot) throw new InvalidOperationException("Unsupported projectile for " + id);
+						// Fire patches carry their own unscaled damage. Keep the projectile and its attributed impact only.
+						if (shot.m_spawnOnHit)
+						{
+							var clone = prefabs.CreateClonedPrefab(key + "_Shot", shot.gameObject);
+							var impact = clone.GetComponent<Projectile>();
+							impact.m_spawnOnHit = null;
+							impact.m_aoe = Mathf.Max(impact.m_aoe, 2f);
+							prefabs.AddPrefab(clone);
+							attack.m_attackProjectile = clone;
+						}
+					}
+					if (weapon.m_damages.GetTotalDamage() <= 0) throw new InvalidOperationException("No attack damage for " + id);
+				}
+				reference += weapon.m_damages.GetTotalDamage();
+				attacks.Add(item);
+			}
+			reference /= attacks.Count;
+			var equipment = new List<GameObject>();
+			foreach (var item in attacks)
+			{
+				var weapon = item.ItemDrop.m_itemData.m_shared;
+				// Native clip events can trigger several hits independently of projectile count.
+				int hits = 1;
+				if (chassis.Id > 8)
+				{
+					var attack = weapon.m_attack;
+					hits = ConstructChassis.HitEvents(attack.m_attackAnimation);
+					if (attack.m_attackProjectile) hits *= Mathf.Max(1,attack.m_projectiles) * Mathf.Max(1,attack.m_projectileBursts);
+				}
+				if (reference > 0 && chassis != ConstructChassis.Greydwarf) weapon.m_damages.Modify(chassis.Damage / (reference * hits));
+				else weapon.m_damages = new HitData.DamageTypes { m_blunt = chassis.Damage };
+				weapon.m_damagesPerLevel = default;
+				weapon.m_backstabBonus = 1f;
+				equipment.Add(item.ItemPrefab);
+			}
+			// Keep visual equipment, without importing random weapons or summon actions.
+			foreach (var gear in source.GetComponent<Humanoid>().m_defaultItems ?? Array.Empty<GameObject>())
+				if (gear && (gear.name.StartsWith("DvergerSuit",StringComparison.Ordinal) ||
+					gear.name is "DvergerArbalest" or "DvergerStaffFire" or "DvergerStaffIce" or "DvergerStaffHeal" or "Charred_HipCloth" or "Charred_MageCloths" or "GoblinLoin")) equipment.Add(gear);
+			if (chassis.Source == "GoblinShaman") equipment.Add(RequirePrefab("GoblinShaman_Staff_Bones"));
 			var prefab = prefabs.CreateClonedPrefab(chassis.Prefab, source);
-			ConfigureConstruct(prefab, melee.ItemPrefab, chassis);
-			if (!ItemManager.Instance.AddItem(melee)) throw new InvalidOperationException("The form attack could not be registered.");
+			ConfigureConstruct(prefab, equipment.ToArray(), chassis);
+			foreach (var item in attacks)
+				if (!ItemManager.Instance.AddItem(item)) throw new InvalidOperationException("Could not register " + item.ItemPrefab.name);
 			prefabs.AddPrefab(prefab);
 			registeredChassis.Add(chassis.Id);
 		}
@@ -173,7 +246,7 @@ namespace Kratyr.Companions
 			return prefab ? prefab : throw new InvalidOperationException("Missing vanilla prefab " + name);
 		}
 
-		private static void ConfigureConstruct(GameObject prefab, GameObject melee, ConstructChassis chassis)
+		private static void ConfigureConstruct(GameObject prefab, GameObject[] equipment, ConstructChassis chassis)
 		{
 			foreach (var drop in prefab.GetComponentsInChildren<CharacterDrop>(true)) UnityEngine.Object.DestroyImmediate(drop);
 			foreach (var tame in prefab.GetComponentsInChildren<Tameable>(true)) UnityEngine.Object.DestroyImmediate(tame);
@@ -186,7 +259,7 @@ namespace Kratyr.Companions
 			humanoid.m_damageModifiers = default;
 			humanoid.m_speed *= WoodGreydwarf.MovementFactor;
 			humanoid.m_runSpeed *= WoodGreydwarf.MovementFactor;
-			humanoid.m_defaultItems = new[] { melee };
+			humanoid.m_defaultItems = equipment;
 			humanoid.m_randomWeapon = humanoid.m_randomArmor = humanoid.m_randomShield = Array.Empty<GameObject>();
 			humanoid.m_randomSets = Array.Empty<Humanoid.ItemSet>();
 			humanoid.m_randomItems = Array.Empty<Humanoid.RandomItem>();
@@ -195,10 +268,31 @@ namespace Kratyr.Companions
 			ai.m_attackPlayerObjects = ai.m_aggravatable = ai.m_enableHuntPlayer = false;
 			ai.m_alertedEffects = new EffectList();
 			ai.m_fleeIfLowHealth = 0f;
+			if (chassis.Id > 8)
+			{
+				prefab.transform.localScale *= chassis.Scale;
+				ai.m_sleeping = ai.m_randomFly = ai.m_avoidFire = false;
+				humanoid.m_flying = false;
+				if (chassis.Source == "Troll") ai.m_pathAgentType = Pathfinding.AgentType.HumanoidBig;
+				if (chassis.Source == "Abomination") ai.m_pathAgentType = Pathfinding.AgentType.GoblinBruteSize;
+				foreach (var damage in prefab.GetComponentsInChildren<MovementDamage>(true)) UnityEngine.Object.DestroyImmediate(damage);
+				foreach (var talk in prefab.GetComponentsInChildren<RandomSpeak>(true)) UnityEngine.Object.DestroyImmediate(talk);
+			}
 			prefab.GetComponent<ZNetView>().m_persistent = true;
 			var construct = prefab.AddComponent<Construct>();
-			if (chassis.Source == "Greydwarf_Shaman")
-				construct.ShamanHeal = RequirePrefab("Greydwarf_shaman_heal").GetComponent<ItemDrop>();
+			string support = chassis.Source switch
+			{
+				"Greydwarf_Shaman" => "Greydwarf_shaman_heal",
+				"GoblinShaman" => "GoblinShaman_attack_protect",
+				"DvergerMageSupport" => "DvergerStaffHeal_heal",
+				_ => null
+			};
+			if (support != null)
+			{
+				construct.ShamanHeal = RequirePrefab(support).GetComponent<ItemDrop>();
+				if (!construct.ShamanHeal || !construct.ShamanHeal.m_itemData.m_shared.m_attackStatusEffect)
+					throw new InvalidOperationException("Unresolved support effect " + support);
+			}
 			ConstructAppearance.PrepareConstruct(prefab);
 		}
 	}

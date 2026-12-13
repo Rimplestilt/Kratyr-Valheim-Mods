@@ -31,7 +31,7 @@ namespace Kratyr.Companions
 			}
 			return Mathf.Min(CargoLimit, total);
 		}
-		internal const int ModuleSlots = 7;
+		internal const int ModuleSlots = 8;
 		internal const string FormSlots = "KC.Form.ModuleSlots";
 		internal static int Purchased(ItemDrop.ItemData item, ConstructChassis shape)
 			=> item != null && item.m_customData.TryGetValue(FormSlots, out var text) && int.TryParse(text, out var slots)

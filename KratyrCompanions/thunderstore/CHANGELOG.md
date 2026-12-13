@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.11
+
+- Discover 30 Golem Forms across eight biomes. Dvergr fabrication rolls one of four permanent variants. Greyling costs five Resin, and Morgen, Krigen and Eyeless One support six purchased module slots.
+- Stone Golems have 1,200 base HP and 96 base armor. Normal size respects each Form's scale, Shrink halves it, and True size includes growth from trained stars.
+- Choose between two new Form augments. Compact trades max HP for speed and a smaller body. Massive trades speed for more HP and a larger body. Size changes appear in True size only.
+- Open **See augments** on the Golem Workbench's Augment page to compare effects, trade-offs, first-slot chances and tier odds with your Runesmith bonus.
+
 ## 0.22.7
 
 - **Golem Workbench** — Preview kit swaps and repairs in Repair / Mod, compare yellow stat changes, then Confirm or Cancel. Drag or Ctrl-click from your inventory, component storage or Bench Storage. Use nearby draws repair materials from accessible chests within 10 m. Finished Forms can gain module slots.

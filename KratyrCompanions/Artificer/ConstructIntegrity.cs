@@ -36,7 +36,7 @@ namespace Kratyr.Companions
 		internal float JointDefense => !Working(ConstructPart.Joints) ? 0f : appliedMaterials.JointArmor;
 		internal float ModuleDefense => .1f * ConstructModules.Count(Data, ModuleKind.Armor);
 		internal float DamageReduction => Mathf.Clamp(PlatingDefense + JointDefense + CoreEffect(CoreStat.Reduction), 0f, .95f);
-		internal float BaseArmor => Shape.Health * (float)AugmentBalance.FormArmor;
+		internal float BaseArmor => Shape.Health * (Shape.Id == 8 ? .08f : (float)AugmentBalance.FormArmor);
 		internal float Armor => BaseArmor * (1f + CoreEffect(CoreStat.Armor) + ModuleDefense + Bonus("hardened") + StationaryArmor);
 		internal static float LowestCondition(ZDO data)
 		{
@@ -62,7 +62,7 @@ namespace Kratyr.Companions
 			float mechanist = Mechanist;
 			float handling = ModeMovement + conditionMovement - 1f + training.Movement + LeadershipAbilities.Speed(data,false)
 				+ .05f*mechanist + (OilRemaining(data)>0 ? .02f : 0f) + .10f*ConstructModules.Count(data,ModuleKind.Speed)
-				- .05f*ConstructModules.Count(data,ModuleKind.Armor) + Bonus("swift") + ConstructModules.Stat(data,ModuleKind.Mobility);
+				- .05f*ConstructModules.Count(data,ModuleKind.Armor) + formBuild.Speed + Bonus("swift") + ConstructModules.Stat(data,ModuleKind.Mobility);
 			float movement = Mathf.Clamp(appliedMaterials.ActiveSpeedFactor(form, joints) + handling - 1f,.05f,8f);
 			Body.m_speed = woodSpeed * movement;
 			Body.m_runSpeed = woodRunSpeed * movement;
@@ -86,7 +86,7 @@ namespace Kratyr.Companions
 			UpdatePartPerformance(Integrity(data));
 			if (data?.IsOwner() != true || Body.IsDead()) return;
 			float maximum = Mathf.Max(1,Shape.Health*(appliedMaterials.ActiveHealthFactor(Working(ConstructPart.Chassis), Working(ConstructPart.Joints)) - .05f*ConstructModules.Count(data,ModuleKind.Attack)
-				+ .05f*Mechanist + ConstructMaterials.CreatorBonuses(CreatorLevel).Health + training.Health + Bonus("reinforced") + ConstructModules.Stat(data,ModuleKind.Vitality)));
+				+ .05f*Mechanist + ConstructMaterials.CreatorBonuses(CreatorLevel).Health + training.Health + formBuild.Health + Bonus("reinforced") + ConstructModules.Stat(data,ModuleKind.Vitality)));
 			float previousMax = Body.GetMaxHealth();
 			if (Mathf.Approximately(previousMax, maximum)) return;
 			float current = Body.GetHealth();

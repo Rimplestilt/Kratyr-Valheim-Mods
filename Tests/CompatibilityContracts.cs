@@ -1063,6 +1063,17 @@ internal static class CompatibilityContracts
 		Calls(Method(companions,ns+"ConstructWorkbench","DrawInventory"),ns+"PersonalGolemStorage","ClickPackSlot",1);
 		Calls(Method(companions,ns+"PersonalGolemStorage","ClickAbilityPack"),ns+"PersonalGolemStorage","ClickPackSlot",1);
 		var assemblyInput=companions.GetType(ns+"ConstructAssembly+PartInput",true);
+		var greyling = Method(companions,ns+"ConstructChassis","Find").Invoke(null,new object[]{9});
+		var greylingInput = assemblyInput.GetConstructors(Members).Single().Invoke(new object[]{null,new string('0',20),"",greyling,3,null,null});
+		var greylingBill = new Dictionary<string,int>();
+		Check(!(bool)Method(companions,ns+"ConstructAssembly","QuotePart").Invoke(null,new object[]{backpack,
+			Enum.Parse(companions.GetType(ns+"ConstructPart",true),"Chassis"),greylingInput,greylingBill,null,null,true}),
+			"Greyling rejects more than two purchased slots.");
+		greylingInput = assemblyInput.GetConstructors(Members).Single().Invoke(new object[]{null,new string('0',20),"",greyling,1,null,null});
+		greylingBill["Resin"]=10;
+		Check((bool)Method(companions,ns+"ConstructAssembly","QuotePart").Invoke(null,new object[]{backpack,
+			Enum.Parse(companions.GetType(ns+"ConstructPart",true),"Chassis"),greylingInput,greylingBill,null,null,true})
+			&& greylingBill["Resin"]==15 && greylingBill["Wood"]==40,"Greyling catalyst adds to existing Resin demand.");
 		var jointRecipe = assemblyInput.GetConstructors(Members).Single().Invoke(new object[]{null,"9999","",null,0,null,"11111000"});
 		var jointPart = Enum.Parse(companions.GetType(ns+"ConstructPart",true),"Joints");
 		var jointBill = new Dictionary<string,int>();
@@ -1314,6 +1325,10 @@ internal static class CompatibilityContracts
 		quote.Invoke(null,new object[]{cost,null,2,4,null});
 		Check(cost.Count==6 && cost["ElderBark"]==20 && cost["Bloodbag"]==5 && cost["WolfPelt"]==15 &&
 			cost["Resin"]==20 && cost["YggdrasilWood"]==20 && cost["BlackMarble"]==20,"Expansion charges exactly the missing tiers.");
+		cost.Clear();
+		Method(companions,ns+"ConstructAssembly","AllocateSlotCosts").Invoke(null,new object[]{cost,5,6,new Func<string,int>(id=>id is "Frostwood" or "Ice" or "MooseHide" ? 100 : 0),null});
+		Check(cost["Frostwood"]==25 && cost["Ice"]==25 && cost["MooseHide"]==13 && cost["Resin"]==13,
+			"Sixth slot rounds up tier five ingredients at 125 percent.");
 		var reserved=new Dictionary<string,int>{{"Blackwood",8}};
 		var bill=new Dictionary<string,int>();
 		var stock=new Dictionary<string,int>{{"Blackwood",20},{"Frostwood",8},{"Ice",20},{"SealHide",7},{"MooseHide",3}};
@@ -1337,13 +1352,40 @@ internal static class CompatibilityContracts
 		Check(((double[])surefooted.GetType().GetField("Values", Members).GetValue(surefooted)).SequenceEqual(new double[]{10,20,30,40,50,60,75}), "Surefooted strength at all seven tiers");
 		var regroup = definitions.Cast<object>().Single(d => (string)d.GetType().GetField("Id", Members).GetValue(d) == "regroup");
 		Check(((double[])regroup.GetType().GetField("Values", Members).GetValue(regroup)).SequenceEqual(new double[]{5,10,15,20,25,30,35}), "Regroup speed at all seven tiers");
-		Check(definitions.Length==30,"all 30 golem augment definitions registered");
-		foreach (var pair in new[]{("Chassis",16),("Core",16),("Joints",8)})
+		Check(definitions.Length==32,"all 32 golem augment definitions registered");
+		var catalog = companions.GetType(ns+"AugmentCatalog",true);
+		var describeAugment = catalog.GetMethod("Describe",Members);
+		var firstChance = catalog.GetMethod("FirstChance",Members);
+		var groups = (Array)catalog.GetField("Groups",Members).GetValue(null);
+		Check(groups.Length == 4, "Form, Joints, Core and shared elemental sections");
+		foreach (object def in definitions)
+		{
+			string id = (string)def.GetType().GetField("Id", Members).GetValue(def);
+			string Tip(double rank) => (string)describeAugment.Invoke(null,new object[]{def,rank});
+			string tip = Tip(0);
+			Check(tip.Contains("First slot") && tip.Contains("#A3E394"), "Catalog effect and odds for "+id);
+			if (id=="wellknit") Check(!tip.Contains("Tier 2"),"Fixed Well Knit");
+			else if (id=="extramodule") Check(tip.Contains("Gilded") && tip.Contains("95%"),"Extra Module odds");
+			else Check(tip.Contains("Tier 7") && tip.Contains("77%") && !Tip(1).Contains("·  77%  ·"),"Runesmith tier odds for "+id);
+			if(id=="compact" || id=="massive") Check(tip.Contains("#FF9E96"),"Size penalty color");
+		}
+		foreach (var pair in new[]{("Chassis",18),("Core",16),("Joints",8)})
 		{
 			var part=Enum.Parse(form.GetType(),pair.Item1);
+			double sum = definitions.Cast<object>().Sum(d => (double)firstChance.Invoke(null,new[]{d,part}));
+			Check(Math.Abs(sum-1)<1e-9, "First-slot odds total 100% for "+pair.Item1);
 			Check(definitions.Cast<object>().Count(d=>(bool)d.GetType().GetMethod("Native",Members).Invoke(d,new[]{part}))==pair.Item2,"native pool "+pair.Item1);
 		}
+		Check(Roll("compact:1;massive:2","Refine",0)==null && Roll("compact:7","Refine",0).StartsWith("compact:"),
+			"Opposing builds cannot coexist and refinement preserves the build.");
+		foreach (var name in new[]{"Core","Joints"})
+			for(int i=0;i<2500;i++)
+			{
+				object[] args={Enum.Parse(form.GetType(),name),"",Enum.Parse(op,"Augment"),-1,rng,null,0d};
+				Check((bool)gen.Invoke(null,args) && !((string)args[5]).Contains("compact:") && !((string)args[5]).Contains("massive:"),"Form-only size rolls");
+			}
 		int[] counts=new int[5],tiers=new int[7]; int n=0,foreign=0;
+		bool compact=false,massive=false;
 		for (int i=0;i<40000;i++)
 		{
 			var entries=Roll("","Augment").Split(';');
@@ -1355,9 +1397,13 @@ internal static class CompatibilityContracts
 				Check(bits[0] is not ("wellknit" or "regroup" or "surefooted"), "Core- and Joint-exclusive augments cannot roll on a Form");
 				Check(ids.Add(bits[0]) && tier>=1 && tier<=7,"unique valid augment tiers");
 				if (new[]{"swift","rapid","precise","lethal","evasive","fluid","empowered","accelerated","stabilized","vampiric","attuned"}.Contains(bits[0])) foreign++;
+				compact |= bits[0]=="compact";
+				massive |= bits[0]=="massive";
+				Check(!ids.Contains("compact") || !ids.Contains("massive"),"Exclusive Form builds");
 				tiers[tier-1]++; n++;
 			}
 		}
+		Check(compact && massive,"Both size augments roll on Forms");
 		Check(Math.Abs(counts[0]/40000d-.82)<.015 && Math.Abs(tiers[0]/(double)n-.77)<.015 && Math.Abs(foreign/(double)n-.05)<.01,
 			"independent count, tier and affinity distributions");
 		string original="attuned:3:Discharge;rapid:4";
@@ -1371,7 +1417,7 @@ internal static class CompatibilityContracts
 			Check((int)balance.GetMethod("Cost",Members).Invoke(null,new object[]{Enum.Parse(op,"Additional"),i})==100*(1<<i),"additional cost");
 		foreach(bool dust in new[]{true,false}) foreach(var q in new[]{1,10,100,1000})
 			Check((int)balance.GetMethod("Convert",Members).Invoke(null,new object[]{q,dust})==q*9/10,"whole-unit currency conversion");
-		var defaults=definitions.Cast<object>().Where(d=>(string)d.GetType().GetField("Id",Members).GetValue(d) is not ("extramodule" or "wellknit" or "regroup" or "surefooted")).Select(d=>"1,"+d.GetType().GetField("Defaults",Members).GetValue(d)).ToArray();
+		var defaults=definitions.Cast<object>().Where(d=>(string)d.GetType().GetField("Id",Members).GetValue(d) is not ("compact" or "massive" or "extramodule" or "wellknit" or "regroup" or "surefooted")).Select(d=>"1,"+d.GetType().GetField("Defaults",Members).GetValue(d)).ToArray();
 		var config=new[]{"100,200,200,2","82,14,3.5,.45,.05","77,15,5,2.4,.4,.15,.05","95,5,5,0",".9,.9","90,60,90,80,1.5,5","1,1,2,2"}.Concat(defaults).ToArray();
 		void Configure(string[] values)=>balance.GetMethod("Apply",Members).Invoke(null,new object[]{string.Join("|",values)});
 		var forced=(string[])config.Clone();

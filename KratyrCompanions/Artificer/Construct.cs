@@ -66,8 +66,9 @@ namespace Kratyr.Companions
 			if (!Valid(data)) return;
 			var prefab = GameAccess.Prefab(data);
 			if (!prefab) return;
-			float growth = ConstructConditionRules.SizeFactor(TrainedLevel(data), LeadershipAbilities.IsNormalSize(data));
-			var scale = prefab.transform.localScale * (LeadershipAbilities.Size(data) == LeadershipAbilities.SizeMode.Half ? 0.5f : growth);
+			var mode = LeadershipAbilities.Size(data);
+			var scale = prefab.transform.localScale * ConstructConditionRules.SizeFactor(TrainedLevel(data),
+				mode == LeadershipAbilities.SizeMode.Normal, mode == LeadershipAbilities.SizeMode.Half, formBuild.Size);
 			if (transform.localScale != scale) transform.localScale = scale;
 		}
 		internal ConstructMaterials Materials
@@ -291,7 +292,7 @@ namespace Kratyr.Companions
 			bool cast = false;
 			foreach (var ally in healCandidates)
 			{
-				if (!ally || ally.IsDead() || ally.GetHealth() <= 0f || ally.GetHealthPercentage() > .90f
+				if (!ally || ally.IsDead() || ally.GetHealth() <= 0f || ally.GetHealthPercentage() > .90f && Shape.Source != "GoblinShaman"
 					|| !ConstructPatches.AlliedPair(Body, ally)) continue;
 				var target = GameAccess.Data(ally);
 				if (target == null || CompanionFading.Blocking(target) || ally is Player player &&
@@ -301,7 +302,7 @@ namespace Kratyr.Companions
 				if (effects == null || effects.HaveStatusEffect(effect)) continue;
 				if (!cast)
 				{
-					data.Set(ShamanHealReady, now + Mathf.CeilToInt(Mathf.Max(45f, 2f * spell.m_aiAttackInterval)));
+					data.Set(ShamanHealReady, now + Mathf.CeilToInt(Mathf.Max(Shape.Source == "GoblinShaman" ? 90f : 45f, 2f * spell.m_aiAttackInterval)));
 					var animation = spell.m_attack?.m_attackAnimation;
 					if (!string.IsNullOrEmpty(animation)) GetComponent<ZSyncAnimation>()?.SetTrigger(animation);
 					cast = true;

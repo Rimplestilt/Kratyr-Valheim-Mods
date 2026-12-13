@@ -37,6 +37,26 @@ namespace Kratyr.Companions
 			joints = Remaining(ConstructPart.Joints, joints, 2f * healthFractionLost * (jointWear ?? (1f + materials.Joint(JointStat.Wear))) / (1f + materials.Joint(JointStat.Durability)) * WearFactor(mechanist, materials.QualityRank(ConstructPart.Joints)), speedMode, chassis, coreDurability);
 		}
 
-		internal static float SizeFactor(int level, bool normal) => normal ? 1f : 1f + (level - 1) * 0.07f;
+		// Relative to the registered Form, which already includes the roster scale.
+		internal static float SizeFactor(int level, bool normal, bool half = false, float sizeBonus = 0f)
+			=> half ? .5f : normal ? 1f : (1f + (level - 1) * .07f) * (1f + sizeBonus);
+	}
+
+	internal readonly struct FormBuild
+	{
+		internal readonly float Size, Speed, Health;
+
+		internal FormBuild(bool compact, int tier)
+		{
+			int steps = tier - 1;
+			float gain = (10 + 2 * steps) / 100f;
+			float loss = -(5 + steps) / 100f;
+			Size = (compact ? -1 : 1) * (20 + 5 * steps) / 100f;
+			Speed = compact ? gain : loss;
+			Health = compact ? loss : gain;
+		}
+
+		internal string Description => $"{Size * 100:+0;-0}% True size · "
+			+ GolemStatText.Percent("movement speed", Speed) + " · " + GolemStatText.Percent("max HP", Health);
 	}
 }

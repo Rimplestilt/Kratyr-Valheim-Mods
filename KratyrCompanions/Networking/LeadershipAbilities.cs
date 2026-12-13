@@ -132,6 +132,11 @@ namespace Kratyr.Companions
 		private static void SetBodyScale(Transform root, Vector3 natural)
 		{
 			var creature = root.GetComponent<Character>();
+			if (creature && creature.TryGetComponent<Construct>(out var construct) && Construct.Valid(construct.Data))
+			{
+				construct.RefreshVisualSize();
+				return;
+			}
 			if (creature && scales.TryGetValue(creature,out var state) && IsNormalSize(GameAccess.Data(creature)))
 				root.localScale = Size(GameAccess.Data(creature)) == SizeMode.Half ? state.Normal * .5f : state.Normal;
 			else root.localScale = natural;
@@ -299,7 +304,7 @@ namespace Kratyr.Companions
 			var creature = obj.GetComponent<Character>();
 			var tame = obj.GetComponent<Tameable>();
 			if (!creature || (tame ? tame.HaveRider() : !Construct.Valid(data))) return;
-			if (Size(data) == SizeMode.True)
+			if (!Construct.Valid(data) && Size(data) == SizeMode.True)
 			{
 				SaveTrueScale(data, creature.transform.localScale);
 				if (sexBody != null && creature.GetComponent(sexBody) is Component body)

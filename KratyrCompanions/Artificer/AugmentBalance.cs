@@ -10,12 +10,13 @@ namespace Kratyr.Companions
     {
         private const string Section = "Golem Augmentation";
         private static readonly List<ConfigEntry<string>> entries = new();
+        internal static double[] DvergrWeights = {1,1,1,1};
         internal static int Max = 5, Initial = 100, Replace = 200, Refine = 200;
         internal static int[] IntegrityCosts = { 1, 1, 2, 2 };
         internal static double Growth = 2, Native = .95, ToDust = .9, ToEssence = .9, Lucky, ResistCap = .90, CritMultiplier = 1.5, FormArmor = .05, DodgeCap = .60, WearCap = .90, CooldownCap = .80;
         internal static double[] Counts = { 82, 14, 3.5, .45, .05 }, Tiers = { 77, 15, 5, 2.4, .4, .15, .05 };
-        // Regroup and Surefooted have fixed tiers. Keep the positional multiplayer settings for existing augments stable.
-        private static GolemAugment[] Tiered => GolemAugments.All.Where(d=>d.Id!="extramodule" && d.Id!="wellknit" && d.Id!="regroup" && d.Id!="surefooted").ToArray();
+        // Size augments, Regroup and Surefooted have fixed tiers. Keep the positional multiplayer settings for existing augments stable.
+        private static GolemAugment[] Tiered => GolemAugments.All.Where(d=>!d.ChangesSize && d.Id!="extramodule" && d.Id!="wellknit" && d.Id!="regroup" && d.Id!="surefooted").ToArray();
         internal static string Wire { get; private set; }
         internal static long Fingerprint { get; private set; }
         internal static int Generation { get; private set; }
@@ -50,6 +51,7 @@ namespace Kratyr.Companions
             Add("RunesmithLucky","1,0.2","Additional lucky craft chance percent at rank one and per extra rank.");
             Add("CoreFailureLossWeights","20,30,50","Relative destruction weights for Form, Joints and Core.");
             Add("SubclassEditing","100,0.1,0","Base Soul Essence fee, reduction per Leadership level, minimum fee.");
+            Add("DvergrWeights","1,1,1,1","Relative Form weights for Rogue, Fire Mage, Frost Mage and Support Mage.");
             Reload();
         }
         internal static void Reload() => Apply(string.Join("|", entries.Select(e => e.Value)));
@@ -59,7 +61,7 @@ namespace Kratyr.Companions
             var fields = wire.Split('|');
             var tiered=Tiered;
             int offset = 7 + tiered.Length;
-            if (fields.Length != offset && fields.Length != offset+5) return;
+            if (fields.Length != offset && fields.Length != offset+5 && fields.Length != offset+6) return;
             double[] Get(int i, int n, string fallback) => (i < fields.Length ? Numbers(fields[i], n) : null) ?? Numbers(fallback, n);
             IntegrityCosts = Get(6,4,"1,1,2,2").Select(v=>(int)Math.Min(100,v)).ToArray();
             var costs = Get(0, 4, "100,200,200,2");
@@ -85,6 +87,8 @@ namespace Kratyr.Companions
             EditFee = Get(offset+4,3,"100,.1,0");
             using (var hash = System.Security.Cryptography.SHA256.Create())
                 Fingerprint = BitConverter.ToInt64(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(wire)), 0);
+            DvergrWeights = Get(offset+5,4,"1,1,1,1");
+            if (DvergrWeights.Sum() <= 0) DvergrWeights = new double[]{1,1,1,1};
             Wire = wire; Generation++;
         }
         internal static double[] TierBonus = {20,1}, Discount = {10,.2}, CraftBonus = {1,.2}, LossWeights = {20,30,50}, EditFee = {100,.1,0};

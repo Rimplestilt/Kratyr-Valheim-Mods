@@ -2,14 +2,21 @@ namespace Kratyr.Companions
 {
 	internal sealed class ConstructChassis
 	{
-		internal readonly int Id, Materials, Plates, MaxSlots;
-		internal readonly string Name, Source, Trophy, AttackSource, Prefab, Attack;
-		internal readonly float Health, Damage, Radius, Height;
+		internal readonly int Id, Materials, Plates, MaxSlots, CatalystCount;
+		internal readonly string Name, Source, Catalyst, AttackSource, Prefab, Attack;
+		internal readonly float Health, Damage, Radius, Height, Scale;
+		internal readonly string Biome;
+		internal bool Dvergr => Id >= 20 && Id <= 23;
+		internal string BaseStats => $"{Health:0} base HP · {Damage:0} attack" + (Id == 8 ? " · 96 base armor" : "");
+		internal bool Recipe => !Dvergr || Id == 20;
+		internal string RecipeName => Dvergr ? "Dvergr" : Name;
 
-		private ConstructChassis(int id, string name, string source, string trophy, string attack, int materials, int plates,
-			float health, float damage, int maxSlots, float radius = 0.40f, float height = 1.9f)
+		private ConstructChassis(int id, string name, string source, string catalyst, string attack, int materials, int plates,
+			float health, float damage, int maxSlots, float radius = 0.40f, float height = 1.9f,
+			string biome = "Black Forest", float scale = 1f, int catalystCount = 1)
 		{
-			MaxSlots = maxSlots; Id = id; Name = name; Source = source; Trophy = trophy; AttackSource = attack; Materials = materials; Plates = plates;
+			Biome = biome; Scale = scale; CatalystCount = catalystCount;
+			MaxSlots = maxSlots; Id = id; Name = name; Source = source; Catalyst = catalyst; AttackSource = attack; Materials = materials; Plates = plates;
 			Health = health; Damage = damage; Radius = radius; Height = height;
 			Prefab = id == WoodGreydwarf.Chassis ? WoodGreydwarf.Prefab : "KC_Construct_" + source;
 			Attack = id == WoodGreydwarf.Chassis ? WoodGreydwarf.Attack : Prefab + "_Melee";
@@ -20,15 +27,61 @@ namespace Kratyr.Companions
 
 		internal static readonly ConstructChassis[] All =
 		{
-			new ConstructChassis(2, "Neck Golem", "Neck", "TrophyNeck", "Neck_BiteAttack", 15, 3, 60f, 10f, 2, 0.35f, 1.05f),
+			new ConstructChassis(2, "Neck Golem", "Neck", "TrophyNeck", "Neck_BiteAttack", 15, 3, 60f, 10f, 2, 0.35f, 1.05f, "Meadows"),
+			new ConstructChassis(9, "Greyling", "Greyling", "Resin", "Greyling_attack", 20, 4, 85f, 12f, 2, 0.40f, 1.50f, "Meadows", 1f, 5),
+			new ConstructChassis(10, "Boar", "Boar", "TrophyBoar", "boar_base_attack", 30, 5, 110f, 16f, 2, 0.50f, 1.40f, "Meadows", 1f),
 			Greydwarf,
-			new ConstructChassis(3, "Greydwarf Brute", "Greydwarf_Elite", "TrophyGreydwarfBrute", "Greydwarf_elite_attack", 50, 10, 300f, 32f, 4, 0.55f, 2.6f),
 			new ConstructChassis(4, "Skeleton", "Skeleton", "TrophySkeleton", "skeleton_sword", 50, 5, 160f, 25f, 3),
 			new ConstructChassis(5, "Greydwarf Shaman", "Greydwarf_Shaman", "TrophyGreydwarfShaman", "Greydwarf_shaman_attack", 50, 8, 180f, 24f, 3),
-			new ConstructChassis(6, "Draugr", "Draugr", "TrophyDraugr", "draugr_axe", 50, 8, 250f, 36f, 3, 0.45f, 2.3f),
-			new ConstructChassis(7, "Draugr Elite", "Draugr_Elite", "TrophyDraugrElite", "draugr_sword", 60, 10, 350f, 49f, 4, 0.55f, 2.6f),
-			new ConstructChassis(8, "Stone Golem", "StoneGolem", "TrophySGolem", "stonegolem_attack2_left_groundslam", 100, 20, 800f, 60f, 5, 0.95f, 3.7f)
+			new ConstructChassis(3, "Greydwarf Brute", "Greydwarf_Elite", "TrophyGreydwarfBrute", "Greydwarf_elite_attack", 50, 10, 300f, 32f, 4, 0.55f, 2.6f),
+			new ConstructChassis(11, "Troll", "Troll", "TrophyForestTroll", "troll_punch troll_groundslam troll_throw", 150, 20, 500f, 50f, 5, 0.50f, 3.31f, "Black Forest", 0.5f),
+			new ConstructChassis(6, "Draugr", "Draugr", "TrophyDraugr", "draugr_axe", 50, 8, 250f, 36f, 3, 0.45f, 2.3f, "Swamp"),
+			new ConstructChassis(7, "Draugr Elite", "Draugr_Elite", "TrophyDraugrElite", "draugr_sword", 60, 10, 350f, 49f, 4, 0.55f, 2.6f, "Swamp"),
+			new ConstructChassis(12, "Surtling", "Surtling", "TrophySurtling", "imp_fireball_attack", 55, 8, 170f, 38f, 3, 0.30f, 1.28f, "Swamp", 1f),
+			new ConstructChassis(13, "Abomination", "Abomination", "TrophyAbomination", "Abomination_attack1 Abomination_attack2 Abomination_attack3", 180, 25, 600f, 55f, 4, 0.70f, 2.50f, "Swamp", 0.5f),
+			new ConstructChassis(14, "Wolf", "Wolf", "TrophyWolf", "Wolf_Attack1 Wolf_Attack2 Wolf_Attack3", 65, 10, 310f, 44f, 3, 0.65f, 1.50f, "Mountains", 1f),
+			new ConstructChassis(15, "Fenring", "Fenring", "TrophyFenring", "Fenring_attack_claw Fenring_attack_jump", 85, 14, 440f, 55f, 4, 0.50f, 3.00f, "Mountains", 1f),
+			new ConstructChassis(8, "Stone Golem", "StoneGolem", "TrophySGolem", "stonegolem_attack2_left_groundslam", 100, 20, 1200f, 60f, 5, 0.95f, 3.7f, "Mountains"),
+			new ConstructChassis(16, "Fuling", "Goblin", "TrophyGoblin", "GoblinSword", 85, 10, 410f, 58f, 4, 0.40f, 1.45f, "Plains", 1f),
+			new ConstructChassis(17, "Fuling Shaman", "GoblinShaman", "TrophyGoblinShaman", "GoblinShaman_attack_fireball GoblinShaman_attack_poke", 90, 14, 340f, 50f, 4, 0.40f, 1.45f, "Plains", 1f),
+			new ConstructChassis(18, "Fuling Berserker", "GoblinBrute", "TrophyGoblinBrute", "GoblinBrute_Attack GoblinBrute_RageAttack", 130, 25, 750f, 75f, 5, 0.80f, 3.50f, "Plains", 1f),
+			new ConstructChassis(19, "Lox", "Lox", "TrophyLox", "lox_bite lox_stomp", 145, 26, 900f, 60f, 5, 1.20f, 2.80f, "Plains", 0.8f),
+			new ConstructChassis(20, "Dvergr Rogue", "Dverger", "TrophyDvergr", "DvergerArbalest_shoot Dverger_melee", 125, 16, 510f, 70f, 4, 0.40f, 1.45f, "Mistlands", 1f),
+			new ConstructChassis(21, "Dvergr Fire Mage", "DvergerMageFire", "TrophyDvergr", "DvergerStaffFire_fireball Dverger_melee", 125, 16, 420f, 75f, 4, 0.40f, 1.45f, "Mistlands", 1f),
+			new ConstructChassis(22, "Dvergr Frost Mage", "DvergerMageIce", "TrophyDvergr", "DvergerStaffIce_icebolt Dverger_melee", 125, 16, 440f, 68f, 4, 0.40f, 1.45f, "Mistlands", 1f),
+			new ConstructChassis(23, "Dvergr Support Mage", "DvergerMageSupport", "TrophyDvergr", "DvergerStaffIce_icebolt", 125, 16, 480f, 48f, 4, 0.40f, 1.45f, "Mistlands", 1f),
+			new ConstructChassis(24, "Seeker", "Seeker", "TrophySeeker", "seeker_pincers seeker_claw_left seeker_claw_right seeker_groundslam", 120, 18, 550f, 75f, 3, 0.80f, 1.60f, "Mistlands", 1f),
+			new ConstructChassis(25, "Seeker Soldier", "SeekerBrute", "TrophySeekerBrute", "SeekerBrute_bite SeekerBrute_ram SeekerBrute_groundslam", 170, 30, 1250f, 85f, 5, 0.96f, 1.92f, "Mistlands", 0.8f),
+			new ConstructChassis(26, "Charred Warrior", "Charred_Melee", "TrophyCharredMelee", "charred_greatsword_swing charred_greatsword_thrust", 155, 25, 700f, 92f, 5, 0.40f, 2.54f, "Ashlands", 1f),
+			new ConstructChassis(27, "Charred Marksman", "Charred_Archer", "TrophyCharredArcher", "charred_bow charred_bow_volley", 130, 20, 490f, 86f, 4, 0.40f, 2.54f, "Ashlands", 1f),
+			new ConstructChassis(28, "Charred Warlock", "Charred_Mage", "TrophyCharredMage", "charred_magestaff_fire", 150, 24, 570f, 84f, 5, 0.40f, 2.54f, "Ashlands", 1f),
+			new ConstructChassis(29, "Morgen", "Morgen", "TrophyMorgen", "Morgen_bite Morgen_swipe_1 Morgen_swipe_2 Morgen_bodyslam Morgen_roll_left Morgen_roll_right", 210, 36, 1400f, 100f, 6, 0.90f, 1.80f, "Ashlands", 0.75f),
+			new ConstructChassis(30, "Elaking", "Elaking", "TrophyElaking", "Elaking_AttackClaw Elaking_AttackJump", 165, 20, 650f, 104f, 5, 0.40f, 1.45f, "Deep North", 1f),
+			new ConstructChassis(31, "Hexen", "JotunWitch", "TrophyJotunWitch", "JotunWitch_attack_lightningbolt JotunWitch_attack_magicblast", 180, 25, 680f, 98f, 5, 0.49f, 3.28f, "Deep North", 1f),
+			new ConstructChassis(32, "Krigen", "JotunWarrior", "TrophyJotunWarrior", "JotunWarrior2HSword_attack_slash JotunWarrior2HSword_attack_cleave JotunWarrior2HSword_attack_charge", 205, 30, 1000f, 115f, 6, 0.55f, 3.54f, "Deep North", 1f),
+			new ConstructChassis(33, "Eyeless One", "ElakingMole", "TrophyMole", "ElakingMole_AttackClaw ElakingMole_AttackClaw2", 240, 40, 1600f, 122f, 6, 0.32f, 2.43f, "Deep North", 0.8f)
 		};
+
+		internal static int HitEvents(string animation) => animation switch
+		{
+			"attack_icicle" or "rageattack" or "roll_left" or "roll_right" => 3,
+			"attack_slam" => 2,
+			_ => 1
+		};
+
+		internal static ConstructChassis RollDvergr(double[] weights, double unit)
+		{
+			double total = weights[0] + weights[1] + weights[2] + weights[3];
+			double roll = unit * total;
+			ConstructChassis last = null;
+			for (int i = 0; i < 4; i++)
+			{
+				if (weights[i] <= 0) continue;
+				last = Find(20 + i);
+				if ((roll -= weights[i]) < 0) break;
+			}
+			return last;
+		}
 
 		internal static ConstructChassis Find(int id)
 		{
