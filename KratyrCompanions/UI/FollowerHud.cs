@@ -43,8 +43,7 @@ namespace Kratyr.Companions
 				bool hasHealth = TamedStatRules.Finite(follower.Health) && follower.Health >= 0f;
 				legacyHealth = Plugin.Settings.Presentation.Enabled.Value ? null : FormatHealth(follower);
 				Fraction = hasMax && hasHealth ? Mathf.Clamp01(follower.Health / follower.MaxHealth) : 0f;
-				HealthColor = Fraction < 0.5f ? Color.Lerp(LowHealth, MidHealth, Fraction * 2f)
-					: Color.Lerp(MidHealth, FullHealth, (Fraction - 0.5f) * 2f);
+				HealthColor = CompanionPalette.HealthFill(Fraction);
 				float distanceSquared=(follower.Position-origin).sqrMagnitude;
 				OutOfRange=follower.Lost || distanceSquared>range*range;
 				BeyondLossDistance=false;
@@ -82,9 +81,6 @@ namespace Kratyr.Companions
 		private static readonly List<Row> rows = new List<Row>();
 		private static readonly List<CompanionNetwork.FollowerHudEntry> snapshot = new List<CompanionNetwork.FollowerHudEntry>();
 		private static readonly Color Track = CompanionPalette.Menu.Inactive;
-		private static readonly Color FullHealth = new Color32(112, 218, 103, 255);
-		private static readonly Color MidHealth = new Color32(226, 181, 79, 255);
-		private static readonly Color LowHealth = new Color32(237, 89, 79, 255);
 		private static readonly Color Cream = CompanionPalette.Primary;
 		private static readonly Color Alert = new Color32(255, 123, 116, 255);
 		internal static readonly Color SummonTimeColor = new Color32(231, 208, 255, 255);

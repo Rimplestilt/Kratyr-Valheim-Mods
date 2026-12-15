@@ -22,7 +22,7 @@ namespace Kratyr.Companions
 		private static readonly Dictionary<long,Sample> sent=new();
 		private static Sample sample;
 		private static void ResetSamples() { requested=false; requestToken=0; sample=null; sent.Clear(); }
-		internal static bool CanRead(ZDO data) => data!=null && Eligible(GameAccess.Data(Player.m_localPlayer),data);
+		internal static bool CanRead(ZDO data) => NearbyLiving(GameAccess.Data(Player.m_localPlayer),data) && BiologicalTame(data);
 		internal static bool TrySample(Character creature,ZDO data,out EmotionAxes axes,out MoodView mood,out ShadowContext reason)
 		{
 			axes=default; mood=default; reason=default;
@@ -34,11 +34,11 @@ namespace Kratyr.Companions
 		}
 		internal static byte[] RecentExperiences(ZDO data)
 		{
-			if(!ExperienceArchive.Enabled || !CanRead(data) || !CompanionMenu.WantsTemperamentDetail) return null;
+			if(!ExperienceArchive.Enabled || !CanRead(data) || !CanPause(GameAccess.Data(Player.m_localPlayer),data) || !CompanionMenu.WantsTemperamentDetail) return null;
 			if(data.IsOwner()) return ExperienceArchive.Detail(data);
 			return requested && sample!=null && sample.Id==data.m_uid && sentOwner==data.GetOwner() && Time.unscaledTime-sample.Time<=80 ? sample.Experiences : null;
 		}
-		private static void ReplySample(long peer,ZDOID id,int token,ZDO data)
+		private static void ReplySample(long peer,ZDOID id,int token,ZDO data,bool includeHistory)
 		{
 			if (peer==data.GetOwner() || !ZNetScene.instance) return;
 			bool previous=sent.TryGetValue(peer,out var last) && last.Id==id && last.Token==token;
@@ -49,7 +49,7 @@ namespace Kratyr.Companions
 				if(previous) { sent.Remove(peer); ZRoutedRpc.instance.InvokeRoutedRPC(peer,SampleRpc,id,token,new ZPackage()); }
 				return;
 			}
-			var history=ExperienceArchive.Detail(data);
+			var history=includeHistory ? ExperienceArchive.Detail(data) : null;
 			if(previous && ReferenceEquals(last.Experiences,history) && ShadowCheckpoint.Equal(last.Axes,e) && last.Mood.General==m.General && last.Mood.Primary==m.Primary
 				&& last.Mood.Secondary==m.Secondary && last.Reason==reason && Time.unscaledTime-last.Time<60) return;
 			var p=new ZPackage();

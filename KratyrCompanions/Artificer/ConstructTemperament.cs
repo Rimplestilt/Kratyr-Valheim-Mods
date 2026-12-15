@@ -47,12 +47,30 @@ namespace Kratyr.Companions
 		{
 			var data=Data;
 			var condition=OperatingCondition(data);
-			if(condition==SpecificMood.Unknown) return null;
-			var profile=Profile(data);
-			var health=Integrity(data);
-			string energy=EnergyStatus(data);
-			return PresentationText.Get(profile.ToString())+" · "+PresentationText.Get(OriginRules.Label(condition))+"\n"+
-				PresentationText.Get("Core integrity")+" "+health.y.ToString("0")+"% · "+PresentationText.Get("Joint integrity")+" "+health.z.ToString("0")+"%"+(energy==null ? "" : "\n"+PresentationText.Get(energy));
+			var lines = new System.Text.StringBuilder();
+			if (condition != SpecificMood.Unknown)
+				lines.Append(PresentationText.Get(Profile(data).ToString())).Append(" \u00b7 ")
+					.Append(PresentationText.Get(OriginRules.Label(condition))).Append('\n');
+
+			var health = Integrity(data);
+			lines.Append(PresentationText.Get("Integrity")).Append(": ");
+			for (var part = ConstructPart.Chassis; part <= ConstructPart.Joints; part++)
+			{
+				if (part != ConstructPart.Chassis) lines.Append(" \u00b7 ");
+				lines.Append(PresentationText.Get(ConstructAssembly.Label(part))).Append(' ');
+				if (PartMissing(data, part)) lines.Append(PresentationText.Get("Missing"));
+				else lines.Append(health[(int)part].ToString("0")).Append('%');
+			}
+			for (int slot = 0; slot < ConstructPockets.ModuleSlots; slot++)
+			{
+				var kind = ConstructModules.Kind(data, slot);
+				if (kind == ModuleKind.Empty) continue;
+				lines.Append('\n').Append(PresentationText.Get("Slot")).Append(' ').Append(slot + 1).Append(" \u00b7 ")
+					.Append(ConstructModules.Name(kind)).Append(' ').Append(ConstructModules.Condition(data, slot).ToString("0")).Append('%');
+			}
+			string energy = EnergyStatus(data);
+			if (energy != null) lines.Append('\n').Append(PresentationText.Get(energy));
+			return lines.ToString();
 		}
 
 		private static string EnergyStatus(ZDO data)

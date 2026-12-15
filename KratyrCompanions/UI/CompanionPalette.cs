@@ -35,6 +35,13 @@ namespace Kratyr.Companions
 		};
 		internal static CompanionPalette For(CompanionAbility ability) => CompanionAbilities.IsLeadership(ability)
 			? Leadership : For(CompanionAbilities.Kind(ability));
+		private static readonly Color FullHealth = new Color32(112, 218, 103, 255);
+		private static readonly Color MidHealth = new Color32(226, 181, 79, 255);
+		private static readonly Color LowHealth = new Color32(237, 89, 79, 255);
+		internal static Color PositiveFill(float fraction) => Color.Lerp(MidHealth, FullHealth, fraction);
+		internal static Color HealthFill(float fraction) => fraction < .5f
+			? Color.Lerp(LowHealth, MidHealth, fraction * 2f) : PositiveFill((fraction - .5f) * 2f);
+
 		internal static Color Text(bool enabled)=>enabled ? Primary : Secondary;
 
 		internal static void Fill(Rect rect, Color color)

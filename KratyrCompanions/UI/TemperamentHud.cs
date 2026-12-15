@@ -191,7 +191,7 @@ namespace Kratyr.Companions
 				int i=previewCards.Count; var palette=CompanionPalette.For((CompanionKind)(i%3));
 				var c=new Card { Name=i==0 ? "Frostbound Hoarding Brutus" : "Companion "+(i+1),Species=i%2==0 ? "Lox ★7" : "Wolf ★2",
 					Mood=i%2==0 ? "Irritated" : "Settled",General=i%2==0 ? Wellbeing.Unhappy : Wellbeing.Neutral, Hp=Settings.Health.Value switch { HealthFormat.Hidden=>"",HealthFormat.Percent=>"82%",HealthFormat.Exact=>"1790.4/2183.5 HP",_=>"1790/2183" },
-					Critical="",Outside=i%5 is 1 or 2 or 3, Far=i%5==3, Lost=i==2, Letter="A",Marked=i%3==0, Base=palette.Dark,Edge=palette.Light,Mark=CommandStaff.CompanionMarkColor((CompanionKind)(i%3)),Bar=FullHealth,Fraction=.82f,DisplayFraction=.82f };
+					Critical="",Outside=i%5 is 1 or 2 or 3, Far=i%5==3, Lost=i==2, Letter="A",Marked=i%3==0, Base=palette.Dark,Edge=palette.Light,Mark=CommandStaff.CompanionMarkColor((CompanionKind)(i%3)),Bar=CompanionPalette.HealthFill(1f),Fraction=.82f,DisplayFraction=.82f };
 				c.Status.Add(i%2==0 ? "<color=#89DC92>Resting"+(Settings.Timers.Value ? " 0:10" : "")+"</color>" : "Pursuing");
 				c.Status.Add("<color=#F7A2CA>"+(i%2==0 ? "Holding" : "Follow")+"</color>"); previewCards.Add(c);
 			}

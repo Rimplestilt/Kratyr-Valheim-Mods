@@ -41,7 +41,7 @@ namespace Kratyr.Companions
 			var player = Player.m_localPlayer;
 			var actor = GameAccess.Data(player);
 			var data = GameAccess.Data(target);
-			long owner = player && !player.IsDead() && !player.IsTeleporting() && Eligible(actor, data) ? data.GetOwner() : 0;
+			long owner = player && !player.IsDead() && !player.IsTeleporting() && NearbyLiving(actor, data) && (CanPause(actor,data) || wants && BiologicalTame(data)) ? data.GetOwner() : 0;
 			var id = owner != 0 ? data.m_uid : ZDOID.None;
 			if (id!=sentTarget || owner!=sentOwner || requested!=wants) { requestToken=requestToken==int.MaxValue ? 1 : requestToken+1; sample=null; }
 			requested=wants;
@@ -55,11 +55,18 @@ namespace Kratyr.Companions
 			sentOwner = owner;
 		}
 
-		private static bool Eligible(ZDO player, ZDO target)
+		private static bool NearbyLiving(ZDO player, ZDO target)
 		{
 			long actor = GameAccess.PlayerId(player);
-			if (actor == 0 || target == null || player.GetBool(ZDOVars.s_dead, false) || target.GetBool(ZDOVars.s_dead, false)
-				|| (player.GetPosition() - target.GetPosition()).sqrMagnitude > Range * Range) return false;
+			return actor != 0 && target != null && !player.GetBool(ZDOVars.s_dead, false) && !target.GetBool(ZDOVars.s_dead, false)
+				&& (player.GetPosition() - target.GetPosition()).sqrMagnitude <= Range * Range;
+		}
+
+		private static bool BiologicalTame(ZDO target) => GameAccess.Tamed(target) && !Construct.IsPrefab(target);
+
+		private static bool CanPause(ZDO player, ZDO target)
+		{
+			long actor = GameAccess.PlayerId(player);
 			bool construct = Construct.Valid(target);
 			if (!construct && !GameAccess.Tamed(target)) return false;
 			var state = construct ? Construct.State(target) : CompanionState.Read(target);
@@ -71,21 +78,26 @@ namespace Kratyr.Companions
 			if (target == ZDOID.None) { viewers.Remove(peer); sent.Remove(peer); return; }
 			var actor = ZDOMan.instance?.GetZDO(player);
 			var data = ZDOMan.instance?.GetZDO(target);
-			if (actor == null || actor.GetOwner() != peer || data?.IsOwner() != true || !Eligible(actor, data)) return;
-			viewers[peer] = (target, Time.unscaledTime + 3f);
-			if (token>0 && TamedProgression.ShadowEnabled) ReplySample(peer,target,token,data);
+			if (actor == null || actor.GetOwner() != peer || data?.IsOwner() != true || !NearbyLiving(actor, data)) return;
+			bool mayPause = CanPause(actor,data);
+			if (mayPause) viewers[peer] = (target, Time.unscaledTime + 3f);
+			else viewers.Remove(peer);
+			if (token>0 && BiologicalTame(data) && TamedProgression.ShadowEnabled) ReplySample(peer,target,token,data,mayPause);
 			else sent.Remove(peer);
 		}
 
 		internal static void Tick()
 		{
-			if (!Active || Time.unscaledTime < cleanup) return;
+			if ((!Active && sent.Count == 0) || Time.unscaledTime < cleanup) return;
 			float now = Time.unscaledTime;
 			cleanup = now + 0.5f;
 			expired.Clear();
 			foreach (var pair in viewers)
 				if (pair.Value.Until <= now) expired.Add(pair.Key);
-			foreach (long peer in expired) { viewers.Remove(peer); sent.Remove(peer); }
+			foreach (long peer in expired) viewers.Remove(peer);
+			expired.Clear();
+			foreach (var pair in sent) if (now - pair.Value.Time > 80f) expired.Add(pair.Key);
+			foreach (long peer in expired) sent.Remove(peer);
 		}
 
 		internal static bool StopIfIdle(BaseAI ai, ZDO data)

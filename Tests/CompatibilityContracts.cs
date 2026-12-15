@@ -1516,8 +1516,10 @@ internal static class CompatibilityContracts
 		var overviewMenu = ns+"CompanionMenu";
 		var overviewBody = Method(companions,overviewMenu,"DrawOverview");
 		Calls(Method(companions,overviewMenu,"DrawCreaturePage"),overviewMenu,"DrawOverview",1);
-		foreach (string control in new[] { "DrawOverviewActions", "DistanceControls", "DrawOverviewTrust", "DrawCombatControls" })
+		foreach (string control in new[] { "DrawOverviewActions", "DistanceControls", "DrawCombatControls" })
 			Calls(overviewBody,overviewMenu,control,1);
+		Calls(Method(companions,overviewMenu,"DrawCreaturePage"),overviewMenu,"DrawOverviewHeader",1);
+		Calls(Method(companions,overviewMenu,"DrawOverviewHeader"),overviewMenu,"DrawOverviewTrust",1);
 		Calls(overviewBody,ns+"CompanionVolume","Set",1);
 		Calls(Method(companions,overviewMenu,"DrawCombatControls"),overviewMenu,"DrawCombatGrid",1);
 		Calls(Method(companions,overviewMenu,"DrawOverviewTrust"),overviewMenu,"CanSpendTraining",1);
@@ -2242,7 +2244,12 @@ internal static class CompatibilityContracts
 		Calls(Method(companions,type,"ReceiveSample"),type,"CanRead",1);
 		Calls(Method(companions,"Kratyr.Companions.ExperienceArchive","Store"),"Kratyr.Companions.ExperienceArchive","Allowed",1);
 		Calls(Method(companions,"Kratyr.Companions.ExperienceArchive","Fetch"),"Kratyr.Companions.ExperienceArchive","Allowed",1);
-		Calls(Method(companions,type,"Receive"),type,"Eligible",1);
+		foreach (var gate in new[]{"NearbyLiving","BiologicalTame"}) {
+			Calls(Method(companions,type,"Receive"),type,gate,1);
+			Calls(Method(companions,type,"CanRead"),type,gate,1);
+		}
+		Calls(Method(companions,type,"Receive"),type,"CanPause",1);
+		Calls(Method(companions,type,"CanRead"),type,"CanPause",0);
 		Calls(Method(companions,"Kratyr.Companions.CompanionMenu","Close"),type,"Inspect",1);
 		Console.WriteLine("PASS selected-book sample codec, stale reply guards and owner/reader access contracts.");
 	}

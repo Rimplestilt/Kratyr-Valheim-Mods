@@ -1148,7 +1148,14 @@ namespace Kratyr.Companions
 			if (WheelOpen)
 			{
 				EnsureStyles(Mathf.RoundToInt(14f * scale));
-				DrawWheel(safe, scale);
+				var tint = GUI.color;
+				var ink = GUI.contentColor;
+				try
+				{
+					GUI.color = GUI.contentColor = Color.white;
+					DrawWheel(safe, scale);
+				}
+				finally { GUI.color = tint; GUI.contentColor = ink; }
 				return;
 			}
 			DrawToolbar(safe, scale);
@@ -1261,7 +1268,7 @@ namespace Kratyr.Companions
 			var offer = offers[(int)ability];
 			var palette = CompanionPalette.For(ability);
 			bool hovered = offer.Ready && rect.Contains(Event.current.mousePosition);
-			CompanionPalette.Fill(rect, hovered ? palette.Light : offer.Ready ? palette.Medium : palette.Inactive);
+			CompanionPalette.Fill(rect, hovered ? Color.Lerp(palette.Medium, palette.Light, .2f) : offer.Ready ? palette.Medium : palette.Inactive);
 			CompanionPalette.Outline(rect, hovered ? CompanionPalette.Highlight : palette.Light, Mathf.Max(1f, scale));
 			float inset = 7f * scale, y = rect.y + 6f * scale, width = rect.width - 2f * inset;
 			bool marked = StaffEnemies.Supports(ability);
@@ -1289,11 +1296,12 @@ namespace Kratyr.Companions
 			if (title != null && size == font) return;
 			font = size;
 			title = new GUIStyle(GUI.skin.label) { fontSize = size, fontStyle = FontStyle.Bold, padding = new RectOffset(), clipping = TextClipping.Clip };
-			title.normal.textColor = CompanionPalette.Highlight;
+			title.normal.textColor = Color.white;
 			detail = new GUIStyle(title) { fontSize = Math.Max(8, size - 2), fontStyle = FontStyle.Normal, wordWrap = true };
+			detail.normal.textColor = CompanionPalette.GoldInk;
 			dimTitle = new GUIStyle(title);
 			dimDetail = new GUIStyle(detail);
-			dimTitle.normal.textColor = dimDetail.normal.textColor = CompanionPalette.Text(false);
+			dimTitle.normal.textColor = dimDetail.normal.textColor = CompanionPalette.Primary;
 			center = new GUIStyle(title) { alignment = TextAnchor.MiddleCenter };
 		}
 

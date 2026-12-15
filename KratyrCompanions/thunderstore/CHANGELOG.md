@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.4
+
+- Trust, Bond and Reliability stay visible below HP and training on the Creature Book Overview while scrolling or expanding settings. Their meters turn greener as they fill, and HP changes from red through amber to green.
+- Golem Overview shows integrity for the Form, Core, Joints and each installed module.
+- Inspect the temperament of nearby tamed creatures, including other players' companions. Wild creatures have no Temperament page.
+- Ability wheel names, costs and availability text are easier to read.
+
 ## 0.25.0
 
 - Companions now have lasting personalities and remember their experiences. See how care, surroundings and familiar company affect their mood in the Creature Book. Summons show magical needs and golems show wear.

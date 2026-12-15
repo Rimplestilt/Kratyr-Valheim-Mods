@@ -1631,6 +1631,7 @@ namespace Kratyr.Companions
 			GUILayout.Space(BookGap);
 			CompanionPalette.Fill(GUILayoutUtility.GetRect(0f,2f,SliderWidth),theme.Base);
 			GUILayout.Space(BookGap);
+			if (creatureTab == CreatureTab.Overview && !detail.Wild) DrawOverviewHeader(detail, theme);
 			if (creatureTab == CreatureTab.Attributes && !detail.Wild) DrawAttributeHeader(detail);
 			detailScroll = GUILayout.BeginScrollView(detailScroll, Grow);
 			if (detail.Wild && creatureTab != CreatureTab.Details)
@@ -2154,6 +2155,16 @@ namespace Kratyr.Companions
 			}
 		}
 
+		private static void DrawOverviewHeader(Inspection detail, CreaturePageStyle theme)
+		{
+			var stats = BookLine(30);
+			float hpWidth = detail.Training == null ? stats.width + ButtonGap : stats.width * .33f;
+			OverviewMeter(new Rect(stats.x, stats.y, hpWidth - ButtonGap, stats.height), detail.Stats, detail.HealthFraction, theme, CompanionPalette.HealthFill(detail.HealthFraction));
+			if (detail.Training != null)
+				OverviewMeter(new Rect(stats.x + hpWidth, stats.y, stats.width - hpWidth, stats.height), detail.Training, detail.TrainingFraction, theme, theme.Accent);
+			DrawOverviewTrust(detail, theme);
+		}
+
 		private static void DrawOverview(Inspection detail, CreaturePageStyle theme)
 		{
 			var controls = new OverviewControls(detail.State, detail.Actor, detail.Mood, detail.Allowed, detail.InRange,
@@ -2162,12 +2173,6 @@ namespace Kratyr.Companions
 			bool expandedUi = Plugin.Settings.Presentation.Enabled.Value && !detail.Construct;
 			if (expandedUi) DrawTemperamentSummary(theme);
 			if(detail.Operational!=null) GUILayout.Label(detail.Operational,theme.Note);
-			var stats = BookLine(30);
-			float hpWidth = detail.Training == null ? stats.width + ButtonGap : stats.width * .33f;
-			OverviewMeter(new Rect(stats.x, stats.y, hpWidth - ButtonGap, stats.height), detail.Stats, detail.HealthFraction, theme);
-			if (detail.Training != null)
-				OverviewMeter(new Rect(stats.x + hpWidth, stats.y, stats.width - hpWidth, stats.height), detail.Training, detail.TrainingFraction, theme);
-
 			var movement = BookLine(22);
 			CompanionPalette.Fill(movement, theme.Base);
 			BookText(GridCell(movement, 0, 2), detail.Movement, theme.Caption);
@@ -2178,7 +2183,6 @@ namespace Kratyr.Companions
 			if (expandedUi && GUILayout.Button(overviewOptions ? "Hide command and audio settings" : "Command and audio settings",theme.Button)) overviewOptions=!overviewOptions;
 			if (!expandedUi || overviewOptions) DistanceControls(detail, theme);
 			GUILayout.Space(ButtonGap);
-			DrawOverviewTrust(detail, theme);
 			if (detail.Feeding != null || detail.MoodText != null)
 			{
 				using (new GUILayout.VerticalScope(theme.Condition, SliderWidth))
@@ -2213,7 +2217,7 @@ namespace Kratyr.Companions
 			}
 		}
 
-		private static void OverviewMeter(Rect rect, string text, float fraction, CreaturePageStyle theme, float reserve = 0)
+		private static void OverviewMeter(Rect rect, string text, float fraction, CreaturePageStyle theme, Color fill, float reserve = 0)
 		{
 			CompanionPalette.Fill(rect, theme.Tile);
 			BookText(new Rect(rect.x, rect.y, rect.width - reserve, rect.height - 3), text, bookLeft);
@@ -2221,7 +2225,7 @@ namespace Kratyr.Companions
 			var bar = new Rect(rect.x + 4, rect.yMax - 4, rect.width - 8, 3);
 			CompanionPalette.Fill(bar, theme.Base);
 			bar.width *= Mathf.Clamp01(fraction);
-			CompanionPalette.Fill(bar, theme.Accent);
+			CompanionPalette.Fill(bar, fill);
 		}
 
 		private static Rect GridCell(Rect row, int index, int columns)
@@ -2300,12 +2304,12 @@ namespace Kratyr.Companions
 			var trust = new Rect(row.x, row.y, width, row.height);
 			var bond = new Rect(trust.xMax + ButtonGap, row.y, width, row.height);
 			var reliability = new Rect(bond.xMax + ButtonGap, row.y, row.xMax - bond.xMax - ButtonGap, row.height);
-			OverviewMeter(trust, detail.Trust.HasValue ? $"Trust  {detail.Trust:0.#}%" : "Trust  —", (detail.Trust ?? -1) / 100f, theme);
-			OverviewMeter(bond, detail.Bond.HasValue ?  $"Your Bond  {StatPreviewText.Amount(detail.Bond.Value)}%" : "Bond  —", (detail.Bond ?? -1) / 100f, theme);
+			OverviewMeter(trust, detail.Trust.HasValue ? $"Trust  {detail.Trust:0.#}%" : "Trust  —", (detail.Trust ?? -1) / 100f, theme, CompanionPalette.PositiveFill((detail.Trust ?? 0) / 100f));
+			OverviewMeter(bond, detail.Bond.HasValue ?  $"Your Bond  {StatPreviewText.Amount(detail.Bond.Value)}%" : "Bond  —", (detail.Bond ?? -1) / 100f, theme, CompanionPalette.PositiveFill((detail.Bond ?? 0) / 100f));
 			bool below = offer && window.width * (targeted ? 1f : .61f) < 600;
 			const float actionWidth = 90;
 			OverviewMeter(reliability, detail.Reliability.HasValue ? $"Reliability  {detail.Reliability:0}/100" : "Reliability  —",
-				(detail.Reliability ?? -1) / 100f, theme, offer && !below ? actionWidth + ButtonGap : 0);
+				(detail.Reliability ?? -1) / 100f, theme, CompanionPalette.PositiveFill((detail.Reliability ?? 0) / 100f), offer && !below ? actionWidth + ButtonGap : 0);
 			if (!offer) return;
 			var action = below ? BookLine(23) : new Rect(reliability.xMax - actionWidth - 3, row.y + 2, actionWidth, 23);
 			int option = CreatureTraining.ImproveReliability;
