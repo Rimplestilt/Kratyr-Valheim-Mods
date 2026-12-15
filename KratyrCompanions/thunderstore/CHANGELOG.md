@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.25.0
+
+- Companions now have lasting personalities and remember their experiences. See how care, surroundings and familiar company affect their mood in the Creature Book. Summons show magical needs and golems show wear.
+- Use Sleep to settle or wake a companion, including dormant summons and golems on standby. Set automatic sleep per companion. Danger interrupts rest, and companions explain refusals.
+- Clear Orders stops assignments. Regroup brings followers back on foot, Console eases distress, and Focus Fire directs them to a marked hostile.
+- Toggle Forage to gather wild food between fights. Beast packs hold 3 to 12 food stacks and stay accessible while Forage is off. Each rank adds a slot and a metre of search range.
+- Spirit Recall previews the Soul Essence you can recover by permanently dismissing a summon. It unlocks at Leadership 30 by default, with Subsume at 40. Hosts can tune ability milestones, Rest and Subsume.
+- Leadership now earns bonus ability points from XP. Ability cards show requirements and upgrade costs, and class tabs stay visible while you scroll.
+- Use Q/E to turn Creature Book pages or switch staff filters. Shift+Q/E switches roster tabs. Customize the follower HUD with draggable layouts, saved presets, mood indicators and range warnings.
+- Spot assembled golem kits by their gold icons and dropped models. Forms stay pale. Creature Books show trophy portraits, individual footstep volume and a top-aligned inventory for Forage and Haul.
+- Improved StarLevelSystem mount sizing and Zephyrfit portal behavior. Reduced repeated work in AI, movement auras and HUD updates, and made experience saves and multiplayer rewards more reliable.
+- Update the server and all players together. Existing settings carry forward.
+
 ## 0.23.0
 
 - The Creature Book now shows health and training bars, per-hit damage estimates, eight resistances and expandable stat breakdowns. Overview groups commands, relationships, diet, combat and audio under a compact header.

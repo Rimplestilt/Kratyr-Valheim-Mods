@@ -11,6 +11,7 @@ namespace Kratyr.Companions
 	internal static class CompanionVolume
 	{
 		private static readonly Dictionary<ZDOID, int> levels = new();
+		private static readonly Dictionary<ZDOID, int> stepLevels = new();
 		private static Player listener;
 		private static long world;
 		private static string key;
@@ -22,11 +23,17 @@ namespace Kratyr.Companions
 			if (!Available || !player || !ZNet.instance || ZNet.instance.GetWorld() == null) return;
 			long uid = ZNet.instance.GetWorldUID();
 			if (listener == player && world == uid) return;
-			levels.Clear();
 			listener = player;
 			world = uid;
 			key = "KC.CompanionVolume." + uid;
-			if (!player.m_customData.TryGetValue(key, out string saved)) return;
+			Load(key, levels);
+			Load(key + ".Steps", stepLevels);
+		}
+
+		private static void Load(string storageKey, Dictionary<ZDOID, int> settings)
+		{
+			settings.Clear();
+			if (!listener.m_customData.TryGetValue(storageKey, out string saved)) return;
 			try
 			{
 				var packet = new ZPackage(saved);
@@ -34,10 +41,10 @@ namespace Kratyr.Companions
 				{
 					var id = packet.ReadZDOID();
 					int percent = packet.ReadInt();
-					if (id != ZDOID.None && percent >= 0 && percent < 100) levels[id] = percent;
+					if (id != ZDOID.None && percent >= 0 && percent < 100) settings[id] = percent;
 				}
 			}
-			catch (Exception ex) { levels.Clear(); Plugin.Log.LogWarning("Could not read companion volume: " + ex.Message); }
+			catch (Exception ex) { settings.Clear(); Plugin.Log.LogWarning("Could not read companion volume: " + ex.Message); }
 		}
 
 		internal static void Reset()
@@ -45,26 +52,30 @@ namespace Kratyr.Companions
 			listener = null;
 			key = null;
 			levels.Clear();
+			stepLevels.Clear();
 			sources = new();
 			emitter = null;
 		}
 
-		internal static int Get(ZDOID id) => levels.TryGetValue(id, out int percent) ? percent : 100;
-		internal static void Set(ZDOID id, int percent)
+		internal static int Get(ZDOID id, bool steps)
+			=> (steps ? stepLevels : levels).TryGetValue(id, out int percent) ? percent : 100;
+		internal static void Set(ZDOID id, int percent, bool steps)
 		{
 			Bind();
 			if (!listener || listener != Player.m_localPlayer || id == ZDOID.None) return;
-			if (percent >= 100) levels.Remove(id);
-			else levels[id] = Math.Max(0, percent);
-			if (levels.Count == 0) { listener.m_customData.Remove(key); return; }
+			var settings = steps ? stepLevels : levels;
+			string storageKey = steps ? key + ".Steps" : key;
+			if (percent >= 100) settings.Remove(id);
+			else settings[id] = Math.Max(0, percent);
+			if (settings.Count == 0) { listener.m_customData.Remove(storageKey); return; }
 			var packet = new ZPackage();
-			foreach (var pair in levels) { packet.Write(pair.Key); packet.Write(pair.Value); }
-			listener.m_customData[key] = packet.GetBase64();
+			foreach (var pair in settings) { packet.Write(pair.Key); packet.Write(pair.Value); }
+			listener.m_customData[storageKey] = packet.GetBase64();
 		}
 
 		// Idle calls and animation sounds are often instantiated without a parent.
 		// Capture their actual emitter during creation, including delayed playback.
-		private sealed class Source { internal ZDOID Id; }
+		private sealed class Source { internal ZDOID Id; internal bool Step; }
 		private static ConditionalWeakTable<ZSFX, Source> sources = new();
 		[ThreadStatic] private static Component emitter;
 
@@ -88,7 +99,11 @@ namespace Kratyr.Companions
 		{
 			var actor = origin.GetComponentInParent<Character>();
 			if (actor && !actor.IsPlayer() && GameAccess.Data(actor) is ZDO data)
-				sources.GetOrCreateValue(sound).Id = data.m_uid;
+			{
+				var source = sources.GetOrCreateValue(sound);
+				source.Id = data.m_uid;
+				source.Step = origin is FootStep;
+			}
 		}
 		private static void Playing(ZSFX __instance, ZDOID ___m_sfxCreator)
 		{
@@ -96,8 +111,12 @@ namespace Kratyr.Companions
 			else if (!sources.TryGetValue(__instance, out _)) Remember(__instance, __instance);
 		}
 		private static float Scale(float volume, ZSFX sound)
-			=> levels.Count > 0 && sources.TryGetValue(sound, out var source) && levels.TryGetValue(source.Id, out int percent)
-				? volume * (percent / 100f) : volume;
+		{
+			if ((levels.Count == 0 && stepLevels.Count == 0) || !sources.TryGetValue(sound, out var source)) return volume;
+			if (levels.TryGetValue(source.Id, out int master)) volume *= master / 100f;
+			if (source.Step && stepLevels.TryGetValue(source.Id, out int steps)) volume *= steps / 100f;
+			return volume;
+		}
 
 		// Scale the final mix on both initial play and subsequent fades. Never
 		// multiply an already attenuated value or change a shared sound prefab.

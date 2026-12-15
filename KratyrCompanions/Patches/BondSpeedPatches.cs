@@ -77,6 +77,7 @@ namespace Kratyr.Companions
 			if (!Plugin.Active) return;
 			speed *= Beastmaster.MoveFactor(creature);
 			speed *= 1f + TamedProgression.BondSpeed(creature, false);
+			DriveHesitation.Apply(creature,ref speed);
 			if (!creature.IsPlayer() && creature.IsTamed())
 			{
 				int rank = CompanionNetwork.TrailRank(GameAccess.Data(creature));

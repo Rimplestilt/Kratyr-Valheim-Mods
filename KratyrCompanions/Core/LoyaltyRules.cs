@@ -38,11 +38,18 @@ namespace Kratyr.Companions
 		internal readonly float BondPerMinute, Feed, Pet, BattleLoss, HandlerLoss, NeglectPerHour, RiskPercent;
 		internal readonly int PetSeconds, GraceMinutes, CheckSeconds;
 		internal readonly MoodOptions Moods;
+		internal readonly TemperamentProfiles Foundation;
+		internal bool OriginProfiles { get; set; }
+		internal bool DriveFaults { get; set; }
+		internal OriginSources Sources { get; set; }
+		internal ImmersionPolicy Immersion { get; set; }
+		internal CarePolicy Care { get; set; }
+		internal bool DynamicSelected { get; set; }
 		private readonly Dictionary<string, LoyaltyProfile> species = new Dictionary<string, LoyaltyProfile>(StringComparer.OrdinalIgnoreCase);
 		private static readonly Dictionary<string, LoyaltyProfile> roster = LoadRoster();
 
 		internal LoyaltyRules(bool enabled, string speciesRules, float bond, float feed, float pet, int petSeconds,
-			float battleLoss, float handlerLoss, int graceMinutes, float neglectPerHour, int checkSeconds, float riskPercent, MoodOptions moods)
+			float battleLoss, float handlerLoss, int graceMinutes, float neglectPerHour, int checkSeconds, float riskPercent, MoodOptions moods, TemperamentProfiles foundation = null)
 		{
 			Enabled = enabled;
 			Species = speciesRules ?? "";
@@ -57,6 +64,8 @@ namespace Kratyr.Companions
 			CheckSeconds = checkSeconds;
 			RiskPercent = riskPercent;
 			Moods = moods;
+			Foundation = foundation;
+			DynamicSelected = foundation?.Episodes == true;
 			foreach (var entry in Species.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
 			{
 				var pair = entry.Split(':');

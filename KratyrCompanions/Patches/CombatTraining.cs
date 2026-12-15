@@ -58,6 +58,7 @@ namespace Kratyr.Companions
 			harmony.Patch(damage, prefix: Hook(nameof(BeforeDamage), Priority.Last), postfix: Hook(nameof(AfterDamage), Priority.First),
 				finalizer: Hook(nameof(RestoreDamage), Priority.Last), ilmanipulator: null);
 			harmony.Patch(death, prefix: Hook(nameof(BeforeDeath), Priority.Last), postfix: Hook(nameof(AfterDeath), Priority.Last));
+			HabitatObservation.InstallDeathWitness(harmony,death);
 			harmony.Patch(remove, prefix: Hook(nameof(Remove), Priority.First));
 			harmony.Patch(awake, postfix: Hook(nameof(MarkExcluded), Priority.Last));
 			ReductionActive = true;
@@ -329,6 +330,8 @@ namespace Kratyr.Companions
 		}
 		private static void Remove(Character __instance)
 		{
+			TamedProgression.FlushShadow(__instance);
+			if (CompanionCare.Enabled) CompanionCare.Cancel(GameAccess.Data(__instance));
 			if (Encounters.Count != 0) Encounters.Remove(__instance.GetZDOID());
 		}
 		internal static void Tick()

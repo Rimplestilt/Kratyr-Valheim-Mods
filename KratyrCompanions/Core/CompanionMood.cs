@@ -25,19 +25,34 @@ namespace Kratyr.Companions
 		internal static CreatureMood Current(ZDO data)
 		{
 			if (data == null) return CreatureMood.Normal;
+			if (CompanionNetwork.LoyaltyRules?.DynamicSelected == true) return DynamicEpisodes.Enabled ? DynamicEpisodes.Current(data) : CreatureMood.Normal;
 			var mood = (CreatureMood)data.GetInt(MoodKey, 0);
 			return mood != CreatureMood.Normal && CompanionNetwork.LoyaltyRules?.Enabled == true
 				&& Validate(data, mood, Loyalty.Now) == MoodExpiry.Active ? mood : CreatureMood.Normal;
 		}
 		private static MoodExpiry Validate(ZDO data, CreatureMood mood, long now) => MoodRules.Expiration(mood, data.GetLong(UntilKey, 0L), now,
 			data.GetLong(StartedKey, 0L), Loyalty.LastUpdate(data), data.GetInt(LimitKey, 0));
-		internal static long Remaining(ZDO data, long now) => Current(data) == CreatureMood.Normal ? 0L : Math.Max(0L, data.GetLong(UntilKey, 0L) - now);
+		internal static long Remaining(ZDO data, long now) => Current(data) == CreatureMood.Normal ? 0L : DynamicEpisodes.Enabled ? DynamicEpisodes.Remaining(data,now) : Math.Max(0L, data.GetLong(UntilKey, 0L) - now);
 		internal static bool ReportsIndependent(ZDO data, long handler)
 			=> handler != 0L && data.GetLong(CompanionState.ControllerKey, 0L) == 0L
 				&& data.GetLong(FormerFollowerKey, data.GetLong(CompanionState.OwnerKey, 0L)) == handler
 				&& Current(data) == CreatureMood.Independent;
 		internal static bool Content(ZDO data, long now) => Loyalty.LastUpdate(data) <= now && CompanionNetwork.LoyaltyRules is { } rules
 			&& data.GetLong(ContentKey, 0L) is long until && until > now && until - now <= rules.Moods.ContentMax;
+
+		private static void ApplyRallyCredit(ZDO data, long now, long observed)
+		{
+			long through = Math.Min(now, Warden.RallyEnd(data));
+			long from = Math.Max(Math.Max(observed, data.GetLong(StartedKey)), Math.Max(data.GetLong(Warden.RallyStart), data.GetLong(Warden.MoodSample)));
+			if (from > 0 && through > from && data.GetLong(UntilKey) > from)
+			{
+				float credit = data.GetFloat(Warden.MoodCredit) + (through - from) * data.GetVec3(Warden.RallyPower, Vector3.zero).y;
+				long seconds = (long)credit;
+				if (seconds > 0) data.Set(UntilKey, Math.Max(from, data.GetLong(UntilKey) - seconds));
+				data.Set(Warden.MoodCredit, credit - seconds);
+				data.Set(Warden.MoodSample, through);
+			}
+		}
 
 		internal static void Repair(Character creature, ZDO data, long now, MoodOptions? options)
 		{
@@ -46,17 +61,9 @@ namespace Kratyr.Companions
 			var mood = (CreatureMood)data.GetInt(MoodKey, 0);
 			if (mood != CreatureMood.Normal)
 			{
-				long through = Math.Min(now, Warden.RallyEnd(data));
-				long from = Math.Max(Math.Max(observed, data.GetLong(StartedKey)), Math.Max(data.GetLong(Warden.RallyStart), data.GetLong(Warden.MoodSample)));
-				if (from > 0 && through > from && data.GetLong(UntilKey) > from)
-				{
-					float credit = data.GetFloat(Warden.MoodCredit) + (through - from) * data.GetVec3(Warden.RallyPower, Vector3.zero).y;
-					long seconds = (long)credit;
-					if (seconds > 0) data.Set(UntilKey, Math.Max(from, data.GetLong(UntilKey) - seconds));
-					data.Set(Warden.MoodCredit, credit - seconds);
-					data.Set(Warden.MoodSample, through);
-				}
-				var result = Validate(data, mood, now);
+				bool migrating = CompanionNetwork.LoyaltyRules?.DynamicSelected == true;
+				if (!migrating) ApplyRallyCredit(data,now,observed);
+				var result = migrating ? MoodExpiry.Expired : Validate(data, mood, now);
 				if (result != MoodExpiry.Active)
 				{
 					long until = data.GetLong(UntilKey, 0L);
@@ -82,7 +89,7 @@ namespace Kratyr.Companions
 			long soothe = data.GetLong(RecoveryKey, 0L);
 			if (soothe > now && soothe - now > MoodRules.RecoveryCooldown(mood)) data.Set(RecoveryKey, now + MoodRules.RecoveryCooldown(mood));
 		}
-		internal static Vector3 Destination(ZDO data, Vector3 fallback) => data.GetVec3(DestinationKey, fallback);
+		internal static Vector3 Destination(ZDO data, Vector3 fallback) => DynamicEpisodes.Enabled ? DynamicEpisodes.Destination(data,fallback) : data.GetVec3(DestinationKey, fallback);
 		internal static bool HasSwung(ZDO data) => data.GetLong(SwingKey, 0L) != 0L;
 		internal static void MarkSwing(ZDO data)
 		{
@@ -98,6 +105,7 @@ namespace Kratyr.Companions
 		internal static void Clear(ZDO data)
 		{
 			data.Set(MoodKey, 0);
+			LeadershipAbilities.ResetMoodHoldCheck(data);
 			if (data.GetFloat(Warden.MoodCredit) != 0f) data.Set(Warden.MoodCredit, 0f);
 			data.Set(UntilKey, 0L);
 			data.Set(StartedKey, 0L);
@@ -111,6 +119,7 @@ namespace Kratyr.Companions
 		}
 		internal static void ResetBond(ZDO data)
 		{
+			DynamicEpisodes.Reset(data);
 			Clear(data);
 			data.Set(ContentKey, 0L);
 			data.Set(ContentCooldownKey, 0L);
@@ -163,7 +172,11 @@ namespace Kratyr.Companions
 			data.Set(RecoveryKey, now + SpecializationRules.ScaledDuration(MoodRules.RecoveryCooldown(mood), handling[HandlingEffect.MoodRecovery]));
 			attempted = true;
 			if (UnityEngine.Random.value >= chance) return false;
-			Clear(data);
+			if (DynamicEpisodes.Enabled)
+			{
+				if (!DynamicEpisodes.Recover(data)) return false;
+			}
+			else Clear(data);
 			CreatureTraining.Award(data, pet ? 6f : 3f, TrainingActivity.Discipline);
 			return true;
 		}

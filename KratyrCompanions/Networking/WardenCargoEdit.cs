@@ -120,6 +120,8 @@ namespace Kratyr.Companions
 				if (cargo == null) return false;
 				if (deposit && (held == null || held != PlayerSlot(inv, from) || held.m_equipped))
 				{ Plugin.Notify("Unequip the item before moving it into Haul."); return false; }
+				if (deposit && !AllowedInPack(data, held))
+				{ Plugin.Notify("Beast packs only accept food."); return false; }
 				var stack = deposit ? held : PlayerSlot(cargo, from);
 				if (stack == null || amount < 0 || amount > stack.m_stack) return false;
 				int space = deposit ? SpaceFor(cargo, stack, to, OwnerCapacity(data)) : SpaceFor(inv, stack, to, inv.GetWidth() * inv.GetHeight());
@@ -298,6 +300,7 @@ namespace Kratyr.Companions
 					break;
 				case CargoEdit.Deposit:
 					if (CompanionFading.Blocking(data) || DecodeItem(edit.Item) is not ItemDrop.ItemData incoming) return false;
+					if (!AllowedInPack(data, incoming)) return false;
 					int limit = OwnerCapacity(data);
 					if (SpaceFor(cargo, incoming, edit.Target, limit) < incoming.m_stack) return false;
 					InsertStack(cargo, incoming, edit.Target, limit);

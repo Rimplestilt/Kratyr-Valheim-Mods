@@ -30,8 +30,18 @@ namespace Kratyr.Companions
 			PatchZephyrfitDefenseBinding(harmony, "BearDefense", typeof(Character));
 			PatchZephyrfitDefenseBinding(harmony, "SmallTameDefense", typeof(MonsterAI));
 			PatchZephyrfit(harmony, "MountGuardOrders", "Ready", new[] { typeof(MonsterAI), typeof(ZNetView).MakeByRefType() }, nameof(YieldMountGuard));
+			PatchZephyrfit(harmony, "PortalAnimal", "Follows", new[] { typeof(ZDO), typeof(ZDO) }, nameof(FilterPortalFollower));
 			PatchFollowerContact(harmony);
 			BackpackShortcutCompatibility.Install(harmony);
+		}
+
+		private static void FilterPortalFollower(ZDO __0, ZDO __1, ref bool __result)
+		{
+			if (__result && !RecallNetwork.AllowsProviderFollow(__0, GameAccess.PlayerId(__1)))
+			{
+				__result = false;
+				Plugin.Log.LogInfo($"Blocked stale Zephyrfit portal follow for {__0.m_uid}.");
+			}
 		}
 
 		private static void PatchZephyrfitDefenseBinding(Harmony harmony, string className, Type creatureType)
@@ -105,7 +115,7 @@ namespace Kratyr.Companions
 		private static bool OwnsTameCombat(Component creature)
 		{
 			if (!Plugin.Active || !creature) return false;
-			return BehaviorPatches.CombatCompanion(creature.GetComponent<Character>(), out _, out _);
+			return BehaviorPatches.CombatCompanion(creature as Character ?? creature.GetComponent<Character>(), out _, out _);
 		}
 	}
 }

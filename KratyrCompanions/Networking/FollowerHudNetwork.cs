@@ -59,18 +59,21 @@ namespace Kratyr.Companions
 			internal readonly CombatMode? Mode;
 			internal readonly CompanionKind Kind;
 			internal readonly FollowerEffects Effects;
+			internal readonly FollowerSummary Summary;
 
 			internal FollowerHudEntry(ZDOID id, string name, Vector3 position, float health, float maxHealth, CreatureMood mood, bool lost,
-				CombatMode? mode, CompanionKind kind = CompanionKind.Beast, FollowerEffects effects = default)
+				CombatMode? mode, CompanionKind kind = CompanionKind.Beast, FollowerEffects effects = default, FollowerSummary summary = default)
 			{
 				Id = id; Name = name; Position = position;
-				Health = health; MaxHealth = maxHealth; Mood = mood; Lost = lost; Mode = mode; Kind = kind; Effects = effects;
+				Health = health; MaxHealth = maxHealth; Mood = mood; Lost = lost; Mode = mode; Kind = kind; Effects = effects; Summary = summary;
 			}
 
 			internal bool Matches(FollowerHudEntry other) => Name == other.Name && Position.Equals(other.Position)
 				&& Health.Equals(other.Health) && MaxHealth.Equals(other.MaxHealth) && Mood == other.Mood && Lost == other.Lost
-				&& Mode == other.Mode && Kind == other.Kind && Effects.Matches(other.Effects);
+				&& Mode == other.Mode && Kind == other.Kind && Effects.Matches(other.Effects) && Summary.Matches(other.Summary);
 
+			internal FollowerHudEntry WithSummary(FollowerSummary summary) =>
+				new FollowerHudEntry(Id,Name,Position,Health,MaxHealth,Mood,Lost,Mode,Kind,Effects,summary);
 			internal FollowerHudEntry WithMode(CombatMode? mode) =>
 				new FollowerHudEntry(Id, Name, Position, Health, MaxHealth, Mood, Lost, mode, Kind);
 			internal FollowerHudEntry WithKind(CompanionKind kind, FollowerEffects effects) =>
@@ -103,7 +106,7 @@ namespace Kratyr.Companions
 		{
 			float max = data.GetFloat(ZDOVars.s_maxHealth, -1f);
 			return new FollowerHudEntry(data.m_uid, RosterName(data), data.GetPosition(), data.GetFloat(ZDOVars.s_health, max),
-				max, CompanionMood.Current(data), data.GetLong(CompanionState.LostKey, 0L) == 1, FollowerHudCombatMode(data), Specializations.Classify(data), FollowerEffects.For(data));
+				max, CompanionMood.Current(data), data.GetLong(CompanionState.LostKey, 0L) == 1, FollowerHudCombatMode(data), Specializations.Classify(data), FollowerEffects.For(data),FollowerSummary.Read(data));
 		}
 
 		private sealed class HudBaseline
@@ -128,10 +131,29 @@ namespace Kratyr.Companions
 			remoteHudRevision = 0;
 		}
 
+		// Most polls see the same rows. A different enumeration order falls through to the ID-based delta.
+		private static bool SameHudSnapshot(Dictionary<ZDOID,FollowerHudEntry> previous,List<FollowerHudEntry> rows)
+		{
+			if (previous.Count!=rows.Count) return false;
+			int index=0;
+			foreach (var pair in previous)
+			{
+				var row=rows[index++];
+				if (row.Id!=pair.Key || !row.Matches(pair.Value)) return false;
+			}
+			return true;
+		}
+
 		private static void WriteHudChanges(ZPackage packet, ZNetPeer peer, int known, List<FollowerHudEntry> rows)
 		{
 			var cache = hudBaselines.GetOrCreateValue(peer);
 			bool full = known == 0 || known != cache.Revision;
+			if (!full && SameHudSnapshot(cache.Rows,rows))
+			{
+				packet.Write(known);
+				packet.Write(known);
+				return;
+			}
 			cache.Next.Clear();
 			cache.Changes.Clear();
 			cache.Removed.Clear();
@@ -151,6 +173,7 @@ namespace Kratyr.Companions
 			packet.Write(cache.Removed.Count);
 			foreach (var id in cache.Removed) packet.Write(id);
 			WriteFollowerHud(packet, cache.Changes);
+			foreach (var row in cache.Changes) row.Summary.Write(packet);
 			(cache.Rows, cache.Next) = (cache.Next, cache.Rows);
 		}
 
@@ -164,9 +187,11 @@ namespace Kratyr.Companions
 			remoteHudRevision = 0;
 			int count = packet.ReadInt();
 			if ((uint)count > MaximumRosterSize) throw new FormatException("Invalid HUD removals.");
-			if (baseline == 0) receivedHud.Clear();
-			for (int i = 0; i < count; i++) receivedHud.Remove(packet.ReadZDOID());
+			var removals=count==0 ? Array.Empty<ZDOID>() : new ZDOID[count];
+			for (int i = 0; i < count; i++) removals[i]=packet.ReadZDOID();
 			ReadHudRows(packet, requireCurrentFooter: true);
+			if (baseline == 0) receivedHud.Clear();
+			foreach (var id in removals) receivedHud.Remove(id);
 			foreach (var row in remoteFollowerHud) receivedHud[row.Id] = row;
 			remoteFollowerHud = new List<FollowerHudEntry>(receivedHud.Values);
 			remoteHudRevision = revision;
@@ -203,16 +228,19 @@ namespace Kratyr.Companions
 				float health = packet.ReadSingle(), maxHealth = packet.ReadSingle();
 				int mood = packet.ReadInt();
 				bool lost = packet.ReadBool();
-				bool valid = (uint)mood <= (uint)CreatureMood.Destructive
+				bool valid = (uint)mood <= (uint)CreatureMood.SocialDistress
 					&& TamedStatRules.Finite(position.x) && TamedStatRules.Finite(position.y) && TamedStatRules.Finite(position.z);
 				followers.Add(valid ? new FollowerHudEntry(id, name, position, health, maxHealth, (CreatureMood)mood, lost, null) : default);
 			}
 			// The optional footer contains one mode per original row, including any invalid rows.
 			int footer = packet.Size() - packet.GetPos();
+			int extra = footer - (2 + FollowerEffects.Bytes + FollowerSummary.Bytes) * count;
+			bool hasSummary = extra >= 0 && extra <= sizeof(long) * count && extra % sizeof(long) == 0;
+			if (hasSummary) footer -= FollowerSummary.Bytes * count + extra;
 			bool legacyEffects = FollowerEffects.HasLegacyFooter(footer, count);
 			bool hasCare = footer == (2 + FollowerEffects.Bytes) * count;
 			bool hasRetreat = hasCare || footer == (1 + FollowerEffects.Bytes) * count;
-			if (requireCurrentFooter && !hasCare) throw new FormatException("Incomplete HUD effect data.");
+			if (requireCurrentFooter && !hasSummary) throw new FormatException("Incomplete HUD effect data.");
 			bool hasClimb = hasRetreat || FollowerEffects.HasClimbFooter(footer, count);
 			bool hasEffects = hasClimb || legacyEffects;
 			if (footer == count || footer == 2 * count || hasEffects)
@@ -226,6 +254,8 @@ namespace Kratyr.Companions
 				}
 			if (hasEffects)
 				for (int i = 0; i < count; i++) followers[i] = followers[i].WithKind(followers[i].Kind, FollowerEffects.Read(packet, hasClimb, hasRetreat, hasCare));
+			if (hasSummary) for (int i=0;i<count;i++) followers[i] = followers[i].WithSummary(FollowerSummary.Decode(packet));
+			if (hasSummary && packet.GetPos() != packet.Size()) throw new FormatException("Trailing HUD effect data.");
 			followers.RemoveAll(entry => entry.Id == ZDOID.None);
 			remoteFollowerHud = followers;
 		}

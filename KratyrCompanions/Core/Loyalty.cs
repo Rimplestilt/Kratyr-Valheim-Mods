@@ -10,7 +10,7 @@ namespace Kratyr.Companions
 		private const string CareKey = "KratyrCompanions.LastCare";
 		private const string UpdateKey = "KratyrCompanions.LoyaltyUpdated";
 		private const string PetKey = "KratyrCompanions.LastPet";
-		private const string FollowSecondsKey = "KratyrCompanions.ActiveMoodSeconds";
+		internal const string FollowSecondsKey = "KratyrCompanions.ActiveMoodSeconds";
 		private const string ReliabilityKey = "KratyrCompanions.LoyaltyEffectiveness";
 		internal const int ReliabilityGain = 10;
 		internal static bool CanImproveReliability(ZDO data) => data.GetFloat(ReliabilityKey, -1f) is >= 0f and < 100f;
@@ -50,7 +50,7 @@ namespace Kratyr.Companions
 		internal static long LastUpdate(ZDO data) => data.GetLong(UpdateKey, 0L);
 
 		internal static readonly int BrokenHash = BrokenKey.GetStableHashCode();
-		internal static bool BondBroken(ZDO data) => data != null && data.GetBool(BrokenKey, false);
+		internal static bool BondBroken(ZDO data) => data != null && data.GetBool(BrokenHash, false);
 		internal static float ProgressionValue(ZDO data) => CompanionNetwork.LoyaltyRules?.Enabled == true
 			? Mathf.Clamp(data.GetFloat(ValueKey, 0f), 0f, 100f) : 0f;
 		internal static (float Value, float Effectiveness, long LastCare) GrowthSnapshot(ZDO data)
@@ -115,8 +115,20 @@ namespace Kratyr.Companions
 		internal static bool RefusesFollow(ZDO data) => CompanionNetwork.LoyaltyRules?.Enabled == true &&
 			(data.GetFloat(ValueKey, -1f) == 0f || MoodRules.RefusesFollow(CompanionMood.Current(data)));
 
-		internal static bool SootheByCommand(ZDO data, Command command)
+		internal static bool SootheByCommand(Tameable tame, ZDO data, Command command, long actor)
 		{
+			if (CompanionCare.Enabled)
+			{
+				if (!MoodRules.CanSootheByCommand(command) || !MoodRules.IsMild(CompanionMood.Current(data))) return false;
+				var response = CompanionCare.Reassure(tame.GetComponent<Character>(),data,actor,false,false,out bool ended);
+				if (command == Command.Reassure && response != CareResponse.None)
+				{
+					var person = GameAccess.FindPlayer(actor);
+					long peer = GameAccess.Data(person)?.GetOwner() ?? 0;
+					if (peer != 0) GameAccess.View(tame).InvokeRPC(peer,NoticeRpc, GameAccess.CommandLabel(tame,data)+" "+PresentationText.Get(CompanionCare.Reaction(response))+".");
+				}
+				return ended;
+			}
 			return MoodRules.CanSootheByCommand(command) && MoodRules.IsMild(CompanionMood.Current(data))
 				&& CompanionMood.Soothe(data, false, data.GetFloat(ValueKey, 50f), data.GetFloat(ReliabilityKey, 50f), out _);
 		}
@@ -187,18 +199,27 @@ namespace Kratyr.Companions
 				}
 				if (data.GetFloat(ValueKey, -1f) < 0f) Initialize(data, rules, animal);
 				long now = Now;
+				CompanionActivity.Interrupt(data);
 				long lastPet = data.GetLong(PetKey, 0L);
 				if (lastPet > now) { data.Set(PetKey, now); lastPet = now; }
+				bool acceptedPet = false;
 				if (rules.Pet > 0f && (lastPet == 0 || now - lastPet >= rules.PetSeconds) && Change(tame, data, rules, rules.Pet, player))
 				{
 					data.Set(PetKey, now);
+					acceptedPet = true;
 					GainBond(data, state, player, 0.75f, now);
 				}
 				bool attempted = false;
-				bool calmed = LeadershipAbilities.EnrageRank(data) > 0 ? LeadershipAbilities.TryCalmEnrage(data)
-					: CompanionMood.Soothe(data, true, data.GetFloat(ValueKey, 50f), data.GetFloat(ReliabilityKey, 50f), out attempted, player);
+				var response = CareResponse.None;
+				bool calmed;
+				bool enrage = LeadershipAbilities.EnrageRank(data) > 0;
+				if (enrage) calmed = LeadershipAbilities.TryCalmEnrage(data);
+				else if (CompanionCare.Enabled)
+					response = CompanionCare.Reassure(animal,data,player,true,acceptedPet,out calmed);
+				else calmed = CompanionMood.Soothe(data, true, data.GetFloat(ValueKey, 50f), data.GetFloat(ReliabilityKey, 50f), out attempted, player);
 				if (calmed) CompanionNetwork.ReportSpecializationCare(data, player, SpecializationActivity.Reassurance);
-				string reaction = calmed ? "settles down" : attempted ? "pulls away" : CompanionMood.Text(animal, data);
+				if (TamedProgression.ShadowEnabled && (enrage || !CompanionCare.Enabled) && (calmed || acceptedPet && !attempted)) TamedProgression.Observe(animal,data)?.Pet(now);
+				string reaction = PresentationText.Get(CompanionCare.Reaction(response)) ?? (calmed ? "settles down" : attempted ? "pulls away" : CompanionMood.Text(animal, data));
 				view.InvokeRPC(sender, NoticeRpc, GameAccess.CommandLabel(tame, data) + " " + reaction + ".");
 			});
 		}
@@ -288,12 +309,32 @@ namespace Kratyr.Companions
 			if (handler && CompanionMood.ReactToHandlerHit(data, loyalty, staggered)) loyalty = 0f;
 			data.Set(ValueKey, Math.Max(0f, loyalty));
 			if (loyalty <= 0f) Break(tame, creature, data, state);
+			else if (DynamicEpisodes.Enabled) DynamicEpisodes.RecordHit(creature,data,attacker,healthLost);
 		}
 
 		private static float DisobedienceMultiplier(ZDO data, Specializations.Handling handling)
 			=> (1f - handling[HandlingEffect.DisobedienceReduction]) * SubclassRules.DisobedienceFactor(
 				Beastmaster.Beast(data) ? Beastmaster.Strength(Warden.Handler(data), Subclass.Trainer) : Warden.Commanded(data))
 				* (1f - Mathf.Clamp01(Warden.RallyBonuses(data).z));
+
+		// Use the actual handler for both the inspection preview and the owner’s episode roll.
+		internal static bool TryTemperamentRelationship(Character creature, out TemperamentRelationship context)
+		{
+			context = default;
+			var rules = CompanionNetwork.LoyaltyRules;
+			var data = GameAccess.Data(creature);
+			if (rules?.Enabled != true || TamedProgression.Foundation == null || !GameAccess.Tamed(data)
+				|| CompanionFading.Blocking(data) || !GameAccess.Eligible(creature.GetComponent<Tameable>())) return false;
+			long actor = CompanionNetwork.HandlingActor(data, rider: false);
+			if (actor == 0L) return false;
+			var handler = GameAccess.FindPlayer(actor);
+			float trust = data.GetFloat(ValueKey, -1f), reliability = data.GetFloat(ReliabilityKey, -1f);
+			if (!handler || handler.IsDead() || trust < 0f || reliability < 0f) return false;
+			context = new TemperamentRelationship(actor, trust, reliability, CompanionBond.Value(data, actor), Skill(handler), Stars(creature),
+				Profile(rules, data, creature).Difficulty, rules.RiskPercent,
+				DisobedienceMultiplier(data, Specializations.BenefitsFor(data, actor)), TamedProgression.Foundation.StarCoefficient);
+			return true;
+		}
 
 		internal static bool RefusesHold(ZDO data)
 		{
@@ -320,6 +361,8 @@ namespace Kratyr.Companions
 			if (!creature || creature.IsDead() || !GameAccess.Eligible(tame)) return;
 			long now = Now;
 			if (now <= 0L) return;
+			if (!DynamicEpisodes.Enabled || !activeTrust || rules.RiskPercent <= 0) DynamicEpisodes.Reset(data);
+			CompanionCare.Maintain(data);
 			CompanionMood.Repair(creature, data, now, rules?.Moods);
 			CompanionBond.RepairClock(data, now);
 			if (MoodRules.ClockRolledBack(now, LastUpdate(data)))
@@ -382,6 +425,17 @@ namespace Kratyr.Companions
 			}
 			value = LoyaltyRules.Clamp(value, 0f, 100f);
 			if (value != data.GetFloat(ValueKey)) data.Set(ValueKey, value);
+			if (CompanionActivity.Started(data) > 0) return;
+			if (rules.DynamicSelected)
+			{
+				if (DynamicEpisodes.Enabled && rules.RiskPercent > 0)
+				{
+					long start = PerformanceTrace.Sampling ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+					DynamicEpisodes.Tick(tame,creature,data,handler,nearby && !riding,now,rules);
+					if (start != 0) PerformanceTrace.EpisodeCpu += System.Diagnostics.Stopwatch.GetTimestamp() - start;
+				}
+				return;
+			}
 			if (!MoodRules.CountsTime(nearby, riding, CompanionMood.Current(data)) || rules.RiskPercent <= 0f) return;
 			long activeSeconds = data.GetLong(FollowSecondsKey, 0L) + Math.Min(10L, Math.Max(0L, now - last));
 			if (activeSeconds < rules.CheckSeconds)
@@ -448,6 +502,7 @@ namespace Kratyr.Companions
 				data.Set(ZDOVars.s_tameLastFeeding, 0L);
 			}
 			SoulEssence.BeforeBondBreak(data);
+			CompanionCare.Cancel(data);
 			data.Set(BrokenKey, true);
 			CompanionMood.ResetBond(data);
 			if (summon)
@@ -464,7 +519,8 @@ namespace Kratyr.Companions
 			Notify(tame, state, 0, name + " broke its bond and went wild.");
 		}
 
-		private static void Notify(Tameable tame, CompanionState state, long handler, string message)
+		private static readonly ConditionalWeakTable<Player, Runtime> warningNotices = new();
+		internal static void Notify(Tameable tame, CompanionState state, long handler, string message, bool episodeWarning = false)
 		{
 			var view = GameAccess.View(tame);
 			foreach (var player in Player.GetAllPlayers())
@@ -472,6 +528,12 @@ namespace Kratyr.Companions
 				if (!player) continue;
 				long actor = player.GetPlayerID();
 				if (actor == 0 || actor != handler && actor != state.Owner && actor != state.Borrower && actor != state.Controller) continue;
+				if (episodeWarning)
+				{
+					var timer = warningNotices.GetOrCreateValue(player);
+					if (Time.unscaledTime < timer.NextUpdate) continue;
+					timer.NextUpdate = Time.unscaledTime + 10f;
+				}
 				if (player == Player.m_localPlayer) Plugin.Notify(message);
 				else if (view && view.IsValid())
 				{

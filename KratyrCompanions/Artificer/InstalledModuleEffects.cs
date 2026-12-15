@@ -117,7 +117,7 @@ namespace Kratyr.Companions
 		{
 			if(!CanService(player)) return "Take service control first.";
 			var data=Data;
-			if(cancel) { data.Set(TaskTarget,ZDOID.None); return "Task cancelled."; }
+			if(cancel) { CancelModuleOrder(data); return "Task cancelled."; }
 			foreach(var id in CommandStaff.WorkMarks())
 			{
 				if(!AbilityWork.TryTarget(data,id,player.GetPlayerID(),player.transform.position,1,out _)) continue;
@@ -125,6 +125,8 @@ namespace Kratyr.Companions
 			}
 			return "Mark a compatible tree or deposit within work range.";
 		}
+		internal static bool HasModuleOrder(ZDO data,long actor) => data.GetZDOID(TaskTarget) != ZDOID.None && data.GetLong(TaskOwner) == actor;
+		internal static void CancelModuleOrder(ZDO data) => data.Set(TaskTarget,ZDOID.None);
 		internal bool BusyForFollowWork => Data.GetZDOID(TaskTarget) != ZDOID.None || ReadRepair(Data).Busy;
 		private float nextToolStrike;
 		internal bool RunModuleTask(float dt)

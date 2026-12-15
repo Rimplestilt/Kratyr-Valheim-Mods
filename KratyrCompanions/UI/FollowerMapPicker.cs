@@ -3,10 +3,44 @@ using System.Runtime.CompilerServices;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
 namespace Kratyr.Companions
 {
 	internal enum FollowerColor { BrightBlue, Cyan, Green, Red, Orange, Yellow, Purple, Pink, White, Lime, Navy, Teal, Forest, Crimson, Rust, Ochre, Plum, Raspberry, Black, Slate, Silver, Lavender, Mint, Sky }
+
+	internal sealed class FollowerMapDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+	{
+		private Vector2 offset;
+		private bool dragging;
+
+		public void OnBeginDrag(PointerEventData e)
+		{
+			if (e.button != PointerEventData.InputButton.Left) return;
+			e.eligibleForClick = false;
+			var root = (RectTransform)transform.parent;
+			dragging = RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)root.parent,
+				e.pressPosition, e.pressEventCamera, out var start);
+			offset = root.anchoredPosition - start;
+		}
+
+		public void OnDrag(PointerEventData e)
+		{
+			if (dragging && e.button == PointerEventData.InputButton.Left &&
+				RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)transform.parent.parent,
+					e.position, e.pressEventCamera, out var point))
+				FollowerMapPicker.Move(point + offset);
+		}
+
+		public void OnEndDrag(PointerEventData e)
+		{
+			if (!dragging || e.button != PointerEventData.InputButton.Left) return;
+			dragging = false;
+			FollowerMapPicker.SavePosition();
+		}
+
+		private void OnDisable() => dragging = false;
+	}
 
 	internal static class FollowerMapPicker
 	{
@@ -149,6 +183,45 @@ namespace Kratyr.Companions
 			return colors[index];
 		}
 
+		private const string PositionKey = "KC.FollowerMapPicker.Position";
+		private static Vector2 lastSize;
+
+		private static void RestorePosition(Vector2 size)
+		{
+			lastSize = size;
+			Vector2 position = new(-16f, -58f);
+			if (Player.m_localPlayer.m_customData.TryGetValue(PositionKey, out string saved))
+			{
+				var parts = saved.Split(',');
+				if (parts.Length == 2 && int.TryParse(parts[0], out int x) && int.TryParse(parts[1], out int y))
+					position = Vector2.Scale(root.sizeDelta - size, new Vector2(x, y) / 10000f);
+			}
+			Move(position);
+		}
+
+		internal static void SavePosition()
+		{
+			if (!root || !Player.m_localPlayer) return;
+			var span = lastSize - root.sizeDelta;
+			var pos = -root.anchoredPosition;
+			int x = Mathf.RoundToInt(10000f * pos.x / Mathf.Max(1f, span.x));
+			int y = Mathf.RoundToInt(10000f * pos.y / Mathf.Max(1f, span.y));
+			Player.m_localPlayer.m_customData[PositionKey] = $"{x},{y}";
+		}
+
+		internal static void Move(Vector2 position)
+		{
+			var p = Vector2.Min(Vector2.zero, Vector2.Max(position, root.sizeDelta - lastSize));
+			root.anchoredPosition = p;
+			// All controls pivot at the top right. Slide the palette inward or flip it above the button.
+			var scale = Mathf.Min(1f, lastSize.x / list.sizeDelta.x);
+			list.localScale = new Vector3(scale, scale, 1f);
+			var panel = list.sizeDelta * scale;
+			var leftLimit = panel.x - lastSize.x;
+			float y = lastSize.y + p.y >= panel.y + 32f ? -32f : Mathf.Min(-p.y, panel.y + 2f);
+			list.anchoredPosition = new Vector2(Mathf.Max(0f, leftLimit - p.x), y);
+		}
+
 		internal static void Update(Minimap map)
 		{
 			if (map.m_mode != Minimap.MapMode.Large)
@@ -160,7 +233,9 @@ namespace Kratyr.Companions
 			{
 				root = Rect("Kratyr follower color", map.m_largeRoot.transform, -16, -58, 148, 30);
 				selected = MakeButton(root, "Follower color", 0, map.m_biomeNameLarge, () => list.gameObject.SetActive(!list.gameObject.activeSelf));
+				selected.transform.parent.gameObject.AddComponent<FollowerMapDrag>();
 				list = Rect("Colors", root, 0, -32, Columns * 88, 3 * 24 + 150);
+				lastSize = Vector2.zero;
 				var settings = Plugin.Settings;
 				showOwn = MapToggle("Show my followers", 0, 0, settings.MapShowOwn);
 				showOthers = MapToggle("Show others' followers", -274, 0, settings.MapShowOthers);
@@ -262,6 +337,8 @@ namespace Kratyr.Companions
 					return label;
 				}
 			}
+			if (root && root.parent is RectTransform parent && parent.rect.size != lastSize)
+				RestorePosition(parent.rect.size);
 			if (list && list.gameObject.activeSelf)
 			{
 				bool linked = Plugin.Settings.MapColorSameAsName.Value;

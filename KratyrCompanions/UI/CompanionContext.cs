@@ -12,6 +12,7 @@ namespace Kratyr.Companions
 		internal const string Blue = "#81CEFF";
 		private const string Red = "#FF7B74", Green = "#89DC92", Sky = "#85DDFF", Cream = "#F9E9CA", Purple = "#E7D0FF";
 		private List<string> lines;
+		internal bool Asleep;
 		internal int Count => lines?.Count ?? 0;
 		internal string this[int index] => lines[index];
 		internal string Text => lines == null ? "" : string.Join("\n", lines);
@@ -39,19 +40,26 @@ namespace Kratyr.Companions
 		}
 
 		internal static CompanionContext Read(ZDOID id, Character creature, ZDO data, CompanionNetwork.FollowerEffects effects,
-			CreatureMood mood, bool lost, CompanionKind kind)
+			CreatureMood mood, bool lost, CompanionKind kind, EpisodeStage stage = EpisodeStage.Normal, long exceptional = 0)
 		{
 			var result = new CompanionContext();
 			var fading = CompanionFading.Inspect(id);
 			result.Add(fading.ShortLabel, Red);
 			if (fading.Blocked) return result;
+			result.Asleep = CompanionActivity.Started(data)>0;
+			if (result.Asleep) result.Add(TemperamentIcons.ActivityName(kind),TemperamentIcons.ActivityColor(kind));
 			if (kind == CompanionKind.Summon && SummonLifetime.View(id).Anchored) result.Add("Soul Anchor", Purple);
 			long now = Loyalty.Now;
 			if (lost) result.Add("Lost", Red);
-			if (mood != CreatureMood.Normal) result.Add(mood switch
+			if (stage == EpisodeStage.Normal && data != null) stage = DynamicEpisodes.Stage(data);
+			if (stage != EpisodeStage.Normal) result.Add(EpisodeRules.Label(stage,mood),stage == EpisodeStage.Recovery ? Green : Red);
+			else if (mood != CreatureMood.Normal) result.Add(mood switch
 			{
 				CreatureMood.Independent => "Disobeying · Independent", CreatureMood.Scared => "Scared · Fleeing", _ => mood.ToString()
 			}, Red);
+			if (exceptional == 0 && data != null) exceptional = CompanionCare.Published(data);
+			var benefit = CareRules.Active(exceptional,now);
+			if (benefit != ExceptionalState.None) result.Timed(PresentationText.Get("Benefit")+" · "+PresentationText.Get(benefit.ToString()),Green,exceptional >> 4,now);
 			result.Add(effects.Retreat switch { RetreatReason.Threat => "Retreating", RetreatReason.Fire => "Avoiding fire", RetreatReason.Lava => "Escaping lava", _ => null }, Red);
 			if (kind == CompanionKind.Construct && data != null)
 			{
@@ -73,7 +81,7 @@ namespace Kratyr.Companions
 			if (kind == CompanionKind.Beast) result.Timed("Iron Climb", Green, effects.IronClimb, now);
 			string task = effects.TaskEnds > now && CompanionNetwork.TaskApplies(effects.Task, kind) ? FollowerHud.TaskName(effects.Task) : null;
 			result.Timed(task, effects.Task == TacticalOrder.Rest ? Green : Cream, effects.TaskEnds, now);
-			string activity = creature ? BehaviorPatches.CombatLabel(creature, data) : effects.Activity switch
+			string activity = result.Asleep ? null : creature ? BehaviorPatches.CombatLabel(creature, data) : effects.Activity switch
 			{ 1 => "Moving", 2 => "Following", 3 => "Attacking", 4 => "Pursuing", 5 => "Traveling", _ => null };
 			if (effects.Holding) result.Add("Holding", "#F7A2CA");
 			bool traveling = activity == "Traveling" || CompanionNetwork.TravelingToMark(data);
@@ -81,10 +89,10 @@ namespace Kratyr.Companions
 			if (activity == "Attacking" || activity == "Pursuing") result.Add(activity, Red);
 			else if (activity == "Following" && !traveling && !effects.Holding && (effects.Care & CareStatus.Maintaining) == 0)
 				result.Add(activity, "#FFFFFF");
-			bool busy = effects.Holding || traveling || (effects.Care & (CareStatus.Maintaining | CareStatus.Reviving)) != 0
+			bool busy = result.Asleep || effects.Holding || traveling || (effects.Care & (CareStatus.Maintaining | CareStatus.Reviving)) != 0
 				|| task != null || effects.Retreat != RetreatReason.None;
 			if ((activity == null || activity == "Moving") && !busy)
-				result.Add(activity ?? (creature && creature.GetVelocity().sqrMagnitude > .04f ? "Moving" : "Idle"), "#FFFFFF");
+				result.Add(activity ?? (!creature ? "Activity unknown" : creature.GetVelocity().sqrMagnitude > .04f ? "Moving" : "Idle"), "#FFFFFF");
 			if ((effects.Care & CareStatus.Soulbond) != 0 || SummonAuras.Bond(data).x > 0f) result.Add("Soul-bonded", Purple);
 			if ((effects.Care & CareStatus.Conduit) != 0) result.Add("Conduit", Sky);
 			if (SummonLifetime.View(id).Sustained) result.Add(SummonLifetime.SustainingLabel, SummonLifetime.SustainingHex);

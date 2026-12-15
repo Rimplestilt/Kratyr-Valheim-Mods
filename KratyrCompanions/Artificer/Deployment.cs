@@ -380,6 +380,7 @@ namespace Kratyr.Companions
 					int integrity = AugmentIntegrity.Read(kit, key);
 					if (integrity < 100) construct.Data.Set(key, integrity);
 				}
+				Construct.RestoreKitProfile(construct.Data,kit);
 				construct.Data.Set(Construct.MissingPartsKey, ConstructAssembly.KitMissing(kit));
 				if (kit.m_customData.TryGetValue(Construct.KitTrainingKey, out var training) && !string.IsNullOrEmpty(training))
 				{

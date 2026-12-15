@@ -149,6 +149,8 @@ namespace Kratyr.Companions
 			var data = GameAccess.Data(__instance);
 			if (data?.IsOwner() == true && data.GetLong(ZDOVars.s_tameLastFeeding, 0L) > __state.FedBefore)
 			{
+				CompanionActivity.Interrupt(data);
+				if (TamedProgression.ShadowEnabled) TamedProgression.Observe(__instance.GetComponent<Character>(),data)?.Meal(data.GetLong(ZDOVars.s_tameLastFeeding),data,__state.BondFeeder);
 				Loyalty.BeginRetaming(__instance, data);
 				if (!GameAccess.Tamed(data) || __instance.GetComponent<Growup>())
 					TamedProgression.RememberCare(data, __state.BondFeeder);

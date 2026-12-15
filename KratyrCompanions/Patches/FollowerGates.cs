@@ -63,6 +63,8 @@ namespace Kratyr.Companions
 		// or an unfinished crossing from a previous order for these moves.
 		private static ConditionalWeakTable<BaseAI, Route> staffRoutes = new();
 
+		internal static void ForgetStaffRoute(MonsterAI ai) => staffRoutes.Remove(ai);
+
 		internal static bool StaffGateBetween(Vector3 from, Vector3 target)
 			=> (CompanionNetwork.Navigation & FollowNavigation.Detours) != 0
 				&& FindGate(from, target, out var gate, out var across)

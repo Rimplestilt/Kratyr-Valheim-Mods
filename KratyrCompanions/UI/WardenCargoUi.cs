@@ -145,7 +145,7 @@ namespace Kratyr.Companions
 		internal static void Draw(ZDO data, GUIStyle label, GUIStyle button, Action<Action> queue)
 		{
 			int capacity = WardenCargo.OwnerCapacity(data);
-			string noun = Construct.Valid(data) ? "pockets" : "haul";
+			string noun = Construct.Valid(data) ? "pockets" : Specializations.Classify(data)==CompanionKind.Beast ? "forage pack" : "haul";
 			if (GUILayout.Button(open == data.m_uid ? $"Hide {noun}" : $"View {noun}  ·  {WardenCargo.Count(data)}/{capacity}", button))
 			{
 				bool expand = open != data.m_uid;
@@ -163,6 +163,8 @@ namespace Kratyr.Companions
 				snapshot = current;
 			}
 			if (contents == null) { GUILayout.Label("Cargo data unavailable", label); return; }
+			if (Specializations.Classify(data) == CompanionKind.Beast && !Construct.Valid(data))
+				GUILayout.Label("Food only. You can use the pack even when Forage is off.", label);
 			if (Warden.IsWarden(data))
 			{
 				float weight = WardenCargo.Weight(data), limit = WardenCargo.WeightLimit(data);
@@ -259,7 +261,7 @@ namespace Kratyr.Companions
 			float width = PanelWidth(columns, side);
 			float height = rows * side + (rows - 1) * Gap + PanelPadding + PanelHeader;
 			float x = Mathf.Max(safe.xMin, parent.xMin - PanelGap - width);
-			float y = Mathf.Clamp(parent.yMax - height, safe.yMin, Mathf.Max(safe.yMin, safe.yMax - height));
+			float y = Mathf.Clamp(parent.yMin, safe.yMin, Mathf.Max(safe.yMin, safe.yMax - height));
 			return new Rect(x, y, width, height);
 		}
 

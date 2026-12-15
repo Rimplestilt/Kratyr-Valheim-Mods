@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- Maintenance release for the Gale build and skill reset checks. Skill progression, death penalties and saved settings are unchanged from 0.6.5.
+
 ## 0.6.5
 
 - Reuse the displayed skill order when coloring the skills dialog to avoid a second sort.

@@ -3,9 +3,9 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal static class CompanionInspection
+	internal static partial class CompanionInspection
 	{
-		private const string Rpc = "KC_InspectNearby_v1";
+		private const string Rpc = "KC_InspectNearby_v2";
 		private const float Range = 8f;
 		private static readonly Dictionary<long, (ZDOID Target, float Until)> viewers = new();
 		private static readonly List<long> expired = new();
@@ -15,11 +15,16 @@ namespace Kratyr.Companions
 		private static float renew, cleanup;
 		internal static bool Active => viewers.Count != 0;
 
-		internal static void Register(ZRoutedRpc router) => router.Register<ZDOID, ZDOID>(Rpc, Receive);
+		internal static void Register(ZRoutedRpc router)
+		{
+			router.Register<ZDOID,ZDOID,int>(Rpc,Receive);
+			router.Register<ZDOID,int,ZPackage>(SampleRpc,ReceiveSample);
+		}
 
 		internal static void Reset()
 		{
 			viewers.Clear();
+			ResetSamples();
 			selected = null;
 			sentTarget = ZDOID.None;
 			sentOwner = 0;
@@ -29,7 +34,8 @@ namespace Kratyr.Companions
 		internal static void Inspect(Character target)
 		{
 			if (!target && sentOwner == 0) { selected = null; return; }
-			if (target && target == selected && Time.unscaledTime < renew) return;
+			bool wants = target && CompanionMenu.WantsTemperamentDetail;
+			if (target && target == selected && wants == requested && Time.unscaledTime < renew) return;
 			selected = target;
 			renew = Time.unscaledTime + 1.25f;
 			var player = Player.m_localPlayer;
@@ -37,11 +43,13 @@ namespace Kratyr.Companions
 			var data = GameAccess.Data(target);
 			long owner = player && !player.IsDead() && !player.IsTeleporting() && Eligible(actor, data) ? data.GetOwner() : 0;
 			var id = owner != 0 ? data.m_uid : ZDOID.None;
+			if (id!=sentTarget || owner!=sentOwner || requested!=wants) { requestToken=requestToken==int.MaxValue ? 1 : requestToken+1; sample=null; }
+			requested=wants;
 			if (CompanionNetwork.IsReady && actor != null)
 			{
 				if (sentOwner != 0 && (sentOwner != owner || sentTarget != id))
-					ZRoutedRpc.instance.InvokeRoutedRPC(sentOwner, Rpc, actor.m_uid, ZDOID.None);
-				if (owner != 0) ZRoutedRpc.instance.InvokeRoutedRPC(owner, Rpc, actor.m_uid, id);
+					ZRoutedRpc.instance.InvokeRoutedRPC(sentOwner, Rpc, actor.m_uid, ZDOID.None,0);
+				if (owner != 0) ZRoutedRpc.instance.InvokeRoutedRPC(owner, Rpc, actor.m_uid, id,wants ? requestToken : 0);
 			}
 			sentTarget = id;
 			sentOwner = owner;
@@ -58,13 +66,15 @@ namespace Kratyr.Companions
 			return !state.Lost && (state.Handler == 0 || state.Handler == actor || WardenCargo.CanManage(target, actor));
 		}
 
-		private static void Receive(long peer, ZDOID player, ZDOID target)
+		private static void Receive(long peer, ZDOID player, ZDOID target,int token)
 		{
-			if (target == ZDOID.None) { viewers.Remove(peer); return; }
+			if (target == ZDOID.None) { viewers.Remove(peer); sent.Remove(peer); return; }
 			var actor = ZDOMan.instance?.GetZDO(player);
 			var data = ZDOMan.instance?.GetZDO(target);
 			if (actor == null || actor.GetOwner() != peer || data?.IsOwner() != true || !Eligible(actor, data)) return;
 			viewers[peer] = (target, Time.unscaledTime + 3f);
+			if (token>0 && TamedProgression.ShadowEnabled) ReplySample(peer,target,token,data);
+			else sent.Remove(peer);
 		}
 
 		internal static void Tick()
@@ -75,7 +85,7 @@ namespace Kratyr.Companions
 			expired.Clear();
 			foreach (var pair in viewers)
 				if (pair.Value.Until <= now) expired.Add(pair.Key);
-			foreach (long peer in expired) viewers.Remove(peer);
+			foreach (long peer in expired) { viewers.Remove(peer); sent.Remove(peer); }
 		}
 
 		internal static bool StopIfIdle(BaseAI ai, ZDO data)

@@ -11,6 +11,7 @@ namespace Kratyr.Companions
 		private sealed class CareReceipt
 		{
 			internal ZDOID Creature;
+			internal long LastGather;
 			internal readonly long[] Last = new long[SpecializationRules.ActivityCount];
 		}
 		private sealed class CareBatch
@@ -23,6 +24,46 @@ namespace Kratyr.Companions
 			= new Dictionary<(long, CompanionKind, SpecializationActivity), CareBatch>();
 		private static readonly List<(long Actor, CompanionKind Kind, SpecializationActivity Activity)> finishedCare
 			= new List<(long, CompanionKind, SpecializationActivity)>();
+
+		private const string ForageCreditRpc = "KC_FoodCollected1";
+		internal static void ReportForage(ZDO worker, long session)
+		{
+			if (!IsReady || !SpecializationEnabled || !worker.IsOwner()) return;
+			if (IsHost) ReceiveForage(worker.GetOwner(), worker.m_uid, session, Loyalty.Now);
+			else if (ZNet.instance.GetServerPeer() is ZNetPeer host)
+				registered.InvokeRoutedRPC(host.m_uid, ForageCreditRpc, worker.m_uid, session, Loyalty.Now);
+		}
+
+		private static void ReceiveForage(long sender, ZDOID id, long session, long stamp)
+		{
+			if (!IsHost || !SpecializationEnabled || !CanUseAbilities || session <= 0) return;
+			var worker = ZDOMan.instance.GetZDO(id);
+			long now = Loyalty.Now;
+			if (worker == null || worker.GetOwner() != sender || worker.GetLong(ForageSession) != session
+				|| stamp < now - 12 || stamp > now + 3 || !GameAccess.Tamed(worker)
+				|| Specializations.Classify(worker) != CompanionKind.Beast) return;
+			long actor = worker.GetLong(ForageActor);
+			if (actor == 0 || worker.GetLong(CompanionState.ControllerKey) != actor
+				|| !IsTacticalFollower(worker, CompanionState.Read(worker, readNames: false), actor)) return;
+			int rank = CompanionAbilities.Rank(Specializations.PlayerRecord(actor), CompanionAbility.Forage);
+			if (rank <= 0 || !HandlerInRange(actor, worker, ForageReach(actor, rank))) return;
+			var receipt = ReceiptFor(worker);
+			if (stamp <= receipt.LastGather) return;
+			receipt.LastGather = stamp;
+			AwardAbilityExperience(actor, CompanionKind.Beast, .1f, Subclass.Ranger);
+		}
+
+		private static CareReceipt ReceiptFor(ZDO creature)
+		{
+			var receipt = careReceipts.GetOrCreateValue(creature);
+			if (receipt.Creature != creature.m_uid)
+			{
+				receipt.Creature = creature.m_uid;
+				receipt.LastGather = 0;
+				Array.Clear(receipt.Last, 0, receipt.Last.Length);
+			}
+			return receipt;
+		}
 
 		internal static void ReportSpecializationCare(ZDO creature, long actor, SpecializationActivity activity)
 		{
@@ -61,12 +102,7 @@ namespace Kratyr.Companions
 				|| ActivityHandler(creature, activity) != actor || !HandlerInRange(actor, creature, activity == SpecializationActivity.Feeding ? 16f : 0f)) return;
 			var kind = Specializations.Classify(creature);
 			if (activity == SpecializationActivity.Breeding && kind != CompanionKind.Beast) return;
-			var receipt = careReceipts.GetValue(creature, _ => new CareReceipt());
-			if (receipt.Creature != creature.m_uid)
-			{
-				receipt.Creature = creature.m_uid;
-				Array.Clear(receipt.Last, 0, receipt.Last.Length);
-			}
+			var receipt = ReceiptFor(creature);
 			int index = (int)activity;
 			if (stamp <= receipt.Last[index]) return;
 			var key = (actor, kind, activity);

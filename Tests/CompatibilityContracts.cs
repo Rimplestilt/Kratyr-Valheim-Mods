@@ -44,6 +44,9 @@ internal static class CompatibilityContracts
 
 	private static int Main(string[] args)
 	{
+		bool measure=args.FirstOrDefault()=="--measure-release";
+		bool checkFallback=args.FirstOrDefault()=="--check-optional-fallback";
+		if (measure || checkFallback) args=args.Skip(1).ToArray();
 		string companionsPath = "KratyrCompanions/bin/Compatibility/KratyrCompanions.dll";
 		if (!File.Exists(companionsPath)) companionsPath = "KratyrCompanions/bin/Release/net48/KratyrCompanions.dll";
 		if (args.Length >= 2 && args[args.Length - 2] == "--companions")
@@ -53,7 +56,7 @@ internal static class CompatibilityContracts
 		}
 		if (args.Length < 2 || args.Length > 4)
 		{
-			System.Console.Error.WriteLine("Usage: CompatibilityContracts <game root> <profile root> [Zephyrfit DLL] [StarLevelSystem DLL] [--companions <DLL>]");
+			System.Console.Error.WriteLine("Usage: CompatibilityContracts [--measure-release|--check-optional-fallback] <game root> <profile root> [Zephyrfit DLL] [StarLevelSystem DLL] [--companions <DLL>]");
 			return 2;
 		}
 		managed = Path.Combine(Path.GetFullPath(args[0]), "valheim_Data", "Managed");
@@ -66,6 +69,16 @@ internal static class CompatibilityContracts
 			? context.LoadFromAssemblyPath(path) : null;
 		try
 		{
+			if (checkFallback)
+			{
+				VerifyAbsentAdapters(Load(Path.GetFullPath(companionsPath)));
+				return 0;
+			}
+			if (measure)
+			{
+				MeasureRelease(Load(references["assembly_valheim"]),Load(Path.GetFullPath(companionsPath)));
+				return 0;
+			}
 			Run(args.Length >= 3 ? Path.GetFullPath(args[2]) : references["ZephyrfitTaming"],
 				args.Length >= 4 ? Path.GetFullPath(args[3]) : references["StarLevelSystem"], Path.GetFullPath(companionsPath));
 			return 0;
@@ -87,6 +100,11 @@ internal static class CompatibilityContracts
 		var binding = companions.GetType("Kratyr.Companions.NaturalBreeding", true);
 		var contract = companions.GetType("Kratyr.Companions.BirthSpawnContract", true);
 		var capture = binding.GetMethod("OnSpawn", Members);
+		const string temperament = "Kratyr.Companions.CompanionTemperament";
+		Calls(capture, temperament, "CopyGrowth", 1);
+		Calls(Method(companions, "Kratyr.Companions.TamedProgression", "VisitProgression"), temperament, "Initialize", 0);
+		Calls(Method(companions, "Kratyr.Companions.TamedProgression", "VisitWithTemperament"), temperament, "Initialize", 1);
+		Calls(Method(companions, temperament, "Initialize"), "Kratyr.Companions.TemperamentStorage", "StoreIfMissing", 1);
 		var matcher = contract.GetMethod("IsNativeSpawn", Members);
 		var splice = contract.GetMethod("InsertCapture", Members);
 		var birthWrapper = VerifySpawnWrapper("BearBirth");
@@ -112,7 +130,18 @@ internal static class CompatibilityContracts
 			if (wrapper != null && starPatch != null) CheckVariant(original, wrapper, starPatch);
 		}
 		VerifyFollowerHud(game, companions);
+		VerifyTemperamentSettings(game, companions);
+		VerifyReleaseDefaults(companions);
+		VerifyAbilityCardStates(companions);
+		VerifyLeadershipMilestones(companions);
+		VerifyOriginProfiles(star, companions);
+		VerifyShadowAuthority(game, companions);
+		VerifyTemperamentInspection(game, companions);
 		VerifyFollowerMap(game, zephyr);
+		var portalFollower = zephyr.GetType("Zephyrfit.Taming.PortalAnimal", true).GetMethod("Follows", Members);
+		Check(portalFollower?.IsStatic == true && portalFollower.ReturnType == typeof(bool)
+			&& portalFollower.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { game.GetType("ZDO"), game.GetType("ZDO") }),
+			"Zephyrfit portal follower eligibility hook");
 		VerifyHealth(game, zephyr, star, companions);
 		VerifyDomesticationBalance(companions);
 		VerifyAugmentIntegrity(game, companions);
@@ -215,14 +244,80 @@ internal static class CompatibilityContracts
 		Check(Mix(sound)==.8f,"Default volume leaves native sound intact");
 		levels[actor] = 25;
 		Check(Mix(sound)==.2f && Mix(sound)==.2f && Mix(other)==.8f,"Per-creature gain does not compound or affect unrelated sounds");
+		var steps = (IDictionary)companions.GetType(volume,true).GetField("stepLevels",Members).GetValue(null);
+		var sources = companions.GetType(volume,true).GetField("sources",Members).GetValue(null);
+		var source = sources.GetType().GetMethod("GetOrCreateValue").Invoke(sources,new[]{sound});
+		steps[actor] = 0;
+		Check(Mix(sound)==.2f,"Step mute preserves voices and attacks");
+		source.GetType().GetField("Step",Members).SetValue(source,true);
+		Check(Mix(sound)==0f,"Footsteps can be muted separately");
+		steps[actor] = 50;
+		Check(Mix(sound)==.1f && Mix(sound)==.1f,"Steps scale the master once");
+		levels.Clear();
+		Check(Mix(sound)==.4f,"Steps work without a master override");
 		levels[actor] = 0;
 		Check(Mix(sound)==0f,"Zero volume mutes the selected companion");
 		Method(companions,volume,"Reset").Invoke(null,null);
-		Check(Mix(sound)==.8f,"World change clears volume overrides");
+		Check(steps.Count==0 && Mix(sound)==.8f,"World change clears volume overrides");
+	}
+
+	private static void VerifyBossLoot(Assembly game, Assembly tweaks)
+	{
+		var limit = Method(tweaks, "KratyrTweaks.Features.BossWeaponDrops", "LimitRoll");
+		var signature = limit.GetParameters();
+		var drops = (IList)Activator.CreateInstance(signature[0].ParameterType);
+		var results = (IList)Activator.CreateInstance(signature[2].ParameterType);
+		var entry = signature[2].ParameterType.GetGenericArguments()[0];
+		var weapon = RuntimeHelpers.GetUninitializedObject(signature[1].ParameterType);
+		var material = RuntimeHelpers.GetUninitializedObject(signature[1].ParameterType);
+		var rule = Activator.CreateInstance(signature[0].ParameterType.GetGenericArguments()[0]);
+		rule.GetType().GetField("m_prefab").SetValue(rule, weapon);
+		drops.Add(rule);
+		void Add(object item, int quantity) => results.Add(Activator.CreateInstance(entry, item, quantity));
+		void Apply(int i) => limit.Invoke(null, new object[] { drops, weapon, results, i });
+		int CountAt(int i) => (int)entry.GetProperty("Value").GetValue(results[i]);
+		Check(Method(game, "CharacterDrop", "GenerateDropList").ReturnType == signature[2].ParameterType, "Boss drop list signature");
+		Add(material, 12);
+		Add(weapon, 12);
+		Add(weapon, 1);
+		Apply(2);
+		Apply(1);
+		Check(results.Count == 2 && CountAt(0) == 12 && CountAt(1) == 1, "Limit multiplied and split weapon copies only");
+		results.Clear();
+		Add(weapon, 6);
+		rule.GetType().GetField("m_onePerPlayer").SetValue(rule, true);
+		Apply(0);
+		Check(CountAt(0) == 6, "Preserve one-per-player loot");
+		rule.GetType().GetField("m_onePerPlayer").SetValue(rule, false);
+		rule.GetType().GetField("m_amountMax").SetValue(rule, 2);
+		Apply(0);
+		Check(CountAt(0) == 6, "Preserve intentional multi-item drops");
+		rule.GetType().GetField("m_amountMax").SetValue(rule, 1);
+		drops.Add(rule);
+		Apply(0);
+		Check(CountAt(0) == 6, "Preserve independent rolls");
 	}
 
 	private static void VerifyStorageAndRecovery(Assembly game, Assembly companions, Assembly tweaks)
 	{
+		VerifyBossLoot(game, tweaks);
+		if (references.TryGetValue("TweakStats", out var statsPath))
+		{
+			var stats = Load(statsPath);
+			Calls(Method(stats, "TweakStats.ZNetOnDestroyPatch", "Postfix"), "TweakStats.Tweaks", "Apply", 1);
+			var apply = ReadInstructions(Method(stats, "TweakStats.Tweaks", "Apply"), out _);
+			var guard = Method(tweaks, "KratyrTweaks.Features.TweakStatsCompatibility", "GuardRefresh");
+			var guarded = (IEnumerable<CodeInstruction>)guard.Invoke(null, new object[] { apply });
+			Check(guarded.Count(i => i.operand is MethodInfo m && m.Name == "RefreshPlayer") == 1, "Tweak Stats shutdown guard");
+		}
+		if (references.TryGetValue("BalrondPapayonPack", out var packPath))
+		{
+			var pack = Load(packPath);
+			const string conversions = "BalrondTreesNDecor.ConversionChanges";
+			Calls(Method(pack, conversions, "FermenterConversion"), conversions, "FindItem", 2);
+			Check(pack.GetType(conversions).GetField("items", Members)?.FieldType == typeof(List<>).MakeGenericType(Method(pack, conversions, "FindItem").ReturnType),
+				"Papayon fermenter prefab list");
+		}
 		const string ns = "Kratyr.Companions.";
 		var storage = Method(companions, ns + "ConstructStorage", "AddTo");
 		var shelfType = companions.GetType(ns+"ConstructStorage",true);
@@ -409,14 +504,14 @@ internal static class CompatibilityContracts
 		var screenshot = Rect(0, 0, 1655, 893);
 		float side = (float)fitCells.Invoke(null, new[] { screenshot, (object)680f, 8, 4 });
 		var open = bounds.Invoke(null, new[] { Rect(936, 18, 680, 760), screenshot, 8, 4, side });
-		Check(side == 52f && Edge(open, "xMax") == 930f && Edge(open, "yMax") == 778f
-			&& Edge(open, "width") == 464f, "the inventory panel preserves square slots and docks to the lower left at the reported resolution");
+		Check(side == 52f && Edge(open, "xMax") == 930f && Edge(open, "yMin") == 18f
+			&& Edge(open, "width") == 464f, "the inventory panel preserves square slots and docks to the upper left at the reported resolution");
 
 		var small = Rect(0, 0, 1024, 720);
 		float width = (float)fitWidth.Invoke(null, new[] { small, (object)994f, 8 });
 		float compact = (float)fitCells.Invoke(null, new[] { small, (object)width, 8, 4 });
 		var compactPanel = bounds.Invoke(null, new[] { Rect(1024 - width, 8, width, 690), small, 8, 4, compact });
-		Check(compact >= 18f && Edge(compactPanel, "xMin") >= 0f && Edge(compactPanel, "xMax") < 1024f - width,
+		Check(compact >= 18f && Edge(compactPanel, "yMin") == 8f && Edge(compactPanel, "xMin") >= 0f && Edge(compactPanel, "xMax") < 1024f - width,
 			"compact mode leaves space for the player inventory without covering the creature page");
 		Calls(Method(companions, ui, "DrawPlayerInventory"), ui, "DrawGrid", 1);
 		Calls(Method(companions, ui, "DrawPlayerInventory"), "UnityEngine.GUI", "Window", 0);
@@ -857,6 +952,8 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "ChooseAggressive"), "Character", "GetMaxHealth", 1);
 		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "ChooseAggressive"), "Kratyr.Companions.Rules", "SwitchCombatTarget", 1);
 		const string behaviors = "Kratyr.Companions.BehaviorPatches";
+		foreach (var method in new[] { "TargetPrefix", "AttackPrefix", "CanEngage" })
+			Calls(Method(companions, behaviors, method), "Kratyr.Companions.LeadershipAbilities", "TacticalTarget", 1);
 		Calls(Method(companions, behaviors, "ChooseAggressive"), "BaseAI", "IsEnemy", 0);
 		Calls(Method(companions, behaviors, "TargetPrefix"), behaviors, "ChooseAggressive", 1);
 		var targetCode = ReadInstructions(Method(game, "MonsterAI", "UpdateTarget"), out _);
@@ -1279,10 +1376,12 @@ internal static class CompatibilityContracts
 		long start = DateTime.UtcNow.Ticks;
 		bool Expires(int seconds, int elapsed) => (bool)expire.Invoke(null, new object[] { start, start + elapsed * TimeSpan.TicksPerSecond, seconds });
 		Check(!Expires(60, 59) && Expires(60, 60) && !Expires(0, 86400), "one-minute and indefinite companion markers");
-		Calls(Method(companions, ns + "SoulEssence", "TryReward"), ns + "CreatureTrainingRecord", "TrainingXPSince", 1);
+		foreach (var entry in new[] { "TryReward", "RecallPreview" })
+			Calls(Method(companions, ns + "SoulEssence", entry), ns + "SoulEssence", "CalculateReward", 1);
+		Calls(Method(companions, ns + "SoulEssence", "CalculateReward"), ns + "CreatureTrainingRecord", "TrainingXPSince", 1);
 		Calls(Method(companions, ns + "Loyalty", "Break"), ns + "SoulEssence", "BeforeBondBreak", 1);
 		Calls(Method(companions, ns + "SoulEssence", "AfterBondSync"), ns + "SoulEssence", "CreditBond", 1);
-		Calls(Method(companions, ns + "SoulEssence", "TryReward"), ns + "CreatureTrainingRecord", "UnrecoveredXP", 1);
+		Calls(Method(companions, ns + "SoulEssence", "CalculateReward"), ns + "CreatureTrainingRecord", "UnrecoveredXP", 1);
 		Calls(Method(companions, ns + "BehaviorPatches", "EnemyPostfix"), ns + "Loyalty", "BondBroken", 2);
 		Calls(Method(companions, ns + "CreatureTraining", "ApplyEssence"), ns + "CreatureTrainingRecord", "ApplyEssence", 1);
 		System.Console.WriteLine("PASS Artificer migration IDs, class routing, repair, group orders and Call Follower.");
@@ -1679,6 +1778,8 @@ internal static class CompatibilityContracts
 		const string network = "Kratyr.Companions.CompanionFading", patches = "Kratyr.Companions.FadingPatches";
 		const string cfg = "Kratyr.Companions.SpecializationConfig", lifetime = "Kratyr.Companions.SummonLifetime";
 		Calls(Method(game, "Character", "CustomFixedUpdate"), "Character", "CheckDeath", 1);
+		Calls(Method(game, "Humanoid", "CustomFixedUpdate"), "Character", "CustomFixedUpdate", 1);
+		Calls(Method(game, "Pickable", "RPC_Pick"), "Character", "GetZDOID", 1);
 		Calls(Method(game, "Character", "CheckDeath"), "Character", "OnDeath", 1);
 		Calls(Method(game, "Character", "ApplyDamage"), "Character", "SetHealth", 1);
 		Calls(Method(game, "Character", "UseHealth"), "Character", "SetHealth", 1);
@@ -1750,6 +1851,402 @@ internal static class CompatibilityContracts
 		System.Console.WriteLine("PASS Fading before native death, Zephyrfit cargo recovery, direct health payment, save checkpoint and host validation");
 	}
 
+	// One executable compares shipped and candidate assemblies, in separate processes.
+	private static void MeasureRelease(Assembly game,Assembly companions)
+	{
+		const string root="Kratyr.Companions.";
+		var chance=(Func<float,float,float,int,int,bool,float>)Method(companions,root+"MoodRules","Chance")
+			.CreateDelegate(typeof(Func<float,float,float,int,int,bool,float>));
+		foreach(int stars in new[]{0,1,5,11,20,30})
+			System.Console.WriteLine($"Legacy {stars} stars: {100*chance(20,25,1,stars,10,false):F4}% per opportunity");
+		var summary=companions.GetType(root+"FollowerSummary");
+		if(summary==null) return; // Phase 0 predates this wire record.
+		typeof(CompatibilityContracts).GetMethod(nameof(MeasureSummaryReads),Members)
+			.MakeGenericMethod(game.GetType("ZPackage",true),summary).Invoke(null,null);
+	}
+
+	private static void MeasureSummaryReads<TPacket,TRow>()
+	{
+		var read=(Func<TPacket,TRow>)typeof(TRow).GetMethod("Decode",Members).CreateDelegate(typeof(Func<TPacket,TRow>));
+		var rewind=(Action<TPacket,int>)typeof(TPacket).GetMethod("SetPos",Members).CreateDelegate(typeof(Action<TPacket,int>));
+		const int rows=20, iterations=2000;
+		var fixture=new byte[rows*12];
+		for(int i=0;i<rows;i++) { fixture[12*i+8]=3; fixture[12*i+9]=10; }
+		var packet=(TPacket)Activator.CreateInstance(typeof(TPacket),new object[]{fixture});
+		void ReadParty()
+		{
+			rewind(packet,0);
+			for(int i=0;i<rows;i++) read(packet);
+		}
+		for(int i=0;i<500;i++) ReadParty();
+		var samples=new long[iterations];
+		long before=GC.GetAllocatedBytesForCurrentThread();
+		for(int i=0;i<iterations;i++)
+		{
+			long start=System.Diagnostics.Stopwatch.GetTimestamp();
+			ReadParty();
+			samples[i]=System.Diagnostics.Stopwatch.GetTimestamp()-start;
+		}
+		long allocated=GC.GetAllocatedBytesForCurrentThread()-before;
+		Array.Sort(samples);
+		double Us(int index)=>samples[index]*1000000d/System.Diagnostics.Stopwatch.Frequency;
+		System.Console.WriteLine($"20 summary reads: {iterations} batches, p50/p95/p99 {Us(999):F2}/{Us(1899):F2}/{Us(1979):F2} us, {allocated/iterations} B/batch");
+	}
+
+	private static void VerifyAbsentAdapters(Assembly companions)
+	{
+		string[] absent={"StarLevelSystem","EliteCreaturesReborn","Wizardry","MagicPlugin"};
+		Check(absent.All(name=>!references.ContainsKey(name)), "fallback fixture must omit optional DLLs");
+		Check(companions.GetReferencedAssemblies().All(a=>!absent.Contains(a.Name,StringComparer.OrdinalIgnoreCase)), "optional providers are late bound");
+		const string root="Kratyr.Companions.";
+		var origin=companions.GetType(root+"OriginRuntime",true);
+		// A standalone process has no Doorstop bootstrap to populate the BepInEx core config path.
+		var paths=Load(references["BepInEx"]).GetType("BepInEx.Paths",true);
+		string coreConfig=Path.Combine(Path.GetTempPath(),"kratyr-fallback-"+Guid.NewGuid().ToString("N")+".cfg");
+		paths.GetProperty("BepInExConfigPath",Members).SetValue(null,coreConfig);
+		try { origin.GetMethod("Probe",Members).Invoke(null,null); }
+		finally { if(File.Exists(coreConfig)) File.Delete(coreConfig); }
+		Check(Convert.ToInt32(origin.GetProperty("Installed",Members).GetValue(null))==0,"no registered provider after probe");
+		var flags=companions.GetType(root+"OriginSources",true);
+		var affinity=origin.GetMethod("Affinities",Members).Invoke(null,new object[]{null,Enum.ToObject(flags,15)});
+		Check(Convert.ToInt32(affinity)==0,"no affinity in a provider-free assembly environment");
+		System.Console.WriteLine("PASS optional-free assembly load, startup probe and affinity fallback");
+	}
+
+	private static void VerifyOriginProfiles(Assembly star,Assembly companions)
+	{
+		const string root="Kratyr.Companions.";
+		var stars=Method(companions,root+"OriginRuntime","BindStars");
+		var elites=Method(companions,root+"OriginRuntime","BindElites");
+		var supports=Method(companions,root+"OriginRuntime","Supported");
+		Check((bool)supports.Invoke(null,new object[]{"MidnightsFX.StarLevelSystem","1.37.1"}) &&
+			!(bool)supports.Invoke(null,new object[]{"MidnightsFX.StarLevelSystem","1.37.2"}) &&
+			!(bool)supports.Invoke(null,new object[]{"com.EliteCreaturesPack","3.36.2"}),"optional version and identity pins");
+		foreach(var binder in new[]{stars,elites})
+		{
+			Check(binder.Invoke(null,new object[]{null})==null && binder.Invoke(null,new object[]{typeof(string).Assembly})==null,"absent or unsupported API");
+		}
+		Check(stars.Invoke(null,new object[]{star}) is Delegate,"installed SLS typed receiver");
+		if(references.TryGetValue("EliteCreaturesReborn",out var path))
+		{
+			Check(elites.Invoke(null,new object[]{Load(path)}) is Delegate,"installed ECR controller and mutations");
+			System.Console.WriteLine("PASS Phase 7 EliteCreaturesReborn adapter binds");
+		}
+		var visit=Method(companions,root+"ShadowTemperament","VisitOrigin");
+		Calls(visit,root+"SummonLifetime","View",0);
+		Calls(visit,root+"OriginRuntime","Affinities",1);
+		Calls(Method(companions,root+"OriginRuntime","WithTiming"),root+"SummonLifetime","View",1);
+		Calls(Method(companions,root+"Construct","OnDisable"),root+"DriveHesitation","Cancel",1);
+		Calls(Method(companions,root+"Construct","CommitCondition"),root+"DriveHesitation","OnService",1);
+		Calls(Method(companions,root+"CompanionNetwork","Reset"),root+"CompanionNetwork","ClearState",1);
+		Calls(Method(companions,root+"CompanionNetwork","ClearState"),root+"DriveHesitation","Reset",1);
+		var apply=Method(companions,root+"DriveHesitation","Apply");
+		Calls(apply,"ZDO","IsOwner",1);
+		Calls(apply,"ZDO","get_OwnerRevision",1);
+		Calls(apply,root+"OriginRules","WithinDriveWindow",1);
+		Calls(apply,root+"DriveHesitation","Cancel",1);
+		Calls(apply,root+"CompanionFading","Blocking",1);
+		Calls(Method(companions,root+"BondSpeedPatches","ModifyMovement"),root+"DriveHesitation","Apply",1);
+		var admit=Method(companions,root+"OriginRuntime","Admitted");
+		Calls(admit,root+"GameAccess","SummonerId",1);
+		Calls(admit,root+"SummonActions","IsRetiring",1);
+		Calls(admit,root+"Loyalty","BondBroken",1);
+		Calls(admit,root+"CompanionFading","Blocking",1);
+		Calls(Method(companions,root+"ShadowTemperament","Visit"),root+"CompanionTemperament","CanEat",1);
+		Calls(Method(companions,root+"Construct","CaptureKit"),root+"Construct","CopyProfileToKit",1);
+		System.Console.WriteLine("PASS Phase 7 provider contracts, presentation-only lifetime, kit capture and malfunction cleanup hooks");
+	}
+
+	private static void VerifyNamedHudPresets(Assembly companions,object config,object initial,string path)
+	{
+		var type=initial.GetType();
+		object Field(object target,string name)=>type.GetField(name,Members).GetValue(target);
+		var entries=(IList)Field(initial,"Hud");
+		var baseType=entries.GetType().GetGenericArguments()[0];
+		var testEntries=(IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(baseType));
+		foreach(var e in entries) testEntries.Add(e);
+		var bind=config.GetType().GetMethods(Members).Single(m=>m.Name=="Bind" && m.IsGenericMethod && m.GetParameters().Length==4
+			&& m.GetParameters()[0].ParameterType==typeof(string) && m.GetParameters()[3].ParameterType==typeof(string)).MakeGenericMethod(typeof(bool));
+		object Add(string key,bool value) => bind.Invoke(config,new object[]{"Interface",key,value,"test setting"});
+		var visibility=Add("ShowFollowerHud",true);var letters=Add("SimpleFollowerHud",false);
+		testEntries.Add(visibility);testEntries.Add(letters);
+		var boxed=baseType.GetProperty("BoxedValue");
+		var profiles=Field(initial,"Profiles");
+		var methods=profiles.GetType();
+		bool Save(string name)=>(bool)methods.GetMethod("Save",Members).Invoke(profiles,new object[]{name,testEntries});
+		bool LoadProfile(object library,string name)=>(bool)methods.GetMethod("Load",Members).Invoke(library,new object[]{name,testEntries});
+		Check(!Save("  "),"blank HUD preset rejected");
+		var direction=Field(initial,"GrowDown");
+		Check(!(bool)boxed.GetValue(direction),"HUD starts bottom-first");
+		boxed.SetValue(direction,true);
+		boxed.SetValue(Field(initial,"Width"),600);boxed.SetValue(Field(initial,"FontSize"),18);
+		boxed.SetValue(Field(initial,"BorderWidth"),5);
+		boxed.SetValue(Field(initial,"PositionX"),2370);boxed.SetValue(Field(initial,"PositionY"),8590);
+		boxed.SetValue(visibility,false);boxed.SetValue(letters,true);
+		const string name="Wide & bright";
+		Check(Save(name),"save complete HUD preset");
+		type.GetMethod("Reset",Members).Invoke(null,new object[]{entries});
+		boxed.SetValue(visibility,true);boxed.SetValue(letters,false);
+		Check(Save("Default") && !LoadProfile(profiles,"unknown"),"multiple named HUD presets");
+		config.GetType().GetMethod("Save",Members).Invoke(config,null);
+		var reopened=Activator.CreateInstance(config.GetType(),new object[]{path,false});
+		config.GetType().GetProperty("SaveOnConfigSet").SetValue(reopened,false);
+		var restored=Activator.CreateInstance(type,Members,null,new[]{reopened},null);
+		var library=Field(restored,"Profiles");
+		Check(LoadProfile(library,name.ToUpperInvariant()) && (bool)boxed.GetValue(direction) && (int)boxed.GetValue(Field(initial,"Width"))==600 &&
+			(int)boxed.GetValue(Field(initial,"FontSize"))==18 && (int)boxed.GetValue(Field(initial,"BorderWidth"))==5 &&
+			(int)boxed.GetValue(Field(initial,"PositionX"))==2370 && (int)boxed.GetValue(Field(initial,"PositionY"))==8590 &&
+			!(bool)boxed.GetValue(visibility) && (bool)boxed.GetValue(letters),"named HUD config round trip after reset");
+		methods.GetMethod("Remove",Members).Invoke(library,new object[]{name});
+		Check(!LoadProfile(library,name) && LoadProfile(library,"Default"),"delete one preset and restore another");
+		var oldLibrary=methods.GetField("storage",Members).GetValue(library);
+		boxed.SetValue(oldLibrary,"<hud version='1'><preset name='Earlier' FirstRowAtTop='true' /></hud>");
+		var legacy=Activator.CreateInstance(methods,Members,null,new[]{reopened},null);
+		Check(!(bool)boxed.GetValue(direction) && LoadProfile(legacy,"Earlier") && (bool)boxed.GetValue(direction),"legacy HUD preset preserves explicit fill direction");
+		System.Console.WriteLine("Named HUD presets passed save, reset, reload, legacy direction and delete checks.");
+	}
+
+	private static void VerifyLeadershipMilestones(Assembly companions)
+	{
+		const string ns="Kratyr.Companions.";
+		var type=companions.GetType(ns+"AbilityMilestones",true);
+		var abilities=companions.GetType(ns+"CompanionAbility",true);
+		var milestones=new[]{
+			(5,"Shrink Sustain SoulWard PackHunt Conditioning Intimidate Stockpile StorageModule PersonalGolemStorage"),
+			(10,"Regroup Forage Guardian Soulbond TreasureHunter RevivalDuty DefenseMode SpeedMode AttackMode"),
+			(15,"BloodScent DeployGolem MaintainGolem Recharge ReclaimGolem"),
+			(20,"Console Conduit SoulAnchor Rally Discharge Overdrive"),(25,"Cripple"),(30,"Enrage SpiritRecall"),(40,"FocusFire Subsume")};
+		foreach(string name in Enum.GetNames(abilities).Concat(new[]{"Resize","Shrink"}))
+		{
+			int id=name=="Resize" || name=="Shrink" ? (int)type.GetField(name,Members).GetValue(null) : Convert.ToInt32(Enum.Parse(abilities,name));
+			int required=(int)type.GetMethod("Default",Members).Invoke(null,new object[]{id});
+			int expected=milestones.Where(x=>x.Item2.Split(' ').Contains(name)).Select(x=>x.Item1).FirstOrDefault();
+			Check(required==expected,"default Leadership requirement for "+name);
+			bool Meets(int level)=>(bool)type.GetMethod("Meets",Members).Invoke(null,new object[]{level,required});
+			Check(Meets(required) && (required==0 || !Meets(required-1)),"exact milestone boundary for "+name);
+		}
+		var order=companions.GetType(ns+"AbilityDisplayOrder",true);
+		var levels=(int[])order.GetField("levels",Members).GetValue(null);
+		int Id(string name)=>Convert.ToInt32(Enum.Parse(abilities,name));
+		for(int i=0;i<levels.Length;i++) levels[i]=(int)type.GetMethod("Default",Members).Invoke(null,new object[]{i});
+		void VerifyOrder()
+		{
+			order.GetMethod("Rebuild",Members).Invoke(null,null);
+			int Position(string name)=>(int)order.GetMethod("Position",Members).Invoke(null,new object[]{Id(name)});
+			Check((Position("SpiritRecall")<Position("Subsume"))==(levels[Id("SpiritRecall")]<levels[Id("Subsume")]),"host Leadership thresholds order Summoner cards");
+			Check(Position("NormalMode")==Position("DefenseMode")+3 && Position("AttackMode")==Position("DefenseMode")+2
+				&& Position("SpeedMode")==Position("DefenseMode")+1,"golem modes remain a single ordered block");
+			var branches=(int[][])order.GetProperty("Branches",Members).GetValue(null);
+			Check(branches.SelectMany(x=>x).Distinct().Count()==levels.Length,"all abilities and size cards retained");
+		}
+		VerifyOrder();
+		levels[Id("Subsume")]=5; levels[Id("DefenseMode")]=60;
+		VerifyOrder();
+		foreach(string method in new[]{"Upgrade","UnlockResize","UnlockShrink"})
+			Calls(Method(companions,ns+"LeadershipAbilities",method),ns+"AbilityPurchase","Allow",1);
+		Calls(Method(companions,ns+"CompanionAbilities","Upgrade"),ns+"AbilityPurchase","Allow",1);
+		Calls(Method(companions,ns+"AbilityPurchase","Receive"),ns+"AbilityMilestones","Meets",1);
+		Calls(Method(companions,ns+"SummonActions+SacrificeJournal","CreditEssence"),ns+"SoulEssence","CreditSubsume",1);
+		Calls(Method(companions,ns+"SoulEssence","CreditSubsume"),ns+"SoulEssence","Credit",1);
+		Console.WriteLine("PASS milestone table, exact gates, host purchase dispatch and shared Subsume wallet receipt.");
+	}
+
+	private static void VerifyAbilityCardStates(Assembly companions)
+	{
+		var abilities=companions.GetType("Kratyr.Companions.CompanionAbilities",true);
+		var stateType=companions.GetType("Kratyr.Companions.AbilityCardState",true);
+		var price=abilities.GetMethod("UpgradeCost",Members);
+		var abilityType=price.GetParameters()[0].ParameterType;
+		var cases=new[]{("Hold",1),("SoulLink",3),("Conditioning",3),("WorkDetail",3),("NormalMode",1)};
+		foreach(var (name,rank) in cases)
+		foreach(int current in new[]{0,rank})
+		foreach(bool ready in new[]{false,true})
+		foreach(int points in new[]{0,99})
+		{
+			int cost=(int)price.Invoke(null,new[]{Enum.Parse(abilityType,name),(object)current});
+			object model=Activator.CreateInstance(stateType,Members,null,new object[]{current>0,ready,cost,points},null);
+			bool Field(string key)=>(bool)stateType.GetField(key,Members).GetValue(model);
+			Check(Field("Acquired")==(current>0) && Field("CanUse")==(current>0 && ready)
+				&& Field("CanUpgrade")==(cost>0 && points>=cost),"ability card "+name);
+			string caption=(string)stateType.GetMethod("UpgradeLabel",Members).Invoke(model,new object[]{current,cost});
+			Check(cost==0 ? caption==(current>0 ? "Maximum rank" : "Missing prerequisites") :
+				points<cost ? caption=="Insufficient points" : caption.Contains("pts"),"progression caption "+name);
+		}
+		// Resize and Shrink use independent acquired flags with no conventional rank.
+		foreach(bool acquired in new[]{false,true})
+		{
+			object model=Activator.CreateInstance(stateType,Members,null,new object[]{acquired,false,acquired ? 0 : 1,1},null);
+			Check((bool)stateType.GetField("Acquired",Members).GetValue(model)==acquired,"unranked size ability");
+		}
+		Console.WriteLine("PASS Player ability acquisition, readiness and progression matrix for five branches and unranked size abilities.");
+	}
+
+	private static void VerifyReleaseDefaults(Assembly companions)
+	{
+		var configType=Load(references["BepInEx"]).GetType("BepInEx.Configuration.ConfigFile",true);
+		const string root="Kratyr.Companions.";
+		string path=Path.Combine(Path.GetTempPath(),"kratyr-config-"+Guid.NewGuid().ToString("N")+".cfg");
+		string[] gates={"EnableFoundation","EnableShadowSimulation","EnableDynamicEpisodes","EnableResponsiveCare","EnableImmersion","EnableOriginProfiles"};
+		try
+		{
+			foreach(string mode in new[]{"fresh","partial","old-off","adopt"})
+			{
+				string input=mode=="old-off" ? "[Loyalty]\nBaseMisbehaviorChance = 0\n[Temperament]\n"+string.Join("\n",gates.Select(k=>k+" = false"))+"\n[Interface.HUD]\nTemperamentPresentation = false" :
+					mode=="partial" ? "[Temperament]\nEnableResponsiveCare = false" :
+					mode=="adopt" ? File.ReadAllText(path).Replace(" = false"," = true") : "";
+				File.WriteAllText(path,input);
+				var file=Activator.CreateInstance(configType,new object[]{path,false});
+				configType.GetProperty("SaveOnConfigSet").SetValue(file,false);
+				object Bind(string type)=>Activator.CreateInstance(companions.GetType(root+type,true),Members,null,new[]{file},null);
+				Bind("LoyaltyConfig"); var presentation=Bind("PresentationSettings");
+				if(mode=="fresh") VerifyNamedHudPresets(companions,file,presentation,path);
+				var entries=(IEnumerable)file;
+				var values=new Dictionary<string,object>();
+				foreach(var pair in entries)
+				{
+					var entry=pair.GetType().GetProperty("Value").GetValue(pair);
+					var def=entry.GetType().GetProperty("Definition").GetValue(entry);
+					values[(string)def.GetType().GetProperty("Key").GetValue(def)]=entry.GetType().GetProperty("BoxedValue").GetValue(entry);
+				}
+				foreach(var key in gates.Append("TemperamentPresentation"))
+					Check((bool)values[key]==(mode!="old-off" && (mode!="partial" || key!="EnableResponsiveCare")),"release defaults "+mode+" "+key);
+				Check((float)values["StarRiskCoefficient"]==.30f && (mode!="adopt" || (float)values["BaseMisbehaviorChance"]==0),"preserve approved coefficient and existing chance");
+			}
+		}
+		finally { if(File.Exists(path)) File.Delete(path); }
+		System.Console.WriteLine("PASS BepInEx clean, partial, development opt-out and adopted release defaults");
+	}
+
+	private static void VerifyTemperamentSettings(Assembly game, Assembly companions)
+	{
+		const string root = "Kratyr.Companions.";
+		var rulesType = companions.GetType(root + "LoyaltyRules", true);
+		var profileType = companions.GetType(root + "TemperamentProfiles", true);
+		var packageType = game.GetType("ZPackage", true);
+		var profiles = Activator.CreateInstance(profileType, Members, null, new object[] { "PackWolf=Wolf", .30f, true, true }, null);
+		var foundationOnly = Activator.CreateInstance(profileType, Members, null, new object[] { "PackWolf=Wolf", .30f, false, false }, null);
+		var moods = Activator.CreateInstance(companions.GetType(root + "MoodOptions", true));
+		var rules = Activator.CreateInstance(rulesType, Members, null, new object[] { true, "", .35f,.75f,.4f,600,.8f,6f,120,1f,180,12f,moods,profiles }, null);
+		var immersionType=companions.GetType(root+"ImmersionPolicy",true);
+		var immersionProperty=rulesType.GetProperty("Immersion",Members);
+		var careType=companions.GetType(root+"CarePolicy",true);
+		rulesType.GetProperty("Care",Members).SetValue(rules,Activator.CreateInstance(careType,Members,null,new object[]{true,64,15,800},null));
+		var write = Method(companions, root + "LoyaltyConfig", "Write");
+		var read = Method(companions, root + "LoyaltyConfig", "Read");
+		var set = Method(companions, root + "TamedProgression", "SetFoundation");
+		var visit = set.DeclaringType.GetField("visit", Members);
+		int offBytes = 0;
+		foreach (var setting in new[] { null, foundationOnly, profiles, null })
+		{
+			bool enabled = setting != null;
+			bool shadow = ReferenceEquals(setting,profiles);
+			rulesType.GetProperty("OriginProfiles",Members).SetValue(rules,shadow);
+			rulesType.GetProperty("DriveFaults",Members).SetValue(rules,shadow);
+			var sourceType=companions.GetType(root+"OriginSources",true);
+			rulesType.GetProperty("Sources",Members).SetValue(rules,Enum.ToObject(sourceType,15));
+			immersionProperty.SetValue(rules,Activator.CreateInstance(immersionType,Members,null,new object[]{shadow,70,25,5,false,5,2,75},null));
+			var packet = Activator.CreateInstance(packageType);
+			write.Invoke(null, new[] { packet, rules, setting });
+			byte[] bytes = (byte[])packageType.GetMethod("GetArray").Invoke(packet,null);
+			var incoming = Activator.CreateInstance(packageType,new object[] { bytes });
+			var copy = read.Invoke(null,new[] { incoming });
+			Check((bool)rulesType.GetProperty("OriginProfiles",Members).GetValue(copy)==shadow && (bool)rulesType.GetProperty("DriveFaults",Members).GetValue(copy)==shadow && Convert.ToInt32(rulesType.GetProperty("Sources",Members).GetValue(copy))==0,"origin gate round trip and absent provider filtering");
+			var immersion=immersionProperty.GetValue(copy);
+			Check((bool)immersionType.GetField("Enabled",Members).GetValue(immersion)==shadow && (!shadow ||
+				(int)immersionType.GetField("Rate",Members).GetValue(immersion)==70 && (int)immersionType.GetField("Noise",Members).GetValue(immersion)==25 &&
+				(int)immersionType.GetField("Capacity",Members).GetValue(immersion)==5 && (int)immersionType.GetField("Severity",Members).GetValue(immersion)==2 &&
+				!(bool)immersionType.GetField("Natural",Members).GetValue(immersion) && (int)immersionType.GetField("FamilyMask",Members).GetValue(immersion)==5 && (int)immersionType.GetField("CareRelief",Members).GetValue(immersion)==75),"host immersion settings round trip");
+			var policy=rulesType.GetProperty("Care",Members).GetValue(copy);
+			Check((bool)careType.GetField("Enabled",Members).GetValue(policy) && (int)careType.GetField("Strength",Members).GetValue(policy)==64
+				&& (int)careType.GetField("Chance",Members).GetValue(policy)==15 && (int)careType.GetField("Cooldown",Members).GetValue(policy)==800,"host care settings round trip");
+			var synced = rulesType.GetField("Foundation",Members).GetValue(copy);
+			Check((synced != null) == enabled && (int)rulesType.GetField("CheckSeconds",Members).GetValue(copy) == 180,
+				"temperament sync preserves existing interval and host gate");
+			if (enabled) Check((string)profileType.GetField("Overrides",Members).GetValue(synced) == "PackWolf=Wolf"
+				&& (bool)profileType.GetField("Shadow",Members).GetValue(synced) == shadow
+				&& (bool)profileType.GetField("Episodes",Members).GetValue(synced) == shadow
+				&& (float)profileType.GetField("StarCoefficient",Members).GetValue(synced) == .30f, "host temperament override round trip");
+			Check((bool)rulesType.GetProperty("DynamicSelected",Members).GetValue(copy), "missing peer readiness cannot enable legacy rolls on a dynamically configured host");
+			set.Invoke(null,new[] { synced });
+			Check(((Delegate)visit.GetValue(null)).Method.Name == (shadow ? "VisitShadow" : enabled ? "VisitWithTemperament" : "VisitProgression"), "disabled dispatch bypasses all temperament work");
+			if (!enabled) offBytes = bytes.Length;
+			else if (shadow) Console.WriteLine($"Temperament loyalty settings payload {offBytes} B off, {bytes.Length} B enabled with one override.");
+		}
+		Calls(Method(companions,root+"TamedProgression","VisitShadow"),root+"TamedProgression","VisitWithTemperament",1);
+		Calls(Method(companions,root+"SummonLifetimePatches","PrepareSave"),root+"TamedProgression","CheckpointShadow",1);
+		Calls(Method(companions,root+"CreaturePatches","ConsumePostfix"),root+"ShadowTemperament","Meal",1);
+		Calls(Method(companions,root+"BehaviorPatches","HitPostfix"),root+"ShadowTemperament","Hurt",1);
+		var relationship = Method(companions, root + "Loyalty", "TryTemperamentRelationship");
+		Calls(relationship, root + "CompanionNetwork", "HandlingActor", 1);
+		Calls(relationship, root + "CompanionBond", "Value", 1);
+		Calls(relationship, root + "Loyalty", "DisobedienceMultiplier", 1);
+		Calls(Method(companions,root+"Loyalty","Update"), root+"TemperamentRules","Risk",0);
+		var tick = Method(companions,root+"DynamicEpisodes","Tick");
+		Calls(tick,root+"EpisodeRules","Opportunity",1);
+		Calls(tick,root+"TemperamentRelationship","Risk",1);
+		Calls(tick,root+"Loyalty","TryTemperamentRelationship",1);
+		Calls(tick,root+"CompanionState","Write",0);
+		Calls(tick,"Character","GetAllCharacters",0);
+		Calls(tick,root+"CompanionMood","Start",0);
+		Calls(tick,root+"EpisodeRules","EmergencyRisk",1);
+		Calls(Method(companions,root+"DynamicEpisodes","Current"),root+"DynamicEpisodes","Published",1);
+		Calls(Method(companions,root+"CreatureTraining","Award"),root+"CompanionCare","Victory",1);
+		Calls(Method(companions,root+"ProgressionPatches","ApplyLevelDamage"),root+"CompanionCare","Bonus",1);
+		Calls(Method(companions,root+"TamedProgression","BondSpeed"),root+"CompanionCare","Bonus",1);
+		Calls(Method(companions,root+"SpecializationPatches","HealthRecoveryFactor"),root+"CompanionCare","Bonus",1);
+		Calls(Method(companions,root+"CompanionCare","Reassure"),root+"CompanionCare","Earn",0);
+		Console.WriteLine("PASS temperament settings round trip, disabled dispatch, growth and owner-only initialization contracts.");
+	}
+
+	private static void VerifyShadowAuthority(Assembly game, Assembly companions)
+	{
+		const string root = "Kratyr.Companions.";
+		var idType = game.GetType("ZDOID",true);
+		var id = Activator.CreateInstance(idType,new object[] { 71L,49u });
+		var shadow = companions.GetType(root + "ShadowTemperament",true);
+		var sample = RuntimeHelpers.GetUninitializedObject(shadow);
+		shadow.GetField("id",Members).SetValue(sample,id);
+		shadow.GetField("epoch",Members).SetValue(sample,(ushort)31);
+		var owns = shadow.GetMethod("Owns",Members);
+		bool Valid(ushort epoch, bool owner) => (bool)owns.Invoke(sample,new[] {id,(object)epoch,owner});
+		Check(Valid(31,true) && !Valid(31,false) && !Valid(33,true),"owned epoch, loss and reacquisition");
+		var same = shadow.GetMethod("Same",Members);
+		byte[] bytes = { 1,2,3 };
+		Check((bool)same.Invoke(null,new object[] { bytes,(byte[])bytes.Clone() })
+			&& !(bool)same.Invoke(null,new object[] { bytes,new byte[] { 1,2,4 } }),"identical replay vs changed checkpoint");
+		Calls(Method(companions,root+"ShadowTemperament","Matches"),"ZDO","get_OwnerRevision",1);
+		Calls(Method(companions,root+"ShadowTemperament","Matches"),"ZDO","IsOwner",1);
+		Calls(Method(companions,root+"ShadowTemperament","Flush"),root+"ShadowTemperament","Current",1);
+		Calls(Method(game,"ZDO","SetOwner"),"ZDO","SetOwnerInternal",1);
+		Calls(Method(companions,root+"SummonLifetimePatches","BeforeOwnerChange"),root+"TamedProgression","FlushShadow",1);
+		Console.WriteLine("PASS shadow owner epoch and replay predicates, native ownership guards and release checkpoint contracts.");
+	}
+
+	private static void VerifyTemperamentInspection(Assembly game, Assembly companions)
+	{
+		const string type = "Kratyr.Companions.CompanionInspection";
+		var idType=game.GetType("ZDOID",true);
+		object id=Activator.CreateInstance(idType,17L,1u), other=Activator.CreateInstance(idType,17L,2u);
+		var accept=Method(companions,type,"Accepts");
+		bool Accept(bool open,object selection,int token,long peer)=>(bool)accept.Invoke(null,new[]{open,id,selection,token,42,peer,7L});
+		Check(Accept(true,id,42,7) && !Accept(false,id,42,7) && !Accept(true,other,42,7)
+			&& !Accept(true,id,41,7) && !Accept(true,id,42,6),"detail selection, close, obsolete token and owner handoff");
+		var package=game.GetType("ZPackage",true);
+		byte[] valid={50,12,22,15,13,7,0,2,45,4,1,0,0,0,0,0};
+		bool Decode(byte[] bytes)=>(bool)Method(companions,type,"DecodeSample").Invoke(null,new object[]{Activator.CreateInstance(package,new object[]{bytes}),null,null,null});
+		Check(Decode(valid) && !Decode(valid.Take(15).ToArray()),"bounded 16-byte detail sample");
+		byte[] detail=valid.Concat(new byte[]{1,1,1,100,0,0,0}).ToArray();
+		Check(Decode(detail) && !Decode(detail.Take(21).ToArray()) && !Decode(valid.Concat(new byte[50]).ToArray()),"private experience detail length and malformed tails");
+		detail[17]=255; Check(!Decode(detail),"invalid experience ID");
+		foreach(var field in new[]{0,9,10,11,15}) {var invalid=(byte[])valid.Clone();invalid[field]=255;Check(!Decode(invalid),"invalid detail field");}
+		Calls(Method(companions,type,"ReceiveSample"),type,"CanRead",1);
+		Calls(Method(companions,"Kratyr.Companions.ExperienceArchive","Store"),"Kratyr.Companions.ExperienceArchive","Allowed",1);
+		Calls(Method(companions,"Kratyr.Companions.ExperienceArchive","Fetch"),"Kratyr.Companions.ExperienceArchive","Allowed",1);
+		Calls(Method(companions,type,"Receive"),type,"Eligible",1);
+		Calls(Method(companions,"Kratyr.Companions.CompanionMenu","Close"),type,"Inspect",1);
+		Console.WriteLine("PASS selected-book sample codec, stale reply guards and owner/reader access contracts.");
+	}
+
 	private static void VerifyFollowerHud(Assembly game, Assembly companions)
 	{
 		const string network = "Kratyr.Companions.CompanionNetwork";
@@ -1789,6 +2286,13 @@ internal static class CompatibilityContracts
 		var decodeMode = Method(companions, network, "DecodeFollowerHudCombatMode");
 		Check(Equals(decodeMode.Invoke(null, new object[] { Convert.ToInt64(guardFollowers) }), guardFollowers)
 			&& (string)toLetter.Invoke(null, new[] { guardFollowers }) == "GF", "Guard Followers survives HUD mode decoding");
+		object MakeSummary(int i)
+		{
+			var constructor=parameters[10].ParameterType.GetConstructors(Members).Single(c=>!c.IsStatic);
+			var fields=constructor.GetParameters();
+			return constructor.Invoke(new object[]{45,i+2,Enum.ToObject(fields[2].ParameterType,4),Enum.ToObject(fields[3].ParameterType,52),
+				Enum.ToObject(fields[4].ParameterType,0),(byte)(5 | (i%6+1)<<4), i==0 ? (1000L<<4)|2L : 0L});
+		}
 		for (int i = 0; i < letters.Length; i++)
 		{
 			var mode = Enum.Parse(modeType, letters[i].Item1);
@@ -1799,7 +2303,7 @@ internal static class CompatibilityContracts
 			var effects = effectsConstructor.Invoke(new object[] { Enum.ToObject(taskType, 0), 0L, 0L, 0L, 0L, 100L + i, false, 150L + i,
 				Enum.ToObject(retreat.FieldType, i % 4), Enum.ToObject(effectsType.GetField("Care", Members).FieldType, 1 << i) });
 			followers.Add(constructor.Invoke(new[] { id, "Follower " + i, position, 5f, 10f, mood, false, mode,
-				Enum.ToObject(kindField.FieldType, i == 1 ? 0 : (i + 1) % 3), effects }));
+				Enum.ToObject(kindField.FieldType, i == 1 ? 0 : (i + 1) % 3), effects, MakeSummary(i) }));
 		}
 		var packageType = game.GetType("ZPackage", true);
 		var packet = Activator.CreateInstance(packageType);
@@ -1879,10 +2383,29 @@ internal static class CompatibilityContracts
 			followers.RemoveAt(1);
 			var full = Delta(0);
 			Apply(full);
+			var rows=(IList)remote.GetValue(null);
+			var summaryField = entryType.GetField("Summary",Members);
+			Check(rows.Cast<object>().Select(row => Convert.ToInt32(summaryField.FieldType.GetProperty("Stage",Members).GetValue(summaryField.GetValue(row))))
+				.SequenceEqual(new[]{1,3,4,5}),"dynamic warning and intensity remain aligned in the existing HUD byte budget");
+			var summary=entryType.GetField("Summary",Members).GetValue(((IList)remote.GetValue(null))[0]);
+			Check((int)summary.GetType().GetField("Stars",Members).GetValue(summary)==2 &&
+				summary.GetType().GetField("Primary",Members).GetValue(summary).ToString()=="Frightened","HUD summary matches its identity after a full snapshot");
+			Check((long)summary.GetType().GetField("Exceptional",Members).GetValue(summary)==((1000L<<4)|2L),"earned effect and absolute expiry round trip");
 			int baseline = (int)revision.GetValue(null);
 			var unchanged = Delta(baseline);
 			Apply(unchanged);
 			Check(baseline != 0 && unchanged.Length == 8 && ((IList)remote.GetValue(null)).Count == 4, "four unchanged rows need only two revision integers");
+			var savedRow=followers[0];
+			followers.RemoveAt(0); followers.Add(savedRow);
+			Check(Delta(baseline).Length==8,"reordered identical IDs keep the same baseline");
+			followers.RemoveAt(followers.Count-1); followers.Insert(0,savedRow);
+			var changedRow=constructor.Invoke(new[]{Activator.CreateInstance(zdoType,17L,(uint)1),"Renamed follower",position,3f,10f,
+				Enum.ToObject(moodType,0),false,guardFollowers,Enum.ToObject(kindField.FieldType,0),Activator.CreateInstance(effectsType),MakeSummary(0)});
+			followers[0]=changedRow;
+			var changed=Delta(baseline); Apply(changed);
+			Check(changed.Length>8 && ((IList)remote.GetValue(null)).Count==4 && (int)revision.GetValue(null)!=baseline,"same-sized party publishes changed row");
+			baseline=(int)revision.GetValue(null);
+			followers[0]=savedRow; Apply(Delta(baseline)); baseline=(int)revision.GetValue(null);
 			followers.RemoveAt(0);
 			var removed = Delta(baseline);
 			Apply(removed);
@@ -1896,6 +2419,25 @@ internal static class CompatibilityContracts
 			Check(rejected && (int)revision.GetValue(null) == 0, "truncated effect footer keeps recovery pending");
 			Apply(Delta(0));
 			Check(((IList)remote.GetValue(null)).Count == 3, "full snapshot restores remaining followers");
+			foreach(int party in new[]{1,5,10,12,20,21})
+			{
+				followers.Clear();
+				for(int i=0;i<party;i++) followers.Add(constructor.Invoke(new[]{Activator.CreateInstance(zdoType,17L,(uint)i+1),"Follower "+i,position,5f,10f,
+					Enum.ToObject(moodType,0),false,guardFollowers,Enum.ToObject(kindField.FieldType,0),Activator.CreateInstance(effectsType),MakeSummary(i)}));
+				var initial=Delta(0);Apply(initial);int rev=(int)revision.GetValue(null);
+				for(int i=0;i<16;i++) Delta(rev);
+				long[] durations=new long[128]; long before=GC.GetAllocatedBytesForCurrentThread();
+				for(int i=0;i<durations.Length;i++)
+				{
+					long start=System.Diagnostics.Stopwatch.GetTimestamp();
+					var bytes=Delta(rev);durations[i]=System.Diagnostics.Stopwatch.GetTimestamp()-start;
+					Check(bytes.Length==8,"stable party keeps delta constant");
+				}
+				long allocated=GC.GetAllocatedBytesForCurrentThread()-before;
+				Array.Sort(durations);
+				double Us(long ticks)=>ticks*1e6/System.Diagnostics.Stopwatch.Frequency;
+				Console.WriteLine($"HUD codec {party} rows: {initial.Length} B full, stable 8 B, p95/p99 {Us(durations[121]):F2}/{Us(durations[126]):F2} us, harness {allocated/128} B/call.");
+			}
 			Console.WriteLine($"PASS four-row HUD payload {full.Length} bytes full, {unchanged.Length} unchanged, {removed.Length} for one removal.");
 		}
 		finally { reset.Invoke(null, null); remote.SetValue(null, previous); }
@@ -2029,7 +2571,16 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, actions, "ReceiveSoulPay"), "Character", "UseHealth", 1);
 		Calls(Method(companions, actions, "ReceiveSoulResult"), "Character", "AddEitr", 1);
 		Calls(Method(companions, actions, "ReceiveSoulResult"), "Character", "SetHealth", 1);
-		Calls(Method(companions, actions, "ApplySubsume"), "ZRoutedRpc", "InvokeRoutedRPC", 2);
+		Calls(Method(companions, actions, "ApplySubsume"), "ZRoutedRpc", "InvokeRoutedRPC", 1);
+		var ownerSample=ReadInstructions(Method(companions,actions,"ApplySubsume"),out _);
+		Check(!ownerSample.Any(i=>Equals(i.operand,"RPC_UnSummon")), "disconnect before host acceptance preserves the summon");
+		Calls(Method(companions, actions, "ReceiveSubsumeReceipt"),actions,"FinishSacrifice",1);
+		Calls(Method(companions, actions, "TickSoulLink"),actions,"FinishSacrifice",1);
+		var hostCommit=ReadInstructions(Method(companions,actions,"FinishSacrifice"),out _);
+		int settle=hostCommit.FindIndex(i=>i.operand is MethodInfo m && m.Name=="SettleSacrifice");
+		int remove=hostCommit.FindIndex(i=>Equals(i.operand,"RPC_UnSummon"));
+		Check(settle>=0 && remove>settle, "owner disconnect after removal cannot precede reward commitment");
+		Calls(Method(companions,actions,"Tick"), actions, "SettleSacrifice", 1);
 		Calls(Method(companions, actions, "ReceiveSubsumeReceipt"), actions, "ReserveStaffSlot", 1);
 		Calls(Method(companions, "Kratyr.Companions.LeadershipAbilities", "ApplySize"), "UnityEngine.Transform", "set_localScale", 3);
 		Calls(Method(companions, "Kratyr.Companions.LeadershipAbilities", "ApplySize"), "Character", "SetLevel", 0);
@@ -2073,6 +2624,17 @@ internal static class CompatibilityContracts
 	{
 		const string bridge = "Kratyr.Companions.LeadershipAbilities";
 		const string sizes = "StarLevelSystem.modules.Sizes.SizeModifications";
+		var refit = Method(star, sizes, "UpdateRidingCreaturesForSizeScaling");
+		Check(refit.IsStatic && refit.ReturnType == typeof(void) && refit.GetParameters().Length == 1
+			&& refit.GetParameters()[0].ParameterType.FullName == "UnityEngine.GameObject", "StarLevelSystem mount refit signature");
+		Calls(Method(companions, bridge, "ApplySize"), bridge, "RefitMount", 2);
+		Calls(Method(companions, bridge, "RefreshTrainedScale"), bridge, "RefitMount", 1);
+		var resizeStar = Method(star, sizes, "SetSizeModification");
+		Check(resizeStar.IsStatic && resizeStar.ReturnType == typeof(void)
+			&& resizeStar.GetParameters().Select(p => p.ParameterType.Name).SequenceEqual(new[] { "GameObject", "ZNetView", "CharacterCacheEntry", "Boolean" })
+			&& resizeStar.GetParameters()[3].Name == "update", "StarLevelSystem forced size refresh contract");
+		Calls(Method(companions, "Kratyr.Companions.ProgressionPatches", "RefreshTrainedSize"),
+			"Kratyr.Companions.LeadershipAbilities", "RefreshTrainedScale", 1);
 		foreach (var (target, filter, replacement, writes) in new[]
 		{
 			(Method(zephyr, "Zephyrfit.Taming.SexBody", "Refresh"), "FilterBodyScale", "SetBodyScale", 1),
@@ -2098,7 +2660,7 @@ internal static class CompatibilityContracts
 		var abilityType = companions.GetType("Kratyr.Companions.CompanionAbility", true);
 		var supportsMarks = Method(companions, "Kratyr.Companions.StaffEnemies", "Supports");
 		foreach (var ability in Enum.GetValues(abilityType))
-			Check((bool)supportsMarks.Invoke(null, new[] { ability }) == (ability.ToString() is "Cripple" or "PackHunt" or "BloodScent" or "Intimidate" or "Enrage"),
+			Check((bool)supportsMarks.Invoke(null, new[] { ability }) == (ability.ToString() is "Cripple" or "PackHunt" or "BloodScent" or "Intimidate" or "Enrage" or "FocusFire"),
 				"only enemy-targetable abilities advertise the staff target symbol");
 		var planType = companions.GetType(network + "+TacticalPlan", true);
 		var orderType = companions.GetType("Kratyr.Companions.TacticalOrder", true);
@@ -2106,7 +2668,7 @@ internal static class CompatibilityContracts
 		var id = Activator.CreateInstance(game.GetType("ZDOID", true), 11L, 3U);
 		foreach (var (name, rank, size, stamp) in new[] { ("Hold", 0, 24, 0L), ("Rest", 27, 28, 0L), ("WorkDetail", 3, 28, 0L),
 			("Cripple", 2, 28, 0L), ("BloodScent", 3, 28, 0L), ("Intimidate", 4, 28, 0L),
-			("PackHunt", 6, 36, 17L), ("Haul", 1, 28, 0L), ("TreasureHunter", 5, 28, 0L), ("IronClimb", 1, 28, 0L) })
+			("PackHunt", 6, 36, 17L), ("Haul", 1, 28, 0L), ("Forage", 10, 28, 0L), ("TreasureHunter", 5, 28, 0L), ("IronClimb", 1, 28, 0L) })
 		{
 			var plan = planType.GetConstructors(Members).Single().Invoke(new[] { Enum.Parse(orderType, name), 7L, id, rank, stamp, null });
 			var packet = Activator.CreateInstance(packetType);
@@ -2169,6 +2731,21 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, network, "ReceiveStaffGroundApply"), network, "ApplyStaffGround", 1);
 		Calls(Method(companions, network, "ApplyStaffGround"), network, "CanTakeStaffGroundOrder", 1);
 		Calls(Method(companions, network, "ApplyStaffGround"), "Pathfinding", "FindValidPoint", 0);
+		Calls(Method(companions, leadershipOrders, "ReceiveOrderApply"), leadershipOrders, "TryClearOrders", 1);
+		var clear = Method(companions, leadershipOrders, "TryClearOrders");
+		Calls(clear, "Kratyr.Companions.Loyalty", "RefusesHold", 1);
+		Calls(clear, network, "ClearAssignedTasks", 1);
+		Calls(clear, network, "CancelStaffTravel", 1);
+		Calls(Method(companions, leadershipOrders, "HasCancelableOrder"), network, "HasGroundOrderFrom", 1);
+		var cancelTravel=Method(companions,network,"CancelStaffTravel");
+		Calls(cancelTravel,network,"ClearStaffGroundOrder",1);
+		Calls(cancelTravel,"Kratyr.Companions.FollowerNavigation","ForgetStaffRoute",1);
+		Calls(cancelTravel,"BaseAI","StopMoving",1);
+		var cancelable = Method(companions, network, "CancelableTactic");
+		foreach (var (task,expected) in new[] { ("Attack",true), ("Retreat",true), ("Rest",true), ("Haul",true),
+			("WorkDetail",true), ("Stockpile",true), ("TreasureHunter",true), ("PackHunt",true), ("Cripple",true),
+			("Trailblaze",false), ("IronClimb",false), ("BloodScent",false), ("WardenRally",false), ("Follow",false) })
+			Check((bool)cancelable.Invoke(null,new[]{Enum.Parse(cancelable.GetParameters()[0].ParameterType,task)})==expected,"Clear orders eligibility for "+task);
 		var applies = Method(companions, network, "TaskApplies");
 		var taskType = applies.GetParameters()[0].ParameterType;
 		var kindType = applies.GetParameters()[1].ParameterType;
@@ -2203,6 +2780,21 @@ internal static class CompatibilityContracts
 		Calls(aiUpdate, network, "UpdateStaffGroundOrder", 1);
 		Calls(aiUpdate, network, "Resting", 1);
 		Calls(aiUpdate, network, "UpdateAbilityOrder", 2);
+		Calls(aiUpdate, network, "TryForage", 1);
+		const string packType = "Kratyr.Companions.WardenCargo";
+		var forage = Enum.Parse(abilityType, "Forage");
+		Check((int)Method(companions, network, "AbilityCooldown").Invoke(null, new object[] { forage, 1 }) == 0
+			&& (int)Method(companions, network, "AbilityRemaining").Invoke(null, new object[] { null, forage }) == 0,
+			"Forage is independent of cooldowns, including old saved recovery times");
+		Calls(Method(companions, packType, "Gather"), "Kratyr.Companions.BehaviorPatches", "HasCombatTarget", 1);
+		Calls(Method(companions, packType, "Gather"), network, "CanGather", 1);
+		Calls(Method(companions, packType, "Harvest"), network, "ValidHarvest", 1);
+		Calls(Method(companions, packType, "Collect"), packType, "Write", 1);
+		Calls(Method(companions, packType, "Collect"), network, "ReportForage", 1);
+		Calls(Method(companions, packType, "RequestCargoEdit"), packType, "AllowedInPack", 1);
+		Calls(Method(companions, packType, "UpdateCargo"), packType, "AllowedInPack", 1);
+		Calls(Method(companions, packType, "AllowedInPack"), packType, "Edible", 1);
+		Calls(Method(companions, packType, "AllowedInPack"), packType, "RefreshFoods", 0);
 		Calls(Method(companions, leadershipOrders, "DispatchOrders"), leadershipOrders, "BlockOrder", 1);
 		Calls(Method(companions, leadershipOrders, "ReceiveOrderApply"), leadershipOrders, "BlockOrder", 1);
 		Calls(Method(companions, leadershipOrders, "ReceiveOrderResult"), leadershipOrders, "Cooldown", 1);

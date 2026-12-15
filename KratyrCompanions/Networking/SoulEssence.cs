@@ -25,7 +25,7 @@ namespace Kratyr.Companions
 		private static readonly Dictionary<long, ZDO> wallets = new Dictionary<long, ZDO>();
 		private static readonly HashSet<string> creditedDeaths = new HashSet<string>(StringComparer.Ordinal);
 		private static readonly Dictionary<long, Spend> spends = new Dictionary<long, Spend>();
-		private readonly struct Reward
+		internal readonly struct Reward
 		{
 			internal readonly bool Dust;
 			internal readonly long Owner, Borrower;
@@ -70,6 +70,7 @@ namespace Kratyr.Companions
 		private const string RevisionKey = "KC_Essence.Revision";
 		private static long remoteRevision;
 		private static int remotePrice;
+		private static float remoteFraction = -1f;
 		private static int remoteBalance = -1;
 		private static bool remoteRankShop;
 		internal static bool RankShop => Host || remoteRankShop;
@@ -150,6 +151,7 @@ namespace Kratyr.Companions
 			indexed = false;
 			wallets.Clear();
 			creditedDeaths.Clear();
+			waitingHealActor=waitingHealBits=0;
 			spends.Clear();
 			deaths.Clear();
 			removed.Clear();
@@ -163,6 +165,7 @@ namespace Kratyr.Companions
 			AugmentBalance.Reload();
 			remoteBalance = -1;
 			remotePrice = 0;
+			remoteFraction = -1f;
 			remoteRankShop = false;
 			remoteRevision = 0;
 			remotePending = receivedWallet = false;
@@ -236,8 +239,39 @@ namespace Kratyr.Companions
 			Notify(actor, "Purchased one " + (branch == LeadershipBranch ? "Leadership" : Specializations.Name((CompanionKind)branch)) + " ability point.");
 		}
 
+		private static long waitingHealActor, waitingHealBits;
+		private const string HealingTotalKey="KC.Subsume.HealingTotal";
+		internal static double HealingGranted(ZDO wallet) => BitConverter.Int64BitsToDouble(wallet.GetLong(HealingTotalKey));
+		internal static void GrantHealing(ZDO wallet,long actor,long goalBits)
+		{
+			double goal=BitConverter.Int64BitsToDouble(goalBits);
+			if(goal<=HealingGranted(wallet)) return;
+			wallet.Set(HealingTotalKey,goalBits);
+			var player=Player.m_localPlayer;
+			if(player && player.GetPlayerID()==actor) AcceptHealing(player,goalBits);
+			else Notify(actor,"");
+		}
+		private static void AcceptHealing(Player player,long bits)
+		{
+			double granted=BitConverter.Int64BitsToDouble(bits);
+			if(!(granted>0) || double.IsInfinity(granted)) return;
+			if(player.IsDead())
+			{
+				long actor=player.GetPlayerID();
+				waitingHealBits=actor==waitingHealActor ? Math.Max(bits,waitingHealBits) : bits;
+				waitingHealActor=actor;
+				return;
+			}
+			string key=HealingTotalKey+"."+ZNet.instance.GetWorldUID();
+			long previous=player.m_customData.TryGetValue(key,out var value) && long.TryParse(value,out var saved) ? saved : 0;
+			if(bits<=previous) return;
+			float heal=(float)Math.Min(granted-BitConverter.Int64BitsToDouble(previous),Math.Max(0f,player.GetMaxHealth()-player.GetHealth()));
+			player.m_customData[key]=bits.ToString(System.Globalization.CultureInfo.InvariantCulture);
+			if(heal>0 && !player.IsDead()) { player.SetHealth(player.GetHealth()+heal); Plugin.Notify($"Subsume recovered {heal:0.#} HP."); }
+		}
 		private static void SyncLocalPurchases(ZDO wallet)
 		{
+			AcceptHealing(Player.m_localPlayer,wallet.GetLong(HealingTotalKey));
 			bool changed = false;
 			for (int i = 0; i < PurchasedKeys.Length; i++)
 				changed |= AcceptPoints(Player.m_localPlayer, ZNet.instance.GetWorldUID(), i, wallet.GetInt(PurchasedKeys[i], 0));
@@ -309,23 +343,56 @@ namespace Kratyr.Companions
 		private static long Owner(ZDO data) => Construct.IsPrefab(data) ? Construct.State(data).Owner
 			: data?.GetLong(CompanionState.OwnerKey, 0L) ?? 0L;
 
-		private static bool TryReward(ZDO data, out Reward reward)
+		private static bool TryReward(ZDO data, out Reward reward,long summoner=0)
 		{
 			reward = default;
-			long owner = Owner(data);
-			if (!Enabled || owner == 0L || data?.Persistent != true || !(GameAccess.Tamed(data) || Construct.IsPrefab(data))
+			long owner = summoner!=0 ? summoner : Owner(data);
+			if (summoner==0 && data!=null && data.GetLong(SummonActions.SubsumeApplied)!=0) return false;
+			return CalculateReward(data, owner, Enabled ? Plugin.Settings.SoulEssenceFraction.Value : 0f, out reward);
+		}
+
+		private static bool CalculateReward(ZDO data, long owner, float fraction, out Reward reward)
+		{
+			reward = default;
+			if (fraction <= 0 || owner == 0L || data?.Persistent != true || !(GameAccess.Tamed(data) || Construct.IsPrefab(data))
 				|| SummonActions.IsRetiring(data.m_uid) || Loyalty.BondBroken(data)) return false;
 			var record = CreatureTraining.Read(data);
 			string baseline = Construct.IsPrefab(data) ? data.GetString(Construct.KitTrainingKey) : "";
 			double xp = Construct.IsPrefab(data)
 				? record?.TrainingXPSince(CreatureTraining.Settings.LevelCurve, baseline) ?? 0d
 				: record?.UnrecoveredXP(CreatureTraining.Settings.LevelCurve, RecoveredXP(data)) ?? 0d;
-			int amount = CreatureTrainingRecord.SoulEssenceReward(xp, Plugin.Settings.SoulEssenceFraction.Value);
+			int amount = CreatureTrainingRecord.SoulEssenceReward(xp, fraction);
 			if (amount <= 0) return false;
 			long borrower = data.GetLong(CompanionState.BorrowerKey, 0L);
 			reward = new Reward(owner, borrower, amount, borrower == 0L ? 0f : CompanionBond.Value(data, borrower), Construct.IsPrefab(data));
 			return true;
 		}
+
+		internal static string RecallPreview(ZDO data)
+		{
+			var player = Player.m_localPlayer;
+			float fraction = Host ? (Enabled ? Plugin.Settings.SoulEssenceFraction.Value : 0f) : remoteFraction;
+			if (!player || data == null || fraction < 0) return "Essence unknown";
+			if (fraction == 0) return "0 Essence";
+			int balance = LocalWallet(player).Balance;
+			if (balance < 0) return "Essence unknown";
+			CalculateReward(data, player.GetPlayerID(), fraction, out var reward);
+			int amount = AbilityProgression.RecallAward(reward.OwnerAmount, CompanionAbilities.LocalRank(CompanionAbility.SpiritRecall));
+			int credit = Math.Min(amount, MaximumBalance - balance);
+			return credit > 0 ? $"~{credit} Essence" : "0 Essence";
+		}
+
+		internal static bool CanCreditRecall(ZDO data, long actor, int rank)
+			=> SubsumeReward(data, actor, rank, recall: true).OwnerAmount > 0
+				&& (Wallet(actor, false)?.GetInt(BalanceKey, 0) ?? 0) < MaximumBalance;
+
+		internal static Reward SubsumeReward(ZDO data,long actor,int rank,bool recall=false)
+		{
+			if(!SummonActions.CanSubsume(data,actor) || !TryReward(data,out var full,actor)) return default;
+			int amount=recall ? AbilityProgression.RecallAward(full.OwnerAmount,rank) : AbilityProgression.SubsumeAward(full.OwnerAmount,rank);
+			return new Reward(actor,0,amount,0,false); // Even a rounded-down award consumes the creature receipt.
+		}
+		internal static bool CreditSubsume(ZDOID id,Reward reward)=>reward.Owner==0 || Credit(id,reward,subsume:true);
 
 		private static double RecoveredXP(ZDO data) => BitConverter.Int64BitsToDouble(data.GetLong(CreatureTraining.RecoveredXpKey));
 
@@ -377,7 +444,7 @@ namespace Kratyr.Companions
 				Plugin.Log.LogWarning($"Unable to credit broken bond for {data.m_uid}.");
 		}
 
-		private static bool Credit(ZDOID id, Reward reward, long fadingToken = 0L, string bondReceipt = null)
+		private static bool Credit(ZDOID id, Reward reward, long fadingToken = 0L, string bondReceipt = null,bool subsume=false)
 		{
 			string identity = bondReceipt ?? id.ToString();
 			string receipt = fadingToken == 0L ? identity : "f." + fadingToken;
@@ -389,7 +456,7 @@ namespace Kratyr.Companions
 			int borrowerCredit = borrower == null ? 0 : Credit(borrower, receipt, identity, reward.BorrowerAmount, reward.Dust);
 			creditedDeaths.Add(receipt);
 			creditedDeaths.Add(identity);
-			string reason = bondReceipt == null ? "a fallen companion" : "a broken bond";
+			string reason = subsume ? "a sacrificed summon" : bondReceipt == null ? "a fallen companion" : "a broken bond";
 			if (ownerCredit > 0) Notify(reward.Owner, $"Recovered {ownerCredit:N0} {(reward.Dust ? "Anima Dust" : "Soul Essence")} from {reason}.");
 			if (borrowerCredit > 0) Notify(reward.Borrower, $"Recovered {borrowerCredit:N0} {(reward.Dust ? "Anima Dust" : "Soul Essence")} from {reason}.");
 			return true;
@@ -499,6 +566,11 @@ namespace Kratyr.Companions
 		internal static void Tick()
 		{
 			if (rpc == null) return;
+			if(waitingHealBits!=0 && Player.m_localPlayer is Player living && living && !living.IsDead())
+			{
+				if(living.GetPlayerID()==waitingHealActor) AcceptHealing(living,waitingHealBits);
+				waitingHealBits=waitingHealActor=0;
+			}
 			if (Ready && Player.m_localPlayer && ZNet.instance && remoteBalance == -1 && !receivedWallet)
 			{
 				if (!Host) LocalWallet(Player.m_localPlayer);
@@ -602,6 +674,8 @@ namespace Kratyr.Companions
 				packet.Write(wallet?.GetInt(GrantKey(SubclassBranch(Subclass.Runesmith))) ?? 0);
 				packet.Write(wallet?.GetInt(ConfirmedKey,-1) ?? -1);
 				packet.Write(wallet?.GetInt(RuneRollsKey) ?? 0);
+				packet.Write(wallet?.GetLong(HealingTotalKey) ?? 0L);
+				packet.Write(Enabled ? Plugin.Settings.SoulEssenceFraction.Value : 0f);
 				rpc.InvokeRoutedRPC(peer, WalletRpc, packet);
 			}
 		}
@@ -629,6 +703,8 @@ namespace Kratyr.Companions
 			if (packet.Size()-packet.GetPos() >= sizeof(int)) AcceptRank(player,ZNet.instance.GetWorldUID(),SubclassBranch(Subclass.Runesmith),packet.ReadInt());
 			if (packet.Size()-packet.GetPos() >= sizeof(int)) PlayerClasses.Accept(player,packet.ReadInt());
 			if (packet.Size()-packet.GetPos() >= sizeof(int)) AcceptRuneRolls(player, ZNet.instance.GetWorldUID(), packet.ReadInt());
+			if(packet.Size()-packet.GetPos()>=sizeof(long)) AcceptHealing(player,packet.ReadLong());
+			remoteFraction = packet.Size()-packet.GetPos() >= sizeof(float) ? packet.ReadSingle() : -1f;
 			if (!string.IsNullOrEmpty(message)) Plugin.Notify(message);
 		}
 	}

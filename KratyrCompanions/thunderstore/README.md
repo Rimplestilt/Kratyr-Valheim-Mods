@@ -28,6 +28,8 @@ Use one mod to issue follow and claim orders. Disable ImprovedTames and Cartur's
 | Default input | Action |
 | --- | --- |
 | **C** | Open the aimed creature's Ability page, or open the roster with no creature targeted. |
+| **Q / E** | Turn pages in an open Creature Book, cycle roster tabs without an open book, or change filters in the Command Staff menu. |
+| **Shift+Q / Shift+E** | Switch between Following, Claimed, Nearby, Summons and Player while browsing a Creature Book in the roster. |
 | **Shift+C** or **I** | Open the aimed creature's Overview page. |
 | **N** | Follow or unfollow the creature you are looking at, or accept an available loan. |
 | **E** | Use the normal pet interaction on supported permanent tames. |
@@ -133,7 +135,17 @@ Loans use the registered owner's Taming and Bond for stats. Borrowers build thei
 
 With Jötunn installed, Leadership starts at one follower slot by default. Earn experience by travelling with active followers, having an actively handled companion kill a wild creature, or gaining Taming levels with Balrond Extra Skills. Default milestones increase capacity from two slots at Leadership 3 to 15 slots at Leadership 120. Claims start at ten, with one additional slot per 20 Leadership levels.
 
-Care through nearby following, riding, feeding, and petting builds Trust. Damage and neglect can lower it. Species and stars influence starting Trust. A creature's fixed Reliability influences mood risk even at full Trust. Moods can temporarily interrupt following or combat orders. **Reassure** can help with mild moods. At zero Trust the bond breaks. Feeding can make a creature Content, reducing mood risk temporarily.
+Care through nearby following, riding, feeding, and petting builds Trust. Damage and neglect can lower it. Species and stars influence starting Trust. A creature's fixed Reliability influences mood risk even at full Trust. Moods can temporarily interrupt following or combat orders. **Reassure** can help with mild moods. At zero Trust the bond breaks. With dynamic behavior enabled, food and care can improve emotional state. The current handler's Bond, Leadership and the creature's Trust and Reliability affect its chance to disobey. A meal can grant Content under the legacy mood system.
+
+### Temperament and the creature book
+
+New profiles enable the temperament system. Open the creature's Overview or Temperament page to see its personality, current mood, active benefits and recent experiences. An approaching episode can give a warning before behavior changes. The HUD offers Simple, Detailed and Compact layouts in the local presentation settings. An Artificer golem shows mechanical condition and maintenance needs. A magical summon responds to its handler, combat and travel.
+
+Use **Sleep** to settle or wake a companion. Parked companions can sleep automatically, summons can go dormant and golems can enter standby. Change automatic sleep in each Creature Book. Active work, feeding or danger can interrupt sleep.
+
+Install the same version on the host and clients. Settings already saved in a profile take precedence over new defaults. To adopt the new defaults from a development build, stop the game and back up `BepInEx/config/com.kratyr.companions.cfg`. Under `[Temperament]`, enable `EnableFoundation`, `EnableShadowSimulation`, `EnableDynamicEpisodes`, `EnableResponsiveCare`, `EnableImmersion` and `EnableOriginProfiles`. Each player can enable `[Interface.HUD] TemperamentPresentation` and `[Interface] ShowFollowerHud`. Leave deliberate opt-outs in place. Set `[Loyalty] BaseMisbehaviorChance` to zero to stop new disobedience while keeping mood information.
+
+Before upgrading, copy the stopped world, characters, plugin versions and profile configuration, including the per-world experience archive in `BepInEx/config/KratyrCompanions`. Restore that complete set together for an exact rollback.
 
 ## Specialization skills
 
@@ -201,6 +213,8 @@ Golems earn the same seven attributes as living companions. Endurance reduces jo
 
 Golems start at zero stars. Their form blend sets their color and mass. Lighter golems swim more easily and take more knockback. Their own traits appear on the **Aspects** tab. Spend TP to add stars and increase their size, or use **Resize** to restore the base size. A recovered component with some durability left can go into a new kit at that condition. Repair broken components at the workbench first.
 
+Assembled golem kits appear bright gold in inventory and on the ground. Unassembled forms stay pale.
+
 Unlock **Tinker** for three Artificer ability points to assemble a kit from three finished parts away from a workbench. Click parts in your inventory to fill their Tinker slots. Each slot has a Clear button. Assembly takes ten seconds at rank one. Each additional rank saves 0.2 seconds, up to rank nine. Each rank adds a 1% chance to spare one unaugmented, full-Integrity part on completion. Golem kits prefer an open hotbar slot on pickup. You move at Valheim's armor-equipping pace and can close the panel while assembly continues. A damaging attack interrupts the cast. Tinker has no cooldown.
 
 Use **Module Crafting** to fabricate modules at the Golem Workbench. The first five ranks unlock module tiers. Ranks 6–10 reduce material costs and ranks 11–30 improve the chance to craft a Gilded module. The Form determines how many modules a golem can carry. Buy slots when crafting the Form or expand it at the bench. Fitted Storage Modules contribute to a shared Pockets inventory up to 60 slots. Open **Pockets** to transfer items and set pickup filters or access. Use **Collect items** to pick up loose or marked items.
@@ -230,6 +244,14 @@ Before testing the integrated build with a standalone Artificer save, back up th
 | Warden | `1424368791` |
 
 ## Player classes and abilities
+
+Ability cards show the permanent Leadership level required for each purchase. The host can change these milestones. Previously learned ranks remain usable. Leadership XP can earn bonus ability points.
+
+**Clear Orders** asks companions to stop active assignments. **Regroup** brings followers back on foot, **Console** helps a distressed companion settle, and **Focus Fire** directs followers to a marked hostile. Their default Leadership requirements are 10 for Regroup, 20 for Console and 40 for Focus Fire. Clear Orders is free.
+
+**Forage** unlocks at Leadership 10 by default. Toggle it on a following beast to gather nearby wild food when safe. Combat and other orders take priority. The first rank gives three food slots and a 14 m search radius. Each additional rank adds one slot and 1 m, up to 12 slots and 23 m. Open **Ability > Forage pack** to transfer food within 5 m, even with Forage off. The host's wild plant list only limits automatic gathering.
+
+**Spirit Recall** unlocks at Leadership 30 by default. It permanently dismisses one owned summon for 90% to 100% of eligible Soul Essence depending on rank. Review the estimated return before confirming. The host cancels the cast if the initial payout would be zero. **Subsume** unlocks at Leadership 40 by default.
 
 **Treasure Hunter** sends a beast searching around its handler and uses Valheim's Wishbone signals. Rank 1 detects targets at 80% of Wishbone range, rank 5 matches it, and higher ranks gradually extend the range. **Iron Climb** improves uphill movement for beasts, including ridden mounts. Both abilities start at 30 seconds with a three-minute per-creature cooldown. Each additional rank adds five seconds of duration and removes five seconds of cooldown.
 
@@ -303,8 +325,8 @@ Abilities with resource costs get 0.16% cheaper per level in their matching spec
 - **Bind Circle** costs 25 Eitr and 25% max HP at rank 1. It adds one normal sustain refill to eligible summons within 24 m, up to their lifetime caps, and has a 60-second cooldown. Each rank adds 5 percentage points of sustain power and removes 1 second of cooldown, down to 0 seconds.
 - **Soul Ward** costs 25 Eitr and 10% max HP at rank 1. It shields an eligible summon within 30 m for 10% of its max HP for up to 20 seconds. Each rank adds 2 percentage points of shield and 1 second of duration. The caster has a 45-second cooldown. A purple shell shows the active ward.
 - **Sustain** pauses the timers of your eligible owned or borrowed summons within 20 m. Cast it while stationary with the **Resting** status active. You can look around. Moving, taking damage, or losing Resting ends your local cast. A summon on **Hold** in the warmth of a lit fireplace stays Sustained when you stop Resting or leave. Its timer resumes if the fire goes out, it leaves the warm area, Hold ends, or the summon takes damage. Cast again to pause it. Affected summons have light cyan names and a **Sustaining** label. The ability costs no resources and has no cooldown.
-- **Subsume** permanently consumes a living summon you own within 30 m. Aim at the summon before using an ability slot, or use **Subsume** on its Creature Page and confirm. Rank 1 costs 10 Eitr before discounts, restores up to 10% of the summon’s remaining HP, and has a 60-second cooldown. Each rank adds 1 percentage point of healing and removes 1 second of cooldown. The usual staff slot reservation applies. End active loans before using it.
-- **Rest** settles idle beast followers within 18 m. Rank 1 lasts 12 seconds, restores 1.25% of max HP per second, and has a 120-second cooldown. Each upgrade adds 3 seconds and 0.1 percentage points of max HP healed per second, and reduces the cooldown by 5 seconds to a minimum of 5 seconds. Bond with the player who orders Rest adds up to 10% healing at 100 Bond. Recovery also applies. Resting beasts have green overhead names, and the Creature Page shows the countdown beside the name. The cooldown starts when the order is issued, and Rest costs no resource. A fight, a movement order, or leaving range interrupts it. Healing a verified injury grants Recovery XP.
+- **Subsume** permanently consumes a living summon you own within 30 m. Aim at the summon before using an ability slot, or use **Subsume** on its Creature Page and confirm. Rank 1 costs 10 Eitr before discounts, restores up to 10% of the summon’s remaining HP, and has a 60-second cooldown. Each rank adds 1 percentage point of healing and removes 1 second of cooldown. Subsume also returns 80% of eligible Soul Essence at rank 1 and 1 more percentage point per rank, up to 95%, rounded down to whole Essence. The usual staff slot reservation applies. End active loans before using it.
+- **Rest** settles idle beast followers within 18 m. Rank 1 lasts 12 seconds, restores 0.5% of max HP per second, and has a 120-second cooldown. Each upgrade adds 2 seconds and 0.1 percentage points of max HP healed per second, and reduces the cooldown by 3 seconds to a minimum of 5 seconds. Bond with the player who orders Rest adds up to 10% healing at 100 Bond. Recovery also applies. Resting beasts have green overhead names, and the Creature Page shows the countdown beside the name. The cooldown starts when the order is issued, and Rest costs no resource. A fight, a movement order, or leaving range interrupts it. Healing a verified injury grants Recovery XP.
 - **Trailblaze** improves nearby beasts' travel speed and saddle stamina efficiency for 25 seconds. Cooldown is 60 seconds per beast.
 - **Pack Hunt** orders at least two attack-capable beasts against the aimed hostile target. One beast opens the target up for one stronger hit from a second beast. Cooldown is 40 seconds per beast.
 - **Work Detail** sends one nearby idle tamed enemy to work the tree, fallen log, or ore deposit you are aiming at. Mark targets with the Command Staff to send a group. Work lasts up to 20 seconds at rank 1, increases by 5 seconds per rank up to 180 seconds, and has a 30-second cooldown per worker. The companion can work without a gathering weapon. Ranks supply tool tier 1 through 4, or the equipped gathering tool supplies its own tier if higher. Native resource and ward checks still apply.

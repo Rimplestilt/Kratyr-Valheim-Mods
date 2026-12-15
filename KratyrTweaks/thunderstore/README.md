@@ -22,6 +22,8 @@ Use the host's `[Compatibility]` settings for the send budget. Restart after cha
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `SendBudget` | `PreferNetworkPerformanceSystem` | Keep the adaptive send window when enabled. `PreferSteadyFrame` selects SteadyFrame's enabled portal send boost and keeps NPS's other networking features. `UseModSettings` lets both mods apply their own patches. SteadyFrame's early object delivery has its own setting. |
+| `SkipMissingPapayonRecipes` | true | Skip cheese and fish fermenter recipes when Papayon ingredients or products are missing. |
+| `TweakStatsShutdown` | true | Skip the Tweak Stats inventory refresh during world shutdown. |
 | `FixFurnitureBlackMetal` | true | Use the vanilla BlackMetal item for FurnitureReborn's Blackmetal ingredient. |
 | `FixEliteSkeletonWeapons` | true | Let Elite Creatures Pack read the original weapons saved by Balrond Humanoid Randomizer. |
 | `FixMagicSupremacySeekerBroodLoot` | true | Resolve the Seeker Brood loot rule to the current vanilla prefab when present. |
@@ -30,6 +32,10 @@ Use the host's `[Compatibility]` settings for the send budget. Restart after cha
 | `FixZephyrfitMountRegistry` | true | Support validated Zephyrfit mount registries above 256 species within the existing transfer limit. Report invalid host-generated entries and exclude them from the registry. Install on the host and clients for multiplayer. |
 
 The local `[Creature Name Compatibility]` settings combine Zephyrfit's naming and sex presentation with StarLevelSystem and Elite Creatures Reborn modifiers. Choose `SexSpecific`, `SpeciesWithSex`, or `OriginalSpecies` and restart to apply.
+
+### Boss loot
+
+`[Boss Loot] LimitWeaponCopies` defaults to on. A weapon with one single-copy boss drop entry stays at one copy when stars multiply its quantity. Drop chances, multiple independent entries, per-player rewards and other loot stay unchanged. Use the same setting on the host and all clients.
 
 ### Portal pins and gear acquisition
 

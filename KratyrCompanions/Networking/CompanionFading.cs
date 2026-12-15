@@ -132,7 +132,11 @@ namespace Kratyr.Companions
 		internal static bool Blocking(ZDO data)
 		{
 			if (!Plugin.Active || data == null) return false;
-			var current = Stage(data.m_uid);
+			return Blocking(data, Stage(data.m_uid));
+		}
+		internal static bool Blocking(ZDO data, FadingStage current)
+		{
+			if (data == null) return false;
 			if (current == FadingStage.Fading || current == FadingStage.Restoring || current == FadingStage.Lost) return true;
 			if (data.GetLong(TerminalKey, 0L) != 0L) return true;
 			if (localFatal.TryGetValue(data.m_uid, out var pending)) return pending.Until > Now;

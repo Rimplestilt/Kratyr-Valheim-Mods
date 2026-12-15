@@ -16,16 +16,18 @@ namespace Kratyr.Companions
 
 		internal readonly struct Tile
 		{
-			internal readonly int Key;
+			internal readonly int Key, OrderId;
 			internal readonly string Name, Description, Blocked, Confirm, Tooltip;
 			internal readonly CompanionPalette Palette;
 			internal readonly Action Execute;
 			internal readonly SwitchState Switch;
-			internal Tile(int key, string name, string description, string blocked, CompanionPalette palette, Action execute, string confirm, string tooltip = null, SwitchState toggle = SwitchState.None)
-			{ Key = key; Name = name; Description = description; Blocked = blocked; Palette = palette; Execute = execute; Confirm = confirm; Switch = toggle; Tooltip = tooltip ?? (toggle != SwitchState.None ? blocked ?? description : null); }
+			internal Tile(int key, string name, string description, string blocked, CompanionPalette palette, Action execute, string confirm, string tooltip = null, SwitchState toggle = SwitchState.None, int? orderId = null)
+			{ OrderId = orderId ?? key; Key = key; Name = name; Description = description; Blocked = blocked; Palette = palette; Execute = execute; Confirm = confirm; Switch = toggle; Tooltip = tooltip ?? (toggle != SwitchState.None ? blocked ?? description : null); }
 		}
 
 		private static readonly HashSet<string> collapsed = new();
+		internal static string RecallConfirmation(int key, ZDO data)
+			=> confirmation == key ? $"Dismiss for {SoulEssence.RecallPreview(data)}?" : "Permanently dismiss this summon";
 		internal static void Reset() => confirmation = null;
 		internal static bool Section(string name, GUIStyle button, Action<Action> queue)
 		{
@@ -36,7 +38,7 @@ namespace Kratyr.Companions
 					if (expanded)
 					{
 						collapsed.Add(name);
-						if (name is "Settings" or "Pockets" or "Haul") WardenCargoUi.CloseInventory();
+						if (name is "Settings" or "Pockets" or "Haul" or "Forage pack") WardenCargoUi.CloseInventory();
 					}
 					else collapsed.Remove(name);
 				});
@@ -115,14 +117,21 @@ namespace Kratyr.Companions
 					Order(CompanionAbility.CallFollower, "Move this follower beside you", RecallNetwork.CallBlock(player, data),
 						() => RecallNetwork.CallFollower(id));
 				}
-				if (personal)
+				if (personal || state.FollowingUnclaimed(actor) || CompanionNetwork.HasGroundOrderFrom(data,actor))
 					foreach (var ability in CompanionAbilities.All)
 					{
+						if (!personal && !(ability == CompanionAbility.Hold && state.FollowingUnclaimed(actor))
+							&& !(ability == CompanionAbility.ClearOrders && CompanionNetwork.HasGroundOrderFrom(data,actor))) continue;
 						if (!CompanionAbilities.IsLeadership(ability) || ability == CompanionAbility.CallFollower || CompanionAbilities.LocalRank(ability) == 0) continue;
 						bool resume = ability == CompanionAbility.Hold && LeadershipAbilities.Holding(data, actor);
 						var info = ability switch
 						{
 							CompanionAbility.Hold => resume ? "Resume following" : "Hold position and keep the follower slot",
+							CompanionAbility.ClearOrders => "Ask this companion to stop its current orders",
+							CompanionAbility.Regroup => "Disengage and return to you on foot",
+							CompanionAbility.Console => "Offer comfort and reassurance",
+							CompanionAbility.FocusFire => "Prioritize a marked hostile",
+							CompanionAbility.Sleep => CompanionActivity.SleepRequested(data) ? "Wake this companion" : "Sleep while safe",
 							CompanionAbility.Enrage => "Rampage for 2 minutes",
 							_ => "Draw enemy attention and reduce damage taken"
 						};
@@ -136,10 +145,10 @@ namespace Kratyr.Companions
 			bool canEdit = hasCargo && personal && abilities && !construct && Specializations.Classify(data) == CompanionKind.Enemy;
 			if (hasCargo && !construct)
 			{
-				if (Section("Haul", button, queue))
+				if (Section(Specializations.Classify(data)==CompanionKind.Beast ? "Forage pack" : "Haul", button, queue))
 				{
 					WardenCargoUi.Draw(data, label, button, queue);
-					DrawPickupOptions(canEdit && CompanionAbilities.LocalRank(CompanionAbility.Haul) > 0);
+					if (Specializations.Classify(data) == CompanionKind.Enemy) DrawPickupOptions(canEdit && CompanionAbilities.LocalRank(CompanionAbility.Haul) > 0);
 				}
 				CompanionMenu.DrawDivider();
 			}
@@ -227,7 +236,7 @@ namespace Kratyr.Companions
 			}
 
 			void Add(int key, string name, string info, string blocked, CompanionPalette palette, Action execute, string confirm = null, SwitchState toggle = SwitchState.None)
-				=> tiles.Add(new Tile(key, name, info, blocked, palette, execute, confirm, toggle: toggle));
+				=> tiles.Add(new Tile(key, name, info, blocked, palette, execute, confirm, toggle: toggle, orderId: key == Resize ? AbilityMilestones.Resize : key == -20 ? AbilityMilestones.Shrink : key));
 			void Order(CompanionAbility ability, string info, string blocked, Action execute, string confirm = null)
 				=> Add((int)ability, CompanionAbilities.Name(ability), info, blocked, CompanionPalette.For(ability), execute, confirm, AbilitySwitch.For(ability, data));
 
@@ -273,6 +282,7 @@ namespace Kratyr.Companions
 						? "Out of range" : SummonLifetime.CanRestSustain(data, actor) ? null : "Summon unavailable", SummonLifetime.RequestRestSustain);
 				if (personal)
 				{
+					if (CompanionAbilities.LocalRank(CompanionAbility.SpiritRecall)>0) Spell(CompanionAbility.SpiritRecall,SummonActions.StaffSpellRange(CompanionAbility.SpiritRecall,playerData),"Recover eligible Soul Essence",SummonActions.CanSubsume(data,actor) ? null : "Summon unavailable",()=>SummonActions.RequestSummonerSpell(CompanionAbility.SpiritRecall,id),RecallConfirmation((int)CompanionAbility.SpiritRecall, data));
 					int rank = CompanionAbilities.LocalRank(CompanionAbility.Subsume);
 					if (rank > 0) Spell(CompanionAbility.Subsume, SummonActions.StaffSpellRange(CompanionAbility.Subsume, playerData),
 						$"Recover up to {creature.GetHealth() * AbilityProgression.SubsumeFraction(rank) * SummonActions.SpellPower(CompanionAbility.Subsume, playerData):0.#} HP",
@@ -330,6 +340,7 @@ namespace Kratyr.Companions
 					string task = ability switch
 					{
 						CompanionAbility.Rest => "Stop and recover HP", CompanionAbility.Trailblaze => "Improve travel and saddle stamina",
+						CompanionAbility.Forage => CompanionNetwork.Foraging(data) ? "Stop gathering" : "Gather food when safe",
 						CompanionAbility.TreasureHunter => "Search near you for buried treasure",
 						CompanionAbility.IronClimb => "Improve uphill speed and grip",
 						CompanionAbility.Rally => "Inspire nearby allied companions", CompanionAbility.Cripple => "Slow the marked enemy on hit", CompanionAbility.BloodScent => "Pursue a single enemy",
@@ -420,6 +431,19 @@ namespace Kratyr.Companions
 
 		private static void DrawTiles(Action<Action> queue, SwitchSurface surface)
 		{
+			AbilityDisplayOrder.Refresh();
+			// Stable insertion sort keeps utility controls in their existing order.
+			for (int i = 1; i < tiles.Count; i++)
+			{
+				var tile = tiles[i];
+				int j = i, position = AbilityDisplayOrder.Position(tile.OrderId);
+				while (j > 0 && AbilityDisplayOrder.Position(tiles[j - 1].OrderId) > position)
+				{
+					tiles[j] = tiles[j - 1];
+					j--;
+				}
+				tiles[j] = tile;
+			}
 			Tile hovered = default;
 			Rect tooltip = default;
 			float gridTop = 0f;

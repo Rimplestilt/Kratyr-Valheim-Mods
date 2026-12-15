@@ -53,7 +53,14 @@ namespace Kratyr.Companions
 		{
 			var player = Player.m_localPlayer;
 			if (skill != Skills.SkillType.None && xp > 0f && player && player.GetPlayerID() == actor)
-				player.RaiseSkill(skill, xp);
+				AwardPractice(player, xp);
+		}
+
+		private static void AwardPractice(Player player, float xp)
+		{
+			if (!TamedStatRules.Finite(xp) || xp <= 0f) return;
+			player.RaiseSkill(skill, xp);
+			LeadershipAbilities.RecordPractice(player, xp);
 		}
 
 		internal static int Level(ZDO player) => player?.GetInt(LevelKey, 0) ?? 0;
@@ -99,7 +106,7 @@ namespace Kratyr.Companions
 			int levels = RawLevel(__instance, tamingSkill) - __state.Value;
 			var player = Player.m_localPlayer;
 			float rate = CompanionNetwork.LeadershipTraining.Taming;
-			if (levels > 0 && rate > 0f && player) player.RaiseSkill(skill, levels * rate);
+			if (levels > 0 && rate > 0f && player) AwardPractice(player, levels * rate);
 		}
 
 		internal static void Tick()

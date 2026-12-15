@@ -101,6 +101,8 @@ namespace Kratyr.Companions
 				|| !Physics.Raycast(point + Vector3.up * 0.75f, Vector3.down, out var surface, 1.5f, CommandStaff.GroundLayers, QueryTriggerInteraction.Ignore)
 				|| surface.normal.y < 0.5f || !AbilityWork.HasAccess(surface.point, actor)) return false;
 			// The walkable mesh can be rebuilt on demand. Let native MoveTo find and refresh the path to this surface.
+			LeadershipAbilities.ClearTacticalFocus(data);
+			CompanionActivity.Interrupt(data);
 			data.Set(GroundDestination, surface.point);
 			data.Set(GroundActor, actor);
 			data.Set(GroundUntil, Loyalty.Now + 90L);
@@ -114,6 +116,19 @@ namespace Kratyr.Companions
 				&& data.GetLong(ZDOVars.s_user, 0L) == 0L && !Loyalty.BondBroken(data) && !Loyalty.RefusesFollow(data)
 				&& CompanionMood.Current(data) == CreatureMood.Normal && LeadershipAbilities.EnrageRank(data) == 0
 				&& !AbilityEffects.FearActive(data) && !Resting(data);
+
+		internal static bool HasGroundOrderFrom(ZDO data, long actor) => actor != 0L
+			&& data.GetLong(GroundActor) == actor && data.GetLong(GroundUntil) > Loyalty.Now;
+
+		internal static void CancelStaffTravel(ZDO data)
+		{
+			ClearStaffGroundOrder(data);
+			var obj = GameAccess.Instance(data.m_uid);
+			if (!obj || !obj.TryGetComponent<MonsterAI>(out var ai)) return;
+			FollowerNavigation.ForgetStaffRoute(ai);
+			if (CompanionMood.Current(data) == CreatureMood.Normal && !ai.IsAlerted() && !BehaviorPatches.HasCombatTarget(ai))
+				ai.StopMoving();
+		}
 
 		internal static bool TravelingToMark(ZDO data)
 			=> data != null && data.GetLong(GroundUntil, 0L) > Loyalty.Now

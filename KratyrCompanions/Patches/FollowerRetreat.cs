@@ -26,6 +26,13 @@ namespace Kratyr.Companions
 			if (AvoidFire?.ReturnType == typeof(bool)) avoidFire = AccessTools.MethodDelegate<Func<BaseAI, float, Character, bool, bool>>(AvoidFire);
 		}
 
+		internal static bool TryNativeFlee(BaseAI ai,float dt,Vector3 origin)
+		{
+			if(flee==null) return false;
+			flee(ai,dt,origin);
+			return true;
+		}
+
 		internal static void Observe(CodeInstruction instruction)
 		{
 			if (nativeFlee != null && instruction.Calls(nativeFlee)) instruction.operand = WatchFlee;

@@ -504,6 +504,7 @@ namespace Kratyr.Companions
 				if (ai) BehaviorPatches.ClearTargets(ai);
 			}
 			else if (data.GetFloat(ZDOVars.s_health, 1f) <= 0f) return false;
+			CompanionActivity.Interrupt(data);
 			data.SetPosition(point);
 			if (action == Request.Travel)
 			{

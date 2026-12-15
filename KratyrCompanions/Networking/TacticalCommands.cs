@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal enum TacticalOrder { Follow = 1, Hold, Attack, Retreat, Rally, Rest, WorkDetail, Trailblaze, PackHunt, Haul, Intimidate, Stockpile, TreasureHunter, IronClimb, Cripple, BloodScent, WardenRally }
+	internal enum TacticalOrder { Follow = 1, Hold, Attack, Retreat, Rally, Rest, WorkDetail, Trailblaze, PackHunt, Haul, Intimidate, Stockpile, TreasureHunter, IronClimb, Cripple, BloodScent, WardenRally, Forage }
 
 	internal static partial class CompanionNetwork
 	{
@@ -76,16 +76,20 @@ namespace Kratyr.Companions
 			packet.Write(settings.Reference); packet.Write(settings.Maximum);
 			packet.Write(Plugin.Settings.AbilitiesEnabled.Value);
 			packet.Write(Plugin.Settings.HaulItemPrefabs.Value);
+			packet.Write(Plugin.Settings.ForagePrefabs.Value);
 			WardenRations.WriteSettings(packet);
 			packet.Write(ModulePulseWear); packet.Write(ModuleBarrierCap); packet.Write(ModuleCoreReserve);
+			AbilityMilestones.Write(packet);
 		}
 		private static void ReadTacticalSettings(ZPackage packet)
 		{
 			var tactics = new TacticalSettings(packet.ReadBool(), packet.ReadSingle(), packet.ReadSingle(), packet.ReadSingle(), packet.ReadSingle());
 			bool abilities = packet.ReadBool();
 			string haulPrefabs = packet.ReadString();
+			remoteForagePrefabs = packet.ReadString();
 			WardenRations.ReadSettings(packet);
 			remotePulseWear=packet.ReadSingle(); remoteBarrierCap=packet.ReadSingle(); remoteCoreReserve=packet.ReadSingle();
+			AbilityMilestones.Read(packet);
 			remoteTactics = tactics;
 			remoteAbilities = abilities;
 			remoteHaulPrefabs = haulPrefabs;
@@ -98,6 +102,32 @@ namespace Kratyr.Companions
 			return Rules.TacticalRange(settings.Base + extra, settings.Bonus, settings.Reference, settings.Maximum, leadership,
 				creature == null ? 0f : CreatureTraining.RangeBonus(creature));
 		}
+		private static bool CancelableTactic(TacticalOrder order) => order is TacticalOrder.Attack or TacticalOrder.Retreat
+			or TacticalOrder.Rest or TacticalOrder.WorkDetail or TacticalOrder.Haul or TacticalOrder.Stockpile
+			or TacticalOrder.TreasureHunter or TacticalOrder.PackHunt or TacticalOrder.Cripple;
+
+		internal static bool HasCancelableTask(ZDO data) => HasStationOrder(data)
+			|| data.GetLong(TacticExpiryKey) > Loyalty.Now && CancelableTactic((TacticalOrder)data.GetInt(TacticKey));
+
+		internal static void ClearAssignedTasks(ZDO data)
+		{
+			ClearStaffGroundOrder(data);
+			if (HasStationOrder(data)) data.Set(StationKey,0L);
+			if (data.GetLong(GroundStationActor)!=0) data.Set(GroundStationActor,0L);
+			ClearTacticalArrival(data);
+			var task = (TacticalOrder)data.GetInt(TacticKey);
+			if (data.GetLong(TacticExpiryKey)<=Loyalty.Now || !CancelableTactic(task)) return;
+			if (task == TacticalOrder.WorkDetail) SaveWorkQueue(data,null);
+			if (task == TacticalOrder.Cripple) Beastmaster.DisarmCripple(data);
+			if (task is TacticalOrder.Attack or TacticalOrder.Cripple or TacticalOrder.PackHunt && CompanionMood.Current(data)==CreatureMood.Normal)
+			{
+				var instance=GameAccess.Instance(data.m_uid);
+				if (instance && instance.TryGetComponent<MonsterAI>(out var ai) && ai.GetTargetCreature() is Character target
+					&& target && target.GetZDOID()==data.GetZDOID(TacticTargetKey)) BehaviorPatches.ClearTargets(ai);
+			}
+			data.Set(TacticExpiryKey,0L);
+		}
+
 		internal static bool HasStationOrder(ZDO data) => data.GetLong(StationKey, 0L) != 0L;
 		internal static bool IsStationed(ZDO data, long actor) => actor != 0 && data.GetLong(StationKey, 0L) == actor;
 		internal static bool IsTacticalFollower(ZDO data, CompanionState state, long actor)
@@ -253,6 +283,17 @@ namespace Kratyr.Companions
 
 		private static void ApplyTactical(Tameable tame, ZDO data, CompanionState before, CompanionState next, bool movement, TacticalPlan plan)
 		{
+			if (plan.Order == TacticalOrder.Forage)
+			{
+				data.Set(ForageSession, next.Revision);
+				data.Set(ForageActor, Foraging(data) ? 0L : plan.Actor);
+				WardenCargo.RememberCapacity(data);
+				return;
+			}
+			if ((before.Owner != next.Owner || before.Borrower != next.Borrower) && Foraging(data)) data.Set(ForageActor, 0L);
+			if (movement || before.Owner != next.Owner || before.Controller != next.Controller || before.Borrower != next.Borrower
+				|| before.Mode != next.Mode || plan.Order != 0 && plan.Order is not (TacticalOrder.WardenRally or TacticalOrder.Trailblaze or TacticalOrder.IronClimb or TacticalOrder.Intimidate))
+				LeadershipAbilities.ClearTacticalFocus(data);
 			if (plan.Order == TacticalOrder.Follow || before.Controller != next.Controller || before.Owner != next.Owner || before.Borrower != next.Borrower)
 			{
 				LeadershipAbilities.ClearHold(data);

@@ -4,7 +4,7 @@ namespace Kratyr.Companions
 {
 	internal enum CreatureMood
 	{
-		Normal, Scared, Lazy, Distracted, Independent, Vicious, Rebellious, Angry, Destructive
+		Normal, Scared, Lazy, Distracted, Independent, Vicious, Rebellious, Angry, Destructive, Restlessness, FoodSeeking, SocialDistress
 	}
 
 	internal enum DestructiveTargets { EnvironmentOnly, CraftingStations, PlayerStructures }
@@ -41,9 +41,12 @@ namespace Kratyr.Companions
 			"is getting used to you", "is comfortable with you", "trusts you", "is happy to see you", "loves you"
 		};
 
-		internal static bool IsMild(CreatureMood mood) => mood == CreatureMood.Scared || mood == CreatureMood.Lazy || mood == CreatureMood.Distracted;
+		internal static bool IsMild(CreatureMood mood) => mood == CreatureMood.Scared || mood == CreatureMood.Lazy || mood == CreatureMood.Distracted || mood is CreatureMood.Restlessness or CreatureMood.FoodSeeking or CreatureMood.SocialDistress;
 		internal static bool IsHostile(CreatureMood mood) => mood == CreatureMood.Vicious || mood == CreatureMood.Rebellious || mood == CreatureMood.Angry;
-		internal static float HoldRefusalChance(CreatureMood mood) => IsHostile(mood) ? .75f : 0f;
+		internal static bool ChallengesHold(CreatureMood mood) => mood is CreatureMood.Angry or CreatureMood.Vicious;
+		internal static float HoldRefusalChance(CreatureMood mood) => ChallengesHold(mood) ? .8f : mood == CreatureMood.Rebellious ? .75f : 0f;
+		internal static bool HoldCheckDue(CreatureMood mood, long now, long deadline)
+			=> ChallengesHold(mood) && (deadline <= now || deadline > now + 10L);
 		internal static bool CountsTime(bool followingNearby, bool riding, CreatureMood mood) => followingNearby && !riding && mood == CreatureMood.Normal;
 		internal static bool RefusesFollow(CreatureMood mood) => mood == CreatureMood.Independent;
 		internal static CreatureMood Active(CreatureMood mood, long expiry, long now)
@@ -140,6 +143,9 @@ namespace Kratyr.Companions
 				case CreatureMood.Scared: return "is scared";
 				case CreatureMood.Lazy: return "is feeling lazy";
 				case CreatureMood.Distracted: return "is distracted";
+				case CreatureMood.Restlessness: return "is pacing";
+				case CreatureMood.FoodSeeking: return "is looking for food";
+				case CreatureMood.SocialDistress: return "is seeking company";
 				case CreatureMood.Independent: return "is doing its own thing";
 				case CreatureMood.Vicious: return "is lashing out";
 				case CreatureMood.Rebellious: return "is rebellious";

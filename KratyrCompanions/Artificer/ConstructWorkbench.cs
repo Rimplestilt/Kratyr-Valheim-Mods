@@ -88,8 +88,8 @@ namespace Kratyr.Companions
 		private static string hoveredIngredient;
 		private static Rect craftViewport;
 		private static bool materialRightClickHandled;
-		private static readonly Color Back = new Color32(37, 37, 37, 252);
-		private static readonly Color Edge = new Color32(105, 105, 105, 255);
+		private static readonly Color Back = CompanionPalette.Menu.Dark;
+		private static readonly Color Edge = CompanionPalette.Divider;
 		internal static readonly Color Eligible = Color.white;
 		private static Inventory countedPack;
 		private static bool countsDirty;
@@ -1396,8 +1396,8 @@ namespace Kratyr.Companions
 			try
 			{
 				bool hover = GUI.enabled && rect.Contains(Event.current.mousePosition);
-				CompanionPalette.Fill(rect, hover ? new Color32(66,87,101,255)
-					: selected ? new Color32(22,40,54,255) : new Color32(49,52,55,255));
+				CompanionPalette.Fill(rect, hover ? CompanionPalette.Hover
+					: selected ? CompanionPalette.Menu.Light : CompanionPalette.Menu.Medium);
 				while (segment.fontSize > 10 && segment.CalcSize(content).x > rect.width) segment.fontSize--;
 				if (id == null) return GUI.Button(rect, content, segment);
 				pressed = GUI.RepeatButton(rect, content, segment);
@@ -1998,22 +1998,22 @@ namespace Kratyr.Companions
 			finally { GUI.enabled = previous; GUI.backgroundColor = tint; }
 		}
 
-		private static readonly Color MutedBlue = new Color32(141,167,183,255);
+		private static readonly Color MutedBlue = CompanionPalette.Secondary;
 		private const string RequiredColor = "#AEDBF2";
 
 		private static void EnsureStyles()
 		{
 			if (heading != null) return;
 			heading = new GUIStyle(GUI.skin.label) { fontSize = 19, fontStyle = FontStyle.Bold, richText = true };
-			heading.normal.textColor = new Color32(246, 246, 246, 255);
+			heading.normal.textColor = CompanionPalette.Primary;
 			label = new GUIStyle(GUI.skin.label) { fontSize = 15, wordWrap = true, richText = true };
-			label.normal.textColor = new Color32(229, 229, 229, 255);
+			label.normal.textColor = CompanionPalette.Primary;
 			tooltipStyle = new GUIStyle(label) { richText = true, clipping = TextClipping.Clip };
 			button = new GUIStyle(GUI.skin.button) { fontSize = 14, fixedHeight = 27f, richText = true, margin = new RectOffset(0,0,2,2) };
 			button.normal.textColor = label.normal.textColor;
 			activeButton = new GUIStyle(button) { border = new RectOffset() };
 			var selectedFace = new Texture2D(1,1) { hideFlags = HideFlags.HideAndDontSave };
-			selectedFace.SetPixel(0,0,new Color32(17,30,42,255));
+			selectedFace.SetPixel(0,0,CompanionPalette.Menu.Light);
 			selectedFace.Apply(false,true);
 			foreach (var state in new[] { activeButton.normal, activeButton.hover, activeButton.active, activeButton.focused })
 			{

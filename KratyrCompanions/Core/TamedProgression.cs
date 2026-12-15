@@ -42,8 +42,13 @@ namespace Kratyr.Companions
 			}
 		}
 
+		private static readonly int TrainedSizeKey = "KC.TrainedSizeLevel".GetStableHashCode();
 		private sealed class Creature
 		{
+			internal int SizeLevel;
+			internal ZDOID TemperamentChecked;
+			internal ShadowTemperament Shadow;
+			internal float NextSizeCheck;
 			internal Character Character;
 			internal ZNetView View;
 			internal Tameable Tame;
@@ -295,6 +300,110 @@ namespace Kratyr.Companions
 			if (data.GetLong(OwnerSnapshotKey, 0L) != 0L) data.Set(OwnerSnapshotKey, 0L);
 		}
 
+		internal static TemperamentProfiles Foundation { get; private set; }
+		private static Action<Creature> visit = VisitProgression;
+		internal static void SetHostFoundation(TemperamentProfiles profiles)
+		{
+			if (profiles != null) CheckPeers();
+			SetFoundation(peersReady ? profiles : null);
+		}
+		internal static void SetFoundation(TemperamentProfiles profiles)
+		{
+			if (ReferenceEquals(profiles, Foundation)) return;
+			if(profiles?.Shadow!=true) DriveHesitation.Reset();
+			if ((Foundation?.Episodes == true) != (profiles?.Episodes == true))
+			{
+				DynamicEpisodes.InvalidateOwners();
+				CompanionCare.Invalidate();
+			}
+			if (Foundation?.Shadow == true && profiles?.Shadow != true)
+				foreach (var entry in creatures)
+				{
+					FlushShadow(entry.Character);
+					entry.Shadow = null;
+				}
+			Foundation = profiles;
+			visit = profiles == null ? VisitProgression : profiles.Shadow ? VisitShadow : VisitWithTemperament;
+		}
+
+		private static void VisitWithTemperament(Creature entry)
+		{
+			VisitProgression(entry);
+			if (!entry.Character || !entry.View || !entry.View.IsValid()) return;
+			var data = entry.View.GetZDO();
+			if (!entry.View.IsOwner()) { entry.TemperamentChecked = ZDOID.None; return; }
+			if (entry.TemperamentChecked != data.m_uid && CompanionTemperament.Initialize(data, entry.Character, entry.Tame,
+				entry.AdultPrefab ?? entry.Prefab, entry.InheritsTame, Foundation)) entry.TemperamentChecked = data.m_uid;
+		}
+
+		internal static bool ShadowEnabled => Foundation?.Shadow == true;
+
+		private static bool CanObserve(Creature entry, ZDO data) => data != null && data.IsOwner() && GameAccess.Tamed(data) && !Construct.IsPrefab(data)
+			&& entry.Character && !entry.Character.IsDead() && !CompanionFading.Blocking(data) && !Plugin.Settings.ExcludedPrefabs.Contains(entry.Prefab)
+			&& data.GetLong(CompanionState.LostKey) == 0 && data.GetLong(CompanionState.AwaitingSlotKey) == 0
+			&& (!IsSummon(entry,data) || CompanionNetwork.TracksSummons && GameAccess.SummonerId(data) != 0);
+
+		private static void VisitShadow(Creature entry)
+		{
+			VisitWithTemperament(entry);
+			var data = entry.View && entry.View.IsValid() ? entry.View.GetZDO() : null;
+			if (data == null || entry.TemperamentChecked != data.m_uid || !data.IsOwner()) { entry.Shadow = null; return; }
+			double now = Time.timeAsDouble;
+			if (entry.Shadow != null && entry.Shadow.Matches(data) && !entry.Shadow.Due(now)) return;
+			if (!CanObserve(entry,data)) { FlushShadow(entry.Character); entry.Shadow = null; return; }
+			if (entry.Shadow == null || !entry.Shadow.Current(data))
+				entry.Shadow = new ShadowTemperament(data,now,entry.Character.transform.position);
+			if (entry.Shadow.Due(now)) entry.Shadow.Visit(entry.Character,entry.Tame,data,now);
+		}
+
+		internal static ShadowTemperament Observe(Character creature, ZDO data)
+		{
+			if (!ShadowEnabled || !creature || !byCharacter.TryGetValue(creature,out var entry) || !CanObserve(entry,data)
+				|| entry.TemperamentChecked != data.m_uid) return null;
+			if (entry.Shadow == null || !entry.Shadow.Current(data))
+				entry.Shadow = new ShadowTemperament(data,Time.timeAsDouble,creature.transform.position);
+			return entry.Shadow;
+		}
+
+		internal static bool ShadowSample(Character creature, ZDO data, out EmotionAxes axes, out MoodView mood, out ShadowContext context)
+		{
+			axes=default; mood=default; context=default;
+			return ShadowEnabled && creature && byCharacter.TryGetValue(creature,out var entry) && entry.Shadow?.Current(data) == true
+				&& entry.Shadow.Sample(out axes,out mood,out context);
+		}
+
+		internal static string InspectShadow(Character creature, ZDO data)
+		{
+			if (creature && byCharacter.TryGetValue(creature,out var entry) && entry.Shadow?.Current(data) == true)
+				return entry.Shadow.Inspect(creature,data,Time.timeAsDouble);
+			return " Shadow temperament: no local owner sample.";
+		}
+
+		internal static void FlushShadow(Character creature)
+		{
+			if (ShadowEnabled && creature && byCharacter.TryGetValue(creature,out var entry) && entry.Shadow != null)
+				entry.Shadow.Flush(GameAccess.Data(creature),Time.timeAsDouble);
+		}
+		internal static void CheckpointShadow()
+		{
+			if (ShadowEnabled) foreach (var entry in creatures) FlushShadow(entry.Character);
+		}
+
+		private static void VisitProgression(Creature entry)
+		{
+			if (entry.View.IsOwner()) Refresh(entry);
+			else
+			{
+				var data = entry.View.GetZDO();
+				ProgressionPatches.SyncReplicatedLevel(entry.Character, data);
+				int level = ProgressionPatches.StarSizeAvailable ? data.GetInt(TrainedSizeKey, 0) : 0;
+				if (level > 1 && level != entry.SizeLevel && entry.Character.GetLevel() == level
+					&& GameAccess.Tamed(data) && !Construct.IsPrefab(data)
+					&& LeadershipAbilities.RefreshTrainedScale(entry.Character, data))
+					entry.SizeLevel = level;
+			}
+		}
+
 		internal static void Tick()
 		{
 			if (CompanionNetwork.IsHost)
@@ -310,8 +419,7 @@ namespace Kratyr.Companions
 				var entry = creatures[cursor];
 				if (entry.Character && entry.View && entry.View.IsValid())
 				{
-					if (entry.View.IsOwner()) Refresh(entry);
-					else ProgressionPatches.SyncReplicatedLevel(entry.Character, entry.View.GetZDO());
+					visit(entry);
 					cursor++;
 				}
 				else
@@ -334,6 +442,7 @@ namespace Kratyr.Companions
 		internal static bool SupportsPeer(ZNetPeer peer) => progressionPeers.TryGetValue(peer, out _);
 		private static void CheckPeers()
 		{
+			bool previouslyReady = peersReady;
 			peersReady = true;
 			foreach (var peer in ZNet.instance.GetPeers())
 			{
@@ -344,6 +453,8 @@ namespace Kratyr.Companions
 				warnedAboutPeers = Config.Enabled.Value;
 				break;
 			}
+			if (previouslyReady != peersReady)
+				SetFoundation(peersReady ? Plugin.Settings.Loyalty.Rules.Foundation : null);
 			if (peersReady && warnedAboutPeers)
 			{
 				warnedAboutPeers = false;
@@ -374,6 +485,20 @@ namespace Kratyr.Companions
 					ProgressionPatches.ApplyTrainedLevel(entry.Character, data, record.TrainedLevel);
 					Refresh(entry);
 					return;
+				}
+				// Also repair pre-update tames whose saved level is already correct but whose SLS_SIZE is stale.
+				if (tamed && record.TrainedLevel > 1 && entry.SizeLevel != record.TrainedLevel && ProgressionPatches.StarSizeAvailable
+					&& entry.Character.GetLevel() == record.TrainedLevel && Time.unscaledTime >= entry.NextSizeCheck
+					&& !Construct.IsPrefab(data) && !CompanionFading.Blocking(data))
+				{
+					if (data.GetInt(TrainedSizeKey, 0) == record.TrainedLevel)
+						entry.SizeLevel = record.TrainedLevel;
+					else if (ProgressionPatches.RefreshTrainedSize(entry.Character, entry.View, data, record.TrainedLevel))
+					{
+						entry.SizeLevel = record.TrainedLevel;
+						data.Set(TrainedSizeKey, entry.SizeLevel);
+					}
+					else entry.NextSizeCheck = Time.unscaledTime + 3f;
 				}
 				CreatureTraining.Sample(entry.Character, data, record);
 			}
@@ -592,7 +717,8 @@ namespace Kratyr.Companions
 			var data = entry.View.GetZDO();
 			if (!GameAccess.Tamed(data)) return 0f;
 			float value = attack ? entry.AttackSpeed : entry.Movement;
-			return (1f + value) * (1f + LeadershipAbilities.Speed(data, attack)) - 1f;
+			float exceptional = CompanionCare.Bonus(data,attack ? ExceptionalState.Focused : ExceptionalState.Invigorated);
+			return (1f + value) * (1f + LeadershipAbilities.Speed(data, attack)) * (1f + exceptional) - 1f;
 		}
 
 		internal static (float Bonus, float Blend) PreviewDamageBonus(Character character, ZDO data)

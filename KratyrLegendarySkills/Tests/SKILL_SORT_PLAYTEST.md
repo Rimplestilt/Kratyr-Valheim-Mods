@@ -1,6 +1,6 @@
 # Skill Sort test matrix (Valheim 1.0.21)
 
-Always use a copied r2modman profile. The sorting is UI-only.
+Always use a copied Gale profile. The sorting is UI-only.
 
 1. Launch with Sort Order = Default. Open Skills; record first 10 entries and ensure this matches v0.2.1. The button should say Sort: Default.
 2. Click button once. It should say Sort: Name and all visible names should be A-Z; check Balrond custom skills such as Vitality, Sailing, Arcana, Runeforging.

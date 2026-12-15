@@ -224,6 +224,17 @@ namespace Kratyr.Companions
 				}));
 		}
 
+		private static string InspectMount(Character creature, Tameable tame, ZDO data)
+		{
+			var saddle = tame && tame.m_saddle ? tame.m_saddle : creature.GetComponentInChildren<Sadle>(true);
+			if (!saddle) return "";
+			var root = creature.transform;
+			var seat = saddle.m_attachPoint;
+			return $" Mount mode={LeadershipAbilities.Size(data)}, scale={root.lossyScale.ToString("F3")}, reach={saddle.m_maxUseRange:F2}m, "
+				+ (seat ? $"seat in body={root.InverseTransformPoint(seat.position).ToString("F3")}, height above root={seat.position.y - root.position.y:F2}m."
+					: "seat unavailable.");
+		}
+
 		private static string Inspect(Character creature)
 		{
 			var data = Data(creature);
@@ -232,7 +243,10 @@ namespace Kratyr.Companions
 			return $"Inspect {TamedProgression.PrefabName(creature.gameObject)} ({data.GetPrefab()}, {creature.GetHoverName()}), " +
 				$"level {creature.GetLevel()}, replicated level {(data.GetInt(ZDOVars.s_level, out int replicated) ? replicated.ToString() : "unset")}, owner {CompanionState.Read(data).Owner}, network owner {data.GetOwner()}, " +
 				$"summon={IsSummon(tame, data)}, eligible={Eligible(tame)}, maxInstances={data.GetInt(ZDOVars.s_maxInstances, 0)}, " +
-				$"savedFollow={SavedFollow(data)}, playerEnemy={BaseAI.IsEnemy(Player.m_localPlayer, creature)}. {TamedProgression.Inspect(creature, data)} {BehaviorPatches.CombatInspection(creature, data)}";
+				$"savedFollow={SavedFollow(data)}, playerEnemy={BaseAI.IsEnemy(Player.m_localPlayer, creature)}. {TamedProgression.Inspect(creature, data)} {BehaviorPatches.CombatInspection(creature, data)}{InspectMount(creature, tame, data)}"
+				+ (Plugin.Settings.DebugCreatures.Value && TamedProgression.ShadowEnabled
+					? TamedProgression.InspectShadow(creature,data)
+					: "");
 		}
 		internal static Player FindPlayer(long id)
 		{

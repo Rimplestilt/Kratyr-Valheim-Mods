@@ -21,6 +21,7 @@ namespace Kratyr.Companions
 			rpc.Register<long, int, float>(SpecializationAwardRpc, ReceiveSpecializationAward);
 			rpc.Register<ZPackage>(SpecializationEncounterRpc, ReceiveSpecializationEncounter);
 			rpc.Register<ZPackage>(SpecializationCareRpc, ReceiveSpecializationCare);
+			rpc.Register<ZDOID,long,long>(ForageCreditRpc, ReceiveForage);
 		}
 
 		private static void WriteSpecializations(ZPackage packet, int known)

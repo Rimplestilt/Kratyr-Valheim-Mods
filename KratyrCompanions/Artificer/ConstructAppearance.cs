@@ -9,6 +9,7 @@ namespace Kratyr.Companions
 {
 	internal static class ConstructAppearance
 	{
+		internal static Color KitGold => new Color32(255, 214, 48, 255);
 		private const string FurRandomizer = "BalrondFurRandomizer.FurRandomizer";
 		private static readonly int ColorId = Shader.PropertyToID("_Color"), BaseColorId = Shader.PropertyToID("_BaseColor");
 		private static readonly string[] TextureSlots = { "_MainTex", "_BaseMap", "_EmissionMap" };
@@ -162,13 +163,15 @@ namespace Kratyr.Companions
 			}
 		}
 
-		internal static Sprite GrayscaleIcon(Sprite source, bool bright = false, bool solidWhite = false)
+		internal static Sprite GrayscaleIcon(Sprite source, bool bright = false, bool solidWhite = false, Color? tint = null)
 		{
 			if (!source || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return null;
 			try
 			{
+				// Packed sprites can be rotated or tightly cropped. Render their atlas mesh once.
+				if (source.packed) return PackedIcon(source, bright, solidWhite, tint);
 				var rect = source.textureRect;
-				var texture = Grayscale(source.texture, bright: bright, crop: rect, solidWhite: solidWhite);
+				var texture = Grayscale(source.texture, bright: bright, crop: rect, tint: tint, solidWhite: solidWhite);
 				var bounds = source.rect;
 				var pivot = new Vector2(source.pivot.x / bounds.width, source.pivot.y / bounds.height);
 				return Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), pivot, source.pixelsPerUnit);
@@ -177,6 +180,50 @@ namespace Kratyr.Companions
 			{
 				Plugin.Log.LogDebug($"Could not convert golem icon to grayscale. {error.Message}");
 				return null;
+			}
+		}
+
+		private static void Neutralize(Texture2D copy, bool bright, bool solidWhite, Color? tint)
+		{
+			var pixels = copy.GetPixels32();
+			for (int i = 0; i < pixels.Length; i++)
+			{
+				var pixel = pixels[i];
+				byte y = (byte)((54 * pixel.r + 183 * pixel.g + 19 * pixel.b + 128) >> 8);
+				if (bright) y = (byte)(205 + y * 50 / 255);
+				pixels[i] = solidWhite ? new Color32(255,255,255,pixel.a) : (Color32)((Color)new Color32(y,y,y,pixel.a) * (tint ?? Color.white));
+			}
+			copy.SetPixels32(pixels);
+			copy.Apply(true, true);
+		}
+
+		private static Sprite PackedIcon(Sprite source, bool bright, bool solidWhite, Color? tint)
+		{
+			const int size = 128;
+			var surface = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32);
+			var previous = RenderTexture.active;
+			Material material = null;
+			Texture2D texture = null;
+			try
+			{
+				material = new Material(Canvas.GetDefaultCanvasMaterial()) { mainTexture = source.texture };
+				SpriteSurface.Render(source, surface, material);
+				RenderTexture.active = surface;
+				texture = new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
+				texture.ReadPixels(new Rect(0, 0, size, size), 0, 0, false);
+				Neutralize(texture, bright, solidWhite, tint);
+				return Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(.5f, .5f), source.pixelsPerUnit);
+			}
+			catch
+			{
+				if (texture) UnityEngine.Object.Destroy(texture);
+				throw;
+			}
+			finally
+			{
+				RenderTexture.active = previous;
+				RenderTexture.ReleaseTemporary(surface);
+				if (material) UnityEngine.Object.Destroy(material);
 			}
 		}
 
@@ -200,16 +247,7 @@ namespace Kratyr.Companions
 				copy = new Texture2D(width, height, TextureFormat.RGBA32, true) { name = source.name + (bright ? " (Kratyr ivory)" : " (Kratyr grayscale)"),
 					filterMode = source.filterMode, wrapModeU = source.wrapModeU, wrapModeV = source.wrapModeV, anisoLevel = source.anisoLevel };
 				copy.ReadPixels(new Rect(0f, 0f, width, height), 0, 0, false);
-				var pixels = copy.GetPixels32();
-				for (int i = 0; i < pixels.Length; i++)
-				{
-					var pixel = pixels[i];
-					byte y = (byte)((54 * pixel.r + 183 * pixel.g + 19 * pixel.b + 128) >> 8);
-					if (bright) y = (byte)(178 + y * 77 / 255);
-					pixels[i] = solidWhite ? new Color32(255,255,255,pixel.a) : (Color32)((Color)new Color32(y,y,y,pixel.a) * (tint ?? Color.white));
-				}
-				copy.SetPixels32(pixels);
-				copy.Apply(true, true);
+				Neutralize(copy, bright, solidWhite, tint);
 				if (!crop.HasValue) grayTextures[key] = copy;
 				return copy;
 			}

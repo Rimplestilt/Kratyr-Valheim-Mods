@@ -19,6 +19,10 @@ namespace Kratyr.Companions
 				case CompanionAbility.SoulAnchor:
 					var timer = data == null ? default : SummonLifetime.View(data.m_uid);
 					return timer.Managed ? State(timer.Anchored) : SwitchState.Unavailable;
+				case CompanionAbility.Forage:
+					return data == null ? SwitchState.Unavailable : State(CompanionNetwork.Foraging(data));
+				case CompanionAbility.Sleep:
+					return data == null ? SwitchState.Unavailable : State(CompanionActivity.SleepRequested(data));
 				case CompanionAbility.Hold:
 					return data == null ? SwitchState.Unavailable : State(LeadershipAbilities.Holding(data));
 				case CompanionAbility.MaintainGolem:
@@ -33,6 +37,9 @@ namespace Kratyr.Companions
 					return SwitchState.None;
 			}
 		}
+
+		internal static SwitchState ForageGroup(int enabled, int count)
+			=> count == 0 ? SwitchState.Unavailable : enabled == 0 ? SwitchState.Off : enabled == count ? SwitchState.On : SwitchState.Mixed;
 
 		internal static SwitchState Group(CompanionAbility ability, IEnumerable<ZDO> targets)
 		{

@@ -37,7 +37,7 @@ namespace Kratyr.Companions
 				Provider = provider; Taming = taming; Leadership = leadership;
 			}
 		}
-		internal static int Provider => balrondEnabled?.Invoke() == true ? BalrondProvider : standalone != Skills.SkillType.None
+		internal static int Provider => balrondEnabled?.Invoke() == true ? BalrondProvider : KratyrTamingIntegration.ExternalLevel != null ? KratyrProvider : standalone != Skills.SkillType.None
 			&& (!balrondPresent || balrondEnabled != null && TamedProgression.Config.FallbackWhenDisabled.Value) ? KratyrProvider : 0;
 
 		internal static void Register(Harmony harmony)
@@ -121,7 +121,7 @@ namespace Kratyr.Companions
 			{
 				int provider = Provider;
 				float level = provider == BalrondProvider ? balrondLevel(local)
-					: provider == KratyrProvider ? Leadership.RawLevel(local.GetSkills(), standalone) : 0f;
+					: provider == KratyrProvider ? KratyrTamingIntegration.ExternalLevel?.Invoke(local) ?? Leadership.RawLevel(local.GetSkills(), standalone) : 0f;
 				level = ClampLevel(level);
 				if (data.GetFloat(LevelKey, 0f) != level) data.Set(LevelKey, level);
 				if (data.GetInt(ProviderKey, 0) != provider) data.Set(ProviderKey, provider);

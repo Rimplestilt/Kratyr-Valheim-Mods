@@ -15,7 +15,7 @@ namespace Kratyr.Companions
 		internal static int Key(string name) => ("KratyrCompanions." + name).GetStableHashCode();
 		internal static float Strength(long actor, Subclass choice) => actor == 0 ? 0f : SubclassProgress.Strength(Specializations.PlayerRecord(actor), choice);
 		internal static bool Beast(ZDO data) => GameAccess.Tamed(data) && !GameAccess.IsPlayerSummon(data) && Specializations.Classify(data) == CompanionKind.Beast;
-		internal static bool Explorer(CompanionAbility ability) => ability is CompanionAbility.Trailblaze or CompanionAbility.IronClimb or CompanionAbility.TreasureHunter;
+		internal static bool Explorer(CompanionAbility ability) => ability is CompanionAbility.Trailblaze or CompanionAbility.IronClimb or CompanionAbility.TreasureHunter or CompanionAbility.Forage;
 		internal static bool Hunting(CompanionAbility ability) => ability is CompanionAbility.Cripple or CompanionAbility.BloodScent or CompanionAbility.PackHunt;
 		internal static float Benefits(ZDO data, Subclass choice)
 		{
@@ -78,6 +78,7 @@ namespace Kratyr.Companions
 			source.Set(StrikeMovement, AbilityProgression.CrippleMovementSlow(rank, hunt));
 			source.Set(StrikeDuration, AbilityProgression.CrippleDuration(rank));
 		}
+		internal static void DisarmCripple(ZDO source) => source.Set(StrikeEnd,0L);
 		internal static bool Armed(ZDO source, ZDO victim) => source != null && source.GetLong(StrikeEnd) > Loyalty.Now
 			&& source.GetZDOID(CrippleTarget) == victim.m_uid;
 		internal static void ApplyCripple(ZDO source, ZDO victim)

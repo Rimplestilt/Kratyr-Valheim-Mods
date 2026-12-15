@@ -25,6 +25,8 @@ namespace Kratyr.Companions
 			internal ZDOID Original;
 			internal long Actor;
 			internal int Prefab, Family;
+			internal bool RecoverSacrifice, ActiveCast;
+			internal long HealingGoal;
 			internal SummonClock Clock;
 		}
 
@@ -74,7 +76,20 @@ namespace Kratyr.Companions
 			}
 			if (!indexed) return;
 			foreach (var pair in reservations)
+			{
+				if(pair.Value.ActiveCast) continue;
+				if (pair.Value.RecoverSacrifice && ZDOMan.instance.GetZDO(pair.Key) is ZDO journal)
+				{
+					if (!SettleSacrifice(journal)) { retiring.Remove(pair.Value.Original); continue; }
+					if (ZDOMan.instance.GetZDO(pair.Value.Original) is ZDO target && GameAccess.Tamed(target) && !target.GetBool(ZDOVars.s_dead))
+					{
+						if(!retiring.ContainsKey(pair.Value.Original)) retiring[pair.Value.Original]=Now;
+						continue;
+					}
+					pair.Value.RecoverSacrifice=false;
+				}
 				if (pair.Value.Clock.At(Now) <= 0d) finished.Add(pair.Key);
+			}
 			foreach (var id in finished)
 			{
 				reservations.Remove(id);
@@ -100,6 +115,7 @@ namespace Kratyr.Companions
 		}
 		private static Reservation Read(ZDO ledger, long actor) => new Reservation
 		{
+			RecoverSacrifice=ledger.GetLong(SacrificeToken)!=0, HealingGoal=ledger.GetLong(SacrificeHealing),
 			Actor = actor, Original = ledger.GetZDOID(OriginalKey), Family = ledger.GetInt(FamilyKey, 0), Prefab = ledger.GetInt(PrefabKey, 0),
 			Clock = new SummonClock { Anchor = Now, Remaining = Math.Max(0L, ledger.GetLong(RemainingKey, 0L)) / 1000d, Running = true }
 		};
@@ -186,12 +202,11 @@ namespace Kratyr.Companions
 		internal static void ReserveDismissal(ZDO data)
 			=> ReserveStaffSlot(data.m_uid, GameAccess.SummonerId(data), SummonStaffCatalog.ForCreature(data));
 
-		private static void ReserveStaffSlot(ZDOID id, long actor, SummonStaffCatalog.Family family)
+		private static ZDO ReserveStaffSlot(ZDOID id, long actor, SummonStaffCatalog.Family family, bool sacrifice=false)
 		{
-			if (!Available || Rules.DismissalHold <= 0f) return;
-			if (family == null || actor == 0L) return;
-			foreach (var reservation in reservations.Values)
-				if (reservation.Original == id) return;
+			if (!Available || (!sacrifice && Rules.DismissalHold <= 0f) || family == null || actor == 0L) return null;
+			foreach (var pair in reservations)
+				if (pair.Value.Original == id) return ZDOMan.instance.GetZDO(pair.Key);
 			var ledger = ZDOMan.instance.CreateNewZDO(Vector3.zero, SummonLifetime.LedgerHash);
 			ledger.SetPrefab(SummonLifetime.LedgerHash);
 			ledger.Persistent = true;
@@ -202,6 +217,7 @@ namespace Kratyr.Companions
 			ledger.Set(RemainingKey, (long)Math.Ceiling(Rules.DismissalHold * 1000d));
 			reservations.Add(ledger.m_uid, Read(ledger, actor));
 			revision++;
+			return ledger;
 		}
 
 		internal static void WriteSettings(ZPackage packet, long actor, int known)

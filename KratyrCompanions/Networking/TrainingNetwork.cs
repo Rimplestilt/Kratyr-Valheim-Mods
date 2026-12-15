@@ -10,7 +10,7 @@ namespace Kratyr.Companions
 		private const string TrainingAwardRpc = "KC_TrainingAward_v1";
 		private sealed class PendingTraining
 		{
-			internal long Receipt;
+			internal long Receipt, VictoryHandler;
 			internal float Amount, Deadline, Retry;
 			internal bool Kill, Boss;
 		}
@@ -189,7 +189,7 @@ namespace Kratyr.Companions
 		private static void ShowTrainingResult(ZDOID id, int request, bool clearDraft, string message)
 			=> CompanionMenu.TrainingResult(id, request, clearDraft, message);
 
-		internal static void QueueCombatTraining(ZDO data, float amount, bool kill, bool boss)
+		internal static void QueueCombatTraining(ZDO data, float amount, bool kill, bool boss, long handler)
 		{
 			if (!IsReady || !IsHost || data == null || pendingTrainingCount >= 1024) return;
 			if (!trainingAwards.TryGetValue(data.m_uid, out var queue))
@@ -199,7 +199,7 @@ namespace Kratyr.Companions
 			nextReceipt = Math.Max(DateTime.UtcNow.Ticks, Math.Max(nextReceipt, saved) + 1L);
 			queue.Enqueue(new PendingTraining
 			{
-				Receipt = nextReceipt, Amount = amount, Kill = kill, Boss = boss,
+				Receipt = nextReceipt, Amount = amount, Kill = kill, Boss = boss, VictoryHandler = kill && (CompanionCare.Enabled || ExperienceArchive.Enabled) ? handler : 0L,
 				Deadline = Time.unscaledTime + 15f
 			});
 			pendingTrainingCount++;
@@ -240,11 +240,12 @@ namespace Kratyr.Companions
 					pending.Retry = now + 0.7f;
 					if (!CreatureTraining.EarnsExperience(data)) break;
 					if (data.IsOwner())
-						CreatureTraining.Award(data, pending.Amount, TrainingActivity.Combat, pending.Receipt, pending.Kill, pending.Boss);
+						CreatureTraining.Award(data, pending.Amount, TrainingActivity.Combat, pending.Receipt, pending.Kill, pending.Boss, pending.VictoryHandler);
 					else if (ZNet.instance.GetPeer(data.GetOwner()) is ZNetPeer peer && TamedProgression.SupportsPeer(peer))
 					{
 						var packet = new ZPackage(); packet.Write(entry.Key); packet.Write(pending.Receipt);
 						packet.Write(pending.Amount); packet.Write(pending.Kill); packet.Write(pending.Boss);
+						if (pending.VictoryHandler != 0) packet.Write(pending.VictoryHandler);
 						registered.InvokeRoutedRPC(peer.m_uid, TrainingAwardRpc, packet);
 					}
 					break;
@@ -260,8 +261,13 @@ namespace Kratyr.Companions
 			try
 			{
 				var data = ZDOMan.instance.GetZDO(packet.ReadZDOID());
-				if (data != null)
-					CreatureTraining.Award(data, ReadAmount(packet, out long receipt), TrainingActivity.Combat, receipt, packet.ReadBool(), packet.ReadBool());
+				if (data == null) return;
+				float amount = ReadAmount(packet,out long receipt);
+				bool kill = packet.ReadBool(), boss = packet.ReadBool();
+				int tail = packet.Size() - packet.GetPos();
+				if (tail != 0 && tail != sizeof(long)) return;
+				long handler = tail == 0 ? 0L : packet.ReadLong();
+				CreatureTraining.Award(data,amount,TrainingActivity.Combat,receipt,kill,boss,handler);
 			}
 			catch (Exception ex) { Plugin.Log.LogWarning("Could not apply combat training. " + ex.Message); }
 		}

@@ -14,7 +14,7 @@ namespace Kratyr.LegendarySkills
 	[BepInDependency(BalrondNegative, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class KratyrLegendarySkills : BaseUnityPlugin
 	{
-		public const string GUID = "com.kratyr.legendaryskills", Name = "Kratyr Legendary Skills", Version = "0.6.5";
+		public const string GUID = "com.kratyr.legendaryskills", Name = "Kratyr Legendary Skills", Version = "0.7.0";
 		private const string LegendaryPurple = "#B58AFF";
 		internal const string BalrondSkills = "balrond.astafaraios.BalrondExtraSkills";
 		private const string BalrondNegative = "balrond.astafaraios.BalrondNegativeSkills";

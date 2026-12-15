@@ -145,7 +145,7 @@ namespace Kratyr.Companions
 			{
 				float reward = CreatureTrainingRules.Share(pool, item.Hit.Damage, Math.Max(maximum, total), total, eligible.Count,
 					settings.Weighted ? settings.Shared : 1f);
-				if (reward > 0f) QueueCombatTraining(item.Data, reward, item.Hit.Creature == killer, boss);
+				if (reward > 0f) QueueCombatTraining(item.Data, reward, item.Hit.Creature == killer, boss, item.Hit.Handler);
 			}
 		}
 

@@ -8,13 +8,23 @@ namespace Kratyr.Companions
 		private CompanionPalette(Color32 light, Color32 medium, Color32 dark, Color32 inactive)
 		{ Light = light; Medium = medium; Dark = dark; Inactive = inactive; }
 
-		internal static readonly Color32 Highlight = new Color32(255, 248, 232, 255);
-		internal static readonly CompanionPalette Menu = new CompanionPalette(Rgb(116, 82, 49), Rgb(78, 56, 38), Rgb(40, 30, 23), Rgb(53, 47, 42));
-		internal static readonly CompanionPalette Leadership = new CompanionPalette(Rgb(149, 125, 91), Rgb(91, 77, 60), Rgb(49, 44, 36), Rgb(57, 54, 50));
-		private static readonly CompanionPalette Beastmaster = new CompanionPalette(Rgb(59, 103, 65), Rgb(43, 70, 47), Rgb(34, 42, 31), Rgb(46, 53, 46));
-		private static readonly CompanionPalette Summoner = new CompanionPalette(Rgb(105, 70, 145), Rgb(71, 50, 94), Rgb(43, 34, 51), Rgb(53, 48, 59));
-		private static readonly CompanionPalette Warden = new CompanionPalette(Rgb(151, 83, 45), Rgb(103, 62, 39), Rgb(52, 36, 28), Rgb(57, 50, 46));
-		private static readonly CompanionPalette Artificer = new CompanionPalette(Rgb(83, 116, 147), Rgb(61, 85, 119), Rgb(31, 45, 62), Rgb(45, 53, 64));
+		internal static readonly Color32 Primary=Hex(0xF1E6CD), Secondary=Hex(0xBDB5A5), Highlight=Hex(0xCCB17C),
+			Hover=Hex(0x5B5448), Divider=Hex(0x504A3F);
+		internal static readonly CompanionPalette Menu=new(Hex(0x655B49),Hex(0x49443B),Hex(0x292722),Hex(0x332F29));
+		// Player cards have light surfaces. The radial HUD and command menus retain their dark-surface palette.
+		internal static readonly CompanionPalette LeadershipCards=new(Hex(0xB69957),Hex(0xF0EADB),Hex(0xBEB39B),Hex(0xBEB39B));
+		internal static readonly Color32 LeadershipTab=Hex(0xE1D6BE), LeadershipSelected=Hex(0xD3B06A),
+			LeadershipInk=Hex(0x5A4822), LeadershipMuted=Hex(0x7A6540), LeadershipHeading=Hex(0x8C6E2E), GoldAction=Hex(0x8C713B),
+			GoldInk=Hex(0xFFF5DF), DisabledAction=Hex(0xD4CCBB);
+		internal static readonly CompanionPalette Leadership=new(Hex(0xD3B06A),Hex(0x5A5141),Hex(0x4A4336),Hex(0x4A4336));
+		private static readonly CompanionPalette Summoner=Class(0x3C304D,0x9874C2), Beastmaster=Class(0x2C4332,0x75A277),
+			Warden=Class(0x50312B,0xBC7060), Artificer=Class(0x2E4056,0x719AC4);
+		private static Color32 Hex(int rgb)=>new((byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb,255);
+		private static CompanionPalette Class(int background,int accent)
+		{
+			Color32 dark=Hex(background),light=Hex(accent);
+			return new CompanionPalette(light,Color32.Lerp(dark,light,.32f),dark,Color32.Lerp(dark,Menu.Inactive,.45f));
+		}
 
 		internal static CompanionPalette For(CompanionKind kind) => kind switch
 		{
@@ -25,14 +35,7 @@ namespace Kratyr.Companions
 		};
 		internal static CompanionPalette For(CompanionAbility ability) => CompanionAbilities.IsLeadership(ability)
 			? Leadership : For(CompanionAbilities.Kind(ability));
-		private static Color32 Rgb(byte r, byte g, byte b) => new Color32(r, g, b, 255);
-
-		internal static Color Text(bool enabled)
-		{
-			Color color = Highlight;
-			if (!enabled) color.a = 0.70f;
-			return color;
-		}
+		internal static Color Text(bool enabled)=>enabled ? Primary : Secondary;
 
 		internal static void Fill(Rect rect, Color color)
 		{

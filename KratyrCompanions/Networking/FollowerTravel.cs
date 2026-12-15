@@ -311,6 +311,14 @@ namespace Kratyr.Companions
 			}
 		}
 
+		// Zephyrfit remembers the last handler independently of the native AI target.
+		// Only veto its own positive decisions. Leave unmanaged animals and mounted travel alone.
+		internal static bool AllowsProviderFollow(ZDO data, long actor)
+		{
+			if (!Plugin.Active || data == null || data.GetLong(CompanionState.RevisionKey, 0L) == 0L) return true;
+			return RecallRules.AllowsPortalFollow(CompanionState.Read(data, readNames: false), actor, HeldForTravel(data));
+		}
+
 		private static bool HeldForTravel(ZDO data)
 			=> data != null && (LeadershipAbilities.HoldingForTravel(data) || CompanionNetwork.HasStationOrder(data));
 

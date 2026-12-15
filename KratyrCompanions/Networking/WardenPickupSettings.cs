@@ -116,12 +116,13 @@ namespace Kratyr.Companions
 
 		private static void PausePickup(ZDO data) => data.Set(PickupPauseKey, Loyalty.Now + PauseSeconds);
 
+		internal static bool Collecting(MonsterAI ai) => trips.TryGetValue(ai, out var trip) && trip.Target;
 		internal static bool AutoPickup(MonsterAI ai, ZDO data, float dt)
 		{
 			long owner = data?.GetLong(CompanionState.OwnerKey, 0L) ?? 0L;
 			if (owner == 0L || !CompanionNetwork.CanUseAbilities) return false;
 			bool construct = Construct.Valid(data);
-			if (construct && ConstructPockets.Tier(data) == 0) return false;
+			if (construct && ConstructPockets.Tier(data) == 0 || !construct && Specializations.Classify(data)==CompanionKind.Beast) return false;
 			var settings = PickupSettings(data);
 			if (!settings.Automatic || settings.Mode == PickupMode.Marked) return false;
 			var trip = trips.GetOrCreateValue(ai);

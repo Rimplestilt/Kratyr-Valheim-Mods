@@ -7,6 +7,12 @@ using Kratyr.Companions;
 internal sealed class ZDO
 {
 	internal bool Tamed, Construct, Rogue;
+	internal bool Owned = true;
+	internal int BlobWrites;
+	private readonly Dictionary<int, byte[]> blobs = new Dictionary<int, byte[]>();
+	internal bool IsOwner() => Owned;
+	internal byte[] GetByteArray(int key, byte[] fallback) => blobs.TryGetValue(key, out var value) ? value : fallback;
+	internal void Set(int key, byte[] value) { blobs[key] = value; BlobWrites++; }
 	internal long GetLong(string key, long fallback) => GetLong(key.GetStableHashCode(), fallback);
 	internal int GetInt(string key, int fallback) => GetInt(key.GetStableHashCode(), fallback);
 	internal int GetInt(int key, int fallback) => (int)GetLong(key, fallback);
@@ -576,6 +582,24 @@ internal static class Program
 
 	private static void Main()
 	{
+		TemperamentTests.Run();
+		EpisodeTests.Run();
+		CareTests.Run();
+		ImmersionTests.Run();
+		OriginTests.Run();
+		var bookTabs = new CreatureBookNavigation();
+		foreach (var page in new[]{CreatureTab.Overview,CreatureTab.Details,CreatureTab.Ability,CreatureTab.Attributes,CreatureTab.Traits,CreatureTab.History})
+		{
+			bookTabs.Choose(page);
+			if(bookTabs.Page(true,false)!=page || bookTabs.Page(false,true)!=page) throw new Exception("Lost shared book page "+page);
+		}
+		foreach (var page in new[]{CreatureTab.Repair,CreatureTab.Modifications})
+		{
+			bookTabs.Choose(page);
+			if(bookTabs.Page(false,true)!=CreatureTab.Temperament || bookTabs.Page(false,false)!=CreatureTab.Overview) throw new Exception("Missing book fallback");
+			bookTabs.Choose(CreatureTab.Temperament);
+			if(bookTabs.Page(true,false)!=page) throw new Exception("Lost remembered golem page");
+		}
 		CheckOverviewControls();
 		if (ModuleDefinition.All.Count!=34 || ModuleRules.GoldChance(10)!=0 || ModuleRules.GoldChance(30)!=20 || ModuleRules.Discount(10)!=25
 			|| ModuleRules.Quantity(1,30)!=1 || ModuleRules.Quantity(10,10)!=8
@@ -1205,22 +1229,36 @@ internal static class Program
 			&& AbilityProgression.TryReadBudget("504,150,4,1", out var remoteBranch) && remoteBranch == (504, 150, 4, 1)
 			&& !AbilityProgression.TryReadBudget("504,175,4,1", out _) && !AbilityProgression.TryReadBudget("2147483647,2147483647,1,1", out _),
 			"high ranks survive saved and network round trips and the full point budget is checked without overflow");
+		for (int rank=1; rank<=11; rank++)
+		{
+			Check(AbilityProgression.RecallAward(100,rank)==89+rank && AbilityProgression.RecallAward(0,rank)==0
+				&& AbilityProgression.RecallAward(int.MaxValue,rank)==(int)((long)int.MaxValue*(89+rank)/100),
+				"Spirit Recall uses only the eligible award and does not overflow at the highest rank");
+			Check(AbilityProgression.ForageSlots(rank)==2+Math.Min(10,rank) && AbilityProgression.ForageRadius(rank)==13+Math.Min(10,rank),
+				"Forage gains one slot and one metre per rank up to rank ten");
+		}
 		int extraPoints = 0;
 		double practiceXP = 0d;
 		AbilityProgression.AdvancePractice(ref extraPoints, ref practiceXP, 2190f);
 		Check(extraPoints == 2 && practiceXP == 90d && AbilityProgression.PracticeXPRequired(extraPoints) == 1200d,
 			"repeatable point progress carries excess XP and each later point costs more");
-		Check(Nearly(AbilityProgression.RestHeal(40f, 100f, 1), 1.25f)
-			&& Nearly(AbilityProgression.RestHeal(40f, 100f, 1, 1.5f), 1.875f)
-			&& Nearly(AbilityProgression.RestHeal(99f, 100f, 1, 1.5f), 1f)
-			&& Nearly(AbilityProgression.RestHeal(99f, 100f, 3), 1f)
+		for(int r=1;r<=20;r++)
+		{
+			Check(AbilityProgression.RestDuration(r)==12+2*(r-1) && AbilityProgression.RestCooldown(r)==123-3*r
+				&& Nearly(AbilityProgression.RestHealRate(r),(.4f+.1f*r)/100),"gradual Rest progression");
+			Check(AbilityProgression.SubsumeAward(100,r)==Math.Min(95,79+r),"Subsume recovery progression");
+		}
+		Check(Nearly(AbilityProgression.RestHeal(40f, 100f, 1), .5f)
+			&& Nearly(AbilityProgression.RestHeal(40f, 100f, 1, 1.5f), .75f)
+			&& Nearly(AbilityProgression.RestHeal(99.75f, 100f, 1, 1.5f), .25f)
+			&& Nearly(AbilityProgression.RestHeal(99f, 100f, 3), .7f)
 			&& AbilityProgression.RestHeal(100f, 100f, 1) == 0f,
 			"Rest heals missing HP without requiring injury credit or exceeding maximum health");
-		Check(AbilityProgression.RestDuration(1) == 12 && AbilityProgression.RestDuration(2) == 15
-			&& AbilityProgression.RestDuration(3) == 18 && AbilityProgression.RestDuration(4) == 21
-			&& AbilityProgression.RestCooldown(1) == 120 && AbilityProgression.RestCooldown(3) == 110
+		Check(AbilityProgression.RestDuration(1) == 12 && AbilityProgression.RestDuration(2) == 14
+			&& AbilityProgression.RestDuration(3) == 16 && AbilityProgression.RestDuration(4) == 18
+			&& AbilityProgression.RestCooldown(1) == 120 && AbilityProgression.RestCooldown(3) == 114
 			&& AbilityProgression.RestCooldown(100) == 5
-			&& Nearly(AbilityProgression.RestHealRate(2), 0.0135f) && Nearly(AbilityProgression.RestHealRate(3), 0.0145f),
+			&& Nearly(AbilityProgression.RestHealRate(2), .006f) && Nearly(AbilityProgression.RestHealRate(3), .007f),
 			"Rest gains three seconds and 0.1 percentage points per rank, with a five-second cooldown floor");
 		Check(AbilityProgression.WorkTargets(1) == 1 && AbilityProgression.WorkTargets(3) == 3
 			&& AbilityProgression.WorkTargets(int.MaxValue) == AbilityProgression.MaxWorkTargets
@@ -1263,6 +1301,13 @@ internal static class Program
 			&& new CompanionState { Owner = 1, Borrower = 2 }.Handler == 2
 			&& new CompanionState { Owner = 1, Borrower = 2, Controller = 3 }.Handler == 3,
 			"companion credit goes to the active controller, then borrower, then owner");
+		var unclaimedPortal = new CompanionState { Controller = 1 };
+		Check(RecallRules.AllowsPortalFollow(following, 1, false)
+			&& RecallRules.AllowsPortalFollow(unclaimedPortal, 1, false)
+			&& !RecallRules.AllowsPortalFollow(unclaimedPortal, 2, false)
+			&& !RecallRules.AllowsPortalFollow(unclaimedPortal, 1, true)
+			&& !RecallRules.AllowsPortalFollow(stay, 1, false)
+			&& !RecallRules.AllowsPortalFollow(empty, 1, false), "stale portal orders cannot override current follow or Hold");
 		Check(RecallRules.CanRecall(following, 1, true) && !RecallRules.CanRecall(stay, 1, true)
 			&& RecallRules.CanRecall(stay, 1, false) && !RecallRules.CanRecall(empty, 1, false)
 			&& !RecallRules.CanRecall(new CompanionState { Owner = 1, AwaitingSlot = true }, 1, false), "staff and monument use distinct recall eligibility");
@@ -1582,8 +1627,17 @@ internal static class Program
 		Check(Risk(40f, 20f, leadership: 120) < Risk(40f, 20f) && Risk(40f, 20f, leadership: -20) == Risk(40f, 20f)
 			&& Risk(100f, 20f) > 0f && Risk(100f, 95f) < 0.001f, "Leadership and high-loyalty risk");
 		foreach (CreatureMood mood in Enum.GetValues(typeof(CreatureMood)))
-			Check(MoodRules.HoldRefusalChance(mood) == (mood is CreatureMood.Angry or CreatureMood.Rebellious or CreatureMood.Vicious ? .75f : 0f),
+			Check(MoodRules.HoldRefusalChance(mood) == (mood is CreatureMood.Angry or CreatureMood.Vicious ? .8f : mood == CreatureMood.Rebellious ? .75f : 0f),
 				$"Hold refusal for {mood}");
+		foreach (CreatureMood mood in Enum.GetValues(typeof(CreatureMood)))
+		{
+			bool hostileHold = mood is CreatureMood.Angry or CreatureMood.Vicious;
+			Check(MoodRules.HoldCheckDue(mood, 100, 0) == hostileHold
+				&& !MoodRules.HoldCheckDue(mood, 100, 110)
+				&& !MoodRules.HoldCheckDue(mood, 104, 105)
+				&& MoodRules.HoldCheckDue(mood, 105, 105) == hostileHold
+				&& MoodRules.HoldCheckDue(mood, 100, 120) == hostileHold, $"Hold timing for {mood}");
+		}
 		CreatureMood[] Rolls(int value, bool threat = true, bool destructive = true) =>
 			Enumerable.Range(0, 100).Select(i => MoodRules.Roll(value, i, threat, destructive)).ToArray();
 		var low = Rolls(10);

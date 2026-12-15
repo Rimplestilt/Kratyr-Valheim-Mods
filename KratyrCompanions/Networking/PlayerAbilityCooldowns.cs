@@ -5,7 +5,7 @@ namespace Kratyr.Companions
 {
 	internal static class PlayerAbilityCooldowns
 	{
-		private static readonly CompanionAbility[] abilities = { CompanionAbility.Guardian, CompanionAbility.Enrage,
+		private static readonly CompanionAbility[] abilities = { CompanionAbility.Guardian, CompanionAbility.Enrage, CompanionAbility.Console, CompanionAbility.FocusFire, CompanionAbility.Regroup, CompanionAbility.SpiritRecall,
 			CompanionAbility.SoulLink, CompanionAbility.BindCircle, CompanionAbility.SoulWard, CompanionAbility.Subsume };
 		private static ZDO bound;
 		private static long boundWorld;

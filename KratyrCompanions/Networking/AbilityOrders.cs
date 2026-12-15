@@ -22,6 +22,8 @@ namespace Kratyr.Companions
 		internal const float RestRange = 18f, WorkRange = 18f;
 		internal const int WorkCooldown = 30;
 		private static bool remoteAbilities;
+		private static string remoteForagePrefabs = "";
+		internal static string ForagePrefabs => IsHost ? Plugin.Settings.ForagePrefabs.Value : remoteForagePrefabs;
 		private static string remoteHaulPrefabs = "";
 		internal static bool CanUseAbilities => IsReady && (IsHost ? Plugin.Settings.AbilitiesEnabled.Value : hasBounds && remoteAbilities);
 		internal static string AbilityBlockReason => CanUseAbilities ? null
@@ -29,10 +31,10 @@ namespace Kratyr.Companions
 			: !IsReady || !HasMovementSettings ? "Waiting for host ability settings" : "Abilities disabled by the host";
 		internal static string HaulPrefabs => IsHost ? Plugin.Settings.HaulItemPrefabs.Value : remoteHaulPrefabs;
 
-		private static bool IsAbilityOrder(TacticalOrder order) => order >= TacticalOrder.Rest && order <= TacticalOrder.WardenRally;
+		private static bool IsAbilityOrder(TacticalOrder order) => order >= TacticalOrder.Rest && order <= TacticalOrder.Forage;
 		private static CompanionAbility AbilityOf(TacticalOrder order) => order switch
 		{
-			TacticalOrder.WardenRally => CompanionAbility.Rally, TacticalOrder.BloodScent => CompanionAbility.BloodScent,
+			TacticalOrder.Forage => CompanionAbility.Forage, TacticalOrder.WardenRally => CompanionAbility.Rally, TacticalOrder.BloodScent => CompanionAbility.BloodScent,
 			TacticalOrder.Cripple => CompanionAbility.Cripple,
 			TacticalOrder.Rest => CompanionAbility.Rest, TacticalOrder.WorkDetail => CompanionAbility.WorkDetail,
 			TacticalOrder.Trailblaze => CompanionAbility.Trailblaze, TacticalOrder.PackHunt => CompanionAbility.PackHunt,
@@ -41,7 +43,7 @@ namespace Kratyr.Companions
 		};
 		private static TacticalOrder OrderFor(CompanionAbility ability) => ability switch
 		{
-			CompanionAbility.Rally => TacticalOrder.WardenRally, CompanionAbility.BloodScent => TacticalOrder.BloodScent,
+			CompanionAbility.Forage => TacticalOrder.Forage, CompanionAbility.Rally => TacticalOrder.WardenRally, CompanionAbility.BloodScent => TacticalOrder.BloodScent,
 			CompanionAbility.Cripple => TacticalOrder.Cripple,
 			CompanionAbility.Rest => TacticalOrder.Rest, CompanionAbility.WorkDetail => TacticalOrder.WorkDetail,
 			CompanionAbility.Trailblaze => TacticalOrder.Trailblaze, CompanionAbility.PackHunt => TacticalOrder.PackHunt,
@@ -62,7 +64,7 @@ namespace Kratyr.Companions
 			CompanionAbility.BloodScent => AbilityProgression.BloodScentCooldown(rank),
 			CompanionAbility.Conditioning => AbilityProgression.ConditioningCooldown(rank),
 			CompanionAbility.Rest => AbilityProgression.RestCooldown(rank), CompanionAbility.WorkDetail => WorkCooldown, CompanionAbility.Trailblaze => 60,
-			CompanionAbility.PackHunt => 40, CompanionAbility.Haul => 25, CompanionAbility.Stockpile => 25,
+			CompanionAbility.Forage => 0, CompanionAbility.PackHunt => 40, CompanionAbility.Haul => 25, CompanionAbility.Stockpile => 25,
 			CompanionAbility.TreasureHunter or CompanionAbility.IronClimb => AbilityProgression.BeastUtilityCooldown(rank), _ => 75
 		};
 		internal static int CastCooldown(CompanionAbility ability, int rank, ZDO caster)
@@ -80,7 +82,7 @@ namespace Kratyr.Companions
 		}
 
 		internal static int AbilityRemaining(ZDO data, CompanionAbility ability)
-			=> (int)CompanionDeadlines.CooldownRemaining(data, CooldownKey(ability), Loyalty.Now, AbilityCooldown(ability, 1));
+			=> ability == CompanionAbility.Forage ? 0 : (int)CompanionDeadlines.CooldownRemaining(data, CooldownKey(ability), Loyalty.Now, AbilityCooldown(ability, 1));
 
 		internal static bool AbilityApplies(CompanionAbility ability, CompanionKind kind) =>
 			CompanionAbilities.Kind(ability) == kind || ability == CompanionAbility.Haul && kind == CompanionKind.Construct;
@@ -89,6 +91,7 @@ namespace Kratyr.Companions
 		internal static long TacticEnd(ZDO data)
 		{
 			var order = (TacticalOrder)data.GetInt(TacticKey);
+			if (order == TacticalOrder.Forage) return 0L; // Old timed jobs expire without enabling a permanent preference.
 			if (IsAbilityOrder(order) && data.GetLong(TacticExpiryKey) > 0 && !TaskApplies(order, Specializations.Classify(data)))
 			{
 				if (data.IsOwner()) data.Set(TacticExpiryKey, 0L);
@@ -111,10 +114,52 @@ namespace Kratyr.Companions
 			TrailRank(data);
 		}
 
-		internal static bool AbilityFollower(ZDO data, long actor, string actorName, CompanionAbility ability, Vector3 position, bool continuing = false, float customRange = 0f)
+		internal static float OrderRange(CompanionAbility ability, long actor, float customRange = 0f)
 		{
 			float range = customRange > 0f ? customRange : ability == CompanionAbility.Rest ? RestRange : WorkRange;
-			if (Beastmaster.Explorer(ability)) range *= 1f + .1f * Beastmaster.Strength(actor, Subclass.Ranger);
+			return Beastmaster.Explorer(ability) ? range * (1f + .1f * Beastmaster.Strength(actor, Subclass.Ranger)) : range;
+		}
+
+		private static readonly int ForageActor = "KC.Forage.Actor".GetStableHashCode();
+		private static readonly int ForageSession = "KC.Forage.Session".GetStableHashCode();
+		internal static bool Foraging(ZDO data) => data != null && data.GetLong(ForageActor) != 0;
+		internal static float ForageReach(long actor, int rank)
+			=> OrderRange(CompanionAbility.Forage, actor, AbilityProgression.ForageRadius(rank) + 4f);
+
+		// Forage is a preference. It never occupies a tactical order slot or owns a combat target.
+		internal static bool CanGather(ZDO data, long actor) =>
+			actor != 0 && data.GetLong(CompanionState.ControllerKey) == actor && CanUseAbilities
+			&& !BehaviorPatches.HasRecentThreat(data) && !LeadershipAbilities.HasDirective(data)
+			&& !HasStationOrder(data) && !StaffGroundActive(data) && !CompanionActivity.SleepRequested(data)
+			&& !LeadershipAbilities.Holding(data) && LeadershipAbilities.EnrageRank(data) == 0
+			&& (data.GetLong(TacticExpiryKey) <= Loyalty.Now || TacticEnd(data) == 0L)
+			&& FollowerRetreat.Current(data,Loyalty.Now) == RetreatReason.None && CompanionMood.Current(data) == CreatureMood.Normal;
+
+		internal static bool ValidHarvest(ZDO worker, long actor, long session, Vector3 plant)
+		{
+			if (worker.GetLong(ForageActor) != actor || worker.GetLong(ForageSession) != session || !CanGather(worker, actor)) return false;
+			var player = GameAccess.FindPlayer(actor);
+			if (player && (player.IsDead() || player.IsTeleporting())) return false;
+			var handler = Specializations.PlayerRecord(actor);
+			int rank = CompanionAbilities.Rank(handler, CompanionAbility.Forage);
+			if (rank <= 0 || !WardenCargo.CanCollect(worker)) return false;
+			var pos = player ? player.transform.position : handler.GetPosition();
+			float range = ForageReach(actor, rank);
+			return (plant - pos).sqrMagnitude <= range * range
+				&& AbilityFollower(worker, actor, GameAccess.PlayerName(actor, ""), CompanionAbility.Forage, pos, continuing: true,
+					customRange: AbilityProgression.ForageRadius(rank) + 4f);
+		}
+
+		internal static bool TryForage(MonsterAI ai, ZDO data, float dt)
+		{
+			long actor = data.GetLong(ForageActor);
+			return actor != 0 && WardenCargo.Gather(ai, data, actor, dt, data.GetLong(ForageSession));
+		}
+
+		internal static bool AbilityFollower(ZDO data, long actor, string actorName, CompanionAbility ability, Vector3 position, bool continuing = false, float customRange = 0f)
+		{
+			float range = OrderRange(ability, actor, customRange);
+			if (ability == CompanionAbility.Forage && (data.GetLong(CompanionState.OwnerKey) == 0 || data.GetLong(CompanionState.ControllerKey) != actor)) return false;
 			if (ability == CompanionAbility.Haul && Construct.Valid(data))
 			{
 				var construct = Construct.State(data);
@@ -325,7 +370,7 @@ namespace Kratyr.Companions
 			{
 				Requester = sender,
 				Label = ability == CompanionAbility.Rest ? "resting" : $"assigned to {CompanionAbilities.Name(ability)}",
-				OnConfirmed = () => AwardAbilityExperience(actor, CompanionAbilities.Kind(ability), specialty: SubclassProgress.Specialty(ability))
+				OnConfirmed = ability == CompanionAbility.Forage ? null : () => AwardAbilityExperience(actor, CompanionAbilities.Kind(ability), specialty: SubclassProgress.Specialty(ability))
 			};
 			if (ability == CompanionAbility.Rally) batch.OnApplied = id => Warden.Rally(id, actor, rank);
 			var intimidateTargets = ability == CompanionAbility.Intimidate ? new Dictionary<ZDOID, ZDOID>() : null;
@@ -339,6 +384,7 @@ namespace Kratyr.Companions
 			var acceptedWork = staffWork ? new HashSet<ZDOID>() : null;
 			if (staffWork) batch.OnConfirmed += () => WorkAccepted(sender, acceptedWork);
 			var pack = ability == CompanionAbility.PackHunt ? new System.Collections.Generic.List<ZDO>() : null;
+			var forageGroup = ability == CompanionAbility.Forage && workers is { Length: > 0 } ? new List<ZDO>() : null;
 			foreach (var data in RosterIndex.Entries(world))
 			{
 				if (worker != ZDOID.None && ability != CompanionAbility.PackHunt && data.m_uid != worker) continue;
@@ -369,6 +415,7 @@ namespace Kratyr.Companions
 					orderPlan = new TacticalPlan(plan.Order, actor, chosen.m_uid, rank, plan.Stamp);
 				}
 				else if (enemy != null && !StaffEnemies.InReach(data.GetPosition(), enemy.GetPosition())) continue;
+				if (forageGroup != null) { forageGroup.Add(data); continue; }
 				if (pack != null) { pack.Add(data); continue; }
 				if (ability is CompanionAbility.Rest or CompanionAbility.Trailblaze || workers is { Length: > 0 }) { Order(data, orderPlan); continue; }
 				float distance = (data.GetPosition() - (working ? resource.GetPosition() : (chest ?? chosen ?? marked)?.GetPosition() ?? position)).sqrMagnitude;
@@ -382,7 +429,18 @@ namespace Kratyr.Companions
 						if ((!markedEnemies || !BehaviorPatches.IgnoresTarget(beast, shared.GetPrefab())) && StaffEnemies.InReach(beast.GetPosition(), shared.GetPosition()))
 							Order(beast, new TacticalPlan(plan.Order, actor, shared.m_uid, rank, plan.Stamp));
 			}
-			if (nearest != null) Order(nearest, nearestPlan);
+			if (forageGroup != null)
+			{
+				bool enable = forageGroup.Exists(data => !Foraging(data));
+				batch.Label = enable ? "enabled Forage" : "disabled Forage";
+				foreach (var beast in forageGroup)
+					if (Foraging(beast) != enable) Order(beast, plan);
+			}
+			if (nearest != null)
+			{
+				if (ability == CompanionAbility.Forage) batch.Label = Foraging(nearest) ? "disabled Forage" : "enabled Forage";
+				Order(nearest, nearestPlan);
+			}
 			batch.Dispatched = true;
 			if (batch.Waiting == 0 && batch.Failed == 0)
 				Reply(sender, pack != null ? "Pack Hunt needs two available beasts." : $"No follower is ready for {CompanionAbilities.Name(ability)}.");
@@ -556,6 +614,8 @@ namespace Kratyr.Companions
 				{
 					creature.SetHealth(before + heal);
 					CreatureTraining.Recover(creature, data, creature.GetHealth() - before);
+					if (CompanionCare.Enabled && TamedProgression.Observe(creature,data)?.RestPulse(TacticEnd(data),actor,now,before,creature.GetHealth(),max) == true)
+						CompanionCare.Rested(creature,data);
 				}
 				return true;
 			}

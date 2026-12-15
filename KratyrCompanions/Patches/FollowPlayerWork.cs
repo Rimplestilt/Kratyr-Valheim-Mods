@@ -14,7 +14,7 @@ namespace Kratyr.Companions
 		private const int InterestSeconds = 8;
 		private static readonly List<Character> nearbyWorkers = new List<Character>();
 		private static readonly ConditionalWeakTable<MonsterAI, AssistClock> assistClocks = new();
-		private sealed class AssistClock { internal float NextStrike, NextCheck; internal int Rank; internal long Handler; internal ZDOID Target; }
+		private sealed class AssistClock { internal float NextStrike, NextCheck, WorkingUntil; internal int Rank; internal long Handler; internal ZDOID Target; }
 
 		internal static void InstallFollowWork(Harmony harmony)
 		{
@@ -90,6 +90,7 @@ namespace Kratyr.Companions
 			record.Set(HitTime, now);
 		}
 
+		internal static bool Assisting(MonsterAI ai) => assistClocks.TryGetValue(ai,out var clock) && clock.WorkingUntil > Time.time;
 		internal static void Assist(MonsterAI ai, ZDO worker, float dt)
 		{
 			var followed = ai.GetFollowTarget();
@@ -120,8 +121,11 @@ namespace Kratyr.Companions
 			}
 			if (clock.Rank <= 0) return;
 			if (Update(ai, creature, worker, id, actor, player.transform.position, dt, clock.Rank,
-				Time.time >= clock.NextStrike, CompanionNetwork.WorkRange, out bool struck, record.GetInt(HitSection, -1)) && struck)
-				clock.NextStrike = Time.time + 2f;
+				Time.time >= clock.NextStrike, CompanionNetwork.WorkRange, out bool struck, record.GetInt(HitSection, -1)))
+			{
+				clock.WorkingUntil = Time.time + 1f;
+				if (struck) clock.NextStrike = Time.time + 2f;
+			}
 		}
 	}
 }

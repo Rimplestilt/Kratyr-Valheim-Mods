@@ -79,7 +79,7 @@ namespace Kratyr.Companions
 			if (order == StaffOrder.Dismiss) { SummonActions.StaffDismiss(peer, player, available); return; }
 			if (leadershipOrder)
 			{
-				LeadershipAbilities.StaffLeadership(peer, player, available.ToArray(), leadershipAbility, argument != 0, leadershipAbility == CompanionAbility.Enrage ? targets : null);
+				LeadershipAbilities.StaffLeadership(peer, player, available.ToArray(), leadershipAbility, argument != 0, leadershipAbility is CompanionAbility.Enrage or CompanionAbility.FocusFire ? targets : null);
 				return;
 			}
 			foreach (var id in available)

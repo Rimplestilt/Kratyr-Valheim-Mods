@@ -36,13 +36,14 @@ namespace Kratyr.Companions
 		internal readonly ConfigEntry<int> IndependentMapColor;
 		internal readonly ConfigEntry<bool> ShowOtherFollowerColors;
 		internal readonly ConfigEntry<int> WorkbenchScalePercent;
+		internal readonly PresentationSettings Presentation;
 		internal readonly ConfigEntry<bool> ShowFollowerHud, SimpleFollowerHud;
 		internal readonly ConfigEntry<bool> LogSlowFrames;
 		internal readonly ConfigEntry<float> ModulePulseWear, ModuleBarrierCap, ModuleCoreReserve;
 		internal readonly ConfigEntry<bool> AbilitiesEnabled, AbilityToolbar, AbilityToolbarFollowsWheel, KeepAbilityToolbarOpen;
 		internal readonly ConfigEntry<KeyboardShortcut> AbilityWheel;
 		internal readonly ConfigEntry<KeyCode> AbilityToolbarKey;
-		internal readonly ConfigEntry<string> AbilityToolbarSlots, AbilityWheelSlots, HaulItemPrefabs;
+		internal readonly ConfigEntry<string> AbilityToolbarSlots, AbilityWheelSlots, HaulItemPrefabs, ForagePrefabs;
 		internal readonly RationConfig Rations;
 		internal int TacticalRevision { get; private set; } = 1;
 		internal readonly ConfigEntry<bool> InheritOffspringStars;
@@ -153,7 +154,8 @@ namespace Kratyr.Companions
 			MapColorSameAsName = config.Bind("Interface", "FollowerMapSameAsName", true, "Match your own follower map markers to their name outlines.");
 			IndependentMapColor = config.Bind("Interface", "IndependentFollowerMapColor", -1, "Local map palette index when Same as name is off. -1 inherits the name color until first use.");
 			WorkbenchScalePercent = config.Bind("Interface", "GolemWorkbenchScalePercent", 120, new ConfigDescription("Local Golem Workbench size as a percentage of its original size. Limited by the available screen space.", new AcceptableValueRange<int>(80, 150)));
-			ShowFollowerHud = config.Bind("Interface", "ShowFollowerHud", false, "Local: show follower health, mood and command range on the lower right of the HUD.");
+			Presentation = new PresentationSettings(config);
+			ShowFollowerHud = config.Bind("Interface", "ShowFollowerHud", true, "Local: show follower health, mood and command range on the lower right of the HUD.");
 			SimpleFollowerHud = config.Bind("Interface", "SimpleFollowerHud", false, "Local: hide combat mode letters beside the follower HUD.");
 			OpenMenu = config.Bind("Keybinds", "CompanionMenu", new KeyboardShortcut(KeyCode.C), "Local: open the aimed creature's Ability page or the roster if there is no target. Hold Shift to open Overview.");
 			Inspect = config.Bind("Keybinds", "InspectCreature", new KeyboardShortcut(KeyCode.I), "Local: alternate shortcut for the aimed creature's Overview.");
@@ -169,16 +171,18 @@ namespace Kratyr.Companions
 				"Local: abilities for slots 1 through 8, separated by commas. Use an empty entry to leave a slot free.");
 			AbilityWheelSlots = config.Bind("Abilities", "WheelSlots", "SoulLink,Rest,WorkDetail,BindCircle,SoulWard,Trailblaze,PackHunt,Haul",
 				"Local: top, right, bottom, left, upper-left, upper-right, lower-right, and lower-left. Edit positions on the Player tab.");
+			ForagePrefabs = config.Bind("Abilities","ForagePrefabs","RaspberryBush,BlueberryBush,CloudberryBush,Pickable_Mushroom,Pickable_Mushroom_yellow,Pickable_Mushroom_Magecap,Pickable_Mushroom_JotunPuffs","Host: comma-separated wild Pickable prefab names for Forage. Only edible outputs qualify.");
 			HaulItemPrefabs = config.Bind("Abilities", "HaulItemPrefabs", "", "Host: comma-separated permitted loot prefab names. Empty allows any dropped item.");
 			Rations = new RationConfig(config);
+			AbilityMilestones.Bind(config);
 			ModulePulseWear = config.Bind("Golem Modules", "ElementalActivationWear", .25f, new ConfigDescription("Module condition spent per elemental activation.",new AcceptableValueRange<float>(0,100)));
 			ModuleBarrierCap = config.Bind("Golem Modules", "MaximumBarrierHP", 500f, new ConfigDescription("Maximum Guardian Seal barrier HP.",new AcceptableValueRange<float>(1,100000)));
 			ModuleCoreReserve = config.Bind("Golem Modules", "RestorationCoreReserve", 1f, new ConfigDescription("Minimum Core condition remaining after a Restoration heal.",new AcceptableValueRange<float>(.01f,100)));
 			config.SettingChanged += (_, args) =>
 			{
 				var setting = args.ChangedSetting.Definition;
-				if (setting.Section is "Tactical Commands" or "Abilities.Rations" or "Golem Modules"
-					|| setting.Section == "Abilities" && setting.Key is "Enabled" or "HaulItemPrefabs"
+				if (setting.Section is "Tactical Commands" or "Abilities.Rations" or "Abilities.Leadership" or "Abilities.Balance" or "Golem Modules"
+					|| setting.Section == "Abilities" && setting.Key is "Enabled" or "HaulItemPrefabs" or "ForagePrefabs"
 					|| setting.Section == "Leadership" && setting.Key == "Enabled")
 					TacticalRevision = TacticalRevision == int.MaxValue ? 1 : TacticalRevision + 1;
 			};

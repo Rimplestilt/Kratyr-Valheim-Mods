@@ -165,6 +165,7 @@ namespace Kratyr.Companions
 			nextMaterialRefresh = Time.unscaledTime + 2f;
 			var data = Data;
 			if (!Valid(data)) return;
+			EnsureProfile(data);
 			ConstructPockets.Migrate(data);
 			TryHandRepair(data);
 			RefreshVisualSize();
@@ -189,7 +190,7 @@ namespace Kratyr.Companions
 		}
 
 		private void OnEnable() => Loaded++;
-		private void OnDisable() => Loaded--;
+		private void OnDisable() { Loaded--; DriveHesitation.Cancel(Body); }
 
 		internal bool Initialize(long owner, string ownerName, float artificer, ConstructMaterials materials, Vector3 condition, int storageTier, bool follow)
 		{
@@ -392,6 +393,7 @@ namespace Kratyr.Companions
 				if (!ConstructModules.Recover(data, slot, out var module)) return false;
 				ConstructModules.PutInKit(module, kit, slot);
 			}
+			CopyProfileToKit(data,kit);
 			kit.m_customData[KitTrainingKey] = CreatureTraining.SnapshotForGrowth(data).Record;
 			return true;
 		}
@@ -456,8 +458,23 @@ namespace Kratyr.Companions
 			return true;
 		}
 
+		private string cachedName, cachedMaterials, cachedDisplay;
+		private bool cachedHidden;
 		public string GetHoverName()
-			=> IsEmptyShell(Data) ? $"Uninitialized {Shape.Name} golem" : DisplayName(Data);
+		{
+			var data = Data;
+			if (IsEmptyShell(data)) return $"Uninitialized {Shape.Name} golem";
+			string name = data?.GetString(NameKey, "") ?? "";
+			string code = data?.GetString(ConstructMaterials.SavedKey, "");
+			bool hidden = CreatureNames.ModifiersHidden(data);
+			if (cachedDisplay == null || cachedName != name || cachedMaterials != code || cachedHidden != hidden)
+			{
+				ConstructMaterials.TryDecode(code, out var materials);
+				cachedDisplay = materials.DisplayName(name, hidden);
+				cachedName = name; cachedMaterials = code; cachedHidden = hidden;
+			}
+			return cachedDisplay;
+		}
 
 		internal static string DisplayName(ZDO data)
 		{

@@ -113,6 +113,7 @@ namespace Kratyr.Companions
 		{
 			var previous = Integrity(data);
 			data.Set(IntegrityKey, condition);
+			DriveHesitation.OnService(Body,data,condition.z);
 			if (materialsApplied && ((previous.x > 0) != (condition.x > 0) || (previous.z > 0) != (condition.z > 0))) RefreshTrainingEffects();
 			else if (materialsApplied) UpdatePartPerformance(condition);
 			if (condition.y <= 0f && data.IsOwner() && HasIdentity(data))
@@ -201,6 +202,7 @@ namespace Kratyr.Companions
 				if (jointRunSeconds >= 10f)
 				{
 					Wear(ConstructPart.Joints, ConstructConditionRules.RunningJointWear(jointRunSeconds) * CreatureTraining.ConstructJointWearMultiplier(Data));
+					CheckDriveAfterRunning(Data);
 					jointRunSeconds = 0f;
 				}
 			}

@@ -3,16 +3,16 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 admin = (root/'KratyrSkillAdmin.cs').read_text()
 sort = (root/'KratyrSkillSorting.cs').read_text()
-assert 'private const int Protocol = 3;' in admin
-assert 'KratyrLS_AdminRequest_v3' in admin
-assert 'KratyrLS_ClientOperation_v3' in admin
-assert 'KratyrLS_ClientReport_v3' in admin
-assert 'KratyrLS_AdminResult_v3' in admin
+assert 'private const int Protocol = 4;' in admin
+assert 'KratyrLS_AdminRequest_v4' in admin
+assert 'KratyrLS_ClientOperation_v4' in admin
+assert 'KratyrLS_ClientReport_v4' in admin
+assert 'KratyrLS_AdminResult_v4' in admin
 assert 'internal static string GetSkillDisplayName(Skills.Skill skill)' in sort
 assert 'TryResolveExistingSkill(entries, skillName, out var found, out string error)' in admin
 assert 'KratyrSkillSorting.GetSkillDisplayName(record.Value)' in admin
-assert 'if ((action == "reset" || action == "preview") && !string.IsNullOrWhiteSpace(skillName))' in admin
-assert 'if (action == "preview")' in admin
+assert 'if ((action == "reset" || action == "preview-reset") && !string.IsNullOrWhiteSpace(skillName))' in admin
+assert 'if (action == "preview-reset")' in admin
 assert 'TrySetSkillLevel(skills, found.Key, 0f, out float actual)' in admin
 assert 'entry.Value.m_level < 0f' in admin # legacy reset-all-negative unchanged
 assert 'if (!IsAuthorizedOnServer(sender))' in admin

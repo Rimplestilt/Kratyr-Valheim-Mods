@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Starred bosses drop at most one copy of each single-reward weapon, including Skullcrusher. Materials, trophies and per-player rewards keep their usual quantities.
+- Skip missing Papayon cheese and fish recipes so fermenters no longer substitute Wood.
+- Prevent Tweak Stats from refreshing a closing inventory when leaving a world.
+
 ## 0.2.12
 
 - Adventure Backpacks now keeps each bag's equipped bonus separate and refreshes carried weight after loading or saving bag contents. The configured contents weight multiplier still applies.

@@ -47,7 +47,7 @@ namespace Kratyr.Companions
 				Hook(typeof(Character), nameof(Character.OnDeath), Type.EmptyTypes, nameof(NativeDeath));
 				harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.OnDeath), Type.EmptyTypes),
 					postfix: new HarmonyMethod(typeof(FadingPatches), nameof(AfterNativeDeath)));
-				Hook(typeof(Character), "CustomFixedUpdate", new[] { typeof(float) }, nameof(FixedUpdate));
+				Hook(typeof(Character), "CustomFixedUpdate", new[] { typeof(float) }, nameof(CharacterFixedUpdate));
 				Hook(typeof(Humanoid), "CustomFixedUpdate", new[] { typeof(float) }, nameof(FixedUpdate));
 				Hook(typeof(Character), "RPC_Damage", new[] { typeof(long), typeof(HitData) }, nameof(NetworkDamage));
 				Hook(typeof(Character), nameof(Character.ApplyDamage), new[] { typeof(HitData), typeof(bool), typeof(bool), typeof(HitData.DamageModifier) }, nameof(Damage));
@@ -221,6 +221,10 @@ namespace Kratyr.Companions
 		}
 		private static bool Temporary(StatusEffect effect) => effect && (effect.m_ttl > 0f || effect is SE_Poison || effect is SE_Burning);
 
+		// Humanoid runs the gate before equipment and then calls the Character base method.
+		// Do not process the same healing, payment and thaw twice in one physics step.
+		private static bool CharacterFixedUpdate(Character __instance) => __instance is Humanoid || FixedUpdate(__instance);
+
 		private static bool FixedUpdate(Character __instance)
 		{
 			if (!Plugin.Active || __instance.IsPlayer()) return true;
@@ -236,7 +240,7 @@ namespace Kratyr.Companions
 				if (data.IsOwner() && !__instance.IsDead()) FinishDeath(__instance);
 				return true;
 			}
-			if (!CompanionFading.Blocking(data))
+			if (!CompanionFading.Blocking(data, view.Stage))
 			{
 				Thaw(__instance);
 				if (data?.IsOwner() == true)

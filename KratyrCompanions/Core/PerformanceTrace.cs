@@ -14,7 +14,14 @@ namespace Kratyr.Companions
 		private static readonly Func<long> allocationCount = typeof(GC).GetMethod("GetAllocatedBytesForCurrentThread", Type.EmptyTypes)
 			?.CreateDelegate(typeof(Func<long>)) as Func<long>;
 		private static long allocatedAtStart;
+		private static readonly int[] collections = new int[3];
 		private static long candidates, senses, enumerated;
+		private static long previousHudBinds;
+		private const int MaxExamplesPerWindow = 4;
+		private static int frameGaps, slowScopes;
+		internal static long OriginSamples, OriginMoodWrites, DriveHesitations;
+		internal static long CareRoofChecks, CareResponses, ExceptionalTrials, ExceptionalGrants;
+		internal static long DetailPayloadBytes, EpisodeCpu, EpisodeChecks, EpisodeTransitions;
 		internal static bool Sampling { get; private set; }
 
 		internal static void Search(int count) { if (Sampling) candidates += count; }
@@ -33,22 +40,43 @@ namespace Kratyr.Companions
 			Sampling = true;
 			double now = Time.realtimeSinceStartupAsDouble;
 			double gap = now - lastFrame;
-			if (lastFrame > 0d && gap >= 0.5d)
+			if (lastFrame > 0d && gap >= 0.5d && ++frameGaps <= MaxExamplesPerWindow)
 				Plugin.Log.LogInfo($"Frame gap {gap * 1000d:0} ms at {DateTime.Now:HH:mm:ss.fff}.");
 			if (lastFrame == 0d)
 			{
 				windowStart = now;
+				previousHudBinds=FollowerHud.Bindings;
+				for (int i=0;i<collections.Length;i++) collections[i]=GC.CollectionCount(i);
 				allocatedAtStart = allocationCount?.Invoke() ?? 0L;
 			}
 			else frameTimes.Add((float)(gap * 1000d));
 			lastFrame = now;
 			if (now - windowStart < 10d || frameTimes.Count == 0) return;
 			long allocated = allocationCount?.Invoke() ?? 0L;
+			if (frameGaps>MaxExamplesPerWindow || slowScopes>MaxExamplesPerWindow)
+				Plugin.Log.LogInfo($"Slow diagnostics window totals: {frameGaps} frame gaps, {slowScopes} slow scopes (first {MaxExamplesPerWindow} examples of each logged).");
+			frameGaps=slowScopes=0;
 			frameTimes.Sort();
+			long binds=FollowerHud.Bindings;
+			Plugin.Log.LogInfo($"Follower presentation row binds {Math.Max(0,binds-previousHudBinds)}, selected-book sample payload {DetailPayloadBytes} bytes this window.");
+			previousHudBinds=binds; DetailPayloadBytes=0;
+			if (EpisodeCpu != 0)
+				Plugin.Log.LogInfo($"Dynamic behavior controller {1000d * EpisodeCpu / Stopwatch.Frequency:F3} ms, {EpisodeChecks} checks, {EpisodeTransitions} state publications.");
+			EpisodeCpu = EpisodeChecks = EpisodeTransitions = 0;
+			if (CareRoofChecks + CareResponses + ExceptionalTrials != 0)
+				Plugin.Log.LogInfo($"Temperament care: {CareRoofChecks} shelter probes, {CareResponses} responses, {ExceptionalTrials} benefit trials, {ExceptionalGrants} grants.");
+			CareRoofChecks = CareResponses = ExceptionalTrials = ExceptionalGrants = 0;
+			if(HabitatObservation.Probes+HabitatObservation.BiomeMisses+HabitatObservation.BiomeHits>0)
+				Plugin.Log.LogInfo($"Temperament surroundings: {HabitatObservation.Probes} bounded neighborhood probes, {HabitatObservation.BiomeHits} cached terrain reads, {HabitatObservation.BiomeMisses} terrain samples, {HabitatObservation.Skipped} probes skipped by frame budget.");
+			HabitatObservation.Probes=HabitatObservation.BiomeHits=HabitatObservation.BiomeMisses=HabitatObservation.Skipped=0;
+			if(OriginSamples+OriginMoodWrites+DriveHesitations>0) Plugin.Log.LogInfo($"Origin temperament: {OriginSamples} affinity samples, {OriginMoodWrites} mood writes, {DriveHesitations} drive hesitations.");
+			OriginSamples=OriginMoodWrites=DriveHesitations=0;
 			float Percentile(double fraction) => frameTimes[(int)Math.Ceiling(fraction * frameTimes.Count) - 1];
-			Plugin.Log.LogInfo($"Frames {frameTimes.Count}, p95 {Percentile(0.95):0.0} ms, p99 {Percentile(0.99):0.0} ms. AI candidates {candidates}, sense checks {senses}, roster candidates {enumerated}.");
+			Plugin.Log.LogInfo($"Frames {frameTimes.Count}, p50 {Percentile(0.50):0.0} ms, p95 {Percentile(0.95):0.0} ms, p99 {Percentile(0.99):0.0} ms. AI candidates {candidates}, sense checks {senses}, roster candidates {enumerated}.");
 			if (allocationCount != null)
 				Plugin.Log.LogInfo($"Main thread managed allocations {(allocated - allocatedAtStart) / 1024d:0} KiB in {now - windowStart:0.0}s.");
+			Plugin.Log.LogInfo($"GC collections in window (gen 0/1/2): {GC.CollectionCount(0)-collections[0]}/{GC.CollectionCount(1)-collections[1]}/{GC.CollectionCount(2)-collections[2]}.");
+			for (int i=0;i<collections.Length;i++) collections[i]=GC.CollectionCount(i);
 			allocatedAtStart = allocated;
 			foreach (var peer in replies)
 				Plugin.Log.LogInfo($"Peer {peer.Key} settings/HUD payloads {peer.Value.Count}, total {peer.Value.Bytes} bytes.");
@@ -61,6 +89,12 @@ namespace Kratyr.Companions
 		internal static void Reset()
 		{
 			Sampling = false;
+			frameGaps=slowScopes=0;
+			OriginSamples=OriginMoodWrites=DriveHesitations=0;
+			HabitatObservation.Probes=HabitatObservation.BiomeHits=HabitatObservation.BiomeMisses=HabitatObservation.Skipped=0;
+			CareRoofChecks = CareResponses = ExceptionalTrials = ExceptionalGrants = 0;
+			EpisodeCpu = EpisodeChecks = EpisodeTransitions = 0;
+			previousHudBinds=FollowerHud.Bindings; DetailPayloadBytes=0;
 			lastFrame = windowStart = 0d;
 			candidates = senses = enumerated = 0;
 			frameTimes.Clear();
@@ -80,7 +114,7 @@ namespace Kratyr.Companions
 			{
 				if (task == null) return;
 				double milliseconds = (Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency;
-				if (milliseconds >= 20d)
+				if (milliseconds >= 20d && ++slowScopes <= MaxExamplesPerWindow)
 					Plugin.Log.LogInfo($"{task} took {milliseconds:0.0} ms at {DateTime.Now:HH:mm:ss.fff}.");
 			}
 		}

@@ -36,6 +36,7 @@ namespace Kratyr.Companions
 
 		internal static void Install(Harmony harmony)
 		{
+			InstallHarvest(harmony);
 			var death = AccessTools.DeclaredMethod(typeof(Character), "OnDeath", Type.EmptyTypes);
 			if (death != null) harmony.Patch(death, prefix: new HarmonyMethod(typeof(WardenCargo), nameof(OnDeath)) { priority = Priority.Last });
 		}
@@ -45,6 +46,7 @@ namespace Kratyr.Companions
 			rpc.Register<ZDOID, int, int, int>(RequestRpc, ReceiveRequest);
 			rpc.Register<ZDOID, long, int, int, int>(UnloadRpc, ReceiveUnload);
 			rpc.Register<ZDOID, ZDOID, long>(ChestOwnershipRpc, ShareChest);
+			rpc.Register<ZDOID,ZDOID,long>(HarvestRpc,Harvest);
 			RegisterPickup(rpc);
 			RegisterCargoEdits(rpc);
 		}
@@ -55,6 +57,13 @@ namespace Kratyr.Companions
 		{
 			long owner = data?.GetLong(CompanionState.OwnerKey, 0L) ?? 0L;
 			if (owner != 0L && Construct.Valid(data)) return ConstructPockets.Capacity(data);
+			if (owner!=0 && GameAccess.Tamed(data) && Specializations.Classify(data)==CompanionKind.Beast)
+			{
+				var keeper=Specializations.PlayerRecord(owner);
+				int rank = keeper != null ? CompanionAbilities.Rank(keeper, CompanionAbility.Forage)
+					: data.GetLong(CapacityOwnerKey) == owner ? data.GetInt("KC.Forage.PackRank") : 0;
+				return AbilityProgression.ForageSlots(rank);
+			}
 			if (owner == 0L || !GameAccess.Tamed(data) || Specializations.Classify(data) != CompanionKind.Enemy) return 0;
 			var profile = Specializations.PlayerRecord(owner);
 			if (profile == null && data.GetLong(CapacityOwnerKey, 0L) == owner)
@@ -66,6 +75,13 @@ namespace Kratyr.Companions
 			if (Construct.Valid(data)) return;
 			long owner = data.GetLong(CompanionState.OwnerKey, 0L);
 			if (owner == 0L || Specializations.PlayerRecord(owner) == null) return;
+			if (Specializations.Classify(data) == CompanionKind.Beast)
+			{
+				int rank = CompanionAbilities.Rank(Specializations.PlayerRecord(owner), CompanionAbility.Forage);
+				if (data.GetInt("KC.Forage.PackRank") != rank) data.Set("KC.Forage.PackRank", rank);
+				if (data.GetLong(CapacityOwnerKey) != owner) data.Set(CapacityOwnerKey, owner);
+				return;
+			}
 			int capacity = OwnerCapacity(data);
 			if (capacity == 0) return;
 			data.Set(CapacityKey, CompanionAbilities.Rank(Specializations.PlayerRecord(owner), CompanionAbility.Haul) > 0 ? capacity : 0);

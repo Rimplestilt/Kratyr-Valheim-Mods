@@ -287,7 +287,11 @@ namespace Kratyr.Companions
 			if (!Construct.IsPrefab(worker)) damage.Modify(AbilityProgression.WorkMultiplier(rank) * CreatureTraining.TaskMultiplier(worker) * Warden.Industry(actor));
 			var hit = new HitData { m_damage = damage, m_toolTier = tier, m_point = point, m_hitCollider = targetCollider, m_dir = horizontal.normalized };
 			hit.SetAttacker(resource is WearNTear ? GameAccess.FindPlayer(actor) : creature);
+			var tree=ExperienceArchive.Enabled && resource is TreeBase or TreeLog ? ZDOMan.instance.GetZDO(id) : null;
+			float before=tree?.IsOwner()==true ? tree.GetFloat(ZDOVars.s_health,-1f) : -1f;
 			((IDestructible)resource).Damage(hit);
+			if(before>0 && tree.GetFloat(ZDOVars.s_health,before)<before && !Construct.IsPrefab(worker))
+				ExperienceArchive.Record(worker,Experience.Work,1,Loyalty.Now);
 			struck = true;
 			CompanionNetwork.TrainTacticalDiscipline(worker);
 			return true;

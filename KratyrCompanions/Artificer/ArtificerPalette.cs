@@ -5,10 +5,10 @@ namespace Kratyr.Companions
 	internal static class ArtificerPalette
 	{
 		internal const string Title = "#ADCAE3", Text = "#ECEEEF";
-		internal static readonly Color32 Slate = new Color32(61, 85, 119, 255);
-		private static readonly Color32 Steel = new Color32(121, 159, 188, 255);
+		internal static readonly Color32 Slate = CompanionPalette.For(CompanionKind.Construct).Dark;
+		private static readonly Color32 Steel = CompanionPalette.For(CompanionKind.Construct).Light;
 		internal static readonly Color32 Ice = new Color32(173, 202, 227, 255);
-		internal static readonly Color32 Silver = new Color32(236, 238, 239, 255);
+		internal static readonly Color32 Silver = CompanionPalette.Primary;
 		private static Sprite badge;
 
 		internal static Sprite Badge()

@@ -167,6 +167,21 @@ namespace Kratyr.Companions
 		}
 		private static StaffAbilityFilter FilterFor(CompanionKind kind) => (StaffAbilityFilter)((int)StaffAbilityFilter.Summoner + (int)kind);
 
+		private static void CycleStaffFilter(int step)
+		{
+			if (step == 0 || staffCategories == 0) return;
+			int next = MenuCycle.Next((int)staffFilter, step, staffAbilityFilters.Length, staffCategories);
+			if (next != (int)staffFilter) SetStaffFilter((StaffAbilityFilter)next);
+		}
+
+		private static void SetStaffFilter(StaffAbilityFilter filter)
+		{
+			staffFilter = filter;
+			staffScroll = Vector2.zero;
+			nextStaffRefresh = 0f;
+			CreatureAbilityUi.Reset();
+		}
+
 		private static void DrawStaffFilters()
 		{
 			var row = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
@@ -188,9 +203,7 @@ namespace Kratyr.Companions
 				if ((staffCategories & (1 << i)) == 0) continue;
 				bool active = staffFilter == (StaffAbilityFilter)i;
 				if (!FixedButton(GridCell(buttons, cell++, count), staffAbilityFilters[i], true, active ? activeButtonStyle : buttonStyle) || active) continue;
-				staffFilter = (StaffAbilityFilter)i;
-				nextStaffRefresh = 0f;
-				CreatureAbilityUi.Reset();
+				SetStaffFilter((StaffAbilityFilter)i);
 			}
 		}
 
@@ -305,6 +318,13 @@ namespace Kratyr.Companions
 					CompanionPalette.Leadership, () => RecallNetwork.CallStaffFollowers(callSelection), blocked: callBlock);
 				if (staffAvailable.Count == 0) return;
 				var marked = CommandStaff.SelectedCompanions();
+				bool wake = staffAvailable.Any(d => Array.IndexOf(marked,d.m_uid)>=0 && CompanionActivity.SleepRequested(d));
+				Leadership(CompanionAbility.ClearOrders, (int)CompanionAbility.ClearOrders, "Clear orders", false, "Cancel marked companions' active orders", workers: marked);
+				Leadership(CompanionAbility.Regroup,(int)CompanionAbility.Regroup,"Regroup",false,"Disengage and return on foot",workers:marked);
+				Leadership(CompanionAbility.FocusFire,(int)CompanionAbility.FocusFire,"Focus Fire",false,"Prioritize a marked enemy",workers:marked);
+				Leadership(CompanionAbility.Console,(int)CompanionAbility.Console,"Console",false,"Comfort a companion",workers:marked);
+				Leadership(CompanionAbility.Sleep, (int)CompanionAbility.Sleep, wake ? "Wake" : "Sleep", wake,
+					wake ? "Wake selected companions" : "Sleep while safe", workers: marked);
 				bool resumeHold = LeadershipAbilities.ShouldResumeHold(playerData, staffAvailable.Where(data => Array.IndexOf(marked, data.m_uid) >= 0 && Available(data)));
 				Leadership(CompanionAbility.Hold, (int)CompanionAbility.Hold, CompanionAbilities.Name(CompanionAbility.Hold), resumeHold,
 					resumeHold ? "Resume following" : "Stay here during portal and dungeon travel", workers: marked);
@@ -332,6 +352,7 @@ namespace Kratyr.Companions
 				Spell(CompanionAbility.SoulLink);
 				Spell(CompanionAbility.SoulWard);
 				Spell(CompanionAbility.Subsume);
+				Spell(CompanionAbility.SpiritRecall);
 				foreach (var aura in SummonActions.Auras)
 				{
 					int rank = CompanionAbilities.LocalRank(aura);
@@ -379,18 +400,22 @@ namespace Kratyr.Companions
 					while (affordable > 0 && SummonActions.ResourceBlock(player, SummonActions.CastingCost(SummonActions.StaffCost(spell, skill, affordable), GameAccess.Data(player))) != null) affordable--;
 					if (affordable == 0) blocked ??= targets.Count > 0 ? SummonActions.ResourceBlock(player, SummonActions.CastingCost(SummonActions.StaffCost(spell, skill, 1), GameAccess.Data(player)))
 						: spell == CompanionAbility.SoulLink ? "Needs a wounded marked summon in range" : "No eligible marked summon in range";
+					if(spell==CompanionAbility.SpiritRecall && targets.Count!=1) blocked="Mark exactly one eligible summon";
 					var ids = targets.Take(affordable).Select(data => data.m_uid).ToArray();
 					var price = SummonActions.CastingCost(SummonActions.StaffCost(spell, skill, affordable), GameAccess.Data(player));
 					string effect = spell switch
 					{
+						CompanionAbility.SpiritRecall => $"Dismiss summon for {AbilityProgression.RecallPercent(rank)}% of eligible Soul Essence",
 						CompanionAbility.SoulWard => $"Shield {AbilityProgression.WardFraction(rank) * SummonActions.SpellPower(spell, GameAccess.Data(player)):0%} max HP each",
 						CompanionAbility.Subsume => $"Recover up to {targets.Take(affordable).Sum(data => data.GetFloat(ZDOVars.s_health, 0f)) * AbilityProgression.SubsumeFraction(rank) * SummonActions.SpellPower(spell, GameAccess.Data(player)):0.#} HP",
 						_ => "Heal marked summons"
 					};
-					bool destructive = spell == CompanionAbility.Subsume;
-					Add(destructive ? ConfirmationKey((int)spell, ids) : (int)spell, CompanionAbilities.Name(spell),
+					bool destructive = spell is CompanionAbility.Subsume or CompanionAbility.SpiritRecall;
+					int key = destructive ? ConfirmationKey((int)spell, ids) : (int)spell;
+					Add(key, CompanionAbilities.Name(spell),
 						$"{effect}\n{CountText(affordable)} · {SummonActions.CostText(price)}", CompanionPalette.For(spell),
-						() => SummonActions.RequestStaffSpell(spell, ids), destructive ? $"Permanently consume {SummonCount(affordable)}" : null, blocked);
+						() => SummonActions.RequestStaffSpell(spell, ids), spell == CompanionAbility.SpiritRecall && targets.Count == 1
+							? CreatureAbilityUi.RecallConfirmation(key, targets[0]) : destructive ? $"Permanently consume {SummonCount(affordable)}" : null, blocked, orderId: (int)spell);
 				}
 			}
 
@@ -473,7 +498,7 @@ namespace Kratyr.Companions
 					}
 					if (enemies.Length > 0 && !CompanionNetwork.CanAttackTactically) blocked ??= "Host disabled attack orders";
 					var pack = ability == CompanionAbility.PackHunt ? new List<ZDO>() : null;
-					int ready = 0;
+					int ready = 0, foraging = 0;
 					int cooldown = int.MaxValue;
 					foreach (var data in staffAvailable)
 					{
@@ -490,6 +515,7 @@ namespace Kratyr.Companions
 						int wait = CompanionNetwork.AbilityRemaining(data, ability);
 						if (wait > 0) { cooldown = Math.Min(cooldown, wait); continue; }
 						pack?.Add(data);
+						if (ability == CompanionAbility.Forage && CompanionNetwork.Foraging(data)) foraging++;
 						ready++;
 					}
 					if (pack?.Count >= 2)
@@ -509,6 +535,7 @@ namespace Kratyr.Companions
 					string description = ability switch
 					{
 						CompanionAbility.Rest => "Stop and recover HP", CompanionAbility.Trailblaze => "Improve travel and saddle stamina",
+						CompanionAbility.Forage => ready > 0 && foraging == ready ? "Stop gathering" : "Gather food when safe",
 						CompanionAbility.TreasureHunter => "Search nearby for buried treasure",
 						CompanionAbility.IronClimb => "Improve uphill speed and grip",
 						CompanionAbility.Rally => "Inspire nearby allied companions", CompanionAbility.Cripple => "Slow the marked enemy on hit", CompanionAbility.BloodScent => "Pursue a single enemy",
@@ -519,13 +546,16 @@ namespace Kratyr.Companions
 						_ => "Stagger the marked enemy"
 					};
 					Add((int)ability, CompanionAbilities.Name(ability), $"{description}\n{CountText(ready)}", CompanionPalette.For(ability),
-						() => CommandStaff.Cast(ability, target, selection), blocked: blocked);
+						() => CommandStaff.Cast(ability, target, selection), blocked: blocked,
+						toggle: ability == CompanionAbility.Forage ? AbilitySwitch.ForageGroup(foraging, ready) : SwitchState.None);
 				}
 			}
 
 			void Leadership(CompanionAbility ability, int key, string name, bool resume, string detail, string confirm = null, ZDOID[] workers = null)
 			{
 				string blocked = workers?.Length == 0 ? "Mark a follower first" : AvailabilityBlock(ability);
+				if (ability==CompanionAbility.FocusFire && CommandStaff.EnemyMarks().Length!=1) blocked="Mark one hostile target";
+				if (ability==CompanionAbility.Console && workers?.Length!=1) blocked="Mark one companion";
 				long wait = LeadershipAbilities.Remaining(playerData, ability);
 				if (wait > 0) blocked ??= Wait(wait);
 				int ready = 0;
@@ -542,7 +572,7 @@ namespace Kratyr.Companions
 					if (ready == 0) blocked = reason ?? "No marked companion ready";
 				}
 				Add(key, name, $"{detail}\n{CountText(ready)}", CompanionPalette.Leadership,
-					() => CompanionNetwork.RequestStaffOrder(StaffOrder.Leadership, (int)ability, resume ? 1 : 0, workers ?? selection, ability == CompanionAbility.Enrage ? CommandStaff.EnemyMarks() : null), confirm, blocked,
+					() => CompanionNetwork.RequestStaffOrder(StaffOrder.Leadership, (int)ability, resume ? 1 : 0, workers ?? selection, ability is CompanionAbility.Enrage or CompanionAbility.FocusFire ? CommandStaff.EnemyMarks() : null), confirm, blocked,
 					ability == CompanionAbility.Hold ? AbilitySwitch.Group(ability, staffAvailable.Where(d => Array.IndexOf(workers, d.m_uid) >= 0 && Available(d)
 						&& LeadershipAbilities.BlockOrder(playerData, d, ability, LeadershipAbilities.Holding(d, actor)) == null)) : SwitchState.None);
 			}
@@ -568,10 +598,10 @@ namespace Kratyr.Companions
 				double wait = SummonActions.SpellRemaining(playerData, ability);
 				return AvailabilityBlock(ability) ?? (wait > 0d ? Wait((long)Math.Ceiling(wait)) : null);
 			}
-			void Add(int key, string label, string detail, CompanionPalette palette, Action execute, string confirm = null, string blocked = null, SwitchState toggle = SwitchState.None)
+			void Add(int key, string label, string detail, CompanionPalette palette, Action execute, string confirm = null, string blocked = null, SwitchState toggle = SwitchState.None, int? orderId = null)
 			{
 				if (staffShowAll || blocked == null || key == (int)CompanionAbility.CallFollower && staffFallen.Count > 0)
-					groupTiles.Add(new CreatureAbilityUi.Tile(key, label, detail, blocked, palette, execute, confirm, toggle: toggle));
+					groupTiles.Add(new CreatureAbilityUi.Tile(key, label, detail, blocked, palette, execute, confirm, toggle: toggle, orderId: orderId ?? (key == -20 ? AbilityMilestones.Shrink : key is -3 or -4 ? AbilityMilestones.Resize : key)));
 			}
 		}
 

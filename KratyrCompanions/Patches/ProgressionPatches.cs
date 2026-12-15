@@ -21,7 +21,8 @@ namespace Kratyr.Companions
 		private static bool? slsContract, damageContract;
 		private static MethodInfo starHealth, starCacheLookup;
 		private static MethodInfo starCacheSetLevel;
-		private static MethodInfo starColor;
+		private static MethodInfo starColor, starSize;
+		private static BepInEx.Configuration.ConfigEntry<bool> scaleIndoors;
 		private static readonly AccessTools.FieldRef<Character, int> CharacterLevel = AccessTools.FieldRefAccess<Character, int>("m_level");
 		private static readonly AccessTools.FieldRef<Character, Action<int>> LevelChanged = AccessTools.FieldRefAccess<Character, Action<int>>("m_onLevelSet");
 		internal static bool StarHealthActive => slsContract == true && TamedProgression.HealthSupported && ZephyrHealthBridge.Safe;
@@ -75,6 +76,12 @@ namespace Kratyr.Companions
 						if (slsContract == true)
 						{
 							starCacheLookup = lookup;
+							var sizes = assembly.GetType("StarLevelSystem.modules.Sizes.SizeModifications");
+							var resize = sizes == null ? null : AccessTools.DeclaredMethod(sizes, "SetSizeModification",
+								new[] { typeof(GameObject), typeof(ZNetView), cache, typeof(bool) });
+							if (resize?.IsStatic == true && resize.ReturnType == typeof(void)) starSize = resize;
+							scaleIndoors = assembly.GetType("StarLevelSystem.common.ValConfig")?.GetField("EnableScalingInDungeons",
+								BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(null) as BepInEx.Configuration.ConfigEntry<bool>;
 							starHealth = method;
 							starCacheSetLevel = cache.GetProperty("Level", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetSetMethod(true);
 						}
@@ -328,6 +335,29 @@ namespace Kratyr.Companions
 			if (cache != null) starCacheSetLevel.Invoke(cache, new object[] { level });
 		}
 
+		internal static bool StarSizeAvailable => starSize != null && starCacheSetLevel != null;
+
+		// Force SLS to recompute from its prefab and modifier cache, never from the current resized body.
+		internal static bool RefreshTrainedSize(Character creature, ZNetView view, ZDO data, int level)
+		{
+			if (starSize == null || starCacheSetLevel == null || !data.IsOwner()) return false;
+			try
+			{
+				if (Character.InInterior(creature.transform.position) && scaleIndoors?.Value != true) return false;
+				var cache = starCacheLookup.Invoke(null, new object[] { data.m_uid });
+				if (cache == null) return false;
+				starCacheSetLevel.Invoke(cache, new object[] { level });
+				starSize.Invoke(null, new object[] { creature.gameObject, view, cache, true });
+				return LeadershipAbilities.RefreshTrainedScale(creature, data);
+			}
+			catch (TargetInvocationException ex)
+			{
+				starSize = null;
+				Plugin.Log.LogWarning("StarLevelSystem size refresh disabled: " + (ex.InnerException ?? ex).Message);
+				return false;
+			}
+		}
+
 		private static void UpdateStarColor(Character creature)
 		{
 			if (starColor?.IsStatic != true) return;
@@ -385,7 +415,8 @@ namespace Kratyr.Companions
 			if (!Plugin.Active || !TamedStatRules.Finite(levelFactor) || appliedHits.TryGetValue(hit, out _)) return;
 			var actor = AttackActor(attack);
 			var (bonus, blend) = TamedProgression.DamageBonus(actor);
-			if (bonus == 0f)
+			float exceptional = actor && actor.IsTamed() && CompanionCare.Enabled ? CompanionCare.Bonus(GameAccess.Data(actor),ExceptionalState.Emboldened) : 0f;
+			if (bonus == 0f && exceptional == 0f)
 			{
 				if (actor && actor.IsTamed()) SummonDamageTrace.LevelScaling(actor, hit, baseline.GetTotalDamage(), levelFactor, 0f);
 				return;
@@ -401,6 +432,7 @@ namespace Kratyr.Companions
 			if (damage.m_lightning > 0f) damage.m_lightning = Math.Max(0f, damage.m_lightning + baseline.m_lightning * factor);
 			if (damage.m_poison > 0f) damage.m_poison = Math.Max(0f, damage.m_poison + baseline.m_poison * factor);
 			if (damage.m_spirit > 0f) damage.m_spirit = Math.Max(0f, damage.m_spirit + baseline.m_spirit * factor);
+			if (exceptional > 0) damage.Modify(1f + exceptional);
 			appliedHits.GetValue(hit, _ => HitMarker);
 			SummonDamageTrace.LevelScaling(actor, hit, baseline.GetTotalDamage(), levelFactor, damage.GetTotalDamage() - native);
 		}

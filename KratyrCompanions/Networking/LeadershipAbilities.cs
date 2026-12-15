@@ -21,41 +21,69 @@ namespace Kratyr.Companions
 		private const float Range = 8f;
 		private static readonly ConditionalWeakTable<Character, ScaleState> scales = new ConditionalWeakTable<Character, ScaleState>();
 		private static Func<Vector3, float> starWorldScale;
+		private static Action<GameObject> fitMount;
 		private const string BodyBaseKey = "KC.Resize.NativeBodyBase";
 		private static Type sexBody;
 		private static PropertyInfo bodyBase;
 		private static MethodInfo receiveBodyScale, captureBodyScale;
 		private static Player tracked;
 		private static int best;
+		private const string PracticeSave = "Kratyr.LeadershipPractice";
+		private static int bonusPoints;
+		private static double practiceXP;
+		internal static (double Progress, double Required, int Received) Practice =>
+			(practiceXP, AbilityProgression.PracticeXPRequired(bonusPoints), bonusPoints);
+
+		internal static void RecordPractice(Player player, float experience)
+		{
+			if (!player || player != Player.m_localPlayer || !TamedStatRules.Finite(experience) || experience <= 0f) return;
+			if (tracked != player) SyncPoints();
+			int previous = bonusPoints;
+			AbilityProgression.AdvancePractice(ref bonusPoints, ref practiceXP, experience);
+			player.m_customData[PracticeSave] = AbilityProgression.SaveBranch(0, bonusPoints, practiceXP, 0, 0, 0);
+			if (bonusPoints != previous) SyncPoints();
+		}
+		internal const string MilestoneKey="KratyrCompanions.LeadershipSkillBest";
+		internal static int EligibleLevel=>Math.Max(best,Leadership.Level(Player.m_localPlayer));
 		private const string RankSave = "Kratyr.LeadershipRanks", RankKey = "KratyrCompanions.LeadershipRanks";
-		private static readonly int[] ranks = new int[4]; // Call Follower stores only paid upgrades.
-		private sealed class ScaleState { internal Vector3 Normal, True;
+		private static readonly int[] ranks = new int[7]; // Call Follower stores only paid upgrades.
+		private sealed class ScaleState { internal Vector3 Normal, True, FittedSize;
 			internal readonly Dictionary<Transform, (Vector3 Normal, Vector3 True)> Visuals = new Dictionary<Transform, (Vector3, Vector3)>(); }
 
 		internal static bool ResizeUnlocked { get; private set; }
 		internal static bool ShrinkUnlocked { get; private set; }
 		private static int SizePoints => (ResizeUnlocked ? 1 : 0) + (ShrinkUnlocked ? 1 : 0);
-		private static int Budget => (int)Math.Min(int.MaxValue, (long)best + SoulEssence.Purchased(tracked, SoulEssence.LeadershipBranch));
-		internal static int Points => Math.Max(0, Budget - SizePoints - ranks[0] - ranks[1] - ranks[2] - ranks[3]);
-		private static int RankIndex(CompanionAbility ability) => ability == CompanionAbility.CallFollower ? 3 : (int)ability - (int)CompanionAbility.Hold;
-		internal static int Rank(CompanionAbility ability) => ranks[RankIndex(ability)] + (ability == CompanionAbility.CallFollower ? 1 : 0);
+		private static int Budget => (int)Math.Min(int.MaxValue, (long)best + bonusPoints + SoulEssence.Purchased(tracked, SoulEssence.LeadershipBranch));
+		internal static int Points => Math.Max(0, Budget - SizePoints - ranks[0] - ranks[1] - ranks[2] - ranks[3] - ranks[4] - ranks[5] - ranks[6]);
+		private static int RankIndex(CompanionAbility ability) => ability is >= CompanionAbility.Regroup and <= CompanionAbility.Console ? 4 + (int)ability - (int)CompanionAbility.Regroup : ability == CompanionAbility.CallFollower ? 3 : (int)ability - (int)CompanionAbility.Hold;
+		internal static int Rank(CompanionAbility ability) => CompanionAbilities.FreeOrder(ability) ? 1 : ranks[RankIndex(ability)] + (ability == CompanionAbility.CallFollower ? 1 : 0);
 		internal static int Rank(ZDO player, CompanionAbility ability)
 		{
 			if (player == null) return 0;
+			if (CompanionAbilities.FreeOrder(ability)) return 1;
 			if (player == GameAccess.Data(Player.m_localPlayer)) return Rank(ability);
-			bool valid = AbilityProgression.TryReadLeadershipRanks(player.GetString(RankKey, ""), player.GetInt(BestKey, 0) - (player.GetBool(UnlockKey, false) ? 1 : 0) - (player.GetBool(ShrinkKey, false) ? 1 : 0),
+			int extra = 0;
+			foreach (var key in ExpansionKeys) { int r=player.GetInt(key); if (r is < 0 or > 10) return 0; extra+=r; }
+			bool valid = AbilityProgression.TryReadLeadershipRanks(player.GetString(RankKey, ""), player.GetInt(BestKey, 0) - extra - (player.GetBool(UnlockKey, false) ? 1 : 0) - (player.GetBool(ShrinkKey, false) ? 1 : 0),
 				out var hold, out var enrage, out var guardian, out var call);
+			if (RankIndex(ability)>=4) return valid ? player.GetInt(ExpansionKeys[RankIndex(ability)-4]) : 0;
 			if (ability == CompanionAbility.CallFollower) return valid ? 1 + call : 1;
 			return valid ? ability == CompanionAbility.Hold ? hold : ability == CompanionAbility.Enrage ? enrage : guardian : 0;
 		}
-		private static string SavedRanks => FormattableString.Invariant($"{ranks[0]},{ranks[1]},{ranks[2]},{ranks[3]}");
+		private static readonly string[] ExpansionKeys = { "KC.Regroup.Rank", "KC.FocusFire.Rank", "KC.Console.Rank" };
+		private static string encodedRanks;
+		private static string SavedRanks => encodedRanks ??= FormattableString.Invariant($"{ranks[0]},{ranks[1]},{ranks[2]},{ranks[3]}");
 		internal static void Upgrade(CompanionAbility ability)
 		{
 			var player = Player.m_localPlayer;
 			if (!player || player != tracked || player.IsDead() || !CompanionNetwork.CanUseAbilities || Points < 1
 				|| CompanionAbilities.UpgradeCost(ability, Rank(ability)) == 0) return;
+			if(!AbilityPurchase.Allow((int)ability,()=>Upgrade(ability))) return;
 			ranks[RankIndex(ability)]++;
+			encodedRanks=null;
 			player.m_customData[RankSave] = SavedRanks;
+			int index=RankIndex(ability);
+			if(index>=4) player.m_customData[ExpansionKeys[index-4]]=ranks[index].ToString(CultureInfo.InvariantCulture);
 			SyncPoints();
 		}
 		internal static bool IsNormalSize(ZDO data) => data?.GetBool(NormalKey, false) == true;
@@ -81,6 +109,7 @@ namespace Kratyr.Companions
 			rpc.Register<ZDOID, int>(RequestRpc, ReceiveRequest);
 			rpc.Register<ZDOID, long, int>(ApplyRpc, ReceiveApply);
 			RegisterOrders(rpc);
+			AbilityPurchase.Register(rpc);
 		}
 
 		internal static void Install(Harmony harmony)
@@ -115,6 +144,9 @@ namespace Kratyr.Companions
 			if (type == null) return;
 			PatchScaleSetter(AccessTools.Method(type, "ApplyStoredSize", new[] { typeof(Character), typeof(ZDO) }), nameof(FilterNaturalScale));
 			PatchScaleSetter(AccessTools.Method(type, "SetSizeModification"), nameof(FilterNaturalScale));
+			var fit = AccessTools.DeclaredMethod(type, "UpdateRidingCreaturesForSizeScaling", new[] { typeof(GameObject) });
+			if (fit?.IsStatic == true && fit.ReturnType == typeof(void))
+				fitMount = AccessTools.MethodDelegate<Action<GameObject>>(fit);
 
 		void PatchScaleSetter(MethodBase method, string filter)
 			{
@@ -198,6 +230,39 @@ namespace Kratyr.Companions
 			scale *= starWorldScale(creature.transform.position);
 			return true;
 		}
+		// Zephyrfit positions both the model and the seat from scaled bones in LateUpdate.
+		// Only refresh SLS's derived mount data after the visible body has its final scale.
+		private static void RefitMount(Character creature)
+		{
+			if (fitMount == null || !creature.TryGetComponent<Tameable>(out var tame)
+				|| (!tame.m_saddle && !creature.GetComponentInChildren<Sadle>(true))) return;
+			try { fitMount(creature.gameObject); }
+			catch (Exception ex)
+			{
+				fitMount = null;
+				Plugin.Log.LogWarning("StarLevelSystem mount refit unavailable: " + ex.Message);
+			}
+		}
+
+		internal static bool RefreshTrainedScale(Character creature, ZDO data)
+		{
+			if (!TryStarScale(creature, data, out var natural)) return false;
+			SaveTrueScale(data, natural);
+			if (IsNormalSize(data))
+			{
+				ApplySize(creature, data);
+				if (scales.TryGetValue(creature, out var state)) state.True = natural;
+			}
+			else
+			{
+				if (sexBody != null && creature.GetComponent(sexBody) is Component body)
+					receiveBodyScale.Invoke(body, new object[] { natural });
+				else creature.transform.localScale = natural;
+				RefitMount(creature);
+			}
+			return true;
+		}
+
 		private static void SaveTrueScale(ZDO data, Vector3 scale)
 		{
 			if (data?.IsOwner() == true && data.GetVec3(TrueScaleKey, Vector3.zero) != scale) data.Set(TrueScaleKey, scale);
@@ -214,7 +279,10 @@ namespace Kratyr.Companions
 					var data = GameAccess.Data(creature);
 					// Portal unloading can detach the network record before the character is removed.
 					if (data == null) continue;
-					ApplySize(creature, data);
+					// Keep the live list authoritative across ownership changes. Only scaled
+					// creatures, golems and pending restores need the visual update.
+					if (IsNormalSize(data) || Construct.IsPrefab(data) || scales.TryGetValue(creature, out _))
+						ApplySize(creature, data);
 					if (GuardianRank(data) > 0 && !creature.IsDead()) Guardians.Add(creature);
 				}
 		}
@@ -226,15 +294,25 @@ namespace Kratyr.Companions
 			{
 				tracked = player;
 				best = 0;
+				bonusPoints = 0;
+				practiceXP = 0d;
+				if (player && player.m_customData.TryGetValue(PracticeSave, out var history)
+					&& AbilityProgression.TryReadBranch(history, out var practice))
+				{
+					bonusPoints = practice.Bonus;
+					practiceXP = practice.XP;
+				}
 				ResizeUnlocked = false;
 				if (player && player.m_customData.TryGetValue(BestSave, out var value) && AbilityProgression.TryReadWhole(value, out int level))
 					best = Math.Max(0, level);
 				ResizeUnlocked = Budget > 0 && player && player.m_customData.TryGetValue(ResizeSave, out var unlocked) && unlocked == "1";
 				ShrinkUnlocked = Budget > (ResizeUnlocked ? 1 : 0) && player && player.m_customData.TryGetValue(ShrinkSave, out var shrink) && shrink == "1";
 				Array.Clear(ranks, 0, ranks.Length);
+				encodedRanks=null;
 				if (player && player.m_customData.TryGetValue(RankSave, out var saved)
 					&& AbilityProgression.TryReadLeadershipRanks(saved, Budget - SizePoints, out int hold, out int enrage, out int guardian, out int call))
 				{ ranks[0] = hold; ranks[1] = enrage; ranks[2] = guardian; ranks[3] = call; }
+				for(int i=4;i<7;i++) if(player && player.m_customData.TryGetValue(ExpansionKeys[i-4],out var text) && AbilityProgression.TryReadWhole(text,out int r) && r<=10 && r<=Points) ranks[i]=r;
 			}
 			if (player)
 			{
@@ -245,12 +323,14 @@ namespace Kratyr.Companions
 					player.m_customData[BestSave] = best.ToString(CultureInfo.InvariantCulture);
 				}
 				if (GameAccess.Data(player) is ZDO data && data.IsOwner()
-					&& (data.GetInt(BestKey, 0) != Budget || data.GetBool(UnlockKey, false) != ResizeUnlocked || data.GetBool(ShrinkKey, false) != ShrinkUnlocked || data.GetString(RankKey, "") != SavedRanks))
+					&& (data.GetInt(MilestoneKey,-1)!=best || data.GetInt(BestKey, 0) != Budget || data.GetBool(UnlockKey, false) != ResizeUnlocked || data.GetBool(ShrinkKey, false) != ShrinkUnlocked || data.GetString(RankKey, "") != SavedRanks || data.GetInt(ExpansionKeys[0])!=ranks[4] || data.GetInt(ExpansionKeys[1])!=ranks[5] || data.GetInt(ExpansionKeys[2])!=ranks[6]))
 				{
+					data.Set(MilestoneKey,best);
 					data.Set(BestKey, Budget);
 					data.Set(UnlockKey, ResizeUnlocked);
 					data.Set(ShrinkKey, ShrinkUnlocked);
 					data.Set(RankKey, SavedRanks);
+					for(int i=4;i<7;i++) data.Set(ExpansionKeys[i-4],ranks[i]);
 					ZDOMan.instance.ForceSendZDO(data.m_uid);
 				}
 			}
@@ -260,6 +340,7 @@ namespace Kratyr.Companions
 		{
 			var player = Player.m_localPlayer;
 			if (!player || tracked != player || player.IsDead() || Points < 1 || ResizeUnlocked || !CompanionNetwork.CanUseAbilities) return;
+			if(!AbilityPurchase.Allow(AbilityMilestones.Resize,UnlockResize)) return;
 			ResizeUnlocked = true;
 			player.m_customData[ResizeSave] = "1";
 			SyncPoints();
@@ -269,6 +350,7 @@ namespace Kratyr.Companions
 		{
 			var player = Player.m_localPlayer;
 			if (!player || tracked != player || player.IsDead() || Points < 1 || ShrinkUnlocked || !CompanionNetwork.CanUseAbilities) return;
+			if(!AbilityPurchase.Allow(AbilityMilestones.Shrink,UnlockShrink)) return;
 			ShrinkUnlocked = true;
 			player.m_customData[ShrinkSave] = "1";
 			SyncPoints();
@@ -340,6 +422,7 @@ namespace Kratyr.Companions
 					else creature.transform.localScale = hasStars ? trueScale : previous.True;
 					RestoreVisuals(previous);
 					scales.Remove(creature);
+					if (GameAccess.Tamed(data)) RefitMount(creature);
 				}
 				if (IsNormalSize(data) && data.IsOwner()) data.Set(NormalKey, false);
 				return;
@@ -370,6 +453,11 @@ namespace Kratyr.Companions
 			if (creature.transform.localScale != size) creature.transform.localScale = size;
 			foreach (var pair in state.Visuals)
 				if (pair.Key && pair.Key.localScale != pair.Value.Normal) pair.Key.localScale = pair.Value.Normal;
+			if (state.FittedSize != size)
+			{
+				state.FittedSize = size;
+				RefitMount(creature);
+			}
 		}
 
 		private static void RestoreVisuals(ScaleState state)

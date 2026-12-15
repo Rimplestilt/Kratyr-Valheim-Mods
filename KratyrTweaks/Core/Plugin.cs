@@ -19,12 +19,14 @@ namespace KratyrTweaks.Core
 	[BepInDependency(SkeletonArsenalCompatibility.RandomizerGuid, BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInDependency(SkeletonArsenalCompatibility.PackGuid, BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInDependency(MagicSupremacyCompatibility.MagicGuid, BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(PapayonCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(TweakStatsCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInDependency(FlooringCompatibility.FlooringGuid, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class Plugin : BaseUnityPlugin
 	{
 		public const string PluginGuid = "com.kratyr.tweaks";
 		public const string PluginName = "Kratyr Tweaks";
-		public const string PluginVersion = "0.2.12";
+		public const string PluginVersion = "0.3.0";
 
 		internal static ConfigEntry<bool> AlwaysShowStamina { get; private set; }
 		internal static ConfigEntry<bool> AlwaysShowEitr { get; private set; }
@@ -48,10 +50,13 @@ namespace KratyrTweaks.Core
 			InstallCompatibility(SkeletonArsenalCompatibility.Install);
 			InstallCompatibility(MagicSupremacyCompatibility.Install);
 			InstallCompatibility(FlooringCompatibility.Install);
+			InstallCompatibility(PapayonCompatibility.Install);
+			InstallCompatibility(TweakStatsCompatibility.Install);
 			InstallCompatibility(ZephyrfitMountRegistryCompatibility.Install);
 			InstallCompatibility(GrowthCoats.Install);
 			InstallCompatibility(PickupEquip.Install);
 			InstallCompatibility(BackpackCompatibility.Install);
+			InstallCompatibility(BossWeaponDrops.Install);
 			try { PortalPins.Configure(Config, harmony); }
 			catch (Exception ex) { Logger.LogWarning("Portal pins unavailable: " + ex.Message); }
 		}

@@ -25,6 +25,27 @@ namespace Kratyr.Companions
 			prefab == reservedPrefab && (family == 0 || family == reservedFamily);
 	}
 
+	// Implementations persist the creature receipt and a cumulative healing goal.
+	// Replaying either grant after interruption must leave the same balance.
+	internal interface ISubsumeJournal
+	{
+		bool Settled { get; }
+		bool CreditEssence();
+		void GrantHealing();
+		void Complete();
+	}
+	internal static class SubsumeSettlement
+	{
+		internal static bool Replay<T>(T journal) where T : ISubsumeJournal
+		{
+			if (journal.Settled) return true;
+			if (!journal.CreditEssence()) return false;
+			journal.GrantHealing();
+			journal.Complete();
+			return true;
+		}
+	}
+
 	internal readonly struct AbilityCost
 	{
 		internal readonly float Eitr, Health;

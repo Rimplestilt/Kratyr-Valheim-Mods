@@ -24,7 +24,7 @@ namespace Kratyr.Companions
 	[BepInDependency(FeedingTroughCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.23.0";
+		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.25.0";
 		internal static CompanionConfig Settings;
 		internal static ManualLogSource Log;
 		internal static bool Active;
@@ -81,6 +81,7 @@ namespace Kratyr.Companions
 				catch (Exception ex) { Logger.LogWarning("Creature Page modifier integration unavailable. " + ex.Message); }
 				if (Chainloader.PluginInfos.ContainsKey("com.jotunn.jotunn"))
 				{
+					try { PresentationText.Install(); } catch (Exception ex) { Logger.LogWarning("Temperament translations unavailable: " + ex.Message); }
 					RecallContent.Install(harmony);
 					CommandStaff.Install(harmony);
 					ConstructFeature.Install(Config);
@@ -104,6 +105,7 @@ namespace Kratyr.Companions
 				catch (Exception ex) { Logger.LogWarning("Offspring repair command unavailable: " + ex.Message); }
 			}
 		}
+		private void Start() { if(Active) OriginRuntime.Probe(); }
 		private void Update()
 		{
 			if (!Active) return;
@@ -142,6 +144,7 @@ namespace Kratyr.Companions
 					Run(RecallNetwork.Tick);
 					Run(WardenCargo.UpdateCargoEdits);
 					Run(CompanionInspection.Tick);
+					Run(ExperienceArchive.Tick);
 					Run(Construct.UpdatePendingService);
 					Run(ConstructRepairSupplies.Tick);
 					Run(TamedProgression.Tick);
@@ -186,15 +189,15 @@ namespace Kratyr.Companions
 		private void OnGUI()
 		{
 			if (!Active) return;
+			FollowerHud.Draw();
 			CommandStaff.DrawMarks();
 			CompanionMenu.Draw();
 			AbilityUi.Draw();
-			FollowerHud.Draw();
 			ConstructWorkbench.Draw();
 			PlayerResurrection.Draw();
 			CompanionMenu.DrawStaffMenu();
 		}
-		private void OnDestroy() { Active = false; ResetWorld(); CompanionMenu.DisposeStyles(); SoulWardVisual.Dispose(); ConstructFeature.Uninstall(); harmony?.UnpatchSelf(); }
+		private void OnDestroy() { Active = false; ResetWorld(); CompanionMenu.DisposeStyles(); TemperamentIcons.Clear(); StaffMarkIcon.Clear(); SoulWardVisual.Dispose(); ConstructFeature.Uninstall(); harmony?.UnpatchSelf(); }
 		private void ResetWorld()
 		{
 			inWorld = false;
@@ -214,6 +217,7 @@ namespace Kratyr.Companions
 			CompanionVolume.Reset();
 			CompanionAbilities.Reset();
 			FollowerHud.Reset();
+			CompanionActivity.Clear();
 			CompanionOverhead.Reset();
 			FollowerMap.Reset();
 			CompanionNetwork.Reset();

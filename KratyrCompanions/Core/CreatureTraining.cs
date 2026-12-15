@@ -403,7 +403,7 @@ namespace Kratyr.Companions
 			return true;
 		}
 
-		internal static void Award(ZDO data, float experience, TrainingActivity activity, long receipt = 0, bool kill = false, bool boss = false)
+		internal static void Award(ZDO data, float experience, TrainingActivity activity, long receipt = 0, bool kill = false, bool boss = false, long victoryHandler = 0)
 		{
 			if (data?.IsOwner() != true || !(activity == TrainingActivity.Revival ? TrainingEnabled(data) : EarnsExperience(data))
 				|| Read(data) is not CreatureTrainingRecord record || !(experience > 0f)
@@ -424,10 +424,17 @@ namespace Kratyr.Companions
 			}
 			float learning = 1f + TraitBonus(data, TraitEffect.NaturalXP);
 			float training = attributeOnly ? 0f : earned * Specializations.FollowerClassMultiplier(data);
+			if (training > 0) training *= 1f + CompanionCare.Bonus(data,ExceptionalState.Inspired);
 			record.Award(new TrainingAward(training, earned * learning, activity, kill, boss),
 				settings.LevelCurve, settings.AttributeCurve, settings.Points, settings.Natural ? settings.NaturalCap : 0, settings.Levels);
 			if (receipt != 0) record.LastCombatAward = receipt;
 			Save(data, record);
+			if (kill && receipt != 0 && activity == TrainingActivity.Combat)
+			{
+				if(victoryHandler!=0 && victoryHandler==data.GetLong(CompanionState.ControllerKey))
+					ExperienceArchive.Record(data,Experience.Victory,boss ? 3 : 2,Loyalty.Now);
+				CompanionCare.Victory(data,victoryHandler,boss);
+			}
 		}
 
 		internal static bool ApplyEssence(ZDO data, long actor, int amount, long receipt)

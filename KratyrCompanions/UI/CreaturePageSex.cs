@@ -27,6 +27,7 @@ namespace Kratyr.Companions
 		}
 		internal static string Read(Character creature)
 		{
+			if (KratyrTamingIntegration.SexReader != null) return KratyrTamingIntegration.SexReader(creature);
 			if (mode == null || mode(creature) == 0) return null;
 			var value = read(creature).ToString();
 			return value == "Male" || value == "Female" || value == "Hermaphrodite" ? value : null;

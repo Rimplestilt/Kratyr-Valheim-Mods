@@ -1,6 +1,6 @@
 {
     "name":  "Kratyr_Legendary_Skills",
-    "version_number":  "0.6.5",
+    "version_number":  "0.7.0",
     "website_url":  "https://discord.gg/YzpbN4sZ",
     "description":  "Take existing Valheim skills past level 100 into a Legendary tier, with optional negative levels and support for Kratyr Companions.",
     "dependencies":  [

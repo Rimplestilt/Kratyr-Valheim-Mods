@@ -27,6 +27,9 @@ namespace Kratyr.Companions
 			if (creatures <= 10) return 3;
 			return creatures <= 15 ? 4 : 5;
 		}
+		internal static bool AllowsPortalFollow(CompanionState state, long actor, bool held)
+			=> !held && CanRecall(state, actor, staff: true);
+
 		internal static bool CanRecall(CompanionState state, long actor, bool staff)
 		{
 			if (actor == 0 || state.Lost || state.AwaitingSlot || state.Borrower != 0 && state.Borrower != actor

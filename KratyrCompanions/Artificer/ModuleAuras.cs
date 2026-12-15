@@ -15,6 +15,7 @@ namespace Kratyr.Companions
 		private static readonly ConditionalWeakTable<Character,Sample> samples = new();
 		private static readonly ModuleKind[] kinds = { ModuleKind.HasteRune, ModuleKind.VitalityRune, ModuleKind.Tempering,
 			ModuleKind.Binding, ModuleKind.Weakening, ModuleKind.Eitr, ModuleKind.Sacrificial };
+		private static readonly int HasteIndex=Array.IndexOf(kinds,ModuleKind.HasteRune), BindingIndex=Array.IndexOf(kinds,ModuleKind.Binding);
 		private static readonly System.Collections.Generic.HashSet<Construct> sources = new();
 		private static readonly Collider[] near = new Collider[96];
 		private static readonly int mask=LayerMask.GetMask("character","character_net","character_noenv");
@@ -59,8 +60,10 @@ namespace Kratyr.Companions
 		internal static float Value(Character target,ModuleKind kind) => target && Construct.Loaded>0 ? For(target).Values[Array.IndexOf(kinds,kind)] : 0;
 		internal static void Speed(Character ___m_character,ref float __0)
 		{
-			__0*=1f+Value(___m_character,ModuleKind.HasteRune)-Value(___m_character,ModuleKind.Binding);
-			if (Construct.Loaded > 0 && ___m_character && ___m_character.TryGetComponent<Construct>(out var golem))
+			if (Construct.Loaded==0 || !___m_character) return;
+			var sample=For(___m_character);
+			__0*=1f+sample.Values[HasteIndex]-sample.Values[BindingIndex];
+			if (___m_character.TryGetComponent<Construct>(out var golem))
 				__0 *= 1f + golem.RegroupSpeed;
 		}
 		internal static void ShareDamage(Character target,ref HitData hit)
@@ -86,8 +89,7 @@ namespace Kratyr.Companions
 		}
 		internal static void Regenerate(Character __instance,float __0)
 		{
-			if(!__instance || __instance.IsDead() || __0<=0 || __instance.GetHealth()>=__instance.GetMaxHealth() || GameAccess.Data(__instance)?.IsOwner()!=true) return;
-			if(Construct.Loaded==0) return;
+			if(Construct.Loaded==0 || !__instance || __instance.IsDead() || __0<=0 || __instance.GetHealth()>=__instance.GetMaxHealth() || GameAccess.Data(__instance)?.IsOwner()!=true) return;
 			var sample=For(__instance);
 			if(Time.time<sample.NextHeal) return;
 			sample.NextHeal=Time.time+1f;

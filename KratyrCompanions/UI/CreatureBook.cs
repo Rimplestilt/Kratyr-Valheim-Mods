@@ -192,7 +192,7 @@ namespace Kratyr.Companions
 
 		private static void DrawBookHint()
 		{
-			if (Event.current.type!=EventType.Repaint || bookHint==null) return;
+			if (Plugin.Settings.Presentation.Enabled.Value && !Plugin.Settings.Presentation.Tips.Value || Event.current.type!=EventType.Repaint || bookHint==null) return;
 			var mouse=Event.current.mousePosition;
 			var content=bookMeasure;
 			content.text=bookHint;

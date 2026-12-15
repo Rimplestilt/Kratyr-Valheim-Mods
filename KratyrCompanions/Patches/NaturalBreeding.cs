@@ -474,6 +474,8 @@ namespace Kratyr.Companions
 
 		private static GameObject OnSpawn(GameObject child, Component parent)
 		{
+			if (parent is Growup growth && child)
+				CompanionTemperament.CopyGrowth(growth, child.GetComponent<Character>());
 			var birth = current;
 			if (birth == null || birth.Parent != parent || !child) return child;
 			var character = child.GetComponent<Character>();

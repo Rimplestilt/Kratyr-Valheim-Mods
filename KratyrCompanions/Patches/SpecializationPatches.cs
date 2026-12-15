@@ -67,11 +67,12 @@ namespace Kratyr.Companions
 		}
 		internal static float HealthRecoveryFactor(Character creature, BaseAI ai)
 		{
-			if (!Plugin.Active || !CompanionNetwork.HandlingEnabled || !creature || !ai || ai.IsAlerted() || creature.InAttack()
+			if (!Plugin.Active || (!CompanionNetwork.HandlingEnabled && !CompanionCare.Enabled) || !creature || !ai || ai.IsAlerted() || creature.InAttack()
 				|| creature.IsDead() || creature.GetHealth() >= creature.GetMaxHealth()) return 1f;
 			var data = GameAccess.Data(creature);
 			if (data?.IsOwner() != true || BehaviorPatches.RecentlyThreatened(data) || CompanionMood.Current(data) != CreatureMood.Normal) return 1f;
-			return 1f + Specializations.BenefitsFor(data)[HandlingEffect.Recovery];
+			float handling = CompanionNetwork.HandlingEnabled ? Specializations.BenefitsFor(data)[HandlingEffect.Recovery] : 0f;
+			return (1f + handling) * (1f + CompanionCare.Bonus(data,ExceptionalState.Restored));
 		}
 		private static void HealOutOfCombat(Character creature, float amount, bool text)
 			=> creature.Heal(amount > 0f ? amount * HealthRecoveryFactor(creature, creature.GetBaseAI()) : amount, text);

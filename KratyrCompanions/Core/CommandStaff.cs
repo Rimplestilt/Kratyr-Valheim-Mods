@@ -392,21 +392,16 @@ namespace Kratyr.Companions
 			CompanionKind.Summon => SummonMark, CompanionKind.Beast => BeastMark,
 			CompanionKind.Construct => ArtificerPalette.Ice, _ => EnemyTameMark
 		};
-		internal static void DrawEnemyMark(float x, float y)
+		// Ability cards use a fixed-size target key. Active world and HUD marks use the player's scale.
+		private static readonly Color32 EnemyMarkInk=new(255,101,95,255);
+		internal static void DrawEnemyMark(float x,float y)=>DrawMark(x,y,10f,EnemyMarkInk,true);
+		private static void DrawMark(float x,float y,float size,Color color,bool enemy=false)
 		{
-			var color = new Color32(255, 101, 95, 255);
-			DrawMark(x, y, 10f, color);
-			CompanionPalette.Fill(new Rect(x - 1f, y - 8f, 2f, 4f), color);
-			CompanionPalette.Fill(new Rect(x - 1f, y + 4f, 2f, 4f), color);
-			CompanionPalette.Fill(new Rect(x - 8f, y - 1f, 4f, 2f), color);
-			CompanionPalette.Fill(new Rect(x + 4f, y - 1f, 4f, 2f), color);
-		}
-
-		internal static void DrawMark(float x, float y, float size, Color color)
-		{
-			CompanionPalette.Outline(new Rect(x - size / 2f, y - size / 2f, size, size), color);
-			float dot = size / 3f;
-			CompanionPalette.Fill(new Rect(x - dot / 2f, y - dot / 2f, dot, dot), color);
+			if(Event.current.type!=EventType.Repaint) return;
+			var previous=GUI.color;
+			GUI.color=Color.white;
+			GUI.DrawTexture(StaffMarkIcon.Bounds(x,y,size,enemy),StaffMarkIcon.Get(color,enemy));
+			GUI.color=previous;
 		}
 		internal static ZDOID AimedWorkTarget(Player player)
 		{
@@ -449,7 +444,7 @@ namespace Kratyr.Companions
 			if (!Equipped(user) || CompanionAbilities.IsLeadership(ability) || CompanionAbilities.Kind(ability) == CompanionKind.Summon) return false;
 			if (ability == CompanionAbility.RevivalDuty && workers == null && SelectedCompanions() is { Length: > 0 } medics)
 				workers = medics;
-			if (workers == null && StaffEnemies.Supports(ability) && SelectedCompanions() is { Length: > 0 } selected)
+			if (workers == null && (StaffEnemies.Supports(ability) || ability == CompanionAbility.Forage) && SelectedCompanions() is { Length: > 0 } selected)
 				workers = selected;
 			var targets = ability == CompanionAbility.WorkDetail ? WorkMarks()
 				: ability == CompanionAbility.Haul ? Marked(MarkKind.Drop) : StaffEnemies.Supports(ability) ? EnemyMarks() : Array.Empty<ZDOID>();
@@ -463,7 +458,7 @@ namespace Kratyr.Companions
 		internal static void DrawMarks()
 		{
 			bool drawGround = groundMarkUntil > Time.unscaledTime;
-			if (!Equipped(user) || Event.current.type != EventType.Repaint || !GameCamera.instance) return;
+			if (Event.current.type != EventType.Repaint || !Equipped(user) || !GameCamera.instance) return;
 			if (!CompanionMenu.BlockInput && !CompanionMenu.NativeUiOpen() && AimingDown(user))
 				GUI.Box(new Rect(Screen.width * 0.5f - 60f, Screen.height * 0.5f + 23f, 120f, 24f), "Clear marks");
 			if (!drawGround && marks.Count == 0) return;
@@ -479,9 +474,9 @@ namespace Kratyr.Companions
 				Vector3 anchor = creature ? creature.GetTopPoint() : item ? DropMarkAnchor(obj) : mark.Surface.HasValue ? obj.transform.TransformPoint(mark.Surface.Value) : obj.transform.position + Vector3.up * 1.5f;
 				Vector3 point = camera.WorldToScreenPoint(anchor);
 				if (point.z <= 0f) continue;
-				if (mark.Kind == MarkKind.Enemy) { DrawEnemyMark(point.x, Screen.height - point.y - 13f); continue; }
+				if (mark.Kind == MarkKind.Enemy) { DrawMark(point.x, Screen.height - point.y - 13f,10f*StaffMarkIcon.Scale,EnemyMarkInk,true); continue; }
 				Color color = mark.Kind != MarkKind.Companion ? ObjectMark : CompanionMarkColor(Specializations.Classify(GameAccess.Data(creature)));
-				DrawMark(point.x, Screen.height - point.y - (item ? 7f : 13f), 12f, color);
+				DrawMark(point.x, Screen.height - point.y - (item ? 7f : 13f), 12f*StaffMarkIcon.Scale, color);
 			}
 		}
 
@@ -497,8 +492,8 @@ namespace Kratyr.Companions
 		{
 			var across = Vector3.Cross(groundNormal, Vector3.forward).normalized;
 			var along = Vector3.Cross(across, groundNormal);
-			DrawGroundStroke(camera, (across + along) * 0.52f);
-			DrawGroundStroke(camera, (across - along) * 0.52f);
+			DrawGroundStroke(camera, (across + along) * (0.52f*StaffMarkIcon.Scale));
+			DrawGroundStroke(camera, (across - along) * (0.52f*StaffMarkIcon.Scale));
 		}
 		private static void DrawGroundStroke(Camera camera, Vector3 diagonal)
 		{
@@ -509,8 +504,9 @@ namespace Kratyr.Companions
 			var delta = new Vector2(to.x - from.x, from.y - to.y);
 			var matrix = GUI.matrix;
 			GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, start);
-			CompanionPalette.Fill(new Rect(start.x, start.y - 2f, delta.magnitude, 4f), new Color32(75, 16, 17, 255));
-			CompanionPalette.Fill(new Rect(start.x, start.y - 1.25f, delta.magnitude, 2.5f), new Color32(255, 61, 68, 255));
+			float scale=StaffMarkIcon.Scale;
+			if(Plugin.Settings.Presentation.MarkOutline.Value) CompanionPalette.Fill(new Rect(start.x, start.y - 2f*scale, delta.magnitude, 4f*scale), new Color32(75, 16, 17, 255));
+			CompanionPalette.Fill(new Rect(start.x, start.y - 1.25f*scale, delta.magnitude, 2.5f*scale), new Color32(255, 61, 68, 255));
 			GUI.matrix = matrix;
 		}
 	}

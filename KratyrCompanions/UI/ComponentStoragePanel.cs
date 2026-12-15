@@ -13,7 +13,7 @@ namespace Kratyr.Companions
 	{
 		private const string PositionKey = "Kratyr.ComponentPanel.Position";
 		private static readonly string[] Filters = { "All", "Form", "Joints", "Core", "Modules" };
-		private static readonly Color32 Face = new(43,49,56,250), ActiveFilterColor = new(46,90,122,255);
+		private static readonly Color32 Face = CompanionPalette.Menu.Medium, ActiveFilterColor = CompanionPalette.Menu.Light;
 		private static ComponentStoragePanel panel;
 		private RectTransform root, canvas, inventoryCanvas, corner, closeButton;
 		private Canvas standaloneCanvas;
@@ -213,7 +213,7 @@ namespace Kratyr.Companions
 			cornerLabel=Text(corner,hidden ? "+ Parts" : "− Parts",13);
 			root=(RectTransform)transform; root.gameObject.layer=canvas.gameObject.layer; root.SetParent(canvas,false);
 			root.anchorMin=root.anchorMax=root.pivot=new Vector2(0,1);
-			GetComponent<Image>().color=new Color32(26,29,33,250);
+			GetComponent<Image>().color=CompanionPalette.Menu.Inactive;
 			var header=Child(root,"Drag header"); Place(header,0,0,280,28);
 			header.gameObject.AddComponent<Image>().color=Face;
 			header.gameObject.AddComponent<ComponentStorageHandle>().Panel=this;
@@ -308,7 +308,7 @@ namespace Kratyr.Companions
 					cell.gameObject.AddComponent<ComponentStorageSlot>().Index=i;
 					var center=Child(cell,"Interior"); center.anchorMin=Vector2.zero;center.anchorMax=Vector2.one;
 					center.offsetMin=Vector2.one*2;center.offsetMax=-Vector2.one*2;
-					var bg=center.gameObject.AddComponent<Image>(); bg.raycastTarget=false; bg.color=new Color32(32,34,38,255);
+					var bg=center.gameObject.AddComponent<Image>(); bg.raycastTarget=false; bg.color=CompanionPalette.Menu.Inactive;
 					var face=Child(center,"Item"); face.anchorMin=Vector2.zero;face.anchorMax=Vector2.one;
 					face.offsetMin=Vector2.one;face.offsetMax=-Vector2.one;
 					icons[i]=face.gameObject.AddComponent<Image>(); icons[i].preserveAspect=true; icons[i].raycastTarget=false;
@@ -370,7 +370,7 @@ namespace Kratyr.Companions
 			if(!packRoot)
 			{
 				packRoot=Child(canvas,"Player inventory");
-				packRoot.gameObject.AddComponent<Image>().color=new Color32(36,36,36,250);
+				packRoot.gameObject.AddComponent<Image>().color=CompanionPalette.Menu.Inactive;
 				var header=Child(packRoot,"Drag inventory"); Place(header,4,3,155,26);
 				header.gameObject.AddComponent<Image>().color=Face;
 				var handle=header.gameObject.AddComponent<ComponentStorageHandle>(); handle.Panel=this; handle.Backpack=true;
@@ -465,7 +465,7 @@ namespace Kratyr.Companions
 			if(!tip)
 			{
 				tip=Child(canvas,"Component tooltip");
-				var bg=tip.gameObject.AddComponent<Image>(); bg.color=new Color32(30,30,30,252); bg.raycastTarget=false;
+				var bg=tip.gameObject.AddComponent<Image>(); bg.color=CompanionPalette.Menu.Inactive; bg.raycastTarget=false;
 				tipText=Text(tip,"",15); tipText.alignment=TextAlignmentOptions.TopLeft;
 				tipText.textWrappingMode=TextWrappingModes.Normal;tipText.margin=new Vector4(5,5,5,5);
 			}

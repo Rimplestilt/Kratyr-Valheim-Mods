@@ -29,7 +29,8 @@ namespace Kratyr.Companions
 			}
 		}
 		private const string RequestRpc = "KC_Request_v12", ApplyRpc = "KC_Apply_v12", ResultRpc = "KC_Result_v12";
-		private const int Protocol = 82;
+		// Phase 8 owners preserve saved temperament during growth even with simulation paused.
+		private const int Protocol = 97;
 		private const string ProtocolMismatch = "Companions version mismatch.";
 		internal const float DefaultBackstabLimit = 2f;
 		private const string BoundsRequestRpc = "KC_BoundsRequest_v12", BoundsResultRpc = "KC_BoundsResult_v12", SpawnRpc = "KC_Summon_v12";
@@ -55,6 +56,7 @@ namespace Kratyr.Companions
 		private static bool remoteClaimingDisabled;
 		internal static bool ClaimingAllowed => IsHost ? Plugin.Settings.Claiming.Value : !hasBounds || !remoteClaimingDisabled;
 		private static LoyaltyRules sentLoyalty, remoteLoyalty;
+		private static TemperamentProfiles sentFoundation;
 		private static int loyaltyVersion, remoteLoyaltyVersion, remoteTacticalRevision;
 		internal static LoyaltyRules LoyaltyRules => IsHost ? Plugin.Settings.Loyalty.Rules : hasBounds ? remoteLoyalty : null;
 		private static float nextBoundsRequest;
@@ -137,7 +139,7 @@ namespace Kratyr.Companions
 			packet.Write(TamedProgression.Revision);
 			packet.Write(TamingExperience.Revision);
 			packet.Write((byte)CompanionMenu.ActiveRosterView);
-			packet.Write(Plugin.Settings.ShowFollowerHud.Value);
+			packet.Write(FollowerHud.WantsSnapshot);
 			packet.Write(remoteSpecializationsRevision);
 			packet.Write(CompanionMenu.LifetimeInspection);
 			packet.Write(SummonLifetime.KnownTiming(CompanionMenu.LifetimeInspection));
@@ -198,9 +200,10 @@ namespace Kratyr.Companions
 				reply.Write(range.Base); reply.Write(range.Minimum); reply.Write(range.Rate); reply.Write(Plugin.Settings.Summons.Value);
 				reply.Write(training.Nearby); reply.Write(training.Taming); reply.Write(training.Kill);
 				var loyalty = Plugin.Settings.Loyalty.Rules;
-				if (!ReferenceEquals(sentLoyalty, loyalty))
+				if (!ReferenceEquals(sentLoyalty, loyalty) || !ReferenceEquals(sentFoundation, TamedProgression.Foundation))
 				{
 					sentLoyalty = loyalty;
+					sentFoundation = TamedProgression.Foundation;
 					loyaltyVersion++;
 				}
 				bool sendLoyalty = knownLoyaltyVersion != loyaltyVersion;
@@ -208,7 +211,7 @@ namespace Kratyr.Companions
 				if (sendLoyalty)
 				{
 					reply.Write(loyaltyVersion);
-					LoyaltyConfig.Write(reply, loyalty);
+					LoyaltyConfig.Write(reply, loyalty, sentFoundation);
 				}
 				var healing = NeckHealing;
 				reply.Write(healing.MealPercent); reply.Write(healing.PassivePercentPerDay);
@@ -347,6 +350,8 @@ namespace Kratyr.Companions
 				}
 				if (packet.GetPos() < packet.Size()) ReadHudChanges(packet);
 				hasBounds = true;
+				DynamicEpisodes.SyncRisk(remoteLoyalty);
+				TamedProgression.SetFoundation(remoteLoyalty?.Foundation);
 				hostProtocolMismatch = false;
 			}
 			catch (Exception ex) { Plugin.Log.LogWarning("Distance settings sync: " + ex); }
@@ -426,6 +431,7 @@ namespace Kratyr.Companions
 			SoulEssence.Register(rpc);
 			GolemDuty.Register(rpc);
 			CompanionInspection.Register(rpc);
+			ExperienceArchive.Register(rpc);
 			CreatureNames.Register(rpc);
 			Deployment.Register(rpc);
 			RegisterSpecializations(rpc);
@@ -435,6 +441,11 @@ namespace Kratyr.Companions
 			PlayerResurrection.Register(rpc);
 			RecallNetwork.Register(rpc);
 			registered = rpc;
+			if (IsHost)
+			{
+				DynamicEpisodes.SyncRisk(Plugin.Settings.Loyalty.Rules);
+				TamedProgression.SetHostFoundation(Plugin.Settings.Loyalty.Rules.Foundation);
+			}
 			killReceipts = IsHost ? new ConditionalWeakTable<ZDO, KillReceipt>() : null;
 			Plugin.Log.LogInfo("Companion RPC protocol " + Protocol + " registered.");
 		}
@@ -447,6 +458,7 @@ namespace Kratyr.Companions
 		}
 		private static void ClearState()
 		{
+			TamedProgression.SetFoundation(null);
 			pending.Clear();
 			summoning.Clear();
 			lastRequest.Clear();
@@ -457,7 +469,11 @@ namespace Kratyr.Companions
 			remoteFollowerHud = Array.Empty<FollowerHudEntry>();
 			ResetHudChanges();
 			CompanionInspection.Reset();
+			ExperienceArchive.Reset();
+			HabitatObservation.Reset();
 			remoteTacticalRevision = 0;
+			AbilityMilestones.RestoreLocal();
+			AbilityPurchase.Reset();
 			SummonLifetime.Reset();
 			SummonActions.Reset();
 			CompanionFading.Reset();
@@ -468,6 +484,7 @@ namespace Kratyr.Companions
 			remoteFollowerOrders = remoteFollowerCombat = remoteAutoFill = false;
 			remoteNavigation = FollowNavigation.None;
 			sentLoyalty = remoteLoyalty = null;
+			sentFoundation = null;
 			loyaltyVersion = remoteLoyaltyVersion = 0;
 			nextBoundsRequest = 0;
 			CargoSession = 0;
@@ -482,6 +499,7 @@ namespace Kratyr.Companions
 			RosterIndex.Reset();
 			ClearSpecializations();
 			CreatureTraining.ResetWorld();
+			DriveHesitation.Reset();
 			CombatTraining.Reset();
 		}
 		internal static void ReportCompanionKill(ZDO victim, ZDO companion)
@@ -571,7 +589,7 @@ namespace Kratyr.Companions
 					{
 						float max = data.GetFloat(ZDOVars.s_maxHealth, (Construct.ShapeOf(data) ?? ConstructChassis.Greydwarf).Health);
 						followers.Add(new FollowerHudEntry(data.m_uid, Construct.DisplayName(data), data.GetPosition(), data.GetFloat(ZDOVars.s_health, max), max,
-							CreatureMood.Normal, false, constructState.Mode, CompanionKind.Construct, FollowerEffects.For(data)));
+							CreatureMood.Normal, false, constructState.Mode, CompanionKind.Construct, FollowerEffects.For(data),FollowerSummary.Read(data)));
 					}
 					if (countSlots)
 					{
@@ -1052,7 +1070,8 @@ namespace Kratyr.Companions
 				Requester = sender, Success = result, Order = order, Quiet = quiet });
 			try
 			{
-				if (locallyOwned) Apply(id, stored.Revision, next, movement, command, tactical);
+				long actor = pending[id].Actor;
+				if (locallyOwned) Apply(id, stored.Revision, next, movement, command, actor, tactical);
 				else
 				{
 					var payload = new ZPackage();
@@ -1062,7 +1081,7 @@ namespace Kratyr.Companions
 					payload.Write(next.Borrower); payload.Write(next.Loanable); payload.Write(next.AwaitingSlot);
 					payload.Write(next.Lost); payload.Write(next.IgnoreDeer);
 					payload.Write(next.OwnerName ?? ""); payload.Write(next.BorrowerName ?? "");
-					payload.Write(movement); payload.Write((int)command);
+					payload.Write(movement); payload.Write((int)command); payload.Write(actor);
 					if (tactical.Order != 0) tactical.Write(payload);
 					registered.InvokeRoutedRPC(ownerPeer, ApplyRpc, payload);
 				}
@@ -1092,12 +1111,13 @@ namespace Kratyr.Companions
 				};
 				bool movement = payload.ReadBool();
 				var command = (Command)payload.ReadInt();
+				long actor = payload.ReadLong();
 				var tactical = payload.GetPos() < payload.Size() ? TacticalPlan.Read(payload) : default;
-				Apply(id, previous, state, movement, command, tactical);
+				Apply(id, previous, state, movement, command, actor, tactical);
 			}
 			catch (Exception ex) { Plugin.Log.LogWarning("Owner could not apply host command: " + ex); }
 		}
-		private static void Apply(ZDOID id, long previous, CompanionState state, bool movement, Command command, TacticalPlan tactical = default)
+		private static void Apply(ZDOID id, long previous, CompanionState state, bool movement, Command command, long actor, TacticalPlan tactical = default)
 		{
 			var obj = GameAccess.Instance(id);
 			var tame = obj ? obj.GetComponent<Tameable>() : null;
@@ -1117,11 +1137,14 @@ namespace Kratyr.Companions
 					ValidateAbilityOrder(null, zdo, handler, tactical);
 					StartAbilityOrder(zdo, tactical);
 				}
+				if (movement || tactical.Order != 0 || before.Controller != state.Controller || before.Owner != state.Owner
+					|| before.Borrower != state.Borrower || before.Mode != state.Mode) LeadershipAbilities.ClearTacticalFocus(zdo);
 				if (before.Controller != state.Controller || before.Owner != state.Owner) LeadershipAbilities.ClearHold(zdo);
 				if (before.Owner != state.Owner) LeadershipAbilities.ResetHoldOptions(zdo);
 				if ((before.Mode != state.Mode || before.PriorityMode != state.PriorityMode || before.IgnoreDeer != state.IgnoreDeer)
 					&& obj && obj.TryGetComponent<MonsterAI>(out var ai))
 					BehaviorPatches.ClearTargets(ai);
+				CompanionActivity.Interrupt(zdo);
 				state.Write(zdo);
 				if (before.Owner != state.Owner && ConstructPockets.Tier(zdo) > 0) WardenCargo.OwnerChanged(zdo);
 				else if (before.Borrower != state.Borrower) WardenCargo.ResetManagement(zdo);
@@ -1136,6 +1159,8 @@ namespace Kratyr.Companions
 			{
 				if (state.Lost && (!GameAccess.Eligible(zdo) || state.IsSummon != GameAccess.IsSummon(zdo) || tame && tame.HaveRider()))
 					throw new InvalidOperationException("Creature is unavailable for the Lost transition.");
+				CompanionCare.Cancel(zdo);
+				LeadershipAbilities.ClearTacticalFocus(zdo);
 				ApplyLostMovement(tame, zdo, current, state);
 				return;
 			}
@@ -1149,12 +1174,15 @@ namespace Kratyr.Companions
 				if (state.Controller != 0 && !player) throw new InvalidOperationException("Follow target is not loaded by simulation owner.");
 				GameAccess.ApplyMovement(tame, player, state.IsSummon);
 			}
-			bool reassured = Loyalty.SootheByCommand(zdo, command);
+			bool reassured = Loyalty.SootheByCommand(tame,zdo,command,actor);
 			bool ownerChanged = current.Owner != state.Owner;
 			if (ownerChanged) TamedProgression.ForgetOwnerSkills(zdo);
 			ApplyTactical(tame, zdo, current, state, movement, tactical);
 			if (current.Mode != state.Mode || current.PriorityMode != state.PriorityMode || current.IgnoreDeer != state.IgnoreDeer)
 				BehaviorPatches.ClearTargets(GameAccess.Monster(tame));
+			if (CompanionCare.Enabled && command == Command.Reassure) DynamicEpisodes.KeepReassuredOrder(zdo,current.Revision,state.Revision);
+			if (current.Controller != state.Controller || current.Owner != state.Owner || current.Borrower != state.Borrower) CompanionCare.Cancel(zdo);
+			if (tactical.Order != TacticalOrder.Forage) CompanionActivity.Interrupt(zdo);
 			state.Write(zdo); // publish revision last; host waits for replicated values
 			if (!IsHost) ZDOMan.instance.ForceSendZDO(zdo.m_uid);
 			if (ownerChanged)

@@ -97,6 +97,11 @@ namespace Kratyr.Companions
 			double TotalCost(int count) => count * (next + 50d * (count - 1));
 		}
 
+		internal static int RecallPercent(int rank) => 89 + Math.Min(11, Math.Max(1, rank));
+		internal static int RecallAward(int eligible, int rank) => (int)((long)Math.Max(0, eligible) * RecallPercent(rank) / 100);
+		internal static int ForageSlots(int rank) => rank <= 0 ? 0 : 2 + Math.Min(10, rank);
+		internal static int ForageRadius(int rank) => rank <= 0 ? 0 : 13 + Math.Min(10, rank);
+
 		private static int Steps(int rank) => Math.Max(1, rank) - 1;
 		private static float DiminishingSteps(int rank, float limit)
 		{
@@ -152,9 +157,16 @@ namespace Kratyr.Companions
 		internal static float FearRange(int rank) => 6f + DiminishingSteps(rank, 10f);
 		internal static int FearDuration(int rank) => (int)Math.Ceiling(3f + DiminishingSteps(rank, 10f));
 		internal static float FearHealthRatio(int rank) => Math.Min(1f, 0.7f + 0.1f * DiminishingSteps(rank, 10f));
-		internal static long RestDuration(int rank) => 12L + 3L * Steps(rank);
-		internal static int RestCooldown(int rank) => (int)Math.Max(5L, 120L - 5L * Steps(rank));
-		internal static float RestHealRate(int rank) => 0.0125f + 0.001f * Steps(rank);
+		// Host settings snapshot. Percent values are percentage points, not fractions.
+		internal static float RestBaseRate=.5f, RestRateStep=.1f;
+		internal static int RestBaseTime=12, RestTimeStep=2, RestBaseCooldown=120, RestCooldownStep=3, RestFloor=5;
+		internal static int EssenceBase=80, EssenceStep=1, EssenceCap=95;
+		internal static long RestDuration(int rank)=>RestBaseTime+(long)RestTimeStep*Steps(rank);
+		internal static int RestCooldown(int rank)=>(int)Math.Max(RestFloor,RestBaseCooldown-(long)RestCooldownStep*Steps(rank));
+		internal static float RestHealRate(int rank)=>(RestBaseRate+RestRateStep*Steps(rank))/100f;
+		internal static int EssencePercent(int rank)=>(int)Math.Min(EssenceCap,EssenceBase+(long)EssenceStep*Steps(rank));
+		internal static int SubsumeAward(int amount,int rank)=>(int)((long)Math.Max(0,amount)*EssencePercent(rank)/100);
+
 		internal static float RestBondMultiplier(float bond) => 1f + Math.Max(0f, Math.Min(100f, bond)) * 0.001f;
 		internal static float RestHeal(float current, float maximum, int rank, float recovery = 1f)
 			=> Math.Max(0f, Math.Min(maximum - current, maximum * RestHealRate(rank) * recovery));

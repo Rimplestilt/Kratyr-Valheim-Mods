@@ -209,6 +209,7 @@ namespace Kratyr.Companions
 			shared.m_itemType = ItemDrop.ItemData.ItemType.Material;
 			if (id == WoodGreydwarf.Kit)
 			{
+				ConstructAppearance.MakeGrayscale(item.ItemPrefab, bright: true, tint: ConstructAppearance.KitGold);
 				item.ItemPrefab.AddComponent<Deployment>();
 				item.ItemDrop.m_autoPickup = false;
 			}
@@ -222,8 +223,9 @@ namespace Kratyr.Companions
 					shared.m_icons = new[] { moduleIcon };
 			}
 			if (id == WoodGreydwarf.Core && LoadCoreIcon() is Sprite icon) shared.m_icons = new[] { icon };
-			else if (id is WoodGreydwarf.Frame or WoodGreydwarf.Joints && shared.m_icons?.Length > 0
-				&& ConstructAppearance.GrayscaleIcon(shared.m_icons[0], bright: true) is Sprite brightIcon && brightIcon)
+			else if (id is WoodGreydwarf.Frame or WoodGreydwarf.Joints or WoodGreydwarf.Kit && shared.m_icons?.Length > 0
+				&& ConstructAppearance.GrayscaleIcon(shared.m_icons[0], bright: true,
+					tint: id == WoodGreydwarf.Kit ? ConstructAppearance.KitGold : (Color?)null) is Sprite brightIcon && brightIcon)
 				shared.m_icons = new[] { brightIcon };
 			return ItemManager.Instance.AddItem(item);
 		}

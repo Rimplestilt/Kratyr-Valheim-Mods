@@ -6,6 +6,7 @@
 	</PropertyGroup>
 	<ItemGroup>
 		<Compile Include="..\Core\CompanionAllegiance.cs" Link="CompanionAllegiance.cs" />
+		<Compile Include="..\UI\CreatureBookNavigation.cs" Link="CreatureBookNavigation.cs" />
 		<Compile Include="..\UI\OverviewControls.cs" Link="OverviewControls.cs" />
 		<Compile Include="..\Core\CompanionState.cs" Link="CompanionState.cs" />
 		<Compile Include="..\Artificer\GemPayment.cs" Link="GemPayment.cs" />
@@ -36,6 +37,18 @@
 		<Compile Include="..\Core\CreatureDisplayName.cs" Link="CreatureDisplayName.cs" />
 		<Compile Include="..\Core\RecallRules.cs" Link="RecallRules.cs" />
 		<Compile Include="..\Core\LoyaltyRules.cs" Link="LoyaltyRules.cs" />
+		<Compile Include="..\UI\FollowerLayout.cs" Link="FollowerLayout.cs" />
+		<Compile Include="..\Core\ActivityRules.cs" Link="ActivityRules.cs" />
+		<Compile Include="..\Core\ShadowEmotionRules.cs" Link="ShadowEmotionRules.cs" />
+		<Compile Include="..\Core\TemperamentStorage.cs" Link="TemperamentStorage.cs" />
+		<Compile Include="..\Core\TemperamentRules.cs" Link="TemperamentRules.cs" />
+		<Compile Include="..\Core\TemperamentRecord.cs" Link="TemperamentRecord.cs" />
+		<Compile Include="..\Core\TemperamentProfiles.cs" Link="TemperamentProfiles.cs" />
+		<Compile Include="..\Core\ExperienceFile.cs" Link="ExperienceFile.cs" />
+		<Compile Include="..\Core\OriginRules.cs" Link="OriginRules.cs" />
+		<Compile Include="..\Core\ImmersionRules.cs" Link="ImmersionRules.cs" />
+		<Compile Include="..\Core\CareRules.cs" Link="CareRules.cs" />
+		<Compile Include="..\Core\EpisodeRules.cs" Link="EpisodeRules.cs" />
 		<Compile Include="..\Core\MoodRules.cs" Link="MoodRules.cs" />
 		<Compile Include="..\Core\TamedStatRules.cs" Link="TamedStatRules.cs" />
 		<Compile Include="..\Core\CreatureTrainingRules.cs" Link="CreatureTrainingRules.cs" />

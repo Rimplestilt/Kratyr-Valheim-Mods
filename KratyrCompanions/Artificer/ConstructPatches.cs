@@ -88,33 +88,67 @@ namespace Kratyr.Companions
 			return false;
 		}
 
-		private sealed class CachedKitIcon { internal string Materials; internal Sprite Icon; }
+		private sealed class IconPrefab
+		{
+			internal readonly bool Frame, Kit;
+			internal IconPrefab(GameObject prefab)
+			{
+				string name = prefab.name;
+				Frame = name == WoodGreydwarf.Frame;
+				Kit = name == WoodGreydwarf.Kit;
+			}
+		}
+		private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameObject, IconPrefab> iconPrefabs = new();
+		private static readonly System.Collections.Generic.Dictionary<(int Shape, bool Kit), (Sprite Source, Sprite Light)> formIcons = new();
+
+		internal static Sprite FormIcon(ConstructChassis shape)
+		{
+			if (shape == null || !ObjectDB.instance) return null;
+			string iconId = shape.Id switch {20 => "CrossbowArbalest",21 => "StaffFireball",22 => "StaffIceShards",23 => "StaffShield",_ => shape.Catalyst};
+			var trophy = ObjectDB.instance.GetItemPrefab(iconId) ?? ObjectDB.instance.GetItemPrefab(shape.Catalyst);
+			return trophy && trophy.TryGetComponent<ItemDrop>(out var drop) ? drop.m_itemData.GetIcon() : null;
+		}
+
+		private sealed class CachedKitIcon { internal string Materials; internal bool Kit; internal Sprite Icon; }
 		private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemDrop.ItemData, CachedKitIcon> kitIcons =
 			new System.Runtime.CompilerServices.ConditionalWeakTable<ItemDrop.ItemData, CachedKitIcon>();
 
 		private static void KitIcon(ItemDrop.ItemData __instance, ref Sprite __result)
 		{
 			if (!ObjectDB.instance) return;
-			bool frame = Deployment.IsItem(__instance, WoodGreydwarf.Frame);
-			if (!frame && !Deployment.IsItem(__instance, WoodGreydwarf.Kit)) return;
+			var prefab = __instance?.m_dropPrefab;
+			if (!prefab) return;
+			var type = iconPrefabs.GetValue(prefab, key => new IconPrefab(key));
+			if (!type.Frame && !type.Kit) return;
+			bool frame = type.Frame;
 			var shape = frame ? ConstructAssembly.FrameShape(__instance) : null;
 			if (frame && shape == null) return;
-			string code = shape?.Source;
+			string code = frame ? shape.Prefab : null;
 			if (!frame) __instance.m_customData.TryGetValue(ConstructMaterials.SavedKey,out code);
 			var cached = kitIcons.GetValue(__instance, _ => new CachedKitIcon());
-			if (cached.Icon && cached.Materials == code) { __result = cached.Icon; return; }
+			if (cached.Icon && cached.Kit == type.Kit && cached.Materials == code) { __result = cached.Icon; return; }
 			if (!frame)
 			{
 				if (!ConstructAssembly.TryKit(__instance,out var materials)) return;
 				shape = materials.Chassis;
 			}
-			string iconId = shape.Id switch {20 => "CrossbowArbalest",21 => "StaffFireball",22 => "StaffIceShards",23 => "StaffShield",_ => shape.Catalyst};
-			var trophy = ObjectDB.instance.GetItemPrefab(iconId) ?? ObjectDB.instance.GetItemPrefab(shape.Catalyst);
-			if (trophy && trophy.TryGetComponent<ItemDrop>(out var drop) && drop.m_itemData.GetIcon() is Sprite icon && icon)
+			var icon = FormIcon(shape);
+			if (!icon) return;
+			var key = (shape.Id, type.Kit);
+			if (!formIcons.TryGetValue(key, out var pair) || pair.Source != icon || !pair.Light)
 			{
-				cached.Materials = code;
-				__result = cached.Icon = icon;
+				var light = ConstructAppearance.GrayscaleIcon(icon, bright: true, tint: type.Kit ? ConstructAppearance.KitGold : (Color?)null);
+				if (!light) return;
+				if (pair.Light)
+				{
+					UnityEngine.Object.Destroy(pair.Light.texture);
+					UnityEngine.Object.Destroy(pair.Light);
+				}
+				formIcons[key] = pair = (icon, light);
 			}
+			cached.Kit = type.Kit;
+			cached.Materials = code;
+			__result = cached.Icon = pair.Light;
 		}
 
 		private static void ItemTooltip(ItemDrop.ItemData __0, ref string __result)
