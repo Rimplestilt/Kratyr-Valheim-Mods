@@ -601,6 +601,11 @@ internal static class Program
 			if(bookTabs.Page(true,false)!=page) throw new Exception("Lost remembered golem page");
 		}
 		CheckOverviewControls();
+		Check(AbilityProgression.WorkSectionCost(4, false) < AbilityProgression.WorkSectionCost(1, true)
+			&& AbilityProgression.WorkSectionCost(1, true) < AbilityProgression.WorkSectionCost(36, false)
+			&& AbilityProgression.WorkSectionCost(1, true) < float.PositiveInfinity,
+			"Work Detail prefers nearby free sections but can share one surface");
+		Check(CreatureTrainingRecord.SoulEssenceReward(173, .5f) == 86, "Follower payouts round down once");
 		if (ModuleDefinition.All.Count!=34 || ModuleRules.GoldChance(10)!=0 || ModuleRules.GoldChance(30)!=20 || ModuleRules.Discount(10)!=25
 			|| ModuleRules.Quantity(1,30)!=1 || ModuleRules.Quantity(10,10)!=8
 			|| 5*ModuleRules.Capacity(5,true)!=60 || ModuleRules.Capacity(30,false)!=32)
@@ -1346,6 +1351,13 @@ internal static class Program
 			Check(RecallRules.Cores(companions) == prices[companions], $"monument price for {companions} companions");
 		Check(RecallRules.Cores(RecallRules.MaxBatch) == 5, "monument prices cap at five cores");
 		Check(Decide(Command.Follow, 1, empty, out var free) == null && free.Owner == 0, "unclaimed follow");
+		Check(free.LossRecipient == 1 && empty.LossRecipient == 0, "Only an active unclaimed follower routes death benefits to the handler");
+		Check(new CompanionState { Owner=2, Controller=1, Borrower=1 }.LossRecipient == 2 &&
+			new CompanionState { Owner=2 }.LossRecipient == 2, "Claim precedes controller for loans and roaming tames");
+		Check(new CompanionState { Controller=1, Lost=true }.LossRecipient == 0 &&
+			new CompanionState { Controller=1, AwaitingSlot=true }.LossRecipient == 0 &&
+			new CompanionState { Controller=1, Borrower=1 }.LossRecipient == 0 &&
+			new CompanionState { Controller=1, Summon=1 }.LossRecipient == 0, "Reject stale, waiting, orphaned and summon controllers");
 		Check(Decide(Command.Claim, 2, free, out _) != null, "cannot steal active unclaimed follower");
 		Check(Decide(Command.Follow, 1, empty, out _, followers: 6) != null, "reject seventh follower");
 		Check(Decide(Command.Claim, 1, empty, out _, claims: 10) != null, "reject eleventh claim");

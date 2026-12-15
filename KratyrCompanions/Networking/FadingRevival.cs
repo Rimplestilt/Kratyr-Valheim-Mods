@@ -519,6 +519,7 @@ namespace Kratyr.Companions
 		private static void NotifyKeepers(ZDO data, string text, bool borrowerOnly = false)
 		{
 			long owner = Owner(data), borrower = data.GetLong(CompanionState.BorrowerKey, 0L);
+			if (owner == 0L && borrower == 0L) owner = CompanionLoss.Recipient(data);
 			bool Recipient(long actor) => actor != 0 && (borrowerOnly ? actor == borrower && actor != owner : FadingRules.CanRevive(actor, owner, borrower));
 			if (Player.m_localPlayer && Recipient(Player.m_localPlayer.GetPlayerID()))
 				Player.m_localPlayer.Message(MessageHud.MessageType.Center, text);
@@ -547,11 +548,19 @@ namespace Kratyr.Companions
 				{
 					if (entry.Stage != FadingStage.Fading) continue;
 					var view = Describe(entry);
-					if (view.Owner == actor) CompanionLossPins.Fading(entry.Id, view);
+					if (ShowMarker(entry.Id, view)) CompanionLossPins.Fading(entry.Id, view);
 				}
 			}
 			else foreach (var pair in remote)
-				if (pair.Value.Stage == FadingStage.Fading && pair.Value.Owner == actor) CompanionLossPins.Fading(pair.Key, pair.Value);
+				if (pair.Value.Stage == FadingStage.Fading && ShowMarker(pair.Key, pair.Value)) CompanionLossPins.Fading(pair.Key, pair.Value);
+
+			bool ShowMarker(ZDOID id, View view)
+			{
+				if (view.Owner != 0) return view.Owner == actor;
+				if (view.Borrower != 0) return false;
+				var data = ZDOMan.instance.GetZDO(id);
+				return data != null ? CompanionLoss.Recipient(data) == actor : !Host && CompanionNetwork.RemoteFollowerForMarker(id);
+			}
 		}
 	}
 }

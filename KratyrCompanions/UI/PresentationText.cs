@@ -21,7 +21,7 @@ namespace Kratyr.Companions
 			string[] labels={"Happiness","Anger","Fear","Stress","Excitement","Fatigue","Boredom","Loneliness","Confidence","Aggression","Courage","Curiosity","Sociability","Energy","Volatility","Independence","Patience","Sensitivity",
 				"Staying close to the handler eases stress.","Travel and combat build confidence.","Travel and combat build confidence and excitement.","Handler contact eases stress. Travel and combat build confidence.",
 				"General wellbeing","Emotional state","Intensity / 100","Positive & drive","Pressure","Needs & social","Your Bond","Trust","Reliability",
-				"Move HUD","Drag HUD","Reset HUD position","Align left","Align right","Fill from top","Fill from bottom","Done","Cancel",
+				"HUD compatibility mode","Move HUD","Drag HUD","Reset HUD position","Align left","Align right","Fill from top","Fill from bottom","Done","Cancel",
 				"Habitat preference","Recent experiences","A familiar companion is nearby.","Several familiar companions are nearby.","The weather may feel uncomfortable.","The surroundings may feel comfortable.",
 				"Benefit","responds to reassurance","relaxes a little","needs more time","pulls away","Attack damage","Walking speed","Attack speed","Natural healing","Training XP","Stagger resistance",
 				"Under cover · Fear can ease.","Emotions","Personality","Relationships","Temperament","Construct","Mood —","Ability active","Out of range","Follow","Episode","Stats","Settings","Follower preview","Follower HUD","Creature Book","Notifications","Controls","Mood unavailable",

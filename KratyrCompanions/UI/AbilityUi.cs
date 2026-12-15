@@ -272,15 +272,17 @@ namespace Kratyr.Companions
 			long actor = player.GetPlayerID();
 			string playerName = player.GetPlayerName();
 			var origin = player.transform.position;
+			var combatWorkers = CommandStaff.Equipped(player) ? CommandStaff.SelectedCompanions() : Array.Empty<ZDOID>();
+			var resourceTarget = CreatureOrderTarget(CompanionAbility.WorkDetail);
 			var workMarks = CommandStaff.WorkMarks();
+			if (combatWorkers.Length != 0 && workMarks.Length == 0 && resourceTarget != ZDOID.None)
+				workMarks = new[] { resourceTarget };
 			bool staffWork = workMarks.Length != 0;
 			int leadership = staffWork ? Leadership.Level(player) : 0;
 			float workRange = staffWork ? CompanionNetwork.CommandRangeFor(leadership) : CompanionNetwork.WorkRange;
-			var resourceTarget = CreatureOrderTarget(CompanionAbility.WorkDetail);
 			var chestTarget = CreatureOrderTarget(CompanionAbility.Stockpile);
 			var enemyId = CreatureOrderTarget(CompanionAbility.PackHunt);
 			var enemyMarks = CommandStaff.EnemyMarks();
-			var combatWorkers = CommandStaff.Equipped(player) ? CommandStaff.SelectedCompanions() : Array.Empty<ZDOID>();
 			int foraging = 0;
 			float nearestBeast = float.PositiveInfinity;
 			SwitchState forageState = SwitchState.Unavailable;
@@ -354,7 +356,7 @@ namespace Kratyr.Companions
 							: !AbilityWork.CanWork(data, resource, CompanionAbilities.LocalRank(ability))))
 						|| ability == CompanionAbility.Haul && !WardenCargo.CanCollect(data)
 						|| ability == CompanionAbility.Stockpile && (!chestAvailable || WardenCargo.Count(data) == 0 || !WardenCargo.CanView(data, actor))
-						|| (StaffEnemies.Supports(ability) || ability == CompanionAbility.Forage) && combatWorkers.Length > 0 && Array.IndexOf(combatWorkers, data.m_uid) < 0
+						|| (StaffEnemies.Supports(ability) || ability is CompanionAbility.Forage or CompanionAbility.WorkDetail) && combatWorkers.Length > 0 && Array.IndexOf(combatWorkers, data.m_uid) < 0
 						|| StaffEnemies.Supports(ability) && enemyMarks.Length > 0 && (!CompanionNetwork.CanAttackTactically
 							|| data.GetLong(CompanionState.CombatKey) == (long)CombatMode.Passive || StaffEnemies.Nearest(enemyMarks, ability, origin, data) == null)
 						|| enemyMarks.Length == 0 && CompanionNetwork.NeedsEnemy(ability) && (!enemyTarget

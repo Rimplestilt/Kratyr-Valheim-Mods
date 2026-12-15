@@ -64,7 +64,7 @@ namespace Kratyr.Companions
 			float radius, out bool struck)
 		{
 			var current = worker.GetZDOID(TacticTargetKey);
-			if (AbilityWork.Update(ai, creature, worker, current, actor, player, dt, rank, pulse, radius > 0f ? radius : WorkRange, out struck)) return true;
+			if (AbilityWork.Update(ai, creature, worker, current, actor, player, dt, rank, pulse, radius > 0f ? radius : WorkRange, out struck, workDetail: true)) return true;
 			if (radius <= 0f || StoredWorkQueue(worker) is not byte[] saved) return false;
 			var ids = ReadStaffIds(new ZPackage(saved), AbilityProgression.MaxWorkTargets);
 			if (ids == null) return false;

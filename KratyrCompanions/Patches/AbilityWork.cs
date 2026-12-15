@@ -10,7 +10,17 @@ namespace Kratyr.Companions
 	{
 		private static readonly ConditionalWeakTable<Component, Collider[]> colliders = new ConditionalWeakTable<Component, Collider[]>();
 		private static readonly ConditionalWeakTable<ZDO, Approach> approaches = new ConditionalWeakTable<ZDO, Approach>();
-		private sealed class Approach { internal ZDOID Target; internal Vector3 Position; internal float LastProgress; }
+		private sealed class Approach
+		{
+			internal ZDOID Target;
+			internal Vector3 Position, Point;
+			internal Collider Part, Stalled;
+			internal float LastProgress, CheckAt, SkipUntil, BlockedUntil;
+		}
+		private sealed class SectionUse { internal ZDOID Worker; internal float Until; }
+		private static readonly ConditionalWeakTable<Collider, SectionUse> occupied = new();
+
+		internal static void BeginOrder(ZDO worker) => approaches.Remove(worker);
 		private static AccessTools.FieldRef<List<PrivateArea>> wards;
 		private static Func<PrivateArea, bool> enabled;
 		private static Func<PrivateArea, Vector3, float, bool> inside;
@@ -132,7 +142,7 @@ namespace Kratyr.Companions
 			if (!resource) return false;
 			float limit = range * range;
 			if ((resource.transform.position - origin).sqrMagnitude <= limit) return true;
-			foreach (var collider in colliders.GetValue(resource, item => item.GetComponentsInChildren<Collider>(true)))
+			foreach (var collider in colliders.GetValue(resource, ResourceParts))
 				if (collider && collider.enabled && !collider.isTrigger && collider.gameObject.activeInHierarchy
 					&& collider.bounds.SqrDistance(origin) <= limit && TryStrikePoint(collider, origin, out var point)
 					&& (point - origin).sqrMagnitude <= limit) return true;
@@ -219,65 +229,96 @@ namespace Kratyr.Companions
 		}
 
 		internal static bool Update(MonsterAI ai, Character creature, ZDO worker, ZDOID id, long actor, Vector3 player, float dt, int rank, bool pulse,
-			float range, out bool struck, int section = -1)
+			float range, out bool struck, int section = -1, bool workDetail = false)
 		{
 			struck = false;
 			var resource = Resource(GameAccess.Instance(id));
 			if (!InWorkRange(resource, player, range)) return false;
 			var origin = creature.transform.position;
 			var center = creature.GetCenterPoint();
-			var point = resource.transform.position;
-			Collider targetCollider = null;
-			float closest = float.PositiveInfinity;
-			var parts = colliders.GetValue(resource, item => item.GetComponentsInChildren<Collider>(true));
-			if (section >= parts.Length) return false;
-			for (int i = Math.Max(section, 0); i < (section < 0 ? parts.Length : section + 1); i++)
+			bool mine = resource is MineRock or MineRock5;
+			bool spread = workDetail && mine && section < 0;
+			float now = Time.time;
+			var approach = approaches.GetOrCreateValue(worker);
+			if (approach.Target != id || now < approach.LastProgress)
 			{
-				var collider = parts[i];
-				if (!collider || !collider.enabled || collider.isTrigger || !collider.gameObject.activeInHierarchy) continue;
-				if (!TryStrikePoint(collider, center, out var candidate)) continue;
-				float distance = (candidate - center).sqrMagnitude;
-				if (distance >= closest) continue;
-				if (distance <= 9f && resource is (MineRock or MineRock5) && Physics.Linecast(center, candidate, out var front, solidMask, QueryTriggerInteraction.Ignore))
-				{
-					if (!front.collider.transform.IsChildOf(resource.transform) || section >= 0 && front.collider != collider) continue;
-					candidate = front.point;
-					distance = (candidate - center).sqrMagnitude;
-					if (distance >= closest) continue;
-					targetCollider = front.collider;
-				}
-				else targetCollider = collider;
-				closest = distance;
-				point = candidate;
+				approach.Target = id;
+				approach.Position = origin;
+				approach.LastProgress = now;
+				approach.Part = approach.Stalled = null;
+				approach.BlockedUntil = 0f;
 			}
-			if (!targetCollider) return false;
-			Vector3 horizontal = point - origin;
-			horizontal.y = 0f;
+
+			// A stationary deposit can contain dozens of sections. Track a live one
+			// between strikes instead of raycasting the entire deposit every AI tick.
 			var body = creature.GetCollider();
 			float bodyRadius = body ? body.radius * Mathf.Max(Mathf.Abs(body.transform.lossyScale.x), Mathf.Abs(body.transform.lossyScale.z)) : 0f;
 			float reach = StrikeRange + Mathf.Clamp(bodyRadius, 0f, 1.25f);
+			var targetCollider = approach.Part;
+			bool tracking = spread && Live(targetCollider);
+			var point = approach.Point;
+			if (spread && !tracking && !ReferenceEquals(targetCollider, null))
+			{
+				approach.LastProgress = now;
+				approach.Position = origin;
+			}
+			if (!tracking || now >= approach.CheckAt || pulse && (point - center).sqrMagnitude <= reach * reach)
+			{
+				if (!FindSurface(resource, center, worker.m_uid, approach, section, spread, now, pulse ? reach * reach : -1f, out targetCollider, out point, out bool blocked))
+				{
+					approach.Part = null;
+					if (!workDetail || !blocked) return false;
+					// Allow the mesh to settle and an obstructed worker to reposition
+					// before discarding the entire marked resource.
+					if (approach.BlockedUntil == 0f) approach.BlockedUntil = now + 2f;
+					if (now >= approach.BlockedUntil) return false;
+					var side = Vector3.Cross(Vector3.up, resource.transform.position - origin).normalized;
+					BehaviorPatches.MoveForMood(ai, dt, origin + side * ((worker.m_uid.ID & 1) == 0 ? 1.2f : -1.2f), 0.15f);
+					return true;
+				}
+				approach.BlockedUntil = 0f;
+				if (spread)
+				{
+					approach.Part = targetCollider;
+					approach.Point = point;
+					approach.CheckAt = now + .25f;
+					var use = occupied.GetOrCreateValue(targetCollider);
+					if (use.Until <= now || use.Worker == worker.m_uid)
+					{
+						use.Worker = worker.m_uid;
+						use.Until = now + .75f;
+					}
+				}
+			}
+			float closest = (point - center).sqrMagnitude;
+			Vector3 horizontal = point - origin;
+			horizontal.y = 0f;
 			if (closest > reach * reach)
 			{
-				var approach = approaches.GetValue(worker, _ => new Approach());
-				float now = Time.time;
-				if (approach.Target != id || now < approach.LastProgress || (origin - approach.Position).sqrMagnitude > 0.36f)
+				if ((origin - approach.Position).sqrMagnitude > 0.36f)
 				{
-					approach.Target = id;
 					approach.Position = origin;
 					approach.LastProgress = now;
 				}
-				if (now - approach.LastProgress >= 6f) { approaches.Remove(worker); return false; }
+				if (now - approach.LastProgress >= (spread ? 3f : 6f))
+				{
+					if (!spread) { approaches.Remove(worker); return false; }
+					approach.Stalled = targetCollider;
+					approach.SkipUntil = now + 4f;
+					approach.Part = null;
+					approach.LastProgress = now;
+					return true;
+				}
 				var stand = point - horizontal.normalized * ApproachOffset;
 				stand.y = origin.y + (point.y - center.y);
 				BehaviorPatches.MoveForMood(ai, dt, stand, 0.15f, run: horizontal.sqrMagnitude > 16f);
 				return true;
 			}
-			approaches.Remove(worker);
+			approach.Position = origin;
+			approach.LastProgress = now;
 			ai.StopMoving();
 			if (!pulse) return true;
 			if (!HasAccess(point, actor) || !WorkerTool(worker, resource, rank, out var damage, out short tier)) return false;
-			if (Physics.Linecast(center, point, out var obstacle, solidMask, QueryTriggerInteraction.Ignore)
-				&& !obstacle.collider.transform.IsChildOf(resource.transform) && obstacle.collider != targetCollider) return false;
 			if (horizontal.sqrMagnitude > 0.01f) creature.SetLookDir(horizontal.normalized, 0f);
 			if (creature is Humanoid humanoid)
 			{
@@ -295,6 +336,74 @@ namespace Kratyr.Companions
 			struck = true;
 			CompanionNetwork.TrainTacticalDiscipline(worker);
 			return true;
+		}
+
+		// Preserve collider indices shared by Follow Player's Work. Never accept a
+		// nested resource with its own network identity as part of this deposit.
+		private static Collider[] ResourceParts(Component resource)
+		{
+			var parts = resource.GetComponentsInChildren<Collider>(true);
+			if (resource is not (MineRock or MineRock5)) return parts;
+			var root = resource.GetComponentInParent<ZNetView>();
+			for (int i = 0; i < parts.Length; ++i)
+			{
+				var part = parts[i];
+				if (part.GetComponentInParent<ZNetView>() != root ||
+					resource is MineRock5 && part.GetComponentInParent<MineRock5>() != resource ||
+					resource is MineRock && part.GetComponentInParent<MineRock>() != resource) parts[i] = null;
+			}
+			return parts;
+		}
+
+		private static bool Live(Collider part) => part && part.enabled && !part.isTrigger && part.gameObject.activeInHierarchy;
+
+		private static bool FindSurface(Component resource, Vector3 center, ZDOID worker, Approach approach, int section,
+			bool spread, float now, float strikeRangeSquared, out Collider selected, out Vector3 point, out bool blocked)
+		{
+			selected = null;
+			point = default;
+			blocked = false;
+			var parts = colliders.GetValue(resource, ResourceParts);
+			if (section >= parts.Length) return false;
+			bool mine = resource is MineRock or MineRock5;
+			float best = float.PositiveInfinity;
+			// Follow-player assistance stays on the exact section the player hit.
+			// A Work Detail order owns the whole marked mine, never nearby deposits.
+			for (int i = Math.Max(0, section); i < (section < 0 ? parts.Length : section + 1); ++i)
+			{
+				var part = parts[i];
+				if (!Live(part) || spread && part == approach.Stalled && now < approach.SkipUntil) continue;
+				if (part.bounds.SqrDistance(center) >= best) continue;
+				if (!TryStrikePoint(part, center, out var candidate)) { blocked = true; continue; }
+				float distance = (candidate - center).sqrMagnitude;
+				if (distance >= best) continue;
+				if (distance <= (mine ? 9f : strikeRangeSquared) && Physics.Linecast(center, candidate, out var front, solidMask, QueryTriggerInteraction.Ignore))
+				{
+					if (front.collider != part)
+					{
+						if (mine)
+						{
+							// The ray can meet an exposed face of the same deposit first.
+							// The filtered array excludes adjacent and nested network objects.
+							if (section >= 0 || Array.IndexOf(parts, front.collider) < 0
+								|| spread && front.collider == approach.Stalled && now < approach.SkipUntil)
+							{ blocked = true; continue; }
+							part = front.collider;
+						}
+						else if (!front.collider.transform.IsChildOf(resource.transform))
+						{ blocked = true; continue; }
+					}
+					candidate = front.point;
+					distance = (candidate - center).sqrMagnitude;
+				}
+				bool busy = spread && occupied.TryGetValue(part, out var use) && use.Until > now && use.Worker != worker;
+				float cost = AbilityProgression.WorkSectionCost(distance, busy);
+				if (cost >= best) continue;
+				best = cost;
+				point = candidate;
+				selected = part;
+			}
+			return selected;
 		}
 
 		private static bool TryStrikePoint(Collider collider, Vector3 center, out Vector3 point)

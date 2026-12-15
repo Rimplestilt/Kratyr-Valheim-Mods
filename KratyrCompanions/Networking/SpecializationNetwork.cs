@@ -104,7 +104,7 @@ namespace Kratyr.Companions
 			return state.IsSummon && !TracksSummons ? 0L : SpecializationRules.Handler(state, 0L, 0L, SpecializationActivity.Travel);
 		}
 
-		private static CompanionState ReadHandlingState(ZDO data)
+		internal static CompanionState ReadHandlingState(ZDO data)
 		{
 			var state = CompanionState.Read(data, readNames: false);
 			if (state.Revision == 0L && state.Controller == 0L && state.Borrower == 0L)

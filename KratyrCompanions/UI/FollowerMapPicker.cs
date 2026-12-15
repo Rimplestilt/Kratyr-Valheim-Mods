@@ -317,14 +317,14 @@ namespace Kratyr.Companions
 					enabled.Value = !enabled.Value;
 					CompanionLossPins.Refresh();
 				});
-				durationLabel = Option("Marker duration", y - 28, () =>
+				durationLabel = Option("Death marker duration", y - 28, () =>
 				{
 					var duration = Specializations.Config.LossMarkerSeconds;
 					int index = System.Array.IndexOf(durations, duration.Value);
 					duration.Value = durations[(index + 1) % durations.Length];
 					CompanionLossPins.Refresh();
 				});
-				Option("Clear loss markers", y - 56, CompanionLossPins.Clear);
+				Option("Clear death markers", y - 56, CompanionLossPins.ClearDeaths);
 				list.gameObject.SetActive(false);
 				TMP_Text Option(string title, int offset, UnityEngine.Events.UnityAction click)
 				{
@@ -353,7 +353,7 @@ namespace Kratyr.Companions
 				int seconds = Specializations.Config.LossMarkerSeconds.Value;
 				if (seconds != shownDuration)
 				{
-					durationLabel.text = seconds == 0 ? "Expiry: Never" : seconds % 60 == 0 ? $"Expiry: {seconds / 60} min" : $"Expiry: {seconds} sec";
+					durationLabel.text = seconds == 0 ? "Deaths: Never expire" : seconds % 60 == 0 ? $"Deaths: {seconds / 60} min" : $"Deaths: {seconds} sec";
 					shownDuration = seconds;
 				}
 			}

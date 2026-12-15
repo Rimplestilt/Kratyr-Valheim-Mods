@@ -14,9 +14,8 @@ namespace Kratyr.Companions
 		private static readonly HashSet<ZDOID> visible = new();
 		private static readonly List<ZDOID> removed = new();
 		private static Minimap map;
-		private static Sprite orange, red;
+		private static Sprite fadingIcon, deathIcon;
 		private static float next;
-		private static long now;
 		private const Minimap.PinType Type = Minimap.PinType.Death;
 
 		private static void Load(Player player)
@@ -63,7 +62,7 @@ namespace Kratyr.Companions
 		}
 
 		private static string LocalName(string name) => string.IsNullOrEmpty(name) ? "Companion" : Localization.instance?.Localize(name) ?? name;
-		internal static void Clear()
+		internal static void ClearDeaths()
 		{
 			if (!Player.m_localPlayer) return;
 			Load(Player.m_localPlayer);
@@ -73,6 +72,13 @@ namespace Kratyr.Companions
 			Refresh();
 		}
 		internal static void Refresh() => next = 0f;
+		internal static bool HasMarker(ZDOID id) => pins.ContainsKey(id);
+
+		private static void PruneDeaths(int seconds)
+		{
+			long now = DateTime.UtcNow.Ticks;
+			if (dead.RemoveAll(loss => Expired(loss.When, now, seconds)) != 0) Save();
+		}
 
 		internal static void Update(Minimap current, Player player)
 		{
@@ -80,9 +86,8 @@ namespace Kratyr.Companions
 			if (map != current) { RemovePins(); map = current; Refresh(); }
 			if (Time.unscaledTime < next) return;
 			next = Time.unscaledTime + 1f;
-			now = DateTime.UtcNow.Ticks;
 			int seconds = Specializations.Config.LossMarkerSeconds.Value;
-			if (dead.RemoveAll(loss => Expired(loss.When, now, seconds)) != 0) Save();
+			if (dead.Count != 0 && seconds > 0) PruneDeaths(seconds);
 			visible.Clear();
 			if (Specializations.Config.FadingMapMarkers.Value && FollowerMap.CanShow(current, Type))
 			{
@@ -97,27 +102,34 @@ namespace Kratyr.Companions
 
 		internal static void Fading(ZDOID id, CompanionFading.View view)
 		{
-			if (visible.Contains(id) || view.MarkerStarted <= clearedAt || Expired(view.MarkerStarted, now, Specializations.Config.LossMarkerSeconds.Value)) return;
+			// The host's Fading state controls this pin, even across pauses and reconnects.
+			// A final death notice wins if it arrives before the last state update.
+			if (visible.Contains(id)) return;
 			string name = view.Name;
 			if (string.IsNullOrEmpty(name) && ZDOMan.instance.GetZDO(id) is ZDO data) name = CompanionNetwork.RosterName(data);
-			Show(id, view.Position, name, false);
+			var body = GameAccess.Instance(id);
+			Show(id, body ? body.transform.position : view.Position, name, false);
 		}
 
 		private static void Show(ZDOID id, Vector3 position, string name, bool died)
 		{
 			visible.Add(id);
-			if (died && !red) red = Cross(new Color32(255, 61, 61, 255));
-			if (!died && !orange) orange = Cross(new Color32(255, 153, 36, 255));
-			var icon = died ? red : orange;
+			if (died && !deathIcon) deathIcon = Cross(new Color32(220, 20, 60, 255));
+			if (!died && !fadingIcon) fadingIcon = Cross(new Color32(255, 92, 32, 255));
+			var icon = died ? deathIcon : fadingIcon;
 			string label = (died ? "Died · " : "Fading · ") + LocalName(name);
-			if (pins.TryGetValue(id, out var pin))
+			if (!pins.TryGetValue(id, out var pin) || pin.m_name != label)
 			{
-				if (pin.m_icon == icon && pin.m_name == label) { pin.m_pos = position; return; }
-				map.RemovePin(pin);
+				if (pin != null) map.RemovePin(pin);
+				pins[id] = pin = map.AddPin(position, Type, label, false, false, 0L, default);
 			}
-			pin = map.AddPin(position, Type, label, false, false, 0L, default);
+			else if ((pin.m_pos - position).sqrMagnitude >= .25f)
+			{
+				pin.m_pos = position;
+				FollowerMap.MarkPinsDirty();
+			}
 			pin.m_icon = icon;
-			pins[id] = pin;
+			if (pin.m_iconElement && pin.m_iconElement.sprite != icon) pin.m_iconElement.sprite = icon;
 		}
 
 		private static Sprite Cross(Color32 color)
@@ -145,8 +157,8 @@ namespace Kratyr.Companions
 		{
 			RemovePins();
 			map = null;
-			foreach (var icon in new[] { orange, red }) if (icon) { UnityEngine.Object.Destroy(icon.texture); UnityEngine.Object.Destroy(icon); }
-			red = orange = null;
+			foreach (var icon in new[] { fadingIcon, deathIcon }) if (icon) { UnityEngine.Object.Destroy(icon.texture); UnityEngine.Object.Destroy(icon); }
+			deathIcon = fadingIcon = null;
 			character = null;
 			lastSequence = clearedAt = world = 0;
 			dead.Clear();

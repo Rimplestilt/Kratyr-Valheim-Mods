@@ -527,7 +527,11 @@ namespace Kratyr.Companions
 			data.Set(TacticActorKey, plan.Actor);
 			data.Set(TacticTargetKey, plan.Target);
 			if (ability == CompanionAbility.Haul) WardenCargo.Start(data, plan.Target, plan.WorkQueue);
-			if (ability == CompanionAbility.WorkDetail) SaveWorkQueue(data, plan.WorkQueue);
+			if (ability == CompanionAbility.WorkDetail)
+			{
+				AbilityWork.BeginOrder(data);
+				SaveWorkQueue(data, plan.WorkQueue);
+			}
 			data.Set(AbilityRankKey, plan.Rank);
 			if (ability == CompanionAbility.PackHunt) data.Set(PackCastKey, plan.Stamp);
 			data.Set(AbilityPulseKey, now);

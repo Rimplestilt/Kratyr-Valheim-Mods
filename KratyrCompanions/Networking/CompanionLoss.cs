@@ -26,18 +26,21 @@ namespace Kratyr.Companions
 				Id = packet.ReadZDOID(), Name = packet.ReadString(), Position = packet.ReadVector3() };
 		}
 
-		internal static long Owner(ZDO data)
+		internal static long Recipient(ZDO data)
 		{
 			if (data == null) return 0;
 			if (Construct.IsPrefab(data)) return Construct.State(data).Owner;
 			if (!GameAccess.Tamed(data) && data.GetLong(CompanionState.SummonKey, 0L) != 1) return 0;
 			long owner = data.GetLong(CompanionState.OwnerKey, 0L);
-			return owner != 0 ? owner : GameAccess.SummonerId(data);
+			if (owner != 0L) return owner;
+			long summoner = GameAccess.SummonerId(data);
+			if (summoner != 0L) return summoner;
+			return CompanionNetwork.ReadHandlingState(data).LossRecipient;
 		}
 
 		internal static Notice Describe(ZDO data)
 		{
-			long owner = Owner(data);
+			long owner = Recipient(data);
 			if (owner == 0) return default;
 			return new Notice { Owner = owner, Id = data.m_uid, Position = data.GetPosition(), When = DateTime.UtcNow.Ticks,
 				Name = Construct.IsPrefab(data) ? Construct.DisplayName(data) : CompanionNetwork.RosterName(data) };

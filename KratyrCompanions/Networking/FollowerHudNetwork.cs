@@ -82,6 +82,15 @@ namespace Kratyr.Companions
 
 		private static IReadOnlyList<FollowerHudEntry> remoteFollowerHud = Array.Empty<FollowerHudEntry>();
 
+		// The host supplies this client's follower list even outside the loaded zone.
+		// Used for display only, never to settle a reward or authorize a command.
+		internal static bool RemoteFollowerForMarker(ZDOID id)
+		{
+			for (int i = 0; i < remoteFollowerHud.Count; ++i)
+				if (remoteFollowerHud[i].Id == id) return !remoteFollowerHud[i].Lost;
+			return false;
+		}
+
 		internal static bool FollowerHudAssigned(ZDO data, long actor, string legacyName) =>
 			data.GetLong(CompanionState.ControllerKey, 0L) == actor
 			|| CompanionMood.ReportsIndependent(data, actor)

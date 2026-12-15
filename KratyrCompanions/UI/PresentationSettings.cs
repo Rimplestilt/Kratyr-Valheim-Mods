@@ -8,7 +8,7 @@ namespace Kratyr.Companions
 	internal enum AlertLevel { Critical, Agitation, Quiet }
 	internal sealed class PresentationSettings
 	{
-		internal readonly ConfigEntry<bool> MarkOutline, Enabled, AlwaysTwo, GrowDown, Species, Secondary, Icons, Timers, Marks, GroupKind, Numbers, Tips, Recovery, Effects;
+		internal readonly ConfigEntry<bool> MarkOutline, Enabled, DirectHud, AlwaysTwo, GrowDown, Species, Secondary, Icons, Timers, Marks, GroupKind, Numbers, Tips, Recovery, Effects;
 		internal readonly ConfigEntry<int> Limit, Threshold, Maximum, Scale, Width, Gap, Opacity, Density, BookDensity, FontSize, BorderWidth, PositionX, PositionY, MarkScale, MenuScale;
 		internal readonly ConfigEntry<HudPreset> Preset;
 		internal readonly ConfigEntry<HudBorder> Border;
@@ -32,6 +32,7 @@ namespace Kratyr.Companions
 			ConfigEntry<int> N(string group,string key,int value,int min,int max) =>
 				Bind(group,key,value,key,new AcceptableValueRange<int>(min,max));
 			Enabled=Bind("HUD","TemperamentPresentation",true,"Show the temperament HUD layouts and expanded creature book.");
+			DirectHud=Bind("HUD","CompatibilityMode",false,"Draw followers directly like the placement editor if the normal HUD is invisible. Hide these cards during native menus.");
 			Preset=Bind("HUD","Preset",HudPreset.Simple,"Follower layout.");
 			Flow=Bind("HUD","ColumnFlow",ColumnFlow.Balanced,"Compact column distribution.");
 			Limit=N("HUD","RowsPerColumn",10,1,24); Threshold=N("HUD","SplitAfter",10,1,24); Maximum=N("HUD","MaxVisible",20,1,48);

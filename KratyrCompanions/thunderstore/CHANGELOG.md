@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.25.8
+
+- Work Detail keeps your staff selection when aiming directly. Workers spread across nearby sections of the same deposit and move on as chunks break, using the remaining order time.
+- Unclaimed tames actively following you now grant Soul Essence and show Fading and death alerts. Loans still split one payout by Bond.
+- A red-orange X follows your Fading companion until revival or death. Permanent deaths, including golems, leave a crimson X. Expiry and clearing now affect only death markers.
+- Creature Book audio settings now follow multiplayer companion sounds, including Fuling laughter. Each player controls their own mix for each creature. Update everyone in the session.
+- If your live follower cards only appear while positioning the HUD, turn on **Settings > Follower HUD > HUD compatibility mode**. It uses the same drawing method as the placement editor and hides cards while native menus are open. The standard renderer remains the default.
+
 ## 0.25.4
 
 - Trust, Bond and Reliability stay visible below HP and training on the Creature Book Overview while scrolling or expanding settings. Their meters turn greener as they fill, and HP changes from red through amber to green.

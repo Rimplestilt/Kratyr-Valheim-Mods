@@ -38,6 +38,8 @@ namespace Kratyr.Companions
 		internal bool IsSummon => Summon == 1;
 		internal bool FollowingUnclaimed(long actor) => actor != 0 && Owner == 0 && Borrower == 0 && !IsSummon
 			&& Controller == actor && !Lost && !AwaitingSlot;
+		// Loss benefits never confer claim, spending or revival permissions.
+		internal long LossRecipient => Owner != 0 ? Owner : FollowingUnclaimed(Controller) ? Controller : 0L;
 		internal long Handler => Controller != 0 ? Controller : Borrower != 0 ? Borrower : Owner;
 		internal CombatMode Mode => (CombatMode)Combat;
 		internal TargetPriority PriorityMode => ReadPriority(Priority);

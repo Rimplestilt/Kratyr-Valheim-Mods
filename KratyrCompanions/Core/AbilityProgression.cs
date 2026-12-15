@@ -124,6 +124,11 @@ namespace Kratyr.Companions
 		internal static int WorkTargets(int rank) => Math.Min(MaxWorkTargets, Math.Max(1, rank));
 		internal const int StaffObjectMarks = 3;
 		internal static int StaffWorkTargets(int rank) => Math.Min(StaffObjectMarks, WorkTargets(rank));
+
+		// A busy section is a fallback, never exclusive. Prefer a free surface
+		// within a short walk over crowding the first worker.
+		internal static float WorkSectionCost(float distanceSquared, bool busy)
+			=> distanceSquared + (busy ? 16f : 0f);
 		internal static int WorkDuration(int rank) => (int)Math.Min(180L, 20L + 5L * Steps(rank));
 		internal static float TrailSpeedBonus(int rank) => 0.12f + 0.04f * DiminishingSteps(rank, 11f);
 		internal static float TrailStaminaSavings(int rank) => 0.15f + 0.05f * DiminishingSteps(rank, 11f);

@@ -259,6 +259,38 @@ internal static class CompatibilityContracts
 		Check(Mix(sound)==0f,"Zero volume mutes the selected companion");
 		Method(companions,volume,"Reset").Invoke(null,null);
 		Check(steps.Count==0 && Mix(sound)==.8f,"World change clears volume overrides");
+
+		// ZDO construction requires Unity's native quaternion runtime. Verify the
+		// network field contract in IL, then exercise the common receiver and mixer.
+		Calls(Method(game, "BaseAI", "DoIdleSound"), "EffectList", "Create", 1);
+		Calls(Method(companions, volume, "NetworkEffectCreated"), volume, "Stamp", 1);
+		Calls(Method(companions, volume, "Playing"), volume, "ReadOrigin", 1);
+		Calls(Method(companions, volume, "ReadOrigin"), volume, "BindSource", 1);
+		Calls(Method(companions, volume, "Stamp"), "ZDO", "Set", 2);
+		Calls(Method(companions, volume, "ReadOrigin"), "ZDO", "GetZDOID", 1);
+		Calls(Method(companions, volume, "ReadOrigin"), "ZDO", "GetBool", 1);
+		foreach (var method in new[] { "Stamp", "ReadOrigin" })
+		{
+			var keys = ReadInstructions(Method(companions, volume, method), out _)
+				.Where(i => i.operand is FieldInfo f && f.DeclaringType.FullName == volume)
+				.Select(i => ((FieldInfo)i.operand).Name);
+			Check(keys.SequenceEqual(new[] { "OriginKey", "FootstepKey" }), "Only emitter identity and step type travel with audio");
+		}
+		void Receive(object s, object id, bool isStep) =>
+			Method(companions, volume, "BindSource").Invoke(null, new[] { s, id, isStep });
+		levels[actor] = 0;
+		Receive(sound, actor, false);
+		Receive(other, Activator.CreateInstance(idType, 124L, 7u), false);
+		Check(Mix(sound)==0f && Mix(other)==.8f, "Idle mute isolates creatures with matching numeric indices");
+		Method(companions,volume,"Reset").Invoke(null,null);
+		Receive(sound, actor, false);
+		Check(Mix(sound)==.8f, "Next listener has independent default volume");
+		levels[actor] = 25;
+		steps[actor] = 0;
+		Receive(other, actor, true);
+		Check(Mix(other)==0f && Mix(sound)==.2f, "Remote steps and voices respect separate local settings");
+		Method(companions,volume,"Reset").Invoke(null,null);
+		System.Console.WriteLine("PASS multiplayer companion audio identity and listener isolation");
 	}
 
 	private static void VerifyBossLoot(Assembly game, Assembly tweaks)
@@ -1375,7 +1407,25 @@ internal static class CompatibilityContracts
 		var expire = Method(companions, ns + "CompanionLossPins", "Expired");
 		long start = DateTime.UtcNow.Ticks;
 		bool Expires(int seconds, int elapsed) => (bool)expire.Invoke(null, new object[] { start, start + elapsed * TimeSpan.TicksPerSecond, seconds });
-		Check(!Expires(60, 59) && Expires(60, 60) && !Expires(0, 86400), "one-minute and indefinite companion markers");
+		Check(!Expires(60, 59) && Expires(60, 60) && !Expires(0, 86400), "one-minute and indefinite death markers");
+		string pinsType = ns + "CompanionLossPins";
+		var activePin = Method(companions, pinsType, "Fading");
+		Calls(activePin, pinsType, "Expired", 0);
+		Calls(activePin, pinsType, "Show", 1);
+		Check(!ReadInstructions(activePin, out _).Any(i => i.operand is FieldInfo f &&
+			(f.Name == "MarkerStarted" || f.Name == "clearedAt" || f.Name == "LossMarkerSeconds")),
+			"Death expiry and manual clearing never suppress an active Fading pin");
+		Calls(Method(companions, pinsType, "Update"), ns + "CompanionFading", "CollectOwnerFading", 1);
+		Calls(Method(companions, pinsType, "Update"), pinsType, "PruneDeaths", 1);
+		Calls(Method(companions, pinsType, "Receive"), pinsType, "Expired", 1);
+		var pinUpdate = ReadInstructions(Method(companions, pinsType, "Update"), out _);
+		int PinCall(string name) => pinUpdate.FindIndex(i => i.operand is MethodInfo call && call.Name == name);
+		Check(PinCall("Show") >= 0 && PinCall("Show") < PinCall("CollectOwnerFading"),
+			"Final death takes precedence over a delayed Fading update");
+		System.Console.WriteLine("PASS Fading pins independent of death expiry and clearing");
+		Calls(Method(companions, ns + "SoulEssence", "TryReward"), ns + "CompanionLoss", "Recipient", 1);
+		Calls(Method(companions, ns + "CompanionLoss", "Describe"), ns + "CompanionLoss", "Recipient", 1);
+		Calls(Method(companions, ns + "CompanionLoss", "Recipient"), ns + "CompanionState", "get_LossRecipient", 1);
 		foreach (var entry in new[] { "TryReward", "RecallPreview" })
 			Calls(Method(companions, ns + "SoulEssence", entry), ns + "SoulEssence", "CalculateReward", 1);
 		Calls(Method(companions, ns + "SoulEssence", "CalculateReward"), ns + "CreatureTrainingRecord", "TrainingXPSince", 1);
@@ -1979,6 +2029,7 @@ internal static class CompatibilityContracts
 		bool LoadProfile(object library,string name)=>(bool)methods.GetMethod("Load",Members).Invoke(library,new object[]{name,testEntries});
 		Check(!Save("  "),"blank HUD preset rejected");
 		var direction=Field(initial,"GrowDown");
+		Check(!(bool)boxed.GetValue(Field(initial, "DirectHud")), "HUD keeps the cached canvas by default");
 		Check(!(bool)boxed.GetValue(direction),"HUD starts bottom-first");
 		boxed.SetValue(direction,true);
 		boxed.SetValue(Field(initial,"Width"),600);boxed.SetValue(Field(initial,"FontSize"),18);
@@ -2257,6 +2308,10 @@ internal static class CompatibilityContracts
 	private static void VerifyFollowerHud(Assembly game, Assembly companions)
 	{
 		const string network = "Kratyr.Companions.CompanionNetwork";
+		const string followerHud = "Kratyr.Companions.FollowerHud";
+		Calls(Method(companions, followerHud, "Draw"), followerHud, "DrawScreenCards", 1);
+		Calls(Method(companions, followerHud, "Draw"), followerHud, "DrawPresentation", 1);
+		Calls(Method(companions, followerHud, "DrawPlacement"), followerHud, "DrawScreenCards", 1);
 		var hud = game.GetType("EnemyHud", true);
 		var hudData = hud.GetNestedType("HudData", Members);
 		Check(hudData?.GetField("m_name", Members)?.FieldType.Name == "TextMeshProUGUI"
@@ -2812,7 +2867,14 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, harvesting, "Assist"), harvesting, "TryTarget", 1);
 		Calls(Method(companions, harvesting, "Assist"), harvesting, "Update", 1);
 		Calls(Method(companions, "Kratyr.Companions.AbilityWork", "Update"), "IDestructible", "Damage", 1);
-		Calls(Method(companions, "Kratyr.Companions.AbilityWork", "Update"), "Kratyr.Companions.AbilityWork", "TryStrikePoint", 1);
+		Calls(Method(companions, harvesting, "Update"), harvesting, "FindSurface", 1);
+		Calls(Method(companions, harvesting, "FindSurface"), harvesting, "TryStrikePoint", 1);
+		Calls(Method(companions, harvesting, "FindSurface"), harvesting, "Live", 1);
+		Calls(Method(companions, harvesting, "FindSurface"), "Kratyr.Companions.AbilityProgression", "WorkSectionCost", 1);
+		Calls(Method(companions, network, "UpdateWorkQueue"), harvesting, "Update", 1);
+		Calls(Method(companions, network, "StartAbilityOrder"), harvesting, "BeginOrder", 1);
+		Calls(Method(companions, harvesting, "Update"), harvesting, "WorkerTool", 1);
+		Calls(Method(companions, harvesting, "Update"), harvesting, "HasAccess", 1);
 		Calls(Method(companions, "Kratyr.Companions.Loyalty", "Update"), "Kratyr.Companions.CompanionMood", "Repair", 1);
 		Calls(Method(companions, "Kratyr.Companions.CompanionMood", "Repair"), "ZDO", "IsOwner", 1);
 		Calls(Method(companions, "Kratyr.Companions.CompanionMood", "Repair"), "Kratyr.Companions.CompanionMood", "Clear", 1);

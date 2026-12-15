@@ -78,6 +78,8 @@ namespace Kratyr.Companions
 		private sealed class Source { internal ZDOID Id; internal bool Step; }
 		private static ConditionalWeakTable<ZSFX, Source> sources = new();
 		[ThreadStatic] private static Component emitter;
+		private static readonly KeyValuePair<int, int> OriginKey = ZDO.GetHashZDOID("KC.SoundOrigin");
+		private static readonly int FootstepKey = "KC.SoundStep".GetStableHashCode();
 
 		private static void Enter(Component __instance, out Component __state)
 		{
@@ -99,16 +101,62 @@ namespace Kratyr.Companions
 		{
 			var actor = origin.GetComponentInParent<Character>();
 			if (actor && !actor.IsPlayer() && GameAccess.Data(actor) is ZDO data)
-			{
-				var source = sources.GetOrCreateValue(sound);
-				source.Id = data.m_uid;
-				source.Step = origin is FootStep;
-			}
+				BindSource(sound, data.m_uid, origin is FootStep);
 		}
+
+		private static void BindSource(ZSFX sound, ZDOID id, bool step)
+		{
+			var source = sources.GetOrCreateValue(sound);
+			source.Id = id;
+			source.Step = step;
+		}
+
+		// A networked effect (e.g. Goblin idle) arrives on other peers without its
+		// parent or creation stack. Tag the temporary effect before its first sync,
+		// independent of ZSFX.Awake order and the spawning player's volume.
+		private static void NetworkEffectCreated(ZNetView __instance)
+		{
+			if (ReferenceEquals(emitter, null) || !__instance.IsOwner()) return;
+			var effect = __instance.GetZDO();
+			if (effect.Persistent || !emitter) return;
+			var actor = emitter.GetComponentInParent<Character>();
+			if (!actor || actor.IsPlayer()) return;
+			var data = GameAccess.Data(actor);
+			if (data == null || data.m_uid == effect.m_uid ||
+				(!data.GetBool(ZDOVars.s_tamed, false) && !Construct.IsPrefab(data) && !GameAccess.IsSummon(null, data))) return;
+			if (__instance.GetComponentInChildren<ZSFX>(true))
+				Stamp(effect, data.m_uid, emitter is FootStep);
+		}
+
+		private static void Stamp(ZDO effect, ZDOID actor, bool step)
+		{
+			effect.Set(OriginKey, actor);
+			if (step) effect.Set(FootstepKey, true);
+		}
+
+		private static bool ReadOrigin(ZSFX sound, ZDO effect)
+		{
+			if (effect == null || effect.Persistent) return false;
+			var id = effect.GetZDOID(OriginKey);
+			if (id == ZDOID.None) return false;
+			BindSource(sound, id, effect.GetBool(FootstepKey, false));
+			return true;
+		}
+
 		private static void Playing(ZSFX __instance, ZDOID ___m_sfxCreator)
 		{
-			if (___m_sfxCreator != ZDOID.None) sources.GetOrCreateValue(__instance).Id = ___m_sfxCreator;
-			else if (!sources.TryGetValue(__instance, out _)) Remember(__instance, __instance);
+			if (___m_sfxCreator != ZDOID.None)
+			{
+				sources.GetOrCreateValue(__instance).Id = ___m_sfxCreator;
+				return;
+			}
+			if (sources.TryGetValue(__instance, out _)) return;
+			if (levels.Count != 0 || stepLevels.Count != 0)
+			{
+				var view = __instance.GetComponentInParent<ZNetView>();
+				if (view && view.IsValid() && ReadOrigin(__instance, view.GetZDO())) return;
+			}
+			Remember(__instance, __instance);
 		}
 		private static float Scale(float volume, ZSFX sound)
 		{
@@ -136,7 +184,6 @@ namespace Kratyr.Companions
 
 		internal static void Install(Harmony harmony)
 		{
-			if (Application.isBatchMode) return;
 			HarmonyMethod Hook(string name) => new HarmonyMethod(typeof(CompanionVolume), name);
 			void Track(Type type, params string[] methods)
 			{
@@ -145,11 +192,17 @@ namespace Kratyr.Companions
 						prefix: Hook(type == typeof(Attack) ? nameof(EnterAttack) : nameof(Enter)), finalizer: Hook(nameof(Leave)));
 			}
 			Track(typeof(BaseAI), "DoIdleSound", "SetAlerted");
-			Track(typeof(MonsterAI), "Wakeup", "Sleep");
+			Track(typeof(MonsterAI), "Wakeup", "Sleep", "UpdateConsumeItem");
+			Track(typeof(RandomSpeak), "Speak");
+			Track(typeof(Tameable), "Interact", "OnConsumedItem", "RPC_UnSummon");
 			Track(typeof(AnimationEffect), "Effect", "Attach");
 			Track(typeof(FootStep), "DoEffect");
-			Track(typeof(Character), "ApplyDamage", "OnDeath");
-			Track(typeof(Attack), "OnTrailStart", "DoMeleeAttack", "DoAreaAttack", "FireProjectileBurst");
+			Track(typeof(Character), "ApplyDamage", "OnDeath", "ForceJump", "TakeOff");
+			Track(typeof(Humanoid), "BlockAttack");
+			Track(typeof(Attack), "OnTrailStart", "DoMeleeAttack", "DoAreaAttack", "FireProjectileBurst", "ProjectileAttackTriggered", "DoNonAttack");
+			// A headless host can spawn sounds for clients but has no local mix.
+			harmony.Patch(AccessTools.DeclaredMethod(typeof(ZNetView), "Awake"), postfix: Hook(nameof(NetworkEffectCreated)));
+			if (Application.isBatchMode) return;
 			harmony.Patch(AccessTools.DeclaredMethod(typeof(ZSFX), "Awake"), postfix: Hook(nameof(Created)));
 			harmony.Patch(AccessTools.DeclaredMethod(typeof(ZSFX), "Play"), prefix: Hook(nameof(Playing)), transpiler: Hook(nameof(Mix)));
 			harmony.Patch(AccessTools.DeclaredMethod(typeof(ZSFX), "CustomUpdate"), transpiler: Hook(nameof(Mix)));

@@ -135,8 +135,8 @@ namespace Kratyr.Companions
 			EnableGameplayBenefits = config.Bind("Specializations", "EnableGameplayBenefits", true, "Host: apply specialization handling benefits and branch balance.");
 			EnableSummonLifetime = config.Bind("Summon Sustain", "Enabled", true, "Host: enable lifetime and sustain for supported persistent summons.");
 			EnableFading = config.Bind("Fading", "Enabled", true, "Host: allow eligible companions to enter Fading and be revived.");
-			LossMarkerSeconds = config.Bind("Fading", "MarkerDurationSeconds", 60, new ConfigDescription("Client: seconds to show a companion loss marker. Zero keeps death markers until cleared. Fading markers end on revival or death.", new AcceptableValueRange<int>(0, 2147483647)));
-			FadingMapMarkers = config.Bind("Fading", "MapMarkers", true, "Client: show orange Fading and red death markers for your own companions.");
+			LossMarkerSeconds = config.Bind("Fading", "MarkerDurationSeconds", 60, new ConfigDescription("Client: death marker duration in seconds. Zero keeps deaths until cleared. Fading markers last for the full revival window.", new AcceptableValueRange<int>(0, 2147483647)));
+			FadingMapMarkers = config.Bind("Fading", "MapMarkers", true, "Client: show red-orange Fading and crimson death markers for your own companions.");
 			EnableSoulLink = config.Bind("Summon Actions", "SoulLinkEnabled", true, "Host: allow Soul Link healing for eligible summons.");
 		}
 

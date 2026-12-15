@@ -19,6 +19,7 @@ namespace Kratyr.Companions
 		private static readonly FieldInfo pinUpdate = typeof(Minimap).GetField("m_pinUpdateRequired", Fields);
 		private static HashSet<Minimap.PinData> hidden = new(), previousHidden = new();
 		internal static void RefreshSoon() => nextRefresh = 0f;
+		internal static void MarkPinsDirty() => pinUpdate?.SetValue(map, true);
 
 		internal static void Install(Harmony harmony)
 		{
@@ -130,19 +131,13 @@ namespace Kratyr.Companions
 				foreach (var creature in Character.GetAllCharacters())
 					if (creature && !creature.IsPlayer()) Consider(GameAccess.Data(creature));
 
-			if (moved || !hidden.SetEquals(previousHidden)) pinUpdate?.SetValue(map, true);
+			if (moved || !hidden.SetEquals(previousHidden)) MarkPinsDirty();
 			foreach (var pair in local)
 				if (!wanted.Contains(pair.Value)) removed.Add(pair.Key);
 			foreach (var id in removed) { map.RemovePin(local[id]); local.Remove(id); }
 			removed.Clear();
-			void Consider(ZDO data)
+			Minimap.PinData HideProviderPins(ZDOID id)
 			{
-				if (data == null || data.GetBool(ZDOVars.s_dead, false) || CompanionFading.Blocking(data)) return;
-				long handler = CompanionNetwork.FollowerTrainingActor(data);
-				if (handler == 0 || CompanionNetwork.IsStationed(data, handler) || LeadershipAbilities.Holding(data, handler)) return;
-				bool show = handler == actor ? Plugin.Settings.MapShowOwn.Value : Plugin.Settings.MapShowOthers.Value;
-				var color = show ? FollowerMapPicker.MarkerColor(data, handler, actor) : null;
-				var id = data.m_uid;
 				Minimap.PinData provider = null;
 				if (mountPins != null && mountPins.TryGetValue(id, out var mount) && mount != null)
 				{
@@ -154,6 +149,24 @@ namespace Kratyr.Companions
 					hidden.Add(existing);
 					provider = existing;
 				}
+				return provider;
+			}
+
+			void Consider(ZDO data)
+			{
+				if (data == null) return;
+				if (data.GetBool(ZDOVars.s_dead, false) || CompanionFading.Blocking(data))
+				{
+					// A mount or tracker pin can otherwise cover the owner's X.
+					if (CompanionLossPins.HasMarker(data.m_uid)) HideProviderPins(data.m_uid);
+					return;
+				}
+				long handler = CompanionNetwork.FollowerTrainingActor(data);
+				if (handler == 0 || CompanionNetwork.IsStationed(data, handler) || LeadershipAbilities.Holding(data, handler)) return;
+				bool show = handler == actor ? Plugin.Settings.MapShowOwn.Value : Plugin.Settings.MapShowOthers.Value;
+				var color = show ? FollowerMapPicker.MarkerColor(data, handler, actor) : null;
+				var id = data.m_uid;
+				var provider = HideProviderPins(id);
 				if (!show) return;
 				var body = GameAccess.Instance(id);
 				if (!body && provider == null) return;

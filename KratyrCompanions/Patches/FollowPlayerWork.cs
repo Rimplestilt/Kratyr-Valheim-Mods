@@ -70,7 +70,7 @@ namespace Kratyr.Companions
 			if (!view || !view.IsValid()) return;
 			bool wood = resource is TreeBase or TreeLog || resource is Destructible or WearNTear && ClassifySmall(resource.gameObject) != SmallResource.Stone;
 			if ((wood ? __0.m_damage.m_chop : __0.m_damage.m_pickaxe) <= 0f) return;
-			var parts = colliders.GetValue(resource, item => item.GetComponentsInChildren<Collider>(true));
+			var parts = colliders.GetValue(resource, ResourceParts);
 			int section = Array.IndexOf(parts, __0.m_hitCollider);
 			if (section < 0 && resource is (MineRock or MineRock5)) return;
 			var record = GameAccess.Data(player);

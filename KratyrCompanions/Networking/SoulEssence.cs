@@ -51,7 +51,7 @@ namespace Kratyr.Companions
 		{
 			var notice = CompanionLoss.Describe(data);
 			if (notice.Owner == 0 || CompanionFading.Blocking(data) || CompanionFading.HasTerminalRecord(data) || SummonActions.IsRetiring(data.m_uid)) return null;
-			TryReward(data, out var reward);
+			TryReward(data, out var reward, notice.Owner);
 			return new Fall { Notice = notice, Reward = reward, Peer = data.GetOwner(), Until = Time.unscaledTime + 8f };
 		}
 		private static void BeforeDestroyed(ZDOID __0)
@@ -294,7 +294,14 @@ namespace Kratyr.Companions
 				&& Owner(data) == actor;
 
 		internal static bool FinalizedDeath(ZDO data, long fadingToken = 0L)
-			=> !Host || !TryReward(data, out var reward) || Credit(data.m_uid, reward, fadingToken);
+		{
+			if (!Host) return true;
+			if (TryReward(data, out var reward)) return Credit(data.m_uid, reward, fadingToken);
+			Plugin.Log.LogInfo($"No death payout for {data.m_uid}. Recipient={CompanionLoss.Recipient(data) != 0}, " +
+				$"training rewards enabled={Enabled}, persistent={data.Persistent}, tamed={GameAccess.Tamed(data)}, " +
+				$"training XP={CreatureTraining.Read(data)?.TotalTrainingXP(CreatureTraining.Settings.LevelCurve):0.##}, already recovered={RecoveredXP(data):0.##}.");
+			return true;
+		}
 
 		private static void Destroyed(ZDOID __0)
 		{
@@ -323,7 +330,7 @@ namespace Kratyr.Companions
 			{
 				if (Capture(data) is Fall fall) deaths[data.m_uid] = fall;
 			}
-			else if (CompanionLoss.Owner(data) != 0 && ZNet.instance?.GetServerPeer() is ZNetPeer host)
+			else if (CompanionLoss.Recipient(data) != 0 && ZNet.instance?.GetServerPeer() is ZNetPeer host)
 				rpc.InvokeRoutedRPC(host.m_uid, DeathRpc, data.m_uid);
 		}
 
@@ -343,11 +350,11 @@ namespace Kratyr.Companions
 		private static long Owner(ZDO data) => Construct.IsPrefab(data) ? Construct.State(data).Owner
 			: data?.GetLong(CompanionState.OwnerKey, 0L) ?? 0L;
 
-		private static bool TryReward(ZDO data, out Reward reward,long summoner=0)
+		private static bool TryReward(ZDO data, out Reward reward, long recipient = 0, bool sacrifice = false)
 		{
 			reward = default;
-			long owner = summoner!=0 ? summoner : Owner(data);
-			if (summoner==0 && data!=null && data.GetLong(SummonActions.SubsumeApplied)!=0) return false;
+			long owner = recipient != 0 ? recipient : CompanionLoss.Recipient(data);
+			if (!sacrifice && data != null && data.GetLong(SummonActions.SubsumeApplied) != 0) return false;
 			return CalculateReward(data, owner, Enabled ? Plugin.Settings.SoulEssenceFraction.Value : 0f, out reward);
 		}
 
@@ -388,7 +395,7 @@ namespace Kratyr.Companions
 
 		internal static Reward SubsumeReward(ZDO data,long actor,int rank,bool recall=false)
 		{
-			if(!SummonActions.CanSubsume(data,actor) || !TryReward(data,out var full,actor)) return default;
+			if(!SummonActions.CanSubsume(data,actor) || !TryReward(data, out var full, actor, sacrifice: true)) return default;
 			int amount=recall ? AbilityProgression.RecallAward(full.OwnerAmount,rank) : AbilityProgression.SubsumeAward(full.OwnerAmount,rank);
 			return new Reward(actor,0,amount,0,false); // Even a rounded-down award consumes the creature receipt.
 		}

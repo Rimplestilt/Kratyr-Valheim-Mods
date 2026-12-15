@@ -94,6 +94,8 @@ namespace Kratyr.Companions
 					if(group==0)
 					{
 						DrawTogglePair("Temperament presentation",s.Enabled,"Show follower HUD",cfg.ShowFollowerHud);
+						Toggle(PresentationText.Get("HUD compatibility mode"),s.DirectHud);
+						if (Event.current.type == EventType.Repaint) FollowerHud.NoteSettingsPreview();
 						var moveRow=SettingsRow(24);
 						if(s.Enabled.Value && GUI.Button(GridCell(moveRow,0,2),PresentationText.Get("Move HUD"),buttonStyle))
 							queuedAction=()=>{ FinishSettingsInputs();typingProfile=false;FollowerHud.BeginMove(); };

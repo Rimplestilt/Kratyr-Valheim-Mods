@@ -108,6 +108,7 @@ namespace Kratyr.Companions
 			ClearPresentation();
 			snapshot.Clear();
 			FollowerHudCanvas.Reset();
+			diagnosticFrame = -1;
 			nextRefresh = nextSnapshot = 0f;
 			scroll = Vector2.zero;
 		}
@@ -174,12 +175,39 @@ namespace Kratyr.Companions
 			if (Plugin.Settings.Presentation.Enabled.Value) RefreshPresentation();
 		}
 
+		private static int diagnosticFrame = -1;
+		internal static void NoteSettingsPreview() => diagnosticFrame = Time.frameCount + 3;
+
+		private static void ReportHud()
+		{
+			diagnosticFrame = -1;
+			string mode = Settings.DirectHud.Value ? "direct" : "canvas";
+			string state = !Plugin.Settings.ShowFollowerHud.Value ? "disabled" : !Hud.instance ? "waiting for game HUD"
+				: Hud.IsUserHidden() ? "game HUD hidden" : rows.Count == 0 ? "no followers"
+				: Settings.DirectHud.Value ? (CompanionMenu.NativeUiOpen() ? "native menu open" : "drawing directly")
+				: FollowerHudCanvas.Diagnostic();
+			Plugin.Log.LogInfo($"Follower HUD check. Mode={mode} rows={rows.Count} screen={Screen.width}x{Screen.height} safe={Screen.safeArea} {state}");
+		}
+
 		internal static void Draw()
 		{
 			if (Plugin.Settings.Presentation.Enabled.Value && Event.current.type!=EventType.Repaint) return;
+			if (diagnosticFrame >= 0 && Time.frameCount >= diagnosticFrame && Event.current.type == EventType.Repaint)
+				ReportHud();
 			if (CompanionMenu.EditingHud || !Plugin.Settings.ShowFollowerHud.Value || rows.Count==0 || !HudVisible())
 			{ FollowerHudCanvas.Hide(); return; }
-			if (Plugin.Settings.Presentation.Enabled.Value) { DrawPresentation(); return; }
+			if (Settings.DirectHud.Value)
+			{
+				FollowerHudCanvas.Hide();
+				// Native inventory and map normally cover the canvas. Direct drawing would cover them.
+				if (CompanionMenu.NativeUiOpen()) return;
+				if (Settings.Enabled.Value)
+				{
+					DrawScreenCards(ScreenArea(), false);
+					return;
+				}
+			}
+			else if (Settings.Enabled.Value) { DrawPresentation(); return; }
 			renderedGeneration=-1;
 			var safe = Screen.safeArea;
 			float scale = Mathf.Clamp(safe.height / 1080f, 0.8f, 1.5f);
@@ -225,6 +253,13 @@ namespace Kratyr.Companions
 					GUI.EndScrollView();
 				}
 				if(!repaint) return;
+				if (Settings.DirectHud.Value)
+				{
+					GUI.BeginGroup(viewport);
+					try { DrawRows(gutter,-scroll.y,rowWidth,0f,visibleHeight); }
+					finally { GUI.EndGroup(); }
+					return;
+				}
 				FollowerHudCanvas.Begin(viewport);paintingCanvas=true;
 				DrawRows(right-width,viewport.y-scroll.y,rowWidth,viewport.y,bottom);
 			}

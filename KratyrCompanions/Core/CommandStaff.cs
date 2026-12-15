@@ -444,7 +444,7 @@ namespace Kratyr.Companions
 			if (!Equipped(user) || CompanionAbilities.IsLeadership(ability) || CompanionAbilities.Kind(ability) == CompanionKind.Summon) return false;
 			if (ability == CompanionAbility.RevivalDuty && workers == null && SelectedCompanions() is { Length: > 0 } medics)
 				workers = medics;
-			if (workers == null && (StaffEnemies.Supports(ability) || ability == CompanionAbility.Forage) && SelectedCompanions() is { Length: > 0 } selected)
+			if (workers == null && (StaffEnemies.Supports(ability) || ability is CompanionAbility.Forage or CompanionAbility.WorkDetail) && SelectedCompanions() is { Length: > 0 } selected)
 				workers = selected;
 			var targets = ability == CompanionAbility.WorkDetail ? WorkMarks()
 				: ability == CompanionAbility.Haul ? Marked(MarkKind.Drop) : StaffEnemies.Supports(ability) ? EnemyMarks() : Array.Empty<ZDOID>();

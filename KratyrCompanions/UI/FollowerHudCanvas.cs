@@ -17,6 +17,15 @@ namespace Kratyr.Companions
 		private static Font defaultFont;
 		private static Rect viewport;
 
+		// Sample after a few rendered frames, once Unity has updated the mask and canvas.
+		internal static string Diagnostic()
+		{
+			if (!canvas) return "canvas absent";
+			var first = imageCount > 0 ? images[0] : null;
+			string card = first ? $"first={first.rectTransform.anchoredPosition} size={first.rectTransform.rect.size} culled={first.canvasRenderer.cull} alpha={first.canvasRenderer.GetInheritedAlpha():0.##}" : "no background";
+			return $"active={canvas.isActiveAndEnabled} display={canvas.targetDisplay} order={canvas.sortingOrder} canvas={canvas.pixelRect} images={imageCount} labels={textCount} {card}";
+		}
+
 		internal static void Begin(Rect bounds)
 		{
 			if(!canvas)

@@ -1,5 +1,15 @@
 # First playtest matrix
 
+## Group work and follower loss (0.25.8, protocol 97)
+
+Use a copied world with the same build on the host and clients. Repeat with a remote player issuing the orders.
+
+1. Select three idle, ready tamed enemies. Aim at copper without marking it, then cast Work Detail from the wheel. Check all three start and an unselected fourth stays put. Repeat with one mark from the staff menu. Verify a fighting worker sits out and the others still work.
+2. Break a chunk yourself mid-order. Workers should use other exposed parts of the same deposit for the remaining time. Leave only one accessible face and verify workers can share it. Check an adjacent deposit, a warded face and a wall stay untouched. Follow Player's Work must still use the exact hit section.
+3. Mark several deposits within the rank limit. Verify workers continue to valid queued deposits when one is exhausted. No new cooldown or extra duration on switching. With no marks or selection, verify the single-worker cast.
+4. With 50% rewards and 173 unrecovered Training XP, let an unclaimed active follower die. Verify one death notice, one crimson X and exactly 86 Essence for its handler, including after reconnect. Repeat with Fading, checking the orange X persists. Revival must remove it and pay nothing.
+5. Check a waiting or lost unclaimed tame pays nothing. Check a claimed tame pays its owner. At 100% Bond a loan should give 43 each to borrower and owner, once in total. Also check a legacy follower, a remote simulation owner and a Fading body outside loading range.
+
 Record the exact game version, plugin version and LogOutput.log from host and remote players. Stop at the first critical failure. Keep an untouched backup and separate profile.
 
 | Test | Expected |
@@ -124,8 +134,8 @@ Use the same 0.7.8 build on the host and both clients of a copied test world. Co
 | Throw two kits with one follower slot free and two claim slots free. Repeat from a remote client and with Deploy Golem. | Both constructs are claimed. The first follows. The second roams and the handler sees “Follower slots full. Construct is roaming.” |
 | Put resin in a Warden’s Haul, enable Maintain Golem, and injure a controlled construct 15 m away. Repeat with each creature simulated by a different peer. | The idle Warden runs to the golem, spends one resin and starts HP repair. Combat, Hold and other active orders take priority. |
 | Enable auto heal on a construct with Pockets, then test a second construct without Pockets. Cross the Repair rank threshold with each and move the handler across the 5 m boundary. | The first spends one stored fuel. The second spends one carried fuel only when enabled and within reach. A repair in progress consumes no extra fuel. |
-| Loan a companion to another player and trigger Fading, revival and a second fatal hit. Kill a zero-XP construct on a remote simulation peer. | Only the owner sees the orange X. Revival clears it. Final death produces a red X and an owner notification, including for the construct. The borrower receives no marker. |
-| Test the 1-minute expiry, Never, clearing the markers, reconnecting and switching worlds. | Each phase starts its own timer. Expired orange markers stay expired. A kept red marker survives reconnecting and appears only in that character and world. |
+| Loan a companion to another player and trigger Fading, revival and a second fatal hit. Kill a zero-XP construct on a remote simulation peer. | Only the owner sees the red-orange X. Revival clears it. Final death produces one crimson X and an owner notification. The golem goes straight to crimson. The borrower receives no marker. |
+| Keep a companion Fading past 60 seconds, clear death markers, call it, toggle markers, reconnect and let it die. Repeat with Never and switch worlds. | The red-orange X survives expiry and clearing, follows movement, returns when enabled and persists across reconnect. Crimson replaces it for a fresh full death timer. With Never it remains until cleared for that character and world. |
 | Enable Maintain Golem, injure a construct and activate Guardian. Watch on the owning and remote client with Follower HUD enabled. | Blue Maintaining appears on the working Warden. Blue Repairing appears during HP repair, disappears during cooldown, and stacks above the name with Guardian. Both displays keep the name and its existing decorations intact. |
 | Follow with a named mount, an unnamed summon and a construct. Have a second player bring a follower. Open the map, choose Pink, close it, then restart. | Your active followers have pink icons and rings on both maps. Existing provider icons keep their shapes. Your friend sees their own selection. The picker remembers Pink. |
 | Tell a follower to stay, then follow again. Toggle its pin filter and switch map sizes. | Its highlight clears on Stay and returns on Follow. Provider markers keep their normal visibility. The picker does not create a map pin when clicked. |
