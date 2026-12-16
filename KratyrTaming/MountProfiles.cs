@@ -70,6 +70,7 @@ namespace Kratyr.Taming
 	{
 		public RidingPolicy Riding { get; set; } = new();
 		public Dictionary<string, RideStats> Handling { get; set; }
+		public Dictionary<string,string> SummonSources { get; set; } = new();
 		public int SchemaVersion
 		{
 			get; set;
@@ -96,6 +97,9 @@ namespace Kratyr.Taming
 			if (d?.SchemaVersion != 1 || d.Species == null || d.Species.Count > 256)
 				throw new FormatException("Invalid mount profile schema.");
 			if (d.Riding == null || !d.Riding.Valid()) throw new FormatException("Invalid riding policy.");
+			if (d.SummonSources==null || d.SummonSources.Count>256 ||
+				d.SummonSources.Any(pair=>string.IsNullOrWhiteSpace(pair.Key) || pair.Key.Length>100 ||
+					string.IsNullOrWhiteSpace(pair.Value) || pair.Value.Length>100)) throw new FormatException("Invalid summon source.");
 			if (d.Handling != null)
 			{
 				if (d.Handling.Count > 256) throw new FormatException("Too many riding overrides.");

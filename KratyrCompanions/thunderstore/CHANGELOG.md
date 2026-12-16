@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.5
+
+- With Kratyr Taming 0.7.11, supported summons and golems have a Mount tab with individual riding stats, saddles or back carriers, and saddlebags. A permanent death, dismissal or reclaim drops the equipment.
+
 ## 0.31.4
 
 - **Back up your world and characters before updating.** Install the same release on every client and the server. Earlier builds cannot read the new Chronicle and training records.

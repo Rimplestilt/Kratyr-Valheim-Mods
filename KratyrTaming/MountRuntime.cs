@@ -16,6 +16,8 @@ namespace Kratyr.Taming
 		private static readonly AccessTools.FieldRef<Player, Vector3> detach = AccessTools.FieldRefAccess<Player, Vector3>("m_detachOffset");
 		private static readonly Dictionary<MonsterAI, GroundMount> managedAi = new();
 		private static readonly HashSet<GroundMount> changed = new();
+		private static readonly HashSet<GroundMount> independent=new();
+		private static float nextSync;
 		private static GroundMount forced, pending;
 		private static string operation, nonce;
 		private static ItemDrop.ItemData pendingItem;
@@ -32,7 +34,7 @@ namespace Kratyr.Taming
 			RideHandling.Install(h);
 			MountSettings.Install();
 			PrefabManager.OnVanillaPrefabsAvailable += MountEquipment.Register;
-			foreach (var t in new[]{typeof(Spawn),typeof(Forget),typeof(Sync),typeof(UseGear),typeof(UseOnSaddle),typeof(Click),
+			foreach (var t in new[]{typeof(MountIdentity.Controller),typeof(PermanentRemoval),typeof(Spawn),typeof(Forget),typeof(Sync),typeof(UseGear),typeof(UseOnSaddle),typeof(Click),
 				typeof(BodyUse),typeof(SaddleHint),typeof(BodyHint),typeof(Stop),typeof(Detach),typeof(Portal),typeof(Control),typeof(LevelChanged),typeof(Death),typeof(Drop),typeof(UseStop)})
 				h.PatchAll(t);
 			foreach (var name in new[] { "RPC_RequestControl", "RPC_RequestRespons", "RPC_ReleaseControl", "RPC_RemoveSaddle" })
@@ -103,15 +105,18 @@ namespace Kratyr.Taming
 			if (d == null || Policy == null)
 				return null;
 			var prefab = ZNetScene.instance.GetPrefab(d.GetPrefab());
-			if (!prefab || (!Policy.Species.ContainsKey(prefab.name) || !Policy.Enabled) && d.GetString(GroundMount.Gear).Length == 0)
+			if (!prefab) return null;
+			string species=MountIdentity.Species(prefab.name,d);
+			if (species.Length==0 || (!Policy.Species.ContainsKey(species) || !Policy.Enabled) && d.GetString(GroundMount.Gear).Length == 0)
 				return null;
 			if (c.m_flying || c.GetBaseAI() && c.GetBaseAI().m_randomFly ||
 				d.GetBool(ZDOVars.s_haveSaddleHash) && d.GetString(GroundMount.Gear).Length == 0)
 				return null;
 			var tame = c.GetComponent<Tameable>();
-			if (!tame || tame.m_saddle || LegacyGuard.Gear(d) || c.GetComponentInChildren<Sadle>(true) || !c.GetComponent<MonsterAI>() || c.GetComponent<Growup>() || !BiologyRuntime.Safe(c, d))
+			if ((!tame ? !MountIdentity.Managed(d) : tame.m_saddle) || LegacyGuard.Gear(d) || c.GetComponentInChildren<Sadle>(true) || !c.GetComponent<MonsterAI>() || c.GetComponent<Growup>() || !MountIdentity.Safe(c, d))
 				return null;
-			m = new GroundMount(c, tame, v, prefab.name);
+			m = new GroundMount(c, tame, v, species);
+			if (!tame || !tame.enabled) independent.Add(m);
 			mounts.Add(c, m);
 			RideBridge.Ensure(c,false);
 			managedAi[m.Brain] = m;
@@ -141,6 +146,7 @@ namespace Kratyr.Taming
 			foreach (var m in mounts.Values)
 				m.Dispose();
 			mounts.Clear();
+			independent.Clear(); nextSync=0;
 			Controllers.Clear();
 			managedAi.Clear();
 			changed.Clear();
@@ -167,9 +173,9 @@ namespace Kratyr.Taming
 				Message("Mount is busy or unavailable.");
 				return;
 			}
-			if (op == "ride" && !m.CanRide(p))
+			if (op == "ride" && m.RideProblem(p) is string reason)
 			{
-				Message(GroundMount.HalfSize(m.Data) ? Small : "A calm, safely fitted mount and clear exit are required.");
+				Message(reason);
 				return;
 			}
 			pending = m;
@@ -187,6 +193,11 @@ namespace Kratyr.Taming
 		internal static void Tick()
 		{
 			RideTraining.Tick();
+			if (independent.Count!=0 && Time.unscaledTime>=nextSync)
+			{
+				nextSync=Time.unscaledTime+.5f;
+				foreach (var mount in independent) changed.Add(mount);
+			}
 			if (changed.Count != 0)
 			{
 				foreach (var target in changed)
@@ -233,7 +244,7 @@ namespace Kratyr.Taming
 				string message;
 				if (op == "cargo") { MountCargo.Open(m); return; }
 				if (op == "remove")
-					m.Remove(p, false, m.Data.GetString(GroundMount.Bags).Length != 0 ? GroundMount.Bags : GroundMount.Gear, out message);
+					m.Remove(p, m.Data.GetString(GroundMount.Bags).Length != 0 ? GroundMount.Bags : GroundMount.Gear, out message);
 				else
 					m.Equip(p, item, op, out message);
 				Message(message);
@@ -252,11 +263,12 @@ namespace Kratyr.Taming
 		{
 			private static void Postfix(Character __instance) => SizeChanged(__instance);
 		}
-		internal static void ForceEnd(GroundMount m)
+		internal static void ForceEnd(GroundMount m,string reason=null)
 		{
 			var player = Player.m_localPlayer;
 			if (Riding(player) != m)
 				return;
+			if (reason!=null) Plugin.Log.LogInfo("Ride ended on "+m.Species+" ("+reason+").");
 			forced = m;
 			try
 			{
@@ -264,11 +276,12 @@ namespace Kratyr.Taming
 			}
 			finally { forced = null; }
 		}
-		private const string Small="Restore normal or true size before riding.";
+		internal const string Small="Too small to ride. Restore normal or true size.";
 		private static bool SmallSaddle(Sadle saddle)
 		{
+			if (Controllers.TryGetValue(saddle,out var mount)) return mount.TooSmall;
 			var c=saddle.GetCharacter();
-			return c && GroundMount.HalfSize(c.GetComponent<ZNetView>()?.GetZDO());
+			return c && GroundMount.NativeLoad(c)<=0;
 		}
 		private static bool NativeOnly(Sadle __instance, System.Reflection.MethodBase __originalMethod) =>
 			!Controllers.ContainsKey(__instance) && (__originalMethod.Name!="RPC_RequestControl" || !SmallSaddle(__instance));
@@ -310,6 +323,7 @@ namespace Kratyr.Taming
 				if (mounts.TryGetValue(__instance, out var m))
 				{
 					mounts.Remove(__instance);
+					independent.Remove(m);
 					managedAi.Remove(m.Brain);
 					changed.Remove(m);
 					m.Dispose();
@@ -330,6 +344,11 @@ namespace Kratyr.Taming
 					m.CheckSession();
 				}
 			}
+		}
+		internal static bool ConstructGear(Component __instance,Humanoid __0,ItemDrop.ItemData __1,ref bool __result)
+		{
+			if (!(__1?.m_dropPrefab) || !MountEquipment.Item(__1.m_dropPrefab.name)) return true;
+			return Use(Bind(__instance.GetComponent<Character>()),__0,__1,ref __result);
 		}
 		[HarmonyPatch(typeof(Tameable), nameof(Tameable.UseItem), typeof(Humanoid), typeof(ItemDrop.ItemData))]
 		private static class UseGear
@@ -494,30 +513,82 @@ namespace Kratyr.Taming
 		[HarmonyPatch(typeof(Tameable), "OnDeath")]
 		private static class Death
 		{
-			private static bool Prefix(Tameable __instance) => !DropAll(__instance);
+			// Only the actual native death callback reaches this point. Companions
+			// suppresses Character.OnDeath while fading and during revival.
+			private static bool Prefix(Tameable __instance) => !DropAll(__instance,true,out _);
 		}
-		private static bool DropAll(Tameable t)
+
+		private static readonly HashSet<ZDOID> dropping = new();
+		internal static bool CanDrop(bool owner,bool death,bool fading) => owner && (death || !fading);
+		private static bool DropAll(Tameable tame,bool death,out bool success)
 		{
-			var c = t.GetComponent<Character>();
-			if (!c || !mounts.TryGetValue(c, out var m) || m.Data == null || m.Data.GetString(GroundMount.Gear).Length == 0)
-				return false;
-			if (m.Data.IsOwner())
+			success=false;
+			var data=tame.GetComponent<ZNetView>()?.GetZDO();
+			return ReleaseEquipment(data,tame.GetComponent<Character>(),death,out success);
+		}
+
+		// Only explicit network destruction is terminal. Streaming out of a zone,
+		// local OnDestroy and entering Fading must never turn gear into loot.
+		[HarmonyPatch(typeof(ZDOMan),nameof(ZDOMan.DestroyZDO),typeof(ZDO))]
+		private static class PermanentRemoval
+		{
+			private static readonly int saddle=GroundMount.Gear.GetStableHashCode(), bags=GroundMount.Bags.GetStableHashCode();
+			private static void Prefix(ZDO __0)
 			{
-				RideBridge.BeforeDrop(c);
-				if (m.Data.GetString(GroundMount.Bags).Length != 0)
-					m.Remove(null, true, GroundMount.Bags, out _);
-				m.Remove(null, true, GroundMount.Gear, out _);
+				if (!Plugin.Ready || __0==null || !__0.IsOwner() ||
+					(string.IsNullOrEmpty(__0.GetString(saddle)) && string.IsNullOrEmpty(__0.GetString(bags)))) return;
+				var obj=ZNetScene.instance ? ZNetScene.instance.FindInstance(__0.m_uid) : null;
+				ReleaseEquipment(__0,obj ? obj.GetComponent<Character>() : null,true,out _);
 			}
-			return true;
+		}
+
+		private static bool ReleaseEquipment(ZDO data,Character body,bool death,out bool success)
+		{
+			success=false;
+			if (data==null) return false;
+			bool gear=data.GetString(GroundMount.Gear).Length!=0;
+			bool bags=data.GetString(GroundMount.Bags).Length!=0;
+			if (!gear && !bags) return false;
+			// An explicit DropSaddle request must never strip a revivable companion.
+			if (!CanDrop(data.IsOwner(),death,!death && MountAccess.Fading(data)) || !dropping.Add(data.m_uid))
+				return true;
+			try
+			{
+				if (death && body) RideBridge.BeforeDrop(body);
+				var origin=(body ? body.transform.position : data.GetPosition())+Vector3.up;
+				var offset=gear && bags ? (body ? body.transform.right : Vector3.right)*.4f : Vector3.zero;
+				bool DropSlot(string slot,Vector3 point)
+				{
+					try
+					{
+						if (GroundMount.DropSaved(data,slot,point)) return true;
+					}
+					catch (Exception ex)
+					{
+						Plugin.Log.LogWarning($"Mount drop {slot} failed on {data.m_uid}: {ex.GetType().Name}");
+						return false;
+					}
+					Plugin.Log.LogWarning($"Could not drop saved {slot} on {data.m_uid}.");
+					return false;
+				}
+				// Commit each slot independently, even when the other one is damaged.
+				bool bagOk=!bags || DropSlot(GroundMount.Bags,origin-offset);
+				bool gearOk=!gear || DropSlot(GroundMount.Gear,origin+offset);
+				success=bagOk && gearOk;
+				var mount=Known(body);
+				if (death) mount?.TrackCargo();
+				else mount?.Refresh();
+				return true;
+			}
+			finally { dropping.Remove(data.m_uid); }
 		}
 		[HarmonyPatch(typeof(Tameable), nameof(Tameable.DropSaddle), typeof(Vector3))]
 		private static class Drop
 		{
 			private static bool Prefix(Tameable __instance, ref bool __result)
 			{
-				if (!DropAll(__instance))
-					return true;
-				__result = true;
+				if (!DropAll(__instance,false,out bool dropped)) return true;
+				__result = dropped;
 				return false;
 			}
 		}

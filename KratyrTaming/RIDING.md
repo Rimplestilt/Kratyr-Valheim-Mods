@@ -1,6 +1,14 @@
 # Riding and the Mount page
 
-Use Kratyr Taming 0.7.7 on the host and all peers. Companions 0.31.4 adds the Creature Book, Riding training, Bond and traits. Legendary Skills 0.7.1 supplies signed player Riding. Taming can run independently using ordinary player mastery and neutral creature training.
+Use Kratyr Taming 0.7.11 on the host and all peers. Companions 0.31.5 adds the Creature Book, Riding training, Bond and traits. Legendary Skills 0.7.1 supplies signed player Riding. Taming can run independently using ordinary player mastery and neutral creature training.
+
+## Summons and constructs
+
+A deployed golem uses its chassis source. Managed summons with the same prefab as their source use it directly. MagicPlugin Bjorn uses Bjorn. To map a different mod, add a top-level summonSources dictionary in Mounts.yaml, for example {CustomBear: Bjorn}. Use matching host and client versions. Only supported ground profiles with a compatible skeleton and a valid handler can ride. Source profiles are shared, while the permanent aptitude belongs to that individual. Dismissal and reclaim drop real items at the last position. The keeper can use kt_cargo_recover on stranded contents.
+
+## Rider protection
+
+The host can set paired protectionMin and protectionMax fractions in a species handling entry, for example `Lox: {protectionMin: 0.30, protectionMax: 0.60}`. Both must be within 0 to 0.60. The riding ranges key protection caps spread on either side of the midpoint (default 0.15). Neutral seeds and disabled innate rolls use the midpoint. This stat affects incoming damage after blocking and armor in either riding mode, excluding self and world-edge damage.
 
 ## Playing
 

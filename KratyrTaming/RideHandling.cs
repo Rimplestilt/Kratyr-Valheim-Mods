@@ -15,11 +15,15 @@ namespace Kratyr.Taming
         public float? Brake {get;set;}
         public float? Climb {get;set;}
         public float? Steps {get;set;}
+        public float? ProtectionMin {get;set;}
+        public float? ProtectionMax {get;set;}
 
         private static bool Within(float? n,float lo,float hi) => !n.HasValue || n>=lo && n<=hi;
         internal bool Valid() => Within(Jog,1,12) && Within(Sprint,1,22) && !(Jog>Sprint) &&
             Within(Turn,45,720) && Within(Response,1,60) && Within(Acceleration,1,60) &&
-            Within(Brake,1,80) && Within(Climb,20,60) && Within(Steps,0,1);
+            Within(Brake,1,80) && Within(Climb,20,60) && Within(Steps,0,1) &&
+            ProtectionMin.HasValue==ProtectionMax.HasValue && Within(ProtectionMin,0,.60f) &&
+            Within(ProtectionMax,0,.60f) && !(ProtectionMin>ProtectionMax);
 
         internal static RideStats Resolve(MountDocument doc,string id,string posture)
         {
@@ -49,6 +53,8 @@ namespace Kratyr.Taming
                 s.Brake=p.Brake ?? s.Brake;
                 s.Climb=p.Climb ?? s.Climb;
                 s.Steps=p.Steps ?? s.Steps;
+                s.ProtectionMin=p.ProtectionMin;
+                s.ProtectionMax=p.ProtectionMax;
             }
             return s;
         }
@@ -81,6 +87,7 @@ namespace Kratyr.Taming
 			h.PatchAll(typeof(Walk));
             h.PatchAll(typeof(Climb));
             h.PatchAll(typeof(Steps));
+            h.PatchAll(typeof(RiderDamage));
         }
         internal static void Start(GroundMount m)
         {
@@ -105,7 +112,7 @@ namespace Kratyr.Taming
         internal static int Control(MonsterAI ai)
         {
             if (active==null || ai!=active.Brain || !OwnsRide()) return 0;
-            if (moving && (MountAccess.InputBlocked || !MountedControls.TakeInput())) moving=false;
+            if (moving && (!MountedControls.Movement())) moving=false;
             return Mode(Automatic,moving);
         }
         internal static void Toggle()
@@ -174,7 +181,7 @@ namespace Kratyr.Taming
                 if (__2 && !CanSprint(__instance.GetStamina())) __2=false;
                 var stick=__0;
                 bool auto=__3 && stick.z>=0;
-                if (!HasInput(stick.x,stick.z,auto) || MountAccess.InputBlocked || !MountedControls.TakeInput())
+                if (!HasInput(stick.x,stick.z,auto) || !MountedControls.Movement())
                 {
                     moving=false;
                     __0=Vector3.back;
@@ -221,12 +228,20 @@ namespace Kratyr.Taming
                 var c=__instance;
                 // AI and latched sprint can bypass the saddle input gate.
                 if (!CanSprint(active.Controller.GetStamina())) c.SetRun(false);
-                if (Automatic && !moving) return;
+                bool roaming=Automatic && !moving;
+                float load=active.LoadFactor;
+                if (roaming && load>=1f) return;
                 __state=new Saved { Applied=true,Jog=c.m_speed,Run=c.m_runSpeed,Turn=c.m_turnSpeed,
                     RunTurn=c.m_runTurnSpeed,Acceleration=c.m_acceleration };
+                if (roaming)
+                {
+                    c.m_speed*=load;
+                    c.m_runSpeed*=load;
+                    return;
+                }
                 if (RideTraining.Result?.Curve.Active==true) trialWriter=c;
-				c.m_speed=stats.Jog.Value;
-                c.m_runSpeed=stats.Sprint.Value;
+				c.m_speed=stats.Jog.Value*load;
+                c.m_runSpeed=stats.Sprint.Value*load;
                 c.m_turnSpeed=stats.Turn.Value;
                 c.m_runTurnSpeed=c.m_turnSpeed*.85f;
                 // UpdateWalking takes a per-tick speed delta and doubles it for deceleration.

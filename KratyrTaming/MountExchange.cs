@@ -69,7 +69,7 @@ namespace Kratyr.Taming
 			return operation=="book" ? "Pending" : "Mount unavailable.";
 		}
 		internal static bool ReadyForBook(GroundMount m,Player p,long revision) => m!=null && p && !p.IsDead() &&
-			!p.IsTeleporting() && !p.IsAttached() && m.Body && m.Allowed(p) && !m.Occupied && !GroundMount.HalfSize(m.Data) &&
+			!p.IsTeleporting() && !p.IsAttached() && m.Body && m.Allowed(p) && !m.Occupied &&
 			m.Profile(out _) && m.Data.GetLong(GroundMount.EquipmentRevision)==revision;
 
 		private static readonly Action<Inventory,bool,bool> notifyInventory=AccessTools.MethodDelegate<Action<Inventory,bool,bool>>(
@@ -102,7 +102,7 @@ namespace Kratyr.Taming
 				return "Make room for the returned gear.";
 			if (input==null)
 			{
-				m.Remove(player,false,s.Slot,out string result);
+				m.Remove(player,s.Slot,out string result);
 				return result;
 			}
 			var pos=s.Position;
@@ -130,8 +130,8 @@ namespace Kratyr.Taming
 			try
 			{
 				probe=new MountFit(m.Body,m.Effective(profile),true);
-				if (!probe.Safe(m.Body) || !probe.ClearSeat(player) || !probe.Exit(player,out _))
-					return "Unsafe fit. Move to clear ground.";
+				if (!probe.HasBone)
+					return "The attachment bone is unavailable.";
 			}
 			finally { probe?.Dispose(); }
 			if (outgoing==null)

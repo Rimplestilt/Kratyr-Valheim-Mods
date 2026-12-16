@@ -8,13 +8,13 @@ namespace Kratyr.Taming
 {
 	internal static class TackArt
 	{
-		private static Mesh pad, bags;
+		private static Mesh pad, bags, carrier;
 		private static Material hide;
-		private static Texture2D atlas, padTexture, bagTexture;
-		private static Sprite padIcon, bagIcon;
+		private static Texture2D atlas, padTexture, bagTexture, carrierTexture;
+		private static Sprite padIcon, bagIcon, carrierIcon;
 
-		internal static bool Supports(string id) => id == MountEquipment.Makeshift || id == MountEquipment.Bags;
-		internal static Sprite Icon(string id) => id == MountEquipment.Makeshift ? padIcon : bagIcon;
+		internal static bool Supports(string id) => id == MountEquipment.Makeshift || id == MountEquipment.Bags || id == MountEquipment.Carrier;
+		internal static Sprite Icon(string id) => id == MountEquipment.Makeshift ? padIcon : id == MountEquipment.Carrier ? carrierIcon : bagIcon;
 
 		private static Sprite LoadIcon(string name, out Texture2D image)
 		{
@@ -27,6 +27,13 @@ namespace Kratyr.Taming
 		internal static void Load(Material saddle)
 		{
 			if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) return;
+			try
+			{
+				using var reader = new BinaryReader(EmbeddedArt.Resource("BackCarrier.meshes"));
+				carrier = EmbeddedArt.ReadMesh(reader, "KT_BackCarrier");
+				carrierIcon = LoadIcon("KT_BackCarrier", out carrierTexture);
+			}
+			catch (Exception e) { Plugin.Log.LogWarning("KT_BackCarrier art unavailable. " + e.Message); }
 			try { padIcon = LoadIcon("KT_MakeshiftSaddle", out padTexture); }
 			catch (Exception e) { Plugin.Log.LogWarning("KT_MakeshiftSaddle icon unavailable. " + e.Message); }
 			try { bagIcon = LoadIcon("KT_Saddlebags", out bagTexture); }
@@ -80,9 +87,9 @@ namespace Kratyr.Taming
 
 		internal static void Attach(GameObject root, string id, bool centered)
 		{
-			var mesh = id == MountEquipment.Makeshift ? pad : bags;
+			var mesh = id == MountEquipment.Makeshift ? pad : id == MountEquipment.Carrier ? carrier : bags;
 			if (!mesh || !hide) return;
-			if (centered)
+			if (centered && id != MountEquipment.Carrier)
 			{
 				var child = new GameObject(mesh.name) { layer = root.layer };
 				child.transform.SetParent(root.transform, false);
@@ -95,11 +102,11 @@ namespace Kratyr.Taming
 
 		internal static void Unload()
 		{
-			foreach (var asset in new Object[] { padIcon, bagIcon, padTexture, bagTexture, pad, bags, hide, atlas })
+			foreach (var asset in new Object[] { padIcon, bagIcon, padTexture, bagTexture, pad, bags, carrier, carrierIcon, carrierTexture, hide, atlas })
 				if (asset) Object.Destroy(asset);
-			padIcon = bagIcon = null;
-			padTexture = bagTexture = atlas = null;
-			pad = bags = null;
+			padIcon = bagIcon = carrierIcon = null;
+			padTexture = bagTexture = carrierTexture = atlas = null;
+			pad = bags = carrier = null;
 			hide = null;
 		}
 	}

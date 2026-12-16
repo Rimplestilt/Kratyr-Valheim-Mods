@@ -131,13 +131,15 @@ With `[Breeding] EnableOffspringStarInheritance` on, verified domestic parents p
 
 ## Mount mobility
 
+With Kratyr Taming 0.7.11 or later, eligible summons and golems use the riding profile of their source creature. Fit ordinary riding gear in the Mount tab. Dismissal, expiry, reclaim or permanent death drops the gear at the creature. Fading preserves it. Aim at any stranded cargo and use `kt_cargo_recover` to recover the contents as the keeper.
+
 With Kratyr Taming active, open **Creature Book → Mount** to compare stats and innate rolls or change gear by dragging or Shift-clicking. Controlled travel earns one creature Riding XP per 20 metres by default. Successful paid jumps train Agility, which lowers the cost of future jumps. Swimming trains Endurance. Jumping in place adds no forward movement.
 
-With active Kratyr Taming, Shift + E mounts a saddled creature from its body. While riding, press Shift + E to switch Manual and Auto, E with the Command Staff to mark your mount, or Ctrl + E to dismount. Steering overrides Auto until you release movement.
+With active Kratyr Taming, Shift + E mounts a saddled creature from its body. While riding, press Shift + E to switch Manual and Auto, E to interact or mark your mount with the Command Staff when no usable object is targeted, or Ctrl + E to dismount. Steering overrides Auto until you release movement.
 
 Press your usual jump button on a ground mount. `R` toggles mounted auto-sprint by default. `[Mount Mobility]` has host toggles for jumping and swimming and a local `AutoSprintShortcut`. Mounts still need a compatible saddle from the game or a mounting provider. Remove Balrond Mount Jumping to use Kratyr’s jump and sprint controls.
 
-Lox, bears, boars, and moose have low jumps. Ulv leap faster and farther than wolves. Asksvin have a fast, low pounce, ticks have a short pounce with medium height, and blobs such as Growths leap high with little forward speed. Necks and crocodiles swim faster than boars. Unlisted creatures default to zero jump height and keep their native swimming.
+Lox, bears, boars, and moose have low jumps. Ulv leap faster and farther than wolves. Asksvin have a fast, low pounce, ticks have a short pounce with medium height, and blobs such as Growths leap high with little forward speed. Necks and crocodiles swim faster than boars. Kratyr Taming gives other ground mounts a small hop and preserves native swimming.
 
 Use `PrefabOverrides` with `Prefab=jump height,swim speed,forward speed,max forward reach`. Heights and reach use metres, and speeds use metres per second. For example, `Asksvin=0.95,1.35,9,7.5`. Older two-value entries keep the preset forward speed and reach. A swim speed of zero keeps native swimming. Forward reach is a limit, and actual distance also depends on the terrain and airtime.
 

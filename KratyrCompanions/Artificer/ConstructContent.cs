@@ -258,6 +258,12 @@ namespace Kratyr.Companions
 		private static void ConfigureConstruct(GameObject prefab, GameObject[] equipment, ConstructChassis chassis)
 		{
 			foreach (var drop in prefab.GetComponentsInChildren<CharacterDrop>(true)) UnityEngine.Object.DestroyImmediate(drop);
+			// Native saddle controls require the Tameable we strip from the cloned chassis.
+			foreach (var saddle in prefab.GetComponentsInChildren<Sadle>(true))
+			{
+				if (saddle.gameObject!=prefab) saddle.gameObject.SetActive(false);
+				UnityEngine.Object.DestroyImmediate(saddle);
+			}
 			foreach (var tame in prefab.GetComponentsInChildren<Tameable>(true)) UnityEngine.Object.DestroyImmediate(tame);
 			foreach (var breeding in prefab.GetComponentsInChildren<Procreation>(true)) UnityEngine.Object.DestroyImmediate(breeding);
 			foreach (var growth in prefab.GetComponentsInChildren<Growup>(true)) UnityEngine.Object.DestroyImmediate(growth);

@@ -34,11 +34,15 @@ Craft a **Makeshift Saddle** at a workbench with six Leather Scraps and two Wood
 | R | Toggle auto-sprint |
 | Left Alt + I | Open fitted saddlebags |
 | Left Alt + Y or U | Ask a compatible mount for its primary or secondary attack |
-| E with the Command Staff equipped | Mark or unmark your mount with Kratyr Companions |
+| E while mounted | Interact with the targeted object. With no usable target, the Command Staff marks or unmarks your mount. |
 
-Manual puts you in control. Auto lets the mount act on its own until you steer. A stationary jump goes straight up. Moving jumps keep your momentum within the species limits. Jumping spends mount stamina and an exhausted mount cannot sprint. Supported bows and one-handed attacks cost extra rider stamina.
+With Companions 0.31.5, eligible managed summons and golems use their original creature's riding profile and independent rolls. Fit normal gear, then use Shift + E. Dismissing or reclaiming the creature drops its gear at its position. Use Ctrl + E to dismount above the seat when clear. A ground exit is used if necessary.
 
-Empty your saddlebags before removing them. Aim at a creature and use `kt_unfit` if its gear is out of reach. Use `kt_cargo_recover` for stranded bags.
+**Protection** reduces the damage you take while mounted after armor and blocking. Check Mount > Stamina & load in the Creature Book. Deer give 5-10%, wolves 10-20%, bears 20-40% and lox 30-60%. The roll stays with each creature. The mount takes no transferred damage.
+
+Manual puts you in control. Auto lets the mount act on its own until you steer. A stationary jump goes straight up. Moving jumps keep your momentum within the species limits. Jumping spends mount stamina and an exhausted mount cannot sprint. Left-click for primary melee or bow attacks and right-click to block with compatible gear. Rider attacks cost extra stamina. Auto-pickup follows your mount when enabled.
+
+Empty your saddlebags before removing them. Aim at a creature and use `kt_unfit` if its gear is out of reach. Permanent death drops the fitted saddle or carrier and the bag item. Fading keeps gear equipped. Cargo stays in its own container. Aim at stranded cargo and use `kt_cargo_recover` as its keeper to retrieve the contents.
 
 ## Other Kratyr mods
 

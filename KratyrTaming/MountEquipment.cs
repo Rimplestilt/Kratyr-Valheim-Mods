@@ -67,6 +67,11 @@ namespace Kratyr.Taming
 				old.enabled = false;
 				display = Model(attach, id, true);
 			}
+			if (TackArt.Supports(id))
+			{
+				var sprite = TackArt.Icon(id);
+				if (sprite) item.m_itemData.m_shared.m_icons = new[] { sprite };
+			}
 			var config = new ItemConfig
 			{
 				Name = name,
@@ -79,12 +84,7 @@ namespace Kratyr.Taming
 				throw new InvalidOperationException("Could not register " + id);
 			item.m_itemData.m_shared.m_maxStackSize = 1;
 			registered.Add(id, item);
-			if (TackArt.Supports(id))
-			{
-				var sprite = TackArt.Icon(id);
-				if (sprite) item.m_itemData.m_shared.m_icons = new[] { sprite };
-			}
-			else if (display && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+			if (!TackArt.Supports(id) && display && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
 			{
 				try
 				{
@@ -137,8 +137,12 @@ namespace Kratyr.Taming
 			ref Material shared = ref (frame ? ref wood : ref leather);
 			if (!shared)
 			{
-				shared = new Material(renderer.sharedMaterial);
-				shared.color = frame ? new Color(.33f, .20f, .11f) : new Color(.24f, .12f, .07f);
+				var donor=PrefabManager.Instance.GetPrefab("LeatherScraps")?.GetComponentInChildren<MeshRenderer>(true)?.sharedMaterial;
+				shared = new Material(donor && donor.shader && donor.shader.isSupported ? donor : renderer.sharedMaterial);
+				if (shared.HasProperty("_Metallic")) shared.SetFloat("_Metallic",0);
+				if (shared.HasProperty("_MetalGloss")) shared.SetFloat("_MetalGloss",0);
+				if (shared.HasProperty("_Glossiness")) shared.SetFloat("_Glossiness",.08f);
+				if (shared.HasProperty("_Color")) shared.color = frame ? new Color(.82f,.64f,.43f) : new Color(.58f,.39f,.23f);
 			}
 			renderer.sharedMaterial = shared;
 		}

@@ -47,13 +47,13 @@ namespace Kratyr.Taming
 				if (d==null || !Plugin.Ready || !ZNetScene.instance) return 0;
 				var prefab=ZNetScene.instance.GetPrefab(d.GetPrefab());
 				if (prefab && prefab.TryGetComponent<Growup>(out var young)) prefab=young.m_grownPrefab;
-				return prefab && MountRuntime.Policy?.Species.ContainsKey(prefab.name)==true ? 1 : 0;
+				return prefab && MountRuntime.Policy?.Species.ContainsKey(MountIdentity.Species(prefab.name,d))==true ? 1 : 0;
 			}
 			if (key!=0) return key switch { 1=>r.Allocation?1:0,2=>r.Experience?1:0,3=>r.Basis,4=>r.Step,5=>r.Metres,6=>r.Effects?1:0,_=>0 };
 			if (d==null || !Plugin.Ready || !ZNetScene.instance) return 0;
 			var obj=ZNetScene.instance.FindInstance(d.m_uid);
 			var c=obj ? obj.GetComponent<Character>() : null;
-			return c && c.IsTamed() && !c.GetComponent<Growup>() && BiologyRuntime.Safe(c,d) &&
+			return c && (c.IsTamed() || MountIdentity.Managed(d)) && !c.GetComponent<Growup>() && MountIdentity.Safe(c,d) &&
 				(MountRuntime.Known(c)?.Profile(out _)==true || c.GetComponent<Tameable>()?.m_saddle) ? 1 : 0;
 		}
 
@@ -72,9 +72,9 @@ namespace Kratyr.Taming
 		}
 		internal static void Ensure(Character c,bool fresh)
 		{
-			if (!Plugin.Ready || !c || c is Player || !c.IsTamed() || c.GetComponent<Growup>()) return;
+			if (!Plugin.Ready || !c || c is Player || c.GetComponent<Growup>()) return;
 			var d=c.GetComponent<ZNetView>()?.GetZDO();
-			if (d==null || !d.Persistent || !d.IsOwner() || d.GetString(Key).Length!=0 || !BiologyRuntime.Safe(c,d)) return;
+			if (d==null || !d.IsOwner() || d.GetString(Key).Length!=0 || ((!d.Persistent || !c.IsTamed()) && !MountIdentity.Managed(d)) || !MountIdentity.Safe(c,d)) return;
 			if (MountRuntime.Known(c)?.Profile(out _)!=true && !c.GetComponent<Tameable>()?.m_saddle) return;
 			Issue(d,fresh || d.GetBool(NewAdult));
 		}
@@ -147,7 +147,7 @@ namespace Kratyr.Taming
 			(run,swim,fed,hungry)=Rates(m.Controller);
 			current=m;
 			epoch=m.Data.GetLong(GroundMount.Epoch);
-			eligible=BiologyRuntime.Safe(m.Body,m.Data) && !m.Body.GetComponent<Growup>();
+			eligible=MountIdentity.Safe(m.Body,m.Data) && !m.Body.GetComponent<Growup>();
 			Refresh();
 			last=m.Body.transform.position;
 			flush=sample=Time.time;
@@ -217,7 +217,7 @@ namespace Kratyr.Taming
 			var ground=c.GetLastGroundCollider();
 			var rider=Player.m_localPlayer;
 			bool swimming=c.IsSwimming();
-			bool ok=RideHandling.Steering && !c.IsDead() && c.IsTamed() && !c.IsFlying() && !c.IsTeleporting() &&
+			bool ok=RideHandling.Steering && !c.IsDead() && (c.IsTamed() || MountIdentity.Managed(m.Data)) && !c.IsFlying() && !c.IsTeleporting() &&
 				!rider.IsDead() && !rider.IsTeleporting() && !c.IsKnockedBack() && !c.IsStaggering() &&
 				(swimming || c.IsOnGround() && (!ground || !ground.attachedRigidbody)) && !MountAccess.InputBlocked;
 			float limit=swimming ? Math.Max(c.m_swimSpeed,Result.Motion.SwimSpeed) : Result.Ground.Sprint.Value;

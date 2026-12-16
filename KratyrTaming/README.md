@@ -1,4 +1,4 @@
-# Kratyr Taming 0.7.7
+# Kratyr Taming 0.7.11
 
 See the [player guide](thunderstore/README.md) for installation and controls. This file also contains the development history and test procedures.
 
@@ -22,7 +22,7 @@ See [Riding and the Mount page](RIDING.md) for controls, configuration, tests an
 
 Use the same starred Wolf for both passes. Ride at true size, then dismount and switch Resize on for normal size. Compare starting, stopping and turning on the same level stretch and gentle hill. Run kt_mobility in each size to record scale, ground contact and movement. The rider's ground checks now account for enlarged capsules and use a scale-independent slope direction. The physical body stays full size, so large mounts still need enough space.
 
-With Companions 0.30.8 the Creature Book and Command Staff share Resize and Shrink switches. Turning the active switch off restores true size. A mixed group first adopts the chosen size. Dismount before changing size. Half-size creatures cannot be ridden, but their equipment remains removable.
+With Companions 0.30.8 the Creature Book and Command Staff share Resize and Shrink switches. Turning the active switch off restores true size. A mixed group first adopts the chosen size. Dismount before changing size. Gear fits at any size. Riding requires the minimum body height for that species. Speed rises from 35% at the minimum to full speed at 1.5 times that height.
 
 ## Riding baseline with Companions 0.30.8
 

@@ -106,10 +106,29 @@ namespace Kratyr.Taming
 		private static MountProfile Profile() => RideTraining.Result?.Motion ?? Species(ride.Species);
 		internal static MountProfile Species(string species)
 		{
-			if (!paired) return MountProfiles.For(species);
-			// Read synced KC values including exact two/four-field overrides, never stack them.
-			var p=profile(species);
-			return new MountProfile(p.Height,p.Swim,p.Speed,p.Reach);
+			var stats=MountProfiles.For(species);
+			if (paired)
+			{
+				var p=profile(species);
+				stats=new MountProfile(p.Height,p.Swim,p.Speed,p.Reach);
+			}
+			return GroundJump(species,stats);
+		}
+		// Only mounted movement has the minimum hop. Wild AI and swim roles are unchanged.
+		internal static MountProfile GroundJump(string species,MountProfile stats)
+		{
+			if (stats.JumpHeight>0f) return stats;
+			float rise=(Standalone.Family(species) ?? species) switch
+			{
+				"Troll"=>.05f,
+				"StoneGolem" or "ObsidianGolem_TW" or "SeekerBrute"=>.12f,
+				"Greydwarf_Elite" or "GoblinBrute" or "Draugr_Elite"=>.24f,
+				"Fenring" or "FenringMage" or "FenringMage_TW"=>.85f,
+				"Skeleton" or "Draugr" or "Goblin" or "Greydwarf"=>.45f,
+				_=>.32f
+			};
+			return new MountProfile(rise,stats.SwimSpeed,stats.JumpSpeed>0?stats.JumpSpeed:3.5f,
+				stats.JumpReach>0?stats.JumpReach:1.8f,stats.Aquatic);
 		}
 		// MagicPlugin calls Character.Jump and clears jump at normal priority.
 		// Claim only our rider's jump, even when exhausted. Leave all other inputs
@@ -128,9 +147,9 @@ namespace Kratyr.Taming
 		}
 		internal static void Sprint(Player rider,ref bool run)
 		{
-			if (ride==null || !Owns(ride.Body) || MountAccess.InputBlocked || !MountedControls.TakeInput() ||
+			if (ride==null || !Owns(ride.Body) || !MountedControls.Movement() ||
 				rider.IsDead() || rider.IsTeleporting()) return;
-			if (sprintFrame!=Time.frameCount && (paired ? sprint() : ZInput.GetKeyDown(KeyCode.R)))
+			if (!MountAccess.InputBlocked && !InventoryGui.IsVisible() && sprintFrame!=Time.frameCount && (paired ? sprint() : ZInput.GetKeyDown(KeyCode.R)))
 			{
 				sprintFrame=Time.frameCount;
 				autoSprint=!autoSprint;
@@ -141,12 +160,12 @@ namespace Kratyr.Taming
 		internal static bool CanJump(float remaining,float required) => remaining>0 && required>0 && remaining>=required;
 		private static void Jump(Player rider)
 		{
-			if (MountAccess.InputBlocked || !MountedControls.TakeInput() || rider.IsDead() || rider.IsTeleporting()) return;
+			if (!MountedControls.Movement() || rider.IsDead() || rider.IsTeleporting()) return;
 			if (leap.Body) return;
 			if (rider.IsEncumbered()) return;
 			var c=ride.Body;
 			var saddle=ride.Controller;
-			if (!c.IsTamed() || c.IsDead() || c.IsFlying() || ride.Brain.m_randomFly || !c.IsOnGround() ||
+			if (!c.IsTamed() && !MountIdentity.Managed(ride.Data) || c.IsDead() || c.IsFlying() || ride.Brain.m_randomFly || !c.IsOnGround() ||
 				c.IsSwimming() || c.IsTeleporting() || rider.GetPlayerID()==0) return;
 			var p=Profile();
 			if (p.JumpHeight<=0f || !c.TryGetComponent<Rigidbody>(out var body)) return;
@@ -232,7 +251,7 @@ namespace Kratyr.Taming
 				if (!Owns(__instance)) return;
 				var result=SwimmingInfo(Profile(),__instance.m_swimSpeed,ride.Data,RideTraining.Result?.WaterAcceleration ?? 1);
 				__state=(true,__instance.m_swimSpeed,__instance.m_swimAcceleration);
-				__instance.m_swimSpeed=result.Speed;
+				__instance.m_swimSpeed=result.Speed*ride.LoadFactor;
 				__instance.m_swimAcceleration*=1f+result.Acceleration;
 			}
 			private static void Finalizer(Character __instance,(bool Changed,float Speed,float Acceleration) __state)

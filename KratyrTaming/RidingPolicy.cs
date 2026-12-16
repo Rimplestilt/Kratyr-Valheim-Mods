@@ -25,8 +25,9 @@ namespace Kratyr.Taming
 		public int Step { get; set; } = 2;
 		public Dictionary<string,float> Ranges { get; set; } = new();
 		public Dictionary<string,GearBonus> Equipment { get; set; } = new();
-		internal static readonly string[] Axes = { "pace","burst","agility","control","climb","water","leap","endurance","flight","jumpEfficiency" };
-		private static readonly float[] defaults = { .06f,.1f,.08f,.08f,3,.12f,.08f,.08f,.06f,.10f };
+		internal const int ProtectionAxis=10;
+		internal static readonly string[] Axes = { "pace","burst","agility","control","climb","water","leap","endurance","flight","jumpEfficiency","protection" };
+		private static readonly float[] defaults = { .06f,.1f,.08f,.08f,3,.12f,.08f,.08f,.06f,.10f,.15f };
 		private static readonly GearBonus upgrade = new() { Response=.04f, Brake=.03f };
 		internal static readonly RidingPolicy Default = new();
 		internal bool Valid()
@@ -71,6 +72,7 @@ namespace Kratyr.Taming
 		internal readonly float Run, Swim, Regen, WaterAcceleration;
 		internal readonly List<string[]> Rows;
 		internal string Advantages;
+		internal readonly RiderProtection Protection;
 		internal readonly float EnduranceRoll, JumpEfficiency, JumpFraction, JumpAgility;
 
 		internal RidingResult(RideStats b,MountProfile p,RidingPolicy policy,float[] rolls,float[] e,string item,bool inspect,string id,RiderProfile rider)
@@ -82,6 +84,7 @@ namespace Kratyr.Taming
 			float pace=Axis(0), agility=Axis(2), leap=Axis(6), water=Axis(5);
 			float rank=e[0], response=gear?.Response ?? 0, brake=gear?.Brake ?? 0;
 			Curve=new GroundCurve(id,b,policy,rider,rank);
+			Protection=new RiderProtection(id,Curve.Family,b,policy,rolls[RidingPolicy.ProtectionAxis]);
 			bool trial=Curve.Active;
 			float Stat(string name,string unit,float start,float innate,float add,float lo,float hi,string source,
 				float bound=.30f,bool flat=false)
@@ -149,11 +152,12 @@ namespace Kratyr.Taming
 			int best=-1,second=-1;
 			for (int i=0;i<RidingPolicy.Axes.Length;i++)
 			{
-				if (i==8 || rolls[i]<.5f || policy.Range(i)==0 || i==5 && p.SwimSpeed<=0 || (i==6 || i==9) && p.JumpHeight<=0) continue;
+				if (i==8 || i==RidingPolicy.ProtectionAxis && Protection.Value<=Protection.Base || rolls[i]<.5f || policy.Range(i)==0 || i==5 && p.SwimSpeed<=0 || (i==6 || i==9) && p.JumpHeight<=0) continue;
 				if (best<0 || rolls[i]>rolls[best]) { second=best; best=i; }
 				else if (second<0 || rolls[i]>rolls[second]) second=i;
 			}
-			string Advantage(int i) => (i==9 ? "jump efficiency" : RidingPolicy.Axes[i])+" "+(i==4 ? $"+{Axis(i):0.#} deg" : $"+{Axis(i):0.#%}");
+			string Advantage(int i) => i==RidingPolicy.ProtectionAxis ? $"protection +{Protection.Value-Protection.Base:0.#%}" :
+                (i==9 ? "jump efficiency" : RidingPolicy.Axes[i])+" "+(i==4 ? $"+{Axis(i):0.#} deg" : $"+{Axis(i):0.#%}");
 			Advantages=best<0 ? "No standout rolls" : Advantage(best)+(second<0 ? "" : ", "+Advantage(second));
 		}
 	}

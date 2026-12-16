@@ -2,6 +2,8 @@ schemaVersion: 1
 # Set false to disable extra saddle profiles.
 enabled: true
 individualOverrides: true
+# Map additional managed summon prefabs to a supported riding species.
+# summonSources: {MyMod_BearSummon: Bjorn}
 # Omitted fields use these defaults. Changes rescale permanent rolls without rerolling.
 riding:
   groundTrial: true
@@ -22,6 +24,8 @@ riding:
 # Optional species overrides. Unspecified values use the built-in handling profile.
 # handling:
 #   Wolf: {jog: 5.8, sprint: 12, turn: 425, response: 24, acceleration: 23, brake: 34, climb: 53, steps: 0.42}
+# Optional paired protectionMin and protectionMax are fractions from 0 to 0.60.
+#   Lox: {protectionMin: 0.30, protectionMax: 0.60}
 # Each species may specify cargoRows (0 disables new bags, 1-4 rows of four slots).
 # Existing cargo keeps the size recorded when it was first opened.
 species:

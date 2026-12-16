@@ -503,6 +503,8 @@ namespace Kratyr.Companions
 			string loan = GameAccess.LoanText(state);
 			if (loan.Length > 0) text += "\n" + loan;
 			text += "\n[<color=yellow>$KEY_Use</color>] Check condition";
+			if (KratyrTamingIntegration.MountPolicy!=null && Data.GetBool(ZDOVars.s_haveSaddleHash) && CanOrder(player))
+				text += "\n[<color=yellow>Shift + $KEY_Use</color>] Mount";
 			long oilTime = OilRemaining(Data);
 			if (oilTime > 0) text += $"\nOiled · {oilTime / 60}:{oilTime % 60:D2}";
 			else if (CanOrder(player)) text += "\n[<color=yellow>Shift + Right Click</color>] Oil · 1 resin";

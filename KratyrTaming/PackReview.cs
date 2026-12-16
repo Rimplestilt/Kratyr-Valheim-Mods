@@ -184,10 +184,14 @@ namespace Kratyr.Taming
 		{
 			if (posture != "Horizontal" && posture != "Vertical") throw new FormatException("Use Horizontal or Vertical.");
 			var obj = Check(id, id == "Deer");
+			return FitBody(obj,posture,false);
+		}
+		internal static MountPlacement FitBody(GameObject obj,string posture,bool nativeSource)
+		{
 			var c = obj.GetComponent<Character>();
 			var tame = obj.GetComponent<Tameable>();
-			if (c.m_flying || obj.GetComponent<BaseAI>().m_randomFly || (tame && tame.m_saddle) ||
-				obj.GetComponentInChildren<Sadle>(true)) throw new FormatException("Flight or existing saddle provider.");
+			if (!c || !obj.GetComponent<BaseAI>() || c.m_flying || obj.GetComponent<BaseAI>().m_randomFly ||
+				!nativeSource && ((tame && tame.m_saddle) || obj.GetComponentInChildren<Sadle>(true))) throw new FormatException("Flight or existing saddle provider.");
 			var capsule = obj.GetComponent<CapsuleCollider>();
 			if (!capsule) throw new FormatException("Missing body capsule.");
 			bool vertical = posture == "Vertical";

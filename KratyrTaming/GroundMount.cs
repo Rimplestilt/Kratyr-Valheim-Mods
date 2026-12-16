@@ -30,6 +30,7 @@ namespace Kratyr.Taming
 		internal GroundMount(Sadle saddle,Character body,MonsterAI ai,ZNetView view)
 		{
 			Native=true;
+			LoadFactor=NativeLoad(body);
 			Controller=saddle;
 			Body=body;
 			Brain=ai;
@@ -73,12 +74,25 @@ namespace Kratyr.Taming
 			if (!player || !Body || !Body.GetCollider())
 				return false;
 			Vector3 pos = player.transform.position + Vector3.up;
-			return Vector3.Distance(Body.GetCollider().bounds.ClosestPoint(pos), pos) <= 3f;
+			return Vector3.Distance(Body.GetCollider().bounds.ClosestPoint(pos), pos) <= 3f ||
+				Fit?.Seat && Vector3.Distance(Fit.Seat.position,player.transform.position)<=3f;
 		}
-		internal bool Allowed(Player p) => Data != null && Near(p) && MountAccess.Allows(Data, p) && !Body.IsDead() && Body.IsTamed() && BiologyRuntime.Safe(Body, Data) && !Body.GetComponent<Growup>();
-		internal static bool HalfSize(ZDO data) => data!=null && data.GetBool("KratyrCompanions.NormalSize") && data.GetBool("KratyrCompanions.HalfSize");
-		internal bool CanRide(Player p) => !HalfSize(Data) && Allowed(p) && Profile(out _) && Fit != null && Fit.Safe(Body) && Controller && Controller.gameObject.activeSelf &&
-			!Body.IsFlying() && !Body.GetBaseAI().m_randomFly && !Body.GetBaseAI().IsAlerted() && !Body.GetBaseAI().IsSleeping() && !Body.InWater() && Fit.ClearSeat(p) && Fit.Exit(p, out _);
+		internal bool Allowed(Player p) => Data != null && Near(p) && MountAccess.Allows(Data, p) && !Body.IsDead() && (Body.IsTamed() || MountIdentity.Managed(Data)) && MountIdentity.Safe(Body, Data) && !Body.GetComponent<Growup>();
+		internal static float NativeLoad(Character body) => body && body.GetCollider() ? MountFit.CarryFactor(body.GetCollider().bounds.size.y,.55f) : 0f;
+		internal bool TooSmall => Fit!=null && Fit.Capacity(Body)<=0;
+		internal float LoadFactor {get;private set;}=1f;
+		internal bool CanRide(Player p) => RideProblem(p)==null;
+		internal string RideProblem(Player p)
+		{
+			if (!Allowed(p) || !Profile(out _)) return "Move closer and check mount permissions.";
+			if (Fit==null || !Controller || !Controller.gameObject.activeSelf) return "Fit a compatible saddle or back carrier.";
+			if (TooSmall) return MountRuntime.Small;
+			if (!Fit.Safe(Body)) return "The seat does not fit this creature. Check the mount placement.";
+			if (Body.IsFlying() || Brain.m_randomFly || Body.InWater()) return "Mount on dry ground.";
+			if (Brain.IsAlerted() || Brain.IsSleeping()) return "Wait for the creature to be awake and calm.";
+			if (!Fit.ClearSeat(p)) return "The seat is obstructed. Move away from walls and ceilings.";
+			return Fit.Exit(p,out _) ? null : "No room to dismount here. Move into the open.";
+		}
 		internal void Refresh()
 		{
 			var d = Data;
@@ -133,9 +147,12 @@ namespace Kratyr.Taming
 				Controller.m_attachPoint = Fit.Seat;
 				Controller.m_attachAnimation = p.Pose == "native" ? MountEquipment.NativePose : p.Pose;
 				Controller.m_hoverText = MountEquipment.Item(gear).m_itemData.m_shared.m_name;
-				Controller.m_maxUseRange = Mathf.Max(4f, p.MaxHeight + 2f);
-				Tame.m_saddleItem = MountEquipment.Item(gear);
-				Tame.m_saddle = Controller;
+				Controller.m_maxUseRange = Mathf.Max(4f, Mathf.Max(p.MaxHeight,Body.GetCollider().bounds.size.y) + 2f);
+				if (Tame)
+				{
+					Tame.m_saddleItem = MountEquipment.Item(gear);
+					Tame.m_saddle = Controller;
+				}
 				handle.SetActive(true);
 				retryFit = 0;
 				lastFailure = null;
@@ -197,6 +214,7 @@ namespace Kratyr.Taming
 			d.Set(ZDOVars.s_user, sender);
 			MountRuntime.ResetControls(Controller);
 			d.SetOwner(sender);
+			ZDOMan.instance.ForceSendZDO(d.m_uid);
 		}
 		internal static bool MayRelease(long sender, long user, string expected, string actual) =>
 			sender != 0 && sender == user && !string.IsNullOrEmpty(expected) && actual == expected;
@@ -233,12 +251,18 @@ namespace Kratyr.Taming
 				ClearSession();
 				return false;
 			}
+			recheckAt=0;
 			LocalRide = token;
 			p.StartDoodadControl(Controller);
 			p.AttachStart(Fit.Seat, Body.gameObject, false, false, false, Controller.m_attachAnimation, Fit.Seat.InverseTransformPoint(exit), null);
+			LoadFactor=Fit.Capacity(Body);
 			MountedControls.StartRide(this);
+			if (LoadFactor<1f) MountRuntime.Message("You are too heavy for "+Localization.instance.Localize(Body.GetHoverName())+". Movement speed reduced by "+(1f-LoadFactor).ToString("P0")+".");
 			return true;
 		}
+		private float recheckAt;
+		internal bool NeedsFitCheck => recheckAt>0 && Time.unscaledTime>=recheckAt;
+		internal static bool PersistentIssue(float firstRetry,float now) => firstRetry>0 && now>=firstRetry;
 		internal void CheckSession()
 		{
 			var d = Data;
@@ -250,8 +274,18 @@ namespace Kratyr.Taming
 			var local = Player.m_localPlayer;
 			if (local && local.GetDoodadController() as Sadle == Controller && Controller)
 			{
-				if (HalfSize(d) || !d.IsOwner() || d.GetString(Session) != LocalRide || Fit == null || !Fit.Safe(Body) || !Fit.ClearSeat(local) || !Allowed(local) || !Profile(out _))
-					MountRuntime.ForceEnd(this);
+				string issue=!d.IsOwner() ? "ownership changed" : d.GetString(Session)!=LocalRide ? "ride session changed" :
+					Fit==null || !Fit.HasBone ? "seat missing" : !Profile(out _) ? "profile disabled" :
+					!Allowed(local) ? "access or proximity changed" : null;
+				if (issue!=null) MountRuntime.ForceEnd(this,issue);
+				else
+				{
+					// Movement can briefly swing an animated seat into scenery or outside its reference pose.
+					string transient=!Fit.Safe(Body) ? "unstable seat fit" : !Fit.ClearSeat(local) ? "seat obstructed" : null;
+					if (transient==null) { recheckAt=0; LoadFactor=Fit.Capacity(Body); }
+					else if (PersistentIssue(recheckAt,Time.unscaledTime)) MountRuntime.ForceEnd(this,transient);
+					else if (recheckAt==0) recheckAt=Time.unscaledTime+.45f;
+				}
 				missingSince = 0;
 				return;
 			}
@@ -288,9 +322,9 @@ namespace Kratyr.Taming
 			try
 			{
 				probe = new MountFit(Body, Effective(basic), true);
-				if (!probe.Safe(Body))
+				if (!probe.HasBone)
 				{
-					message = "This mount is outside the supported size or fit.";
+					message = "The attachment bone is unavailable.";
 					return false;
 				}
 			}
@@ -334,18 +368,30 @@ namespace Kratyr.Taming
 			if (pack.GetPos() != pack.Size() || item.m_stack != 1) throw new FormatException("Invalid saved equipment record.");
 		}
 
-		internal bool Remove(Player player, bool drop, string slot, out string message)
+		internal bool Remove(Player player, string slot, out string message)
 		{
 			message = "Equipment could not be removed.";
-			if (Data?.IsOwner() != true || !drop && (!Allowed(player) || Occupied))
-				return false;
-			string id = Data.GetString(slot);
+			if (!Allowed(player) || Occupied || !Transfer(Data,player,slot,default,false,out message)) return false;
+			Refresh();
+			return true;
+		}
+
+		// A mount can die before its controller is rebuilt, or while a profile is disabled.
+		// Only the saved slot and item bytes are needed for a real world drop.
+		internal static bool DropSaved(ZDO data,string slot,Vector3 position) =>
+			Transfer(data,null,slot,position,true,out _);
+
+		private static bool Transfer(ZDO data,Player player,string slot,Vector3 position,bool drop,out string message)
+		{
+			message = "Equipment could not be removed.";
+			if (data?.IsOwner()!=true) return false;
+			string id = data.GetString(slot);
 			var prefab = MountEquipment.Item(id);
 			if (!prefab)
 				return false;
 			var item = prefab.m_itemData.Clone();
 			item.m_dropPrefab = prefab.gameObject;
-			string bytes = Data.GetString(slot + ".item");
+			string bytes = data.GetString(slot + ".item");
 			try { DecodeEquipment(bytes, item); }
 			catch (Exception ex)
 			{
@@ -355,8 +401,9 @@ namespace Kratyr.Taming
 				item.m_customData["KT.UnreadEquipment.v1"] = bytes;
 				Plugin.Log.LogWarning("Preserved unreadable equipment data on the dropped " + id + ": " + ex.Message);
 			}
+			item.m_dropPrefab = prefab.gameObject;
 			item.m_stack = 1;
-			string token = Data.GetString(MountCargo.Token);
+			string token = data.GetString(MountCargo.Token);
 			if (slot == Bags && token.Length != 0)
 			{
 				var vault = MountCargo.Find(token);
@@ -367,7 +414,7 @@ namespace Kratyr.Taming
 			}
 			if (drop)
 			{
-				if (!ItemDrop.DropItem(item, 1, Body.transform.position + Vector3.up, Quaternion.identity))
+				if (!ItemDrop.DropItem(item, 1, position, Quaternion.identity))
 					return false;
 			}
 			else if (!player.GetInventory().CanAddItem(item, 1) || !player.GetInventory().AddItem(item))
@@ -375,14 +422,13 @@ namespace Kratyr.Taming
 				message = "Your inventory is full.";
 				return false;
 			}
-			if (slot == Bags) Data.Set(MountCargo.Token, "");
-			Data.Set(slot, "");
-			Data.Set(slot + ".item", "");
-			Data.Set(EquipmentRevision, Data.GetLong(EquipmentRevision) + 1);
+			if (slot == Bags) data.Set(MountCargo.Token, "");
+			data.Set(slot, "");
+			data.Set(slot + ".item", "");
+			data.Set(EquipmentRevision, data.GetLong(EquipmentRevision) + 1);
 			if (slot == Gear)
-				Data.Set(ZDOVars.s_haveSaddleHash, false);
-			Refresh();
-			message = "Equipment removed.";
+				data.Set(ZDOVars.s_haveSaddleHash, false);
+			message = slot == Bags && !drop ? "Saddlebags returned to your inventory." : "Equipment removed.";
 			return true;
 		}
 	}

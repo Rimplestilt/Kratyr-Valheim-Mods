@@ -5,6 +5,28 @@ namespace Kratyr.Companions
 {
 	public static partial class KratyrTamingIntegration
 	{
+		// Null means ordinary biology. Empty means a managed body which cannot be ridden.
+		public static string MountSourceV1(ZDO data)
+		{
+			if (data==null) return null;
+			if (Construct.IsPrefab(data)) return Construct.Valid(data) ? Construct.ShapeOf(data).Source : "";
+			if (!GameAccess.Tamed(data) || !GameAccess.IsSummon(data)) return null;
+			return GameAccess.SummonerId(data)!=0 || CompanionState.Read(data,false).Owner!=0
+				? GameAccess.Prefab(data)?.name ?? "" : "";
+		}
+
+		public static bool MountHandlerV1(ZDO data,long actor)
+		{
+			if (actor==0 || CompanionFading.Blocking(data)) return false;
+			bool construct=Construct.IsPrefab(data);
+			if (construct && !Construct.Valid(data)) return false;
+			var state=construct ? Construct.State(data) : CompanionState.Read(data,false);
+			if (state.AwaitingSlot || !state.CanControl(actor)) return false;
+			if (construct) return state.Handler==actor;
+			if (!GameAccess.IsSummon(data)) return true;
+			return (state.Handler!=0 ? state.Handler : GameAccess.SummonerId(data))==actor;
+		}
+
 		internal static Func<Character,string,List<string[]>> MountRows;
 		internal static Func<Character,string,ItemDrop.ItemData,long,string,string> MountAction;
 		internal static Func<ZDO,int,int> MountPolicy;

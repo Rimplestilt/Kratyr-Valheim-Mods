@@ -10,6 +10,8 @@ namespace Kratyr.Taming
 	{
 		private static Func<ZDO,long,bool> canControl;
 		internal static Func<Character,bool,bool> Staff;
+		internal static Func<ZDO,string> ManagedSource;
+		private static Func<ZDO,long,bool> managedHandler;
 		private static Func<bool> bookInput;
 		private static Func<ZDO,int> mood;
 		private static Type moodType;
@@ -33,6 +35,16 @@ namespace Kratyr.Taming
 			var voluntary = ai == null ? null : AccessTools.DeclaredMethod(ai, "UpdatePostfix", new[] { typeof(MonsterAI), typeof(float), typeof(bool) });
 			var bridge=assembly.GetType("Kratyr.Companions.KratyrTamingIntegration");
 			RideMobility.Bind(bridge);
+			var source=bridge?.GetMethod("MountSourceV1",new[]{typeof(ZDO)});
+			var handler=bridge?.GetMethod("MountHandlerV1",new[]{typeof(ZDO),typeof(long)});
+			if (source!=null && handler!=null)
+			{
+				ManagedSource=(Func<ZDO,string>)source.CreateDelegate(typeof(Func<ZDO,string>));
+				managedHandler=(Func<ZDO,long,bool>)handler.CreateDelegate(typeof(Func<ZDO,long,bool>));
+				var construct=assembly.GetType("Kratyr.Companions.Construct");
+				var use=construct?.GetMethod("UseItem",new[]{typeof(Humanoid),typeof(ItemDrop.ItemData)});
+				if (use!=null) h.Patch(use,prefix:new HarmonyMethod(typeof(MountRuntime),nameof(MountRuntime.ConstructGear)));
+			}
 			var install=bridge?.GetMethod("SetRiderControl",new[]{typeof(Func<MonsterAI,int>)});
 			var staff=bridge?.GetMethod("MountStaff",new[]{typeof(Character),typeof(bool)});
 			if (staff!=null) Staff=(Func<Character,bool,bool>)staff.CreateDelegate(typeof(Func<Character,bool,bool>));
@@ -97,6 +109,7 @@ namespace Kratyr.Taming
 			if (data == null || actor == 0) return false;
 			if (!Plugin.HasCompanions)
 				return true;
+			if (managedHandler!=null) return managedHandler(data,actor);
 			return canControl != null && fading != null && wake != null && !fading(data) && canControl(data,actor);
 		}
 		internal static bool Fading(ZDO data) => fading?.Invoke(data)==true;

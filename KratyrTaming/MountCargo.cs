@@ -68,8 +68,9 @@ namespace Kratyr.Taming
 			if (!collider) collider = obj.AddComponent<BoxCollider>();
 			collider.size = new Vector3(.7f,.4f,.5f);
 			collider.isTrigger = false;
+			collider.enabled = false;
 			obj.GetComponent<ZNetView>().m_persistent = true;
-			MountEquipment.Model(obj.transform, MountEquipment.Bags, true);
+			MountEquipment.Model(obj.transform, MountEquipment.Bags, true).SetActive(false);
 			obj.AddComponent<CargoCarrier>();
 			var chest = obj.AddComponent<Container>();
 			chest.m_name = "Saddlebags";
@@ -78,6 +79,9 @@ namespace Kratyr.Taming
 			chest.m_checkGuardStone = true;
 			pm.AddPrefab(obj);
 		}
+		// The item returns to inventory on removal. Its persistent storage is only
+		// a physical recovery target when there are stranded contents.
+		internal static bool ShowRecovery(bool attached, int itemCount) => !attached && itemCount > 0;
 		internal static bool Valid(string token) => Guid.TryParseExact(token,"N",out var id) && id != Guid.Empty;
 		private static void Index<T>(Dictionary<string,HashSet<T>> table, string id, T entry, bool add)
 		{
@@ -177,10 +181,10 @@ namespace Kratyr.Taming
 				string id = packet.ReadString();
 				if (!Valid(id) || packet.GetPos()!=packet.Size() || source == null || source.GetString(Token) != id ||
 					source.GetLong(ZDOVars.s_user) != 0 && source.GetLong(ZDOVars.s_user) != sender ||
-					source.GetString(GroundMount.Bags) != MountEquipment.Bags || !source.GetBool(ZDOVars.s_tamed) ||
+					source.GetString(GroundMount.Bags) != MountEquipment.Bags || !MountIdentity.Domesticated(source) ||
 					source.GetFloat(ZDOVars.s_health, 1) <= 0) return;
 				var prefab = ZNetScene.instance.GetPrefab(source.GetPrefab());
-				if (!prefab || !MountRuntime.Policy.Species.TryGetValue(prefab.name,out var profile)) return;
+				if (!prefab || !MountRuntime.Policy.Species.TryGetValue(MountIdentity.Species(prefab.name,source),out var profile)) return;
 				var user = ZNet.instance.GetAllCharacterZDOS().Find(x => x.m_uid.UserID == sender && x.GetOwner() == sender);
 				if (user == null || Vector3.Distance(user.GetPosition(),source.GetPosition()) > profile.MaxHeight + 4) return;
 				long actor = user.GetLong(ZDOVars.s_playerID);
@@ -343,8 +347,13 @@ namespace Kratyr.Taming
 			}
 			var m = MountCargo.Animal(token);
 			bool attached = m?.Fit != null && m.Body && !m.Body.IsDead() && m.Data?.GetString(MountCargo.Token) == token && (m.Fit.CargoPosition-transform.position).sqrMagnitude <= 144f;
-			if (hitbox && hitbox.isTrigger != attached) hitbox.isTrigger = attached;
-			if (model && model.gameObject.activeSelf == attached) model.gameObject.SetActive(!attached);
+			bool recovery = MountCargo.ShowRecovery(attached, attached ? 0 : Chest.GetInventory()?.NrOfItems() ?? 0);
+			if (hitbox)
+			{
+				if (hitbox.isTrigger != attached) hitbox.isTrigger = attached;
+				if (hitbox.enabled != (attached || recovery)) hitbox.enabled = attached || recovery;
+			}
+			if (model && model.gameObject.activeSelf != recovery) model.gameObject.SetActive(recovery);
 			if (!d.IsOwner()) { transform.position = d.GetPosition(); return; }
 			if (!attached || Chest.IsInUse() || MountCargo.Find(token) != this) return;
 			if (m?.Fit == null || !m.Body || m.Body.IsDead() || m.Data == null || m.Data.GetString(GroundMount.Bags) != MountEquipment.Bags) return;

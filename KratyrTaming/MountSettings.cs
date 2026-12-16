@@ -33,6 +33,22 @@ namespace Kratyr.Taming
 			if (Raw == text && Current != null)
 				return;
 			var next = MountDocument.Parse(text);
+			// Lox and Asksvin have native saddles, so the ordinary profile generator
+			// skips them. Their construct and summon counterparts still need a rig.
+			if (MountAccess.ManagedSource!=null && next.Enabled && ZNetScene.instance)
+			foreach (string source in new[]{"Lox","Asksvin"})
+			{
+				if (next.Species.ContainsKey(source)) continue;
+				var prefab=ZNetScene.instance.GetPrefab(source);
+				if (!prefab) continue;
+				try
+				{
+					var fit=PackReview.FitBody(prefab,"Horizontal",true);
+					fit.CargoRows=2;
+					next.Species.Add(source,fit);
+				}
+				catch (FormatException ex) { Plugin.Log.LogWarning(source+" companion mount unavailable: "+ex.Message); }
+			}
 			var different = new HashSet<string>(StringComparer.Ordinal);
 			bool discovery = Current == null || next.Enabled && !Current.Enabled;
 			bool global = Current == null || Current.Enabled != next.Enabled || Current.IndividualOverrides != next.IndividualOverrides;

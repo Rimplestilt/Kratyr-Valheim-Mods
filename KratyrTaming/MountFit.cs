@@ -72,6 +72,14 @@ namespace Kratyr.Taming
 			var prefab = ZNetScene.instance.GetPrefab(c.GetComponent<ZNetView>().GetZDO().GetPrefab());
 			var reference = Resolve(prefab.transform, p.Bone);
 			bone = Resolve(body, p.Bone);
+			// A summon can wrap the original rig in an extra model transform.
+			// Accept only a unique matching skinned bone on both copies.
+			if ((!bone || !reference) && p.Bone.Contains("/") && MountIdentity.Managed(c.GetComponent<ZNetView>().GetZDO()))
+			{
+				string alias="@"+p.Bone.Substring(p.Bone.LastIndexOf('/')+1);
+				reference=Resolve(prefab.transform,alias);
+				bone=Resolve(body,alias);
+			}
 			if (!bone || !reference)
 				throw new FormatException("Missing or ambiguous bone: " + p.Bone);
 			// Convert metre offsets along the creature axes into the unmodified bone's local space.
@@ -151,6 +159,12 @@ namespace Kratyr.Taming
 				UnityEngine.Object.Destroy(Interaction.gameObject);
 		}
 		internal bool HasBone => bone && bone.gameObject.activeInHierarchy && Frame && Seat;
+		// Size affects carrying a rider, never attaching tack to a valid rig.
+		internal static float CarryFactor(float height,float minimum) =>
+			!(height>=minimum) || float.IsInfinity(height) ? 0f :
+			Math.Min(1f,.35f+1.3f*(height/minimum-1f));
+		internal float Capacity(Character c) => c.GetCollider() is CapsuleCollider capsule
+			? CarryFactor(capsule.bounds.size.y,placement.MinHeight) : 0f;
 		internal bool Safe(Character c)
 		{
 			var collider = c.GetCollider();
@@ -161,8 +175,8 @@ namespace Kratyr.Taming
 			var x = world.MultiplyVector(Vector3.right);
 			var y = world.MultiplyVector(Vector3.up);
 			var z = world.MultiplyVector(Vector3.forward);
-			return h >= placement.MinHeight && h <= placement.MaxHeight && Orthogonal(x, y, z) &&
-				Vector3.Distance(collider.bounds.ClosestPoint(Seat.position), Seat.position) <= Mathf.Max(1.5f, h * .65f);
+			return CarryFactor(h,placement.MinHeight)>0f && Orthogonal(x, y, z) &&
+				Vector3.Distance(collider.bounds.ClosestPoint(Seat.position), Seat.position) <= Mathf.Max(1.5f*Mathf.Max(1f,Mathf.Abs(body.lossyScale.y/referenceRootScale.y)), h * .65f);
 		}
 		private static class Masks
 		{
@@ -180,13 +194,41 @@ namespace Kratyr.Taming
 			int solid = Masks.Solid;
 			return !Physics.CheckCapsule(Seat.position + Vector3.up * radius, Seat.position + Vector3.up * (height - radius), radius, solid, QueryTriggerInteraction.Ignore);
 		}
+		private static readonly Collider[] exitHits=new Collider[32];
+		private bool AboveSeat(Player rider,float radius,float height,out Vector3 point)
+		{
+			point=Seat.position+Vector3.up*.08f;
+			// Find the smallest lift that clears the mount itself, never a ceiling.
+			var mount=body.GetComponent<Character>().GetCollider();
+			float limit=mount ? Mathf.Max(point.y,mount.bounds.max.y+.25f) : point.y;
+			for(int i=0;i<32;i++,point.y+=.15f)
+			{
+				if (point.y>limit) break;
+				int count=Physics.OverlapCapsuleNonAlloc(point+Vector3.up*radius,point+Vector3.up*(height-radius),
+					radius,exitHits,Masks.Obstacles,QueryTriggerInteraction.Ignore);
+				if (count==exitHits.Length) return false;
+				bool inside=false;
+				for(int j=0;j<count;j++)
+				{
+					var t=exitHits[j].transform;
+					if (t.IsChildOf(rider.transform)) continue;
+					if (!t.IsChildOf(body)) return false;
+					inside=true;
+				}
+				if (!inside) return true;
+			}
+			return false;
+		}
 		internal bool Exit(Player rider, out Vector3 point)
 		{
 			point = default;
-			if (!rider || !body)
+			if (!rider || !body || !Seat)
 				return false;
 			var capsule = rider.GetCollider();
-			float radius = Mathf.Max(placement.Clearance, Mathf.Max(capsule.bounds.extents.x, capsule.bounds.extents.z));
+			if (!capsule) return false;
+			float actualRadius=Mathf.Max(.2f,Mathf.Max(capsule.bounds.extents.x,capsule.bounds.extents.z));
+			if (AboveSeat(rider,actualRadius,Mathf.Max(actualRadius*2,capsule.bounds.size.y),out point)) return true;
+			float radius = Mathf.Max(placement.Clearance,actualRadius);
 			float height = Mathf.Max(radius * 2, capsule.bounds.size.y);
 			int floor = Masks.Floor;
 			int obstacles = Masks.Obstacles;

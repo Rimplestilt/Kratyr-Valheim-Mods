@@ -2009,12 +2009,13 @@ namespace Kratyr.Companions
 		private static void DrawCreatureTabs(int first, CreaturePageStyle theme, CreatureTab[] order, bool showTemperament)
 		{
 			var row = GUILayoutUtility.GetRect(0f, theme.Tab.fixedHeight, SliderWidth);
-			for (int i = first; i < first + 4 && i < order.Length; i++)
+			int columns=first==4 && order==mountedConstructTabs ? 5 : 4;
+			for (int i = first; i < first + columns && i < order.Length; i++)
 			{
 				var choice = order[i];
 				if (choice == CreatureTab.Temperament && !showTemperament) continue;
-				var rect = GridCell(row, i - first, 4);
-				string label = order == ConstructTabs && choice == CreatureTab.Traits ? "Aspects" : CreatureTabs[(int)choice];
+				var rect = GridCell(row, i - first, columns);
+				string label = (order == ConstructTabs || order == mountedConstructTabs) && choice == CreatureTab.Traits ? "Aspects" : CreatureTabs[(int)choice];
 				bool active = creatureTab == choice;
 				bool clicked = GUI.Button(rect, GUIContent.none, active ? theme.ActiveTab : theme.Tab);
 				var tabStyle = active ? theme.ActiveTab : theme.Tab;

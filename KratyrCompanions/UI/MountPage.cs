@@ -9,7 +9,10 @@ namespace Kratyr.Companions
 	{
 		private static readonly CreatureTab[] ridingTabs={CreatureTab.Overview,CreatureTab.Details,CreatureTab.Ability,
 			CreatureTab.Temperament,CreatureTab.Attributes,CreatureTab.Traits,CreatureTab.History,CreatureTab.Mount};
-		private static CreatureTab[] BookOrder(Inspection detail) => detail.Construct ? ConstructTabs : mountVisible ? ridingTabs : BiologicalTabs;
+		private static readonly CreatureTab[] mountedConstructTabs={CreatureTab.Overview,CreatureTab.Details,CreatureTab.Ability,
+			CreatureTab.Repair,CreatureTab.Attributes,CreatureTab.Traits,CreatureTab.History,CreatureTab.Modifications,CreatureTab.Mount};
+		private static CreatureTab[] BookOrder(Inspection detail) => detail.Construct ?
+			(mountVisible ? mountedConstructTabs : ConstructTabs) : mountVisible ? ridingTabs : BiologicalTabs;
 		private static bool mountVisible,showPack,mountPending,cargoSeen;
 		internal static bool MountInventory {get;private set;}
 		private static float cargoUntil;
@@ -67,7 +70,7 @@ namespace Kratyr.Companions
 		private static void RefreshMount(bool construct,ZDO data)
 		{
 			mountVisible=false;
-			if (!construct && selected && data!=null && !CompanionFading.Blocking(data))
+			if (selected && data!=null && (!construct || Construct.Valid(data)) && !CompanionFading.Blocking(data))
 			{
 				try
 				{
@@ -106,7 +109,7 @@ namespace Kratyr.Companions
 						mountOverview="Mount   /   "+h[3]+(h[4].Length==0?"":"   /   Bags "+h[5]);
 						mountVisible=true;
 						ridingProgress=null;
-						if (creatureTab==CreatureTab.Mount && GameAccess.Tamed(data) && !selected.GetComponent<Growup>() &&
+						if (creatureTab==CreatureTab.Mount && (construct || GameAccess.Tamed(data)) && !selected.GetComponent<Growup>() &&
 							CreatureTraining.Read(data) is CreatureTrainingRecord record)
 						{
 							var row=record.Attributes[(int)CreatureAttribute.Riding];

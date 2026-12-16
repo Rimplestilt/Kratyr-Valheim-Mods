@@ -48,6 +48,17 @@ namespace Kratyr.Taming
 		}
 
 		internal static bool TakeInput() => Player.m_localPlayer && takeInput(Player.m_localPlayer);
+		// Use the same movement gate as on foot. Player.TakeInput also blocks inventory interactions.
+		private static readonly Func<PlayerController,bool,bool> walkInput =
+			AccessTools.MethodDelegate<Func<PlayerController,bool,bool>>(AccessTools.DeclaredMethod(typeof(PlayerController),"TakeInput",new[]{typeof(bool)}));
+		private static PlayerController controller;
+		internal static bool Movement()
+		{
+			var p=Player.m_localPlayer;
+			if (!p || p.IsDead() || p.IsTeleporting() || p.InCutscene()) return false;
+			if (!controller || controller.gameObject!=p.gameObject) controller=p.GetComponent<PlayerController>();
+			return controller ? walkInput(controller,false) : TakeInput() && !MountAccess.InputBlocked;
+		}
 		internal static bool CustomHud => hud?.Value==true && RideHandling.Mounted;
 		internal static void ResetRide()
 		{
@@ -133,13 +144,18 @@ namespace Kratyr.Taming
 		private void Update()
 		{
 			var p = Player.m_localPlayer;
-			if (!p || !mount.Body || !Session(p)) { var old=mount; if (!old.Native) MountRuntime.ForceEnd(old); EndRide(old); return; }
+			if (!p || !mount.Body || !Session(p)) { var old=mount; if (!old.Native) MountRuntime.ForceEnd(old,old.Data?.IsOwner()==false ? "ownership changed" : "rider or session changed"); EndRide(old); return; }
+			if (mount.NeedsFitCheck)
+			{
+				mount.CheckSession();
+				if (mount==null) return;
+			}
 			bool input = takeInput(p) && !MountAccess.InputBlocked;
 			visible = hud.Value && input;
 			if (Time.unscaledTime >= next)
 			{
 				next = Time.unscaledTime + .35f;
-				if (!mount.Native && (!mount.Profile(out _) || !mount.Allowed(p))) { MountRuntime.ForceEnd(mount); return; }
+				if (!mount.Native && (!mount.Profile(out _) || !mount.Allowed(p))) { MountRuntime.ForceEnd(mount,"profile, access or proximity changed"); return; }
 				Resolve();
 				if (visible)
 				{

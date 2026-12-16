@@ -285,9 +285,18 @@ internal static class Program
             Calls("Tameable","OnConsumedItem").Contains("Tameable.ResetFeedingTimer"),"trough destruction and feeding callbacks");
         Check(RideView.Permitted(ItemDrop.ItemData.ItemType.Bow,Attack.AttackType.Projectile,true,Skills.SkillType.Bows) &&
             RideView.Permitted(ItemDrop.ItemData.ItemType.OneHandedWeapon,Attack.AttackType.Horizontal,false,Skills.SkillType.Swords),"rider bows and swings");
-        Check(!RideView.Permitted(ItemDrop.ItemData.ItemType.TwoHandedWeapon,Attack.AttackType.Horizontal,false,Skills.SkillType.Axes) &&
+        Check(RideView.Permitted(ItemDrop.ItemData.ItemType.TwoHandedWeapon,Attack.AttackType.Horizontal,false,Skills.SkillType.Axes) &&
             !RideView.Permitted(ItemDrop.ItemData.ItemType.OneHandedWeapon,Attack.AttackType.Projectile,false,Skills.SkillType.Spears) &&
-            !RideView.Permitted(ItemDrop.ItemData.ItemType.OneHandedWeapon,Attack.AttackType.Area,false,Skills.SkillType.Clubs),"exclude heavy, thrown and area attacks");
+            RideView.Permitted(ItemDrop.ItemData.ItemType.TwoHandedWeapon,Attack.AttackType.Area,false,Skills.SkillType.Clubs),"allow heavy primary attacks but exclude thrown attacks");
+        Check(Calls("Sadle","UpdateStamina").Contains("Tameable.IsHungry") &&
+            Calls("Sadle","FixedUpdate").Contains("Character.IsTamed") && Calls("Sadle","UpdateRiding").Contains("Character.IsTamed"),
+            "construct saddle adapts hunger and riding without adding tame biology");
+        Check(Calls("ZNetScene","Destroy").Contains("ZDOMan.DestroyZDO"),"permanent network removal releases tack");
+        Check(Calls("Character","OnDeath").Contains("Action.Invoke") && Calls("Tameable","Awake").Contains("Tameable.OnDeath"),
+            "native death dispatches the tameable callback");
+        Check(Calls("Player","FindHoverObject").Contains("Physics.RaycastNonAlloc"),"mounted hover uses the native nonallocating ray");
+        Check(Calls("Player","AutoPickup").Contains("Physics.OverlapSphereNonAlloc") && Calls("Player","AutoPickup").Contains("Vector3.get_up"),"mounted pickup keeps native overlap and origin");
+        Check(RideView.Permitted(ItemDrop.ItemData.ItemType.Bow,Attack.AttackType.Projectile,false,Skills.SkillType.Crossbows),"rider crossbow primary");
         var follow=Calls("Player","UpdateAttach");
 		Check(follow.Contains("Transform.set_position") && follow.Contains("Transform.set_rotation") &&
 			!follow.Contains("Transform.SetParent") && !follow.Contains("Transform.set_localScale"),"native seat preserves rider scale");
@@ -398,7 +407,7 @@ internal static class Program
 		int[] words={13632-54093,56571-28246,54430-50976,15726-15131,28421-12830,62492-43759,36653-24465,8699-29580,62304-3567,16799-50076};
 		for(int i=0;i<words.Length;i++) Check(Math.Abs(axes[i]-words[i]/65535f)<1e-7f,"seed vector "+i);
 		float[] e=new float[12]; e[0]=.34f; e[8]=2;
-		axes=new[]{.04f/.06f,0,-.015f/.04f,.25f,2f/3,.11f/.12f,-.5f,0,0,1f};
+		axes=new[]{.04f/.06f,0,-.015f/.04f,.25f,2f/3,.11f/.12f,-.5f,0,0,1f,1f};
 		RidingResult Sample(string gear) => new(wolfBase,wolfMovement,policy,axes,e,gear,true,"Wolf",RiderProfile.Neutral);
 		var plain=Sample(MountEquipment.Makeshift);
 		var upgradedSaddle=Sample(MountEquipment.Riding);
@@ -410,7 +419,22 @@ internal static class Program
 			handler.GetCustomAttribute<HarmonyPriority>().info.priority==Priority.First &&
 			handler.GetParameters().Single(x=>x.Name=="jump").ParameterType==typeof(bool).MakeByRefType(),
 			"KT claims mounted jump before MagicPlugin can consume it");
-		Check(CloseTo(plain.JumpEfficiency,.1f) && CloseTo(plain.JumpFraction,.045f),"individual efficient jump");
+		Check(CloseTo(plain.Protection.Value,.2f) && CloseTo(upgradedSaddle.Protection.Value,.2f),"wolf protection independent of saddle");
+        RiderProtection Guard(string id,float roll,RidingPolicy rules=null,RideStats stats=null) =>
+            new(id,GroundCurve.Class(id),stats ?? new RideStats(),rules ?? new RidingPolicy(),roll);
+        Check(CloseTo(Guard("Lox",-1).Value,.3f) && CloseTo(Guard("Lox",1).Value,.6f),"lox protection endpoints");
+        Check(CloseTo(Guard("Deer",-1).Value,.05f) && CloseTo(Guard("Fox_TW",1).Value,.1f),"light mounts");
+        Check(CloseTo(Guard("Bjorn",1).Value,.4f) && CloseTo(Guard("Lox",1,new RidingPolicy{Innate=false}).Value,.45f),"heavy and neutral protection");
+        Check(!new RideStats{ProtectionMin=.1f}.Valid() && !new RideStats{ProtectionMin=.2f,ProtectionMax=.1f}.Valid() &&
+            !new RideStats{ProtectionMin=.1f,ProtectionMax=.61f}.Valid(),"reject incomplete, reversed and excessive ranges");
+        var custom=new RideStats{ProtectionMin=.04f,ProtectionMax=.08f};
+        Check(custom.Valid() && CloseTo(Guard("ModWolf",1,null,custom).Value,.08f),"custom species protection");
+        Check(RiderDamage.Eligible(HitData.HitType.EnemyHit) && !RiderDamage.Eligible(HitData.HitType.Self) &&
+            !RiderDamage.Eligible(HitData.HitType.EdgeOfWorld),"rider protection hit types");
+        var damage=new HitData.DamageTypes { m_blunt=50,m_fire=30,m_damage=20 };
+        damage.Modify(1-Guard("Lox",1).Value);
+        Check(CloseTo(damage.GetTotalDamage(),40),"60 percent reduction on mixed damage");
+        Check(CloseTo(plain.JumpEfficiency,.1f) && CloseTo(plain.JumpFraction,.045f),"individual efficient jump");
 		axes[9]=-1f;
 		Check(CloseTo(Sample(null).JumpFraction,.055f),"individual costly jump");
 		axes[9]=1f;
@@ -713,7 +737,33 @@ internal static class Program
 		foreach (var input in new[] {openBag, new ZPackage(openBag.GetArray())})
 			Check(input.GetPos()==0 && input.ReadZDOID()==mountId && input.ReadString()==bagToken &&
 				input.GetPos()==input.Size(), "direct host and network cargo readers receive the same full request");
-		var recoverBag = MountCargo.RequestPacket(mountId);
+		Check(!MountCargo.ShowRecovery(false,0), "removed empty bags leave no visible or solid recovery container");
+		Check(MountCargo.ShowRecovery(false,1), "stranded cargo remains recoverable");
+		Check(!MountCargo.ShowRecovery(true,1) && !MountCargo.ShowRecovery(true,0), "fitted bags use the mount model only");
+		Check(!MountRuntime.CanDrop(true,false,true) && !MountRuntime.CanDrop(false,true,false) &&
+            !MountRuntime.CanDrop(false,true,true),"fading and remote copies cannot release equipment");
+        Check(MountRuntime.CanDrop(true,true,true) && MountRuntime.CanDrop(true,true,false),"post-fading and normal final death release equipment");
+        var aliases=MountDocument.Parse("schemaVersion: 1\nsummonSources: {CustomBear: Bjorn}\nspecies: {}");
+        Check(MountIdentity.Counterpart("BMP_BjornFriendly","BMP_BjornFriendly",aliases)=="Bjorn" &&
+            MountIdentity.Counterpart("CustomBear","CustomBear",aliases)=="Bjorn","managed summon source and host addition");
+        Check(MountIdentity.Counterpart("KC_Construct_Wolf","Wolf",aliases)=="Wolf" &&
+            MountIdentity.Counterpart("CustomBear",null,aliases)=="CustomBear" &&
+            MountIdentity.Counterpart("CustomBear","",aliases)=="","chassis source, unmanaged and invalid forms");
+        Check(!GroundMount.PersistentIssue(0,12) && !GroundMount.PersistentIssue(12,11.9f) && GroundMount.PersistentIssue(12,12),"retry moving seat before dismount");
+        Check(TackArt.Supports(MountEquipment.Carrier) && !TackArt.Supports(MountEquipment.Riding),"carrier uses tack art");
+        using (var mesh=typeof(TackArt).Assembly.GetManifestResourceStream("KratyrTaming.BackCarrier.meshes"))
+        using (var icon=typeof(TackArt).Assembly.GetManifestResourceStream("KratyrTaming.KT_BackCarrier_Icon.png"))
+            Check(mesh?.Length==136140 && icon?.Length>0,"carrier resources shipped");
+        Check(MountFit.CarryFactor(.54f,.55f)==0 && MountFit.CarryFactor(.55f,.55f)==.35f,"minimum ride height");
+        Check(MountFit.CarryFactor(.7f,.55f)>.35f && MountFit.CarryFactor(.7f,.55f)<1,"small mount slowdown");
+        Check(MountFit.CarryFactor(1,.55f)==1 && MountFit.CarryFactor(24,.55f)==1,"no upper height cutoff");
+        foreach (string kind in new[]{"Troll","Greydwarf_Elite","Skeleton","Draugr","StoneGolem","ModdedGround"})
+        {
+            var jump=RideMobility.GroundJump(kind,MountProfiles.For(kind));
+            Check(jump.JumpHeight>0 && jump.JumpSpeed>0 && jump.JumpReach>0 && (kind!="Troll" || jump.JumpHeight<=.05f),"ground hop "+kind);
+        }
+        Check(RideMobility.GroundJump("Bjorn",MountProfiles.For("Bjorn")).JumpHeight==.65f,"existing mount jump preserved");
+        var recoverBag = MountCargo.RequestPacket(mountId);
 		Check(recoverBag.Size()==12 && recoverBag.ReadZDOID()==mountId && recoverBag.GetPos()==recoverBag.Size(),
 			"direct host recovery reads the physical bag identity");
 		var capacity = MountDocument.Parse(MountDocument.Defaults()).Species["Wolf"];

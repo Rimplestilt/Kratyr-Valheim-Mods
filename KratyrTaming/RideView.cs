@@ -23,7 +23,7 @@ namespace Kratyr.Taming
 
         internal static void Install(Harmony h)
         {
-            foreach(var patch in new[]{typeof(Use),typeof(Buttons),typeof(Bow),typeof(Cost),typeof(Aim),typeof(Water),typeof(Anchor),typeof(Horizon),typeof(Panel),typeof(Overhead)})
+            foreach(var patch in new[]{typeof(Use),typeof(Hover),typeof(HoverRay),typeof(Pickup),typeof(Buttons),typeof(Bow),typeof(Cost),typeof(Aim),typeof(Water),typeof(Anchor),typeof(Horizon),typeof(Panel),typeof(Overhead)})
                 h.PatchAll(patch);
         }
 
@@ -59,6 +59,80 @@ namespace Kratyr.Taming
         }
 
         internal static int Shortcut(bool control,bool shift) => control ? 2 : shift ? 1 : 0;
+        // Vanilla clears hover whenever a doodad controller is present. Reuse its
+        // own target selection, including blockers, distance and hover offsets.
+        [HarmonyPatch(typeof(Player),"UpdateHover")]
+        private static class Hover
+        {
+            private delegate void Find(Player p, out GameObject target, out Character creature);
+            private static readonly Find find = AccessTools.MethodDelegate<Find>(AccessTools.DeclaredMethod(typeof(Player),"FindHoverObject"));
+            private static void Postfix(Player __instance,ref GameObject ___m_hovering)
+            {
+                if (!RideHandling.Mounted || __instance!=Player.m_localPlayer || __instance.IsDead() ||
+                    __instance.InPlaceMode() || MountAccess.InputBlocked || !MountedControls.TakeInput()) return;
+                find(__instance,out var target,out _);
+                // Don't replace the active controller with a saddle, chair or ship.
+                if (!target || target.GetComponentInParent<Interactable>() is not Component use ||
+                    use is IDoodadController || use is Chair || use is Bed ||
+                    use.transform.IsChildOf(RideHandling.Current.Body.transform)) return;
+                ___m_hovering=target;
+            }
+        }
+
+        [HarmonyPatch(typeof(Player),"FindHoverObject",new[]{typeof(GameObject),typeof(Character)},
+            new[]{ArgumentType.Out,ArgumentType.Out})]
+        private static class HoverRay
+        {
+            private static int Filter(int count,Player p)
+            {
+                if (!RideHandling.Mounted || p!=Player.m_localPlayer) return count;
+                var hits=buffer(p);
+                var root=RideHandling.Current.Body.transform;
+                int kept=0;
+                for(int i=0;i<count;i++)
+                {
+                    var c=hits[i].collider;
+                    if (!c || c.transform.IsChildOf(root) || c.isTrigger && c.TryGetComponent<CargoCarrier>(out _)) continue;
+                    hits[kept++]=hits[i];
+                }
+                return kept;
+            }
+            private static readonly AccessTools.FieldRef<Player,RaycastHit[]> buffer =
+                AccessTools.FieldRefAccess<Player,RaycastHit[]>("m_raycastHoverHits");
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> code)
+            {
+                foreach(var op in code)
+                {
+                    yield return op;
+                    if (op.operand is MethodInfo f && f.DeclaringType==typeof(Physics) && f.Name=="RaycastNonAlloc")
+                    {
+                        yield return new CodeInstruction(OpCodes.Ldarg_0);
+                        yield return new CodeInstruction(OpCodes.Call,AccessTools.Method(typeof(HoverRay),nameof(Filter)));
+                    }
+                }
+            }
+        }
+
+        // Change only the origin shared by overlap, distance and attraction.
+        // Vanilla still checks auto-loot preference, ownership, capacity and weight.
+        [HarmonyPatch(typeof(Player),"AutoPickup",typeof(float))]
+        private static class Pickup
+        {
+            private static Vector3 Origin(Vector3 original,Player p) =>
+                RideHandling.Mounted && p==Player.m_localPlayer ? RideHandling.Current.Body.transform.position + Vector3.up : original;
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                var code=new List<CodeInstruction>(instructions);
+                var up=AccessTools.PropertyGetter(typeof(Vector3),nameof(Vector3.up));
+                int i=code.FindIndex(op=>op.Calls(up));
+                if (i>=0 && i+2<code.Count && code[i+1].Calls(AccessTools.Method(typeof(Vector3),"op_Addition")) &&
+                    code[i+2].opcode==OpCodes.Stloc_0)
+                    code.InsertRange(i+2,new[]{new CodeInstruction(OpCodes.Ldarg_0),new CodeInstruction(OpCodes.Call,AccessTools.Method(typeof(Pickup),nameof(Origin)))});
+                else Plugin.Log.LogWarning("Unknown pickup origin. Keeping vanilla auto-pickup.");
+                return code;
+            }
+        }
+
         // Redirect only Player.Update's keyboard Use checks. UI navigation and gamepad
         // buttons still receive their normal input. Never block forced cleanup.
         [HarmonyPatch(typeof(Player),"Update")]
@@ -89,7 +163,12 @@ namespace Kratyr.Taming
                 {
                     case 2: Player.m_localPlayer.StopDoodadControl(); break;
                     case 1: RideHandling.Toggle(); break;
-                    default: MountAccess.Staff?.Invoke(RideHandling.Current.Body,true); break;
+                    default:
+                        // Only return true with a real hover target. Vanilla E on
+                        // empty space would otherwise stop the saddle controller.
+                        if (Player.m_localPlayer.GetHoverObject()) return true;
+                        MountAccess.Staff?.Invoke(RideHandling.Current.Body,true);
+                        break;
                 }
                 return false;
             }
@@ -102,9 +181,9 @@ namespace Kratyr.Taming
 
         internal static bool Permitted(ItemDrop.ItemData.ItemType type, Attack.AttackType action, bool draw, Skills.SkillType skill)
             => type==ItemDrop.ItemData.ItemType.Bow && skill==Skills.SkillType.Bows && draw && action==Attack.AttackType.Projectile ||
-               type==ItemDrop.ItemData.ItemType.OneHandedWeapon && !draw &&
-               action is Attack.AttackType.Horizontal or Attack.AttackType.Vertical &&
-               skill is Skills.SkillType.Swords or Skills.SkillType.Knives or Skills.SkillType.Axes or Skills.SkillType.Clubs or Skills.SkillType.Spears;
+               type is ItemDrop.ItemData.ItemType.OneHandedWeapon or ItemDrop.ItemData.ItemType.TwoHandedWeapon or ItemDrop.ItemData.ItemType.TwoHandedWeaponLeft &&
+               !draw && action is Attack.AttackType.Horizontal or Attack.AttackType.Vertical or Attack.AttackType.Area ||
+               skill==Skills.SkillType.Crossbows && action==Attack.AttackType.Projectile;
 
         internal static bool CanStrike(Player p)
         {
@@ -122,7 +201,7 @@ namespace Kratyr.Taming
             private static void Postfix(Player __instance,ZSyncAnimation ___m_zanim,string ___m_attachAnimation)
             {
                 if (__instance!=Player.m_localPlayer || !RideHandling.Mounted || !__instance.IsAttached()) return;
-                bool aiming=Time.time<readyUntil || __instance.InAttack();
+                bool aiming=Time.time<readyUntil || __instance.InAttack() || __instance.IsBlocking();
                 if (aiming!=combatPose)
                 {
                     combatPose=aiming;
@@ -314,7 +393,7 @@ namespace Kratyr.Taming
                 Fill(new Rect(1,1,498,h-2),baseColor);
                 Fill(new Rect(1,1,498,30+extra),dark);
                 bool staff=MountAccess.Staff?.Invoke(m.Body,false)==true;
-                string keys=(staff ? "E  Mark / unmark     " : "")+"Shift+E  Switch mode     Ctrl+E  Dismount";
+                string keys=(Player.m_localPlayer.GetHoverObject() || !staff ? "E  Interact     " : "E  Mark / unmark     ")+"Shift+E  Switch mode     Ctrl+E  Dismount";
                 Label(new Rect(6,4,488,22),keys,14,cream,TextAnchor.MiddleCenter);
                 if(extra>0) Label(new Rect(6,25,488,20),actions,13,gold,TextAnchor.MiddleCenter);
                 float y=38+extra;

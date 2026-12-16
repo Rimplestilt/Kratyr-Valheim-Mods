@@ -71,12 +71,12 @@ namespace Kratyr.Taming
 			{
 				var d=ZDOMan.instance.GetZDO(id);
 				if (d!=null && d.IsOwner()) yield break;
-				if (d!=null && d.Persistent && d.GetOwner()==sender && d.GetBool(ZDOVars.s_tamed))
+				if (d!=null && d.GetOwner()==sender && (d.Persistent || MountIdentity.Managed(d)) && MountIdentity.Domesticated(d))
 				{
 					var prefab=ZNetScene.instance.GetPrefab(d.GetPrefab());
-					if (!prefab || !prefab.TryGetComponent<Character>(out var body) || !BiologyRuntime.Safe(body,d) ||
+					if (!prefab || !prefab.TryGetComponent<Character>(out var body) || !MountIdentity.Safe(body,d) ||
 						prefab.GetComponent<Growup>() || Blocked(d) || d.GetString(Key).Length>0 ||
-						!(MountRuntime.Policy.Enabled && MountRuntime.Policy.Species.ContainsKey(prefab.name)) &&
+						!(MountRuntime.Policy.Enabled && MountRuntime.Policy.Species.ContainsKey(MountIdentity.Species(prefab.name,d))) &&
 						!prefab.GetComponent<Tameable>()?.m_saddle) yield break;
 					var reply=new ZPackage();
 					reply.Write(id); reply.Write(Authorize(d));
@@ -90,7 +90,7 @@ namespace Kratyr.Taming
 		{
 			if (!Plugin.Ready || !ZNet.instance || ZNet.instance.GetServerPeer()?.m_uid!=sender || packet.Size()<13 || packet.Size()>64) yield break;
 			var d=ZDOMan.instance.GetZDO(packet.ReadZDOID());
-			if (d==null || !d.IsOwner() || !d.GetBool(ZDOVars.s_tamed) || d.GetString(Key).Length!=0) yield break;
+			if (d==null || !d.IsOwner() || !MountIdentity.Domesticated(d) || d.GetString(Key).Length!=0) yield break;
 			string seed=packet.ReadString();
 			if (packet.GetPos()==packet.Size() && (seed=="neutral" || Guid.TryParseExact(seed,"N",out _)))
 			{
@@ -113,7 +113,7 @@ namespace Kratyr.Taming
 				var curve=new GroundCurve(name,b,Rules,rider,0);
 				string state=m==null?"unloaded":m.Occupied?"occupied":m.Body.IsTamed()?"adult":"wild";
 				string reason=m==null?"no active body":m.Occupied?"occupied":!m.Body.IsTamed()?"wild":
-					!m.Profile(out _)?"disabled":GroundMount.HalfSize(m.Data)?"small":!m.Controller?"unfitted":"fitted";
+					!m.Profile(out _)?"disabled":m.TooSmall?"small":!m.Controller?"unfitted":"fitted";
 				string Clean(string s)=>s.Replace(","," ").Replace("\\n"," ").Replace("\\r"," ");
 				csv.AppendLine(FormattableString.Invariant($"{Clean(name)},{curve.Family},{state},{m?.Data?.IsOwner()},{m?.Body.m_speed},{m?.Body.m_runSpeed},{curve.Reference},{curve.JogStart},{curve.JogEnd},{curve.RunStart},{curve.RunEnd},{rider.Label},{rider.Jog},{rider.Run},{rider.Accel},{rider.Response},{reason}"));
 				count++;

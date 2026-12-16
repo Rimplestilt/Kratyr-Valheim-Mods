@@ -53,13 +53,15 @@ namespace Kratyr.Taming
 			var grow=c.GetComponent<Growup>();
 			var prefab=grow ? grow.m_grownPrefab : ZNetScene.instance.GetPrefab(d.GetPrefab());
 			if (!prefab) return null;
-			string species=prefab.name;
+			string species=grow ? prefab.name : MountIdentity.Species(prefab.name,d);
+			if (species.Length==0) return null;
+			if (m==null && !grow && MountIdentity.Managed(d)) m=MountRuntime.Bind(c);
 			var tame=c.GetComponent<Tameable>();
 			var saddle=m?.Controller ?? tame?.m_saddle;
 			bool native=m==null && saddle;
 			bool known=MountRuntime.Policy.Species.TryGetValue(species,out var basic);
 			if (!known && !native && m==null) return null;
-			bool preview=grow || !c.IsTamed();
+			bool preview=grow || !c.IsTamed() && !MountIdentity.Managed(d);
 			bool historical=candidate=="history";
 			var entry=Entry(d);
 			if (historical && c.IsDead() && entry.LastRide!=null) return entry.LastRide;
@@ -74,7 +76,7 @@ namespace Kratyr.Taming
 			bool fitted=gear.Length>0 || native && d.GetBool(ZDOVars.s_haveSaddleHash);
 			string status=preview ? (grow ? "Adult potential" : "Species only") : !enabled ? "Disabled by host" :
 				native ? "Native saddle controls" : m==null ? "Provider unavailable" : occupied ? "Occupied" :
-				GroundMount.HalfSize(d) ? "Restore normal size" : historical ? "Recorded profile" :
+				m.TooSmall ? "Too small to ride" : historical ? "Recorded profile" :
 				!m.Near(p) ? "Move closer to change gear" : !editable ? "Read only" :
 				!fitted ? "No saddle" : m.Fit==null ? "Check saddle fit" : "Gear fitted";
 			if (entry.Equipment!=rev || gear!=entry.Gear || bags!=entry.Bags)
@@ -166,6 +168,7 @@ namespace Kratyr.Taming
 				else Add("Swim acceleration",$"{1+swimming.Acceleration:0.00} x",$"Water {result.WaterAcceleration-1:P2}, then Endurance and traits.");
 			}
 			rows.Add(new[]{"Stamina and load"});
+			rows.Add(result.Protection.Row());
 			if (saddle && !preview && fitted)
 			{
 				float max=maximum;
