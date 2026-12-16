@@ -41,7 +41,11 @@ namespace Kratyr.Companions
 			int previous = bonusPoints;
 			AbilityProgression.AdvancePractice(ref bonusPoints, ref practiceXP, experience);
 			player.m_customData[PracticeSave] = AbilityProgression.SaveBranch(0, bonusPoints, practiceXP, 0, 0, 0);
-			if (bonusPoints != previous) SyncPoints();
+			if (bonusPoints != previous)
+			{
+				Chronicle.Progress(player, ChronicleRecord.LeadershipBranch, best, bonusPoints);
+				SyncPoints();
+			}
 		}
 		internal const string MilestoneKey="KratyrCompanions.LeadershipSkillBest";
 		internal static int EligibleLevel=>Math.Max(best,Leadership.Level(Player.m_localPlayer));
@@ -93,15 +97,28 @@ namespace Kratyr.Companions
 
 		internal static bool CanResize(ZDO data, long actor)
 		{
-			if (actor == 0L || !(Construct.Valid(data) || GameAccess.Eligible(data)) || CompanionFading.Blocking(data) || data.GetBool(ZDOVars.s_dead, false)) return false;
-			long owner = GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey, 0L);
-			long borrower = data.GetLong(CompanionState.BorrowerKey, 0L);
-			if (FadingRules.CanRevive(actor, owner, borrower)) return true;
-			if (owner != 0 || borrower != 0 || GameAccess.IsSummon(data) || Construct.Valid(data)) return false;
-			var state = CompanionState.Read(data, readNames: false);
-			if (state.Revision == 0 && GameAccess.FindPlayer(actor) is Player player && player)
-				state = GameAccess.ControlState(state, false, GameAccess.SavedFollow(data), actor, player.GetPlayerName());
-			return state.FollowingUnclaimed(actor);
+			if(actor==0 || !(Construct.Valid(data) || GameAccess.Eligible(data)) || CompanionFading.Blocking(data) || data.GetBool(ZDOVars.s_dead)) return false;
+			long owner=GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey);
+			return owner==actor && data.GetLong(CompanionState.BorrowerKey)==0 && !OtherFollower(data,actor) || UnclaimedCommand(data,actor);
+		}
+
+		internal static bool UnclaimedCommand(ZDO data,long actor)
+		{
+			if(actor==0 || !GameAccess.Tamed(data) || Construct.IsPrefab(data) || GameAccess.IsSummon(data) ||
+				data.GetLong(CompanionState.OwnerKey)!=0 || data.GetLong(CompanionState.BorrowerKey)!=0 ||
+				data.GetLong(CompanionState.LostKey)!=0 || data.GetLong(CompanionState.AwaitingSlotKey)!=0) return false;
+			return !OtherFollower(data,actor);
+		}
+
+		private static bool OtherFollower(ZDO data,long actor)
+		{
+			long controller=data.GetLong(CompanionState.ControllerKey);
+			if(controller!=0 && controller!=actor) return true;
+			var obj=GameAccess.Instance(data.m_uid);
+			var target=obj ? obj.GetComponent<MonsterAI>()?.GetFollowTarget() : null;
+			if(target && (!target.TryGetComponent<Player>(out var handler) || handler.GetPlayerID()!=actor)) return true;
+			string native=GameAccess.SavedFollow(data);
+			return !string.IsNullOrEmpty(native) && (native!=GameAccess.PlayerName(actor,"") || !GameAccess.UniqueNativeName(native,actor));
 		}
 
 		internal static void Register(ZRoutedRpc rpc)
@@ -290,7 +307,8 @@ namespace Kratyr.Companions
 		internal static void SyncPoints()
 		{
 			var player = Player.m_localPlayer;
-			if (tracked != player)
+			bool starting = tracked != player;
+			if (starting)
 			{
 				tracked = player;
 				best = 0;
@@ -305,6 +323,7 @@ namespace Kratyr.Companions
 				ResizeUnlocked = false;
 				if (player && player.m_customData.TryGetValue(BestSave, out var value) && AbilityProgression.TryReadWhole(value, out int level))
 					best = Math.Max(0, level);
+				Chronicle.Progress(player, ChronicleRecord.LeadershipBranch, best, bonusPoints, quiet: true);
 				ResizeUnlocked = Budget > 0 && player && player.m_customData.TryGetValue(ResizeSave, out var unlocked) && unlocked == "1";
 				ShrinkUnlocked = Budget > (ResizeUnlocked ? 1 : 0) && player && player.m_customData.TryGetValue(ShrinkSave, out var shrink) && shrink == "1";
 				Array.Clear(ranks, 0, ranks.Length);
@@ -320,6 +339,7 @@ namespace Kratyr.Companions
 				if (level > best)
 				{
 					best = level;
+					Chronicle.Progress(player, ChronicleRecord.LeadershipBranch, best, bonusPoints, quiet: starting);
 					player.m_customData[BestSave] = best.ToString(CultureInfo.InvariantCulture);
 				}
 				if (GameAccess.Data(player) is ZDO data && data.IsOwner()

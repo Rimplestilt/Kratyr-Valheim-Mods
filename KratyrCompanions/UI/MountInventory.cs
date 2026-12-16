@@ -1,0 +1,253 @@
+using System;
+using BepInEx;
+using UnityEngine;
+
+namespace Kratyr.Companions
+{
+	internal static partial class CompanionMenu
+	{
+		private static int gearCell,heldSlot=-1;
+		private static long heldRevision;
+		private static Vector2i heldPos;
+		private static bool OnMountPage => IsOpen && !ShowsPlayer && !ShowsSettings && !compendiumOpen && !commanding &&
+			selected && details!=null && mountVisible && creatureTab==CreatureTab.Mount;
+
+		private static string GearAction(string verb,ItemDrop.ItemData item=null)
+		{
+			try
+			{
+				return KratyrTamingIntegration.MountAction?.Invoke(selected,verb,item,mountRevision,mountTicket) ?? "Provider unavailable.";
+			}
+			catch(Exception e) { Plugin.ReportFault("Riding gear",e); return "Review current equipment."; }
+		}
+		private static void OpenPack(int slot)
+		{
+			CancelMountAction();
+			requestedSlot=slot;
+			showPack=true; gearCell=0;
+			mountNotice="Shift-click or drag gear to a slot. Click to preview.";
+		}
+		private static void OpenMountBags()
+		{
+			CancelMountAction();
+			mountTicket=Guid.NewGuid().ToString("N");
+			mountNotice=GearAction("open");
+			MountInventory=string.IsNullOrEmpty(mountNotice);
+			cargoUntil=Time.unscaledTime+14;
+			if (MountInventory) mountNotice=null;
+		}
+		private static void GearResult(string result)
+		{
+			mountPending=result=="Pending";
+			if (mountPending) return;
+			mountNotice=result;
+			mountTicket=mountPreview=null;
+			mountCandidate=mountHeld=null; placeGear=false;
+			requestedSlot=-1;
+			nextDetailRefresh=0;
+		}
+		private static void RemoveGear(int index)
+		{
+			if (!OnMountPage || mountPending) return;
+			mountTicket=Guid.NewGuid().ToString("N");
+			GearResult(GearAction(index==0?"removeGear":"removeBags"));
+		}
+		private static void ConfirmGear()
+		{
+			if (!OnMountPage || mountPending || mountCandidate==null) return;
+			GearResult(GearAction("confirm",mountCandidate));
+		}
+		private static bool Compatible(ItemDrop.ItemData item,int slot)
+		{
+			if (item==null || !item.m_dropPrefab || MountHeader==null) return false;
+			string id=item.m_dropPrefab.name;
+			bool bag=id=="Kratyr_Saddlebags";
+			if (slot>=0 && slot!=(bag?1:0)) return false;
+			return bag ? MountHeader[2].Length>0 : MountHeader[1]=="Vertical" ?
+				id=="Kratyr_BackCarrier" : id is "Kratyr_MakeshiftSaddle" or "Kratyr_RidingSaddle";
+		}
+		private static void PickGear(ItemDrop.ItemData item,int slot,bool quick)
+		{
+			if (!OnMountPage || mountPending || item==null || !showPack) return;
+			if (mountTicket!=null) { GearAction("cancel"); mountTicket=null; mountCandidate=null; }
+			if (!Compatible(item,slot))
+			{
+				mountNotice=item.m_dropPrefab?.name=="Kratyr_Saddlebags" && MountHeader[2].Length==0 ?
+					"Fit a saddle or carrier first." : "Choose compatible "+MountHeader[1].ToLowerInvariant()+" gear for this slot.";
+				return;
+			}
+			mountCandidate=null;
+			mountTicket=Guid.NewGuid().ToString("N");
+			string response=GearAction("select",item);
+			if (!string.IsNullOrEmpty(response)) { GearResult(response); return; }
+			mountCandidate=item;
+			if (quick) { ConfirmGear(); return; }
+			string id=item.m_dropPrefab.name;
+			bool bag=id=="Kratyr_Saddlebags";
+			var proposed=KratyrTamingIntegration.MountRows(selected,id);
+			string Value(System.Collections.Generic.List<string[]> list,string key) => list?.Find(row=>row[0]==key)?[3] ?? "-";
+			string Delta(string key) => key+" "+Value(mountRows,key)+" > "+Value(proposed,key);
+			mountNotice="Replace "+MountHeader[bag?5:3]+" with "+Localization.instance.Localize(item.m_shared.m_name)+" Q"+item.m_quality;
+			mountPreview=bag?"New bags keep their own cargo identity.":Delta("Response")+"    "+Delta("Braking");
+		}
+
+		private static bool UpdateMountPicker()
+		{
+			if (!OnMountPage)
+			{
+				if (showPack || MountInventory || mountTicket!=null) CancelMountAction();
+				return false;
+			}
+			var input=UnityInput.Current;
+			var gamepad=UnityEngine.InputSystem.Gamepad.current;
+			bool back=input.GetKeyDown(KeyCode.Escape) || gamepad?.buttonEast.wasPressedThisFrame==true;
+			if (MountInventory)
+			{
+				if (InventoryGui.IsVisible()) cargoSeen=true;
+				else if (back || cargoSeen || Time.unscaledTime>=cargoUntil)
+				{
+					CancelMountAction(); nextDetailRefresh=0; closedFrame=Time.frameCount;
+				}
+				UnlockCursor();
+				return true;
+			}
+			if (mountPending) GearResult(GearAction("poll"));
+			if ((showPack || mountPending) && CompanionFading.Blocking(GameAccess.Data(selected)))
+			{
+				CancelMountAction(); nextDetailRefresh=0; return false;
+			}
+			if (back && (showPack || mountPin!=null || mountPending))
+			{
+				CancelMountAction(); mountPin=mountNotice=null; queuedAction=null; return true;
+			}
+			if (gamepad?.buttonNorth.wasPressedThisFrame==true && MountHeader[6]=="1" && !mountPending)
+			{
+				if (showPack) CancelMountAction(); else OpenPack(-1);
+				return true;
+			}
+			int horizontal=(input.GetKeyDown(KeyCode.RightArrow)?1:0)-(input.GetKeyDown(KeyCode.LeftArrow)?1:0);
+			int vertical=(input.GetKeyDown(KeyCode.DownArrow)?1:0)-(input.GetKeyDown(KeyCode.UpArrow)?1:0);
+			var pad=UnityEngine.InputSystem.Gamepad.current;
+			if (pad!=null)
+			{
+				if (pad.dpad.right.wasPressedThisFrame) horizontal=1;
+				if (pad.dpad.left.wasPressedThisFrame) horizontal=-1;
+				if (pad.dpad.down.wasPressedThisFrame) vertical=1;
+				if (pad.dpad.up.wasPressedThisFrame) vertical=-1;
+			}
+			bool accept=input.GetKeyDown(KeyCode.Return) || gamepad?.buttonSouth.wasPressedThisFrame==true;
+			if (showPack)
+			{
+				var inv=Player.m_localPlayer.GetInventory();
+				int w=inv.GetWidth();
+				gearCell=Mathf.Clamp(gearCell+horizontal+vertical*w,0,w*inv.GetHeight()-1);
+				if (accept && !mountPending)
+				{
+					if (mountCandidate!=null) ConfirmGear();
+					else PickGear(inv.GetItemAt(gearCell%w,gearCell/w),requestedSlot,false);
+				}
+			}
+			else if (horizontal!=0) SwitchMountGroup((mountGroup+horizontal+4)%4);
+			else if (vertical!=0 || accept)
+			{
+				int group=-1,n=0;
+				foreach(var row in mountRows)
+				{
+					if (row.Length==1) group++;
+					if (group==mountGroup && row.Length==5 && n++==focusedRow && accept)
+						mountPin=mountPin==row[0]?null:row[0];
+				}
+				focusedRow=Mathf.Clamp(focusedRow+vertical,0,Math.Max(0,n-1));
+				detailScroll.y=Math.Max(0,focusedRow-3)*30;
+			}
+			return false;
+		}
+
+		// The same live inventory, cell geometry, icons and tooltip renderer as Haul and
+		// Modifications. A carried icon never removes the item from the player's pack.
+		private static void DrawMountInventory(ref Rect parent)
+		{
+			if (!OnMountPage || !showPack || MountInventory || GameAccess.Data(selected) is not ZDO data || CompanionFading.Blocking(data)) return;
+			var pack=Player.m_localPlayer.GetInventory();
+			int w=pack.GetWidth(),h=pack.GetHeight();
+			if (w<1 || h<1) return;
+			var safe=WardenCargoUi.GuiSafeArea();
+			float zoom=Math.Max(.01f,menuZoom);
+			safe=new Rect(safe.position/zoom,safe.size/zoom);
+			parent.width=WardenCargoUi.FitParentWidth(safe,parent.width,w);
+			float side=WardenCargoUi.FitCells(safe,parent.width,w,h);
+			var panel=WardenCargoUi.InventoryBounds(parent,safe,w,h,side);
+			parent.x=Math.Min(safe.xMax-parent.width,Math.Max(parent.x,safe.xMin+panel.width+WardenCargoUi.PanelGap));
+			panel.x=parent.x-WardenCargoUi.PanelGap-panel.width;
+			var theme=CompanionPalette.For(details.Kind);
+			CompanionPalette.Fill(panel,theme.Dark);
+			CompanionPalette.Outline(panel,theme.Light);
+			GUI.Label(new Rect(panel.x+10,panel.y,panel.width-46,32),"Player inventory",sectionStyle);
+			if (GUI.Button(new Rect(panel.xMax-33,panel.y+4,24,24),"x",closeHeaderStyle)) queuedAction=CancelMountAction;
+			var ev=Event.current;
+			var cursor=ev.mousePosition;
+			var point=GUIUtility.GUIToScreenPoint(cursor);
+			bool click=ev.type==EventType.MouseDown && ev.button==0 && !mountPending;
+			bool release=ev.rawType==EventType.MouseUp && ev.button==0 ||
+				ev.type==EventType.Repaint && mountDragFrame!=Time.frameCount && !UnityInput.Current.GetMouseButton(0);
+			for(int i=0;i<w*h;i++)
+			{
+				var cell=new Rect(panel.x+10+i%w*(side+WardenCargoUi.Gap),panel.y+32+i/w*(side+WardenCargoUi.Gap),side,side);
+				var item=pack.GetItemAt(i%w,i/w);
+				bool valid=Compatible(item,requestedSlot);
+				Color saved=GUI.color;
+				if (!valid && item!=null) GUI.color=saved*new Color(1,1,1,.4f);
+				WardenCargoUi.DrawInventoryItem(cell,item,gearStyle,gearCount);
+				GUI.color=saved;
+				if (valid) CompanionPalette.Outline(cell,ConstructWorkbench.Eligible,1);
+				if (i==gearCell && UnityEngine.InputSystem.Gamepad.current!=null || item!=null && item==mountCandidate)
+					CompanionPalette.Outline(cell,theme.Light,2);
+				if (!cell.Contains(cursor) || item==null) continue;
+				if (mountHeld==null) BookItemHint(item);
+				if (!click) continue;
+				gearCell=i;
+				if (ev.shift || UnityInput.Current.GetKey(KeyCode.LeftShift) || UnityInput.Current.GetKey(KeyCode.RightShift))
+				{
+					mountHeld=null;
+					int quickSlot=requestedSlot;
+					queuedAction=()=>PickGear(item,quickSlot,true);
+				}
+				else
+				{
+					mountHeld=item; heldPos=item.m_gridPos; heldRevision=mountRevision;
+					heldSlot=i; mountDragFrame=Time.frameCount; dragOrigin=point; placeGear=false;
+				}
+				ev.Use();
+				return;
+			}
+			if (mountHeld==null || !(placeGear?click:release)) return;
+			var held=mountHeld;
+			if (heldRevision!=mountRevision || pack.GetItemAt(heldPos.x,heldPos.y)!=held)
+			{ mountHeld=null; mountNotice="Item or mount changed. Select again."; return; }
+			int target=mountTargets[0].Contains(point)?0:mountTargets[1].Contains(point)?1:-1;
+			if (target>=0)
+			{
+				queuedAction=()=>PickGear(held,target,true);
+				mountHeld=null;
+				if (ev.type!=EventType.Repaint && ev.type!=EventType.Used) ev.Use();
+			}
+			else if (!placeGear && (point-dragOrigin).sqrMagnitude<25 && heldSlot==gearCell)
+			{
+				placeGear=true;
+				queuedAction=()=>
+				{
+					PickGear(held,requestedSlot,false);
+					if (mountCandidate!=held) { mountHeld=null; placeGear=false; }
+				};
+			}
+			else mountHeld=null;
+		}
+
+		private static void DrawHeldGear()
+		{
+			if (!OnMountPage || mountHeld==null || Event.current.type!=EventType.Repaint) return;
+			var pointer=Event.current.mousePosition;
+			WardenCargoUi.DrawInventoryItem(new Rect(pointer.x+8,pointer.y+8,44,44),mountHeld,gearStyle,gearCount);
+		}
+	}
+}

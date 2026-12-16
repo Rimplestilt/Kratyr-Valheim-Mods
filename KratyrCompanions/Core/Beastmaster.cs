@@ -15,6 +15,8 @@ namespace Kratyr.Companions
 		internal static int Key(string name) => ("KratyrCompanions." + name).GetStableHashCode();
 		internal static float Strength(long actor, Subclass choice) => actor == 0 ? 0f : SubclassProgress.Strength(Specializations.PlayerRecord(actor), choice);
 		internal static bool Beast(ZDO data) => GameAccess.Tamed(data) && !GameAccess.IsPlayerSummon(data) && Specializations.Classify(data) == CompanionKind.Beast;
+		internal static readonly int BreedingPausedKey = Key("BreedingPaused");
+		internal static bool BreedingPaused(ZDO data) => data != null && data.GetBool(BreedingPausedKey) && GameAccess.Tamed(data);
 		internal static bool Explorer(CompanionAbility ability) => ability is CompanionAbility.Trailblaze or CompanionAbility.IronClimb or CompanionAbility.TreasureHunter or CompanionAbility.Forage;
 		internal static bool Hunting(CompanionAbility ability) => ability is CompanionAbility.Cripple or CompanionAbility.BloodScent or CompanionAbility.PackHunt;
 		internal static float Benefits(ZDO data, Subclass choice)

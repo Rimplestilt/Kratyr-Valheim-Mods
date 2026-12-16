@@ -59,9 +59,30 @@ namespace Kratyr.Companions
 			if (!CanEdit(player, creature)) return;
 			string name = text.Trim();
 			if (!ValidName(name)) { Plugin.Notify("Use up to 24 characters without markup."); return; }
+			if(name.Length>0 && Nickname(creature)!=name)
+			{
+				pendingRename=creature; requestedName=name; renameActor=player.GetPlayerID(); expires=Time.unscaledTime+12;
+			}
 			if (creature.TryGetComponent<Construct>(out var construct))
 				Request(construct.Data.m_uid, name, -1);
 			else creature.GetComponent<Tameable>().SetText(name);
+		}
+
+		private static Character pendingRename;
+		private static string requestedName;
+		private static long renameActor;
+		private static float expires;
+		internal static void CheckRename()
+		{
+			if(!pendingRename) return;
+			var player=Player.m_localPlayer;
+			if(!player || player.GetPlayerID()!=renameActor || Time.unscaledTime>expires) pendingRename=null;
+			else if(Nickname(pendingRename)==requestedName)
+			{
+				Chronicle.LocalActivity(player,"deed.rename");
+				Chronicle.HistoryChanged(GameAccess.Data(pendingRename));
+				pendingRename=null;
+			}
 		}
 
 		internal static void ToggleModifiers(Character creature)

@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal enum TacticalOrder { Follow = 1, Hold, Attack, Retreat, Rally, Rest, WorkDetail, Trailblaze, PackHunt, Haul, Intimidate, Stockpile, TreasureHunter, IronClimb, Cripple, BloodScent, WardenRally, Forage }
+	internal enum TacticalOrder { Follow = 1, Hold, Attack, Retreat, Rally, Rest, WorkDetail, Trailblaze, PackHunt, Haul, Intimidate, Stockpile, TreasureHunter, IronClimb, Cripple, BloodScent, WardenRally, Forage, PreventBreeding, AllowBreeding }
 
 	internal static partial class CompanionNetwork
 	{
@@ -262,6 +262,11 @@ namespace Kratyr.Companions
 				|| player.GetDoodadController() is not Sadle saddle || saddle.GetCharacter() != tame.GetComponent<Character>()))
 				throw new InvalidOperationException("Follower or commanding player is unavailable.");
 			var current = GameAccess.ControlState(before, next.IsSummon, GameAccess.SavedFollow(data), tactical.Actor, player.GetPlayerName());
+			if (tactical.Order is TacticalOrder.PreventBreeding or TacticalOrder.AllowBreeding)
+			{
+				ValidateAbilityOrder(tame, data, player, tactical);
+				return;
+			}
 			if (!IsTacticalFollower(data, current, tactical.Actor) && !(tactical.Order == TacticalOrder.IronClimb
 				&& BeastUtilities.CanClimb(data, current, tactical.Actor))) throw new InvalidOperationException("Tactical control changed.");
 			if (IsAbilityOrder(tactical.Order))
@@ -283,6 +288,11 @@ namespace Kratyr.Companions
 
 		private static void ApplyTactical(Tameable tame, ZDO data, CompanionState before, CompanionState next, bool movement, TacticalPlan plan)
 		{
+			if (plan.Order is TacticalOrder.PreventBreeding or TacticalOrder.AllowBreeding)
+			{
+				data.Set(Beastmaster.BreedingPausedKey, plan.Order == TacticalOrder.PreventBreeding);
+				return;
+			}
 			if (plan.Order == TacticalOrder.Forage)
 			{
 				data.Set(ForageSession, next.Revision);

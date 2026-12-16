@@ -351,6 +351,12 @@ namespace Kratyr.Companions
 				Plugin.Log.LogInfo($"{route} follower transfer {travel.Token} ended before the host verified the player's arrival.");
 				return;
 			}
+			if(Chronicle.Enabled && !travel.Dungeon && moved>0)
+			{
+				Chronicle.HostActivity(recall.Actor,"deed.first_portal");
+				foreach(var arrival in recall.Arrivals) if(arrival.Moved)
+					Chronicle.Credit(recall.Actor,ZDOMan.instance.GetZDO(arrival.Id),ChronicleFact.PortalForms);
+			}
 			int missed = travel.Eligible - moved;
 			Plugin.Log.LogInfo($"{route} follower transfer {travel.Token}: moved {moved}, too far {travel.TooFar}, could not move {missed}, "
 				+ $"landing spots {travel.Points.Count}.");

@@ -8,6 +8,12 @@ The modpack fixes were developed against **Valheim 1.0.32** with **BepInExPack V
 
 ## Configuration
 
+### Comfort HUD
+
+Equip a building tool to see your current comfort, shelter and contributing pieces. Search for "comfort" in the build menu. Each badge shows the piece's potential rating. Green means an improvement, grey means a tie or no shelter, and muted red means a stronger piece already counts. Hover a piece to see its potential gain. A lower-rated piece does not reduce your current comfort. A fire must be lit to count.
+
+This client display uses the vanilla 10 m range and checks around your character. The game still handles Rested and comfort scoring. Adjust the panel, badges, search and refresh interval under [Comfort HUD]. If ComfortMe is enabled at startup, its HUD takes precedence. Restart after changing providers.
+
 After first launch, edit `BepInEx/config/com.kratyr.tweaks.cfg`.
 
 | HUD setting | Default | Effect |

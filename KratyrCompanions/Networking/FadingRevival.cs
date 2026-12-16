@@ -177,7 +177,7 @@ namespace Kratyr.Companions
 				double remaining = entries.TryGetValue(pair.Key, out var entry) && entry.Stage == FadingStage.Fading ? entry.Clock.At(Now) : 0d;
 				if (remaining > 0d && payment.Acknowledged && GameAccess.PlayerId(data) == payment.Actor
 					&& data.GetLong(PaidKey, 0L) == payment.Token
-					&& RestoreCompanion(entry, remaining, () => ActorLedger(payment.Actor, create: true).Set(CommitKey, payment.Token)))
+					&& RestoreCompanion(entry, remaining, payment.Actor, () => ActorLedger(payment.Actor, create: true).Set(CommitKey, payment.Token)))
 				{
 					settled.Add(pair.Key);
 					Result(payment.Peer, payment.Token, true, "");
@@ -193,11 +193,12 @@ namespace Kratyr.Companions
 		}
 		private static bool Reserved(ZDOID id) => payments.ContainsKey(id);
 
-		private static bool RestoreCompanion(Entry entry, double remaining, Action commit, float healing = 1f)
+		private static bool RestoreCompanion(Entry entry, double remaining, long actor, Action commit, float healing = 1f)
 		{
 			if (!SummonLifetime.RestoreFromFading(entry.Id, entry.RestoredLife, entry.Token, entry.OwnerLevel)) return false;
 			entry.RestoredHealth = Math.Min(1f, entry.Parameters.HealthAt(remaining) * healing);
 			entry.Stage = FadingStage.Restoring;
+			ZDOMan.instance.GetZDO(entry.Ledger)?.Set("KC.Chronicle.Reviver", actor);
 			entry.Clock = default;
 			commit();
 			Save(entry);
@@ -232,7 +233,7 @@ namespace Kratyr.Companions
 				|| !allowOtherCompanions && !FadingRules.CanRevive(actor, Owner(data), data.GetLong(CompanionState.BorrowerKey, 0L), allowUnclaimed: true)
 				|| ZDOMan.instance.GetZDO(entry.Ledger) is not ZDO ledger) return false;
 			double remaining = entry.Clock.At(Now);
-			return remaining > 0d && RestoreCompanion(entry, remaining, () => ledger.Set(DutyReceiptKey, ticket), Warden.Support(actor));
+			return remaining > 0d && RestoreCompanion(entry, remaining, actor, () => ledger.Set(DutyReceiptKey, ticket), Warden.Support(actor));
 		}
 		private static bool RevivalInputBlocked() => CompanionMenu.BlockInput || CompanionMenu.NativeUiOpen();
 		private static bool LocalValid(Player player, Hold hold, out string reason)

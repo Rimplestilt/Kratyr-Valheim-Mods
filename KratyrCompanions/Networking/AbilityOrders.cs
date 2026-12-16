@@ -10,6 +10,7 @@ namespace Kratyr.Companions
 		private const string PocketsRpc = "KC_CollectPockets_v1";
 		private static readonly int AbilityRankKey = "KratyrCompanions.ActiveAbilityRank".GetStableHashCode();
 		private static readonly int AbilityPulseKey = "KratyrCompanions.AbilityPulse".GetStableHashCode();
+		private static readonly int RestTrainedKey = "KratyrCompanions.RestTrained".GetStableHashCode();
 		private static readonly int RestReadyKey = "KratyrCompanions.RestReady".GetStableHashCode();
 		private static readonly int WorkReadyKey = "KratyrCompanions.WorkReady".GetStableHashCode();
 		private static readonly int TrailReadyKey = "KratyrCompanions.TrailReady".GetStableHashCode();
@@ -31,9 +32,10 @@ namespace Kratyr.Companions
 			: !IsReady || !HasMovementSettings ? "Waiting for host ability settings" : "Abilities disabled by the host";
 		internal static string HaulPrefabs => IsHost ? Plugin.Settings.HaulItemPrefabs.Value : remoteHaulPrefabs;
 
-		private static bool IsAbilityOrder(TacticalOrder order) => order >= TacticalOrder.Rest && order <= TacticalOrder.Forage;
+		private static bool IsAbilityOrder(TacticalOrder order) => order >= TacticalOrder.Rest && order <= TacticalOrder.AllowBreeding;
 		private static CompanionAbility AbilityOf(TacticalOrder order) => order switch
 		{
+			TacticalOrder.PreventBreeding or TacticalOrder.AllowBreeding => CompanionAbility.PreventBreeding,
 			TacticalOrder.Forage => CompanionAbility.Forage, TacticalOrder.WardenRally => CompanionAbility.Rally, TacticalOrder.BloodScent => CompanionAbility.BloodScent,
 			TacticalOrder.Cripple => CompanionAbility.Cripple,
 			TacticalOrder.Rest => CompanionAbility.Rest, TacticalOrder.WorkDetail => CompanionAbility.WorkDetail,
@@ -43,6 +45,7 @@ namespace Kratyr.Companions
 		};
 		private static TacticalOrder OrderFor(CompanionAbility ability) => ability switch
 		{
+			CompanionAbility.PreventBreeding => TacticalOrder.PreventBreeding,
 			CompanionAbility.Forage => TacticalOrder.Forage, CompanionAbility.Rally => TacticalOrder.WardenRally, CompanionAbility.BloodScent => TacticalOrder.BloodScent,
 			CompanionAbility.Cripple => TacticalOrder.Cripple,
 			CompanionAbility.Rest => TacticalOrder.Rest, CompanionAbility.WorkDetail => TacticalOrder.WorkDetail,
@@ -64,7 +67,7 @@ namespace Kratyr.Companions
 			CompanionAbility.BloodScent => AbilityProgression.BloodScentCooldown(rank),
 			CompanionAbility.Conditioning => AbilityProgression.ConditioningCooldown(rank),
 			CompanionAbility.Rest => AbilityProgression.RestCooldown(rank), CompanionAbility.WorkDetail => WorkCooldown, CompanionAbility.Trailblaze => 60,
-			CompanionAbility.Forage => 0, CompanionAbility.PackHunt => 40, CompanionAbility.Haul => 25, CompanionAbility.Stockpile => 25,
+			CompanionAbility.Forage or CompanionAbility.PreventBreeding => 0, CompanionAbility.PackHunt => 40, CompanionAbility.Haul => 25, CompanionAbility.Stockpile => 25,
 			CompanionAbility.TreasureHunter or CompanionAbility.IronClimb => AbilityProgression.BeastUtilityCooldown(rank), _ => 75
 		};
 		internal static int CastCooldown(CompanionAbility ability, int rank, ZDO caster)
@@ -82,7 +85,7 @@ namespace Kratyr.Companions
 		}
 
 		internal static int AbilityRemaining(ZDO data, CompanionAbility ability)
-			=> ability == CompanionAbility.Forage ? 0 : (int)CompanionDeadlines.CooldownRemaining(data, CooldownKey(ability), Loyalty.Now, AbilityCooldown(ability, 1));
+			=> ability is CompanionAbility.Forage or CompanionAbility.PreventBreeding ? 0 : (int)CompanionDeadlines.CooldownRemaining(data, CooldownKey(ability), Loyalty.Now, AbilityCooldown(ability, 1));
 
 		internal static bool AbilityApplies(CompanionAbility ability, CompanionKind kind) =>
 			CompanionAbilities.Kind(ability) == kind || ability == CompanionAbility.Haul && kind == CompanionKind.Construct;
@@ -159,6 +162,13 @@ namespace Kratyr.Companions
 		internal static bool AbilityFollower(ZDO data, long actor, string actorName, CompanionAbility ability, Vector3 position, bool continuing = false, float customRange = 0f)
 		{
 			float range = OrderRange(ability, actor, customRange);
+			if (ability == CompanionAbility.PreventBreeding)
+			{
+				if (actor == 0 || !Beastmaster.Beast(data) || !GameAccess.Eligible(data) || data.GetBool(ZDOVars.s_dead) || CompanionFading.Blocking(data)
+					|| !RiderCanCommand(data,actor) || (data.GetPosition() - position).sqrMagnitude > WorkRange * WorkRange) return false;
+				var keeper = GameAccess.ControlState(CompanionState.Read(data, readNames: false), false, GameAccess.SavedFollow(data), actor, actorName);
+				return !keeper.Lost && !keeper.AwaitingSlot && keeper.CanControl(actor) && (keeper.Owner == actor || keeper.Borrower == actor || keeper.Controller == actor);
+			}
 			if (ability == CompanionAbility.Forage && (data.GetLong(CompanionState.OwnerKey) == 0 || data.GetLong(CompanionState.ControllerKey) != actor)) return false;
 			if (ability == CompanionAbility.Haul && Construct.Valid(data))
 			{
@@ -335,6 +345,12 @@ namespace Kratyr.Companions
 				Reply(sender, problem ?? "Choose a tamed enemy.");
 				return;
 			}
+			bool breeding = ability == CompanionAbility.PreventBreeding;
+			if (breeding && workers == null && worker == ZDOID.None)
+			{
+				if (target == ZDOID.None) { Reply(sender, "Aim at a beast or mark your party first."); return; }
+				worker = target;
+			}
 			bool working = ability == CompanionAbility.WorkDetail;
 			if (ability == CompanionAbility.IronClimb && worker == ZDOID.None && target != ZDOID.None) worker = target;
 			bool staffWork = working && workQueue != null;
@@ -370,8 +386,9 @@ namespace Kratyr.Companions
 			{
 				Requester = sender,
 				Label = ability == CompanionAbility.Rest ? "resting" : $"assigned to {CompanionAbilities.Name(ability)}",
-				OnConfirmed = ability == CompanionAbility.Forage ? null : () => AwardAbilityExperience(actor, CompanionAbilities.Kind(ability), specialty: SubclassProgress.Specialty(ability))
+				OnConfirmed = breeding || ability == CompanionAbility.Forage ? null : () => AwardAbilityExperience(actor, CompanionAbilities.Kind(ability), specialty: SubclassProgress.Specialty(ability))
 			};
+			batch.OnConfirmed += () => Chronicle.Cast(actor, ability, batch.Updated);
 			if (ability == CompanionAbility.Rally) batch.OnApplied = id => Warden.Rally(id, actor, rank);
 			var intimidateTargets = ability == CompanionAbility.Intimidate ? new Dictionary<ZDOID, ZDOID>() : null;
 			if (intimidateTargets != null) batch.OnApplied = id => AbilityEffects.Intimidate(registered, id, intimidateTargets[id], rank);
@@ -385,8 +402,11 @@ namespace Kratyr.Companions
 			if (staffWork) batch.OnConfirmed += () => WorkAccepted(sender, acceptedWork);
 			var pack = ability == CompanionAbility.PackHunt ? new System.Collections.Generic.List<ZDO>() : null;
 			var forageGroup = ability == CompanionAbility.Forage && workers is { Length: > 0 } ? new List<ZDO>() : null;
-			foreach (var data in RosterIndex.Entries(world))
+			var breedingGroup = breeding ? new List<ZDO>() : null;
+			IEnumerable<ZDO> candidates = breeding ? Array.ConvertAll(workers ?? new[] { worker }, id => ZDOMan.instance.GetZDO(id)) : RosterIndex.Entries(world);
+			foreach (var data in candidates)
 			{
+				if (data == null) continue;
 				if (worker != ZDOID.None && ability != CompanionAbility.PackHunt && data.m_uid != worker) continue;
 				if (workers is { Length: > 0 } && Array.IndexOf(workers, data.m_uid) < 0) continue;
 				float customRange = staffWork ? CommandRangeFor(leadership, data, actor) : 0f;
@@ -394,6 +414,7 @@ namespace Kratyr.Companions
 					|| HasPendingCommand(data.m_uid) || RecallNetwork.TargetBusy(data.m_uid)) continue;
 				var instance = GameAccess.Instance(data.m_uid);
 				if (NeedsIdle(ability) && instance && instance.GetComponent<Tameable>() is Tameable tame && !Idle(tame)) continue;
+				if (breeding) { breedingGroup.Add(data); continue; }
 				if (staffWork)
 				{
 					var queue = WorkFor(data, staffTargets, claimedWork, rank);
@@ -428,6 +449,14 @@ namespace Kratyr.Companions
 					foreach (var beast in pack)
 						if ((!markedEnemies || !BehaviorPatches.IgnoresTarget(beast, shared.GetPrefab())) && StaffEnemies.InReach(beast.GetPosition(), shared.GetPosition()))
 							Order(beast, new TacticalPlan(plan.Order, actor, shared.m_uid, rank, plan.Stamp));
+			}
+			if (breeding && breedingGroup.Count > 0)
+			{
+				bool prevent = breedingGroup.Exists(beast => !Beastmaster.BreedingPaused(beast));
+				var setting = new TacticalPlan(prevent ? TacticalOrder.PreventBreeding : TacticalOrder.AllowBreeding, actor, ZDOID.None, rank);
+				batch.Label = prevent ? "set to prevent breeding" : "allowed to breed";
+				foreach (var beast in breedingGroup)
+					if (Beastmaster.BreedingPaused(beast) != prevent) Order(beast, setting);
 			}
 			if (forageGroup != null)
 			{
@@ -501,6 +530,8 @@ namespace Kratyr.Companions
 			long now = Loyalty.Now;
 			var ability = AbilityOf(plan.Order);
 			int cooldown = CastCooldown(ability, plan.Rank, Specializations.PlayerRecord(plan.Actor));
+			if (ability == CompanionAbility.Rest)
+				cooldown = CreatureTrainingRecord.RestInterval(cooldown, AbilityProgression.RestFloor, CreatureTraining.Focus(data));
 			data.Set(CooldownKey(ability), now + cooldown);
 			if (ability == CompanionAbility.Rally) return; // The host distributes the shout after the worker confirms the cast.
 			if (ability == CompanionAbility.BloodScent)
@@ -593,7 +624,7 @@ namespace Kratyr.Companions
 				return false;
 			}
 			if (!CanUseAbilities || !player || player.IsDead() || player.IsTeleporting() || !creature || creature.IsDead()
-				|| threat && !threat.IsDead() || GameAccess.Tame(ai)?.HaveRider() == true
+				|| threat && !threat.IsDead() || !RiderCanCommand(data,actor)
 				|| !AbilityFollower(data, actor, player.GetPlayerName(), ability, player.transform.position, continuing: true, customRange: customRange))
 			{
 				data.Set(TacticExpiryKey, 0L);
@@ -605,7 +636,8 @@ namespace Kratyr.Companions
 			long millis = (long)(ZNet.instance.GetTimeSeconds() * 1000d);
 			long next = data.GetLong(Warden.NextWork);
 			bool pulse = labor ? millis >= next || next - millis > 2000L : data.GetLong(AbilityPulseKey, 0L) <= now;
-			void ScheduleLabor(int seconds) => data.Set(Warden.NextWork, millis + (long)(1000f * seconds / data.GetFloat(Warden.WorkSpeed, 1f)));
+			void ScheduleLabor(int seconds) => data.Set(Warden.NextWork, millis + (long)(CreatureTrainingRecord.WorkInterval(1000f * seconds / data.GetFloat(Warden.WorkSpeed, 1f),
+				order == TacticalOrder.WorkDetail ? CreatureTraining.Ingenuity(data) : 0f)));
 			if (order == TacticalOrder.Rest)
 			{
 				ai.StopMoving();
@@ -613,11 +645,18 @@ namespace Kratyr.Companions
 				data.Set(AbilityPulseKey, now + 1L);
 				float max = creature.GetMaxHealth(), before = creature.GetHealth();
 				float recovery = CreatureTraining.HealingMultiplier(data) * Warden.Support(actor) * AbilityProgression.RestBondMultiplier(CompanionBond.Value(data, actor));
-				float heal = AbilityProgression.RestHeal(before, max, rank, recovery);
+				float heal = AbilityProgression.RestHeal(before, max, rank, recovery * (1f + CreatureTraining.Potency(data)));
 				if (heal > 0f)
 				{
 					creature.SetHealth(before + heal);
+					long cast = data.GetLong(RestReadyKey);
+					if (creature.GetHealth() > before && cast > data.GetLong(RestTrainedKey) && CreatureTraining.HasRecoveryCredit(creature))
+					{
+						data.Set(RestTrainedKey, cast);
+						CreatureTraining.Award(data, 1f, TrainingActivity.Rest);
+					}
 					CreatureTraining.Recover(creature, data, creature.GetHealth() - before);
+					Chronicle.Healing(actor, "beastmaster.rest_hp_restored", creature.GetHealth() - before);
 					if (CompanionCare.Enabled && TamedProgression.Observe(creature,data)?.RestPulse(TacticEnd(data),actor,now,before,creature.GetHealth(),max) == true)
 						CompanionCare.Rested(creature,data);
 				}

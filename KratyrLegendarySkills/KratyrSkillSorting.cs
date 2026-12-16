@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Reflection;
 using System.Globalization;
 using System.Linq;
@@ -25,7 +24,6 @@ namespace Kratyr.LegendarySkills
 	internal static class KratyrSkillSorting
 	{
 		[ThreadStatic] private static int _skillsDialogDepth;
-		[ThreadStatic] private static Stopwatch _dialogTimer;
 		[ThreadStatic] private static List<Skills.Skill> dialogSkills;
 		[ThreadStatic] private static Skills dialogOwner;
 		private static bool _warned;
@@ -188,7 +186,6 @@ namespace Kratyr.LegendarySkills
 			[HarmonyPrefix]
 			private static void Prefix()
 			{
-				if (_skillsDialogDepth == 0) _dialogTimer = Stopwatch.StartNew();
 				_skillsDialogDepth++;
 			}
 
@@ -209,13 +206,6 @@ namespace Kratyr.LegendarySkills
 				_skillsDialogDepth = Math.Max(0, _skillsDialogDepth - 1);
 				dialogSkills = null;
 				dialogOwner = null;
-				if (_skillsDialogDepth == 0 && _dialogTimer != null)
-				{
-					_dialogTimer.Stop();
-					if (_dialogTimer.ElapsedMilliseconds >= 500 && KratyrLegendarySkills.Instance != null)
-						KratyrLegendarySkills.Instance.LogWarningForSort("SkillsDialog.Setup took " + _dialogTimer.ElapsedMilliseconds + " ms (sort mode " + KratyrLegendarySkills.SkillSortOrder.Value + "). Other mods and UI construction are included in this timing.");
-					_dialogTimer = null;
-				}
 				return __exception;
 			}
 		}
@@ -351,7 +341,6 @@ namespace Kratyr.LegendarySkills
 				if (__result.Count <= 1) return;
 				SkillSortMode mode = KratyrLegendarySkills.SkillSortOrder.Value;
 				if (mode == SkillSortMode.Default) return;
-				Stopwatch sortTimer = Stopwatch.StartNew();
 				try
 				{
 					// Create a NEW list; do not reorder the game-owned collection.
@@ -368,9 +357,6 @@ namespace Kratyr.LegendarySkills
 				finally
 				{
 					dialogSkills = __result;
-					sortTimer.Stop();
-					if (sortTimer.ElapsedMilliseconds >= 100 && KratyrLegendarySkills.Instance != null)
-						KratyrLegendarySkills.Instance.LogWarningForSort("GetSkillList sort spent " + sortTimer.ElapsedMilliseconds + " ms sorting " + __result.Count + " skill entries.");
 				}
 			}
 		}

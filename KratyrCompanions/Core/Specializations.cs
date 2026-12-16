@@ -213,7 +213,7 @@ namespace Kratyr.Companions
 			var kind = Classify(data);
 			return new Handling(CompanionNetwork.SpecializationRuleset, kind, handler, Level(handler, kind));
 		}
-		internal static bool BreedingAllowed(ZDO data) => !CompanionFading.Blocking(data) &&
+		internal static bool BreedingAllowed(ZDO data) => !Beastmaster.BreedingPaused(data) && !CompanionFading.Blocking(data) &&
 			(!CompanionNetwork.HandlingEnabled || CompanionNetwork.SpecializationRuleset.AllowWardenBreeding
 			|| !GameAccess.Tamed(data) || Classify(data) != CompanionKind.Enemy);
 
@@ -274,6 +274,7 @@ namespace Kratyr.Companions
 			{
 				float earned = experience * SpecializationRules.ClassExperienceMultiplier(LocalClass == kind ? LocalClass : PlayerClasses.Second(player), kind);
 				player.RaiseSkill(skill, earned);
+				Chronicle.Experience(player, (int)kind, earned);
 				SubclassProgress.Practice(kind, specialty);
 				CompanionAbilities.RecordPractice(player, kind, earned);
 			}

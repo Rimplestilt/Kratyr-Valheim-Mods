@@ -59,7 +59,8 @@ namespace Kratyr.Companions
 			"Prioritize a marked hostile while it remains in range.",
 			"Comfort a companion. Distressed companions may resist.",
 			"Permanently dismiss an owned summon and recover eligible Soul Essence.",
-			"Toggle wild food gathering. Beasts pause for combat. Open the food pack in the Creature Book."
+			"Toggle wild food gathering. Beasts pause for combat. Open the food pack in the Creature Book.",
+			"Prevent a beast from mating or giving birth. An existing pregnancy can deliver after you turn this off. Aim at a beast or mark a party with the Command Staff."
 		};
 		private static readonly Offer[] offers = new Offer[CompanionAbilities.All.Length];
 		private static bool classesPage = true;
@@ -191,7 +192,8 @@ namespace Kratyr.Companions
 		{
 			var creature = GameAccess.Target(player);
 			aimedSummon = GameAccess.Data(creature)?.m_uid ?? ZDOID.None;
-			aimedEnemy = creature && !creature.IsPlayer() && !creature.IsTamed() && !Construct.IsPrefab(GameAccess.Data(creature)) ? aimedSummon : ZDOID.None;
+			aimedEnemy = creature && !creature.IsPlayer() && !creature.IsTamed() && !Construct.IsPrefab(GameAccess.Data(creature))
+				&& (!CommandStaff.Equipped(player) || !StaffFriendlies.FriendlyTo(player, creature)) ? aimedSummon : ZDOID.None;
 			aimedResource = AbilityWork.Aim(player);
 			aimedDrop = WardenCargo.Aim(player);
 			aimedChest = WardenCargo.AimChest(player);
@@ -348,7 +350,7 @@ namespace Kratyr.Companions
 				{
 					float customRange = staffWork && ability == CompanionAbility.WorkDetail ? CompanionNetwork.CommandRangeFor(leadership, data, actor) : 0f;
 					long restTime = ability == CompanionAbility.Rest ? CompanionNetwork.RestRemaining(data) : 0L;
-					if (CompanionAbilities.Kind(ability) == CompanionKind.Construct || CompanionAbilities.GolemOrder(ability) || ability is CompanionAbility.Rations or CompanionAbility.RevivalDuty or CompanionAbility.Conditioning || CompanionAbilities.LocalRank(ability) == 0
+					if (CompanionAbilities.Kind(ability) == CompanionKind.Construct || CompanionAbilities.GolemOrder(ability) || ability is CompanionAbility.Rations or CompanionAbility.RevivalDuty or CompanionAbility.Conditioning or CompanionAbility.PreventBreeding || CompanionAbilities.LocalRank(ability) == 0
 						|| CompanionAbilities.IsLeadership(ability) || CompanionAbilities.Kind(ability) == CompanionKind.Summon
 						|| CompanionNetwork.NeedsIdle(ability) && !idle
 						|| ability == CompanionAbility.WorkDetail && (!workAccess || (staffWork
@@ -430,6 +432,19 @@ namespace Kratyr.Companions
 				? "Marked drop is out of reach or restricted" : null;
 			Order(CompanionAbility.Haul, dropTarget, "Needs a claimed worker with space", haulBlocked);
 			Order(CompanionAbility.Forage, ZDOID.None, "No ready beast in range");
+			const CompanionAbility breeding = CompanionAbility.PreventBreeding;
+			var breedingState = SwitchState.Unavailable;
+			if (CompanionAbilities.LocalRank(breeding) > 0)
+			{
+				if (combatWorkers.Length > 0)
+					breedingState = AbilitySwitch.Group(breeding, combatWorkers.Select(id => ZDOMan.instance.GetZDO(id))
+						.Where(beast => CompanionNetwork.AbilityFollower(beast, actor, playerName, breeding, origin)));
+				else if (CompanionNetwork.AbilityFollower(summon, actor, playerName, breeding, origin))
+					breedingState = AbilitySwitch.For(breeding, summon);
+			}
+			offers[(int)breeding] = new Offer(aimedSummon, "Free toggle",
+				breedingState == SwitchState.Unavailable ? "Aim at or mark a beast you control within 18 m" : AbilitySwitch.BreedingAction(breedingState),
+				breedingState != SwitchState.Unavailable, breedingState);
 			Order(CompanionAbility.TreasureHunter, ZDOID.None, "No ready beast in range");
 			if (player.GetDoodadController() is Sadle saddle && saddle.GetCharacter() is Character mount && mount
 				&& GameAccess.Data(mount) is ZDO mounted)
@@ -493,7 +508,7 @@ namespace Kratyr.Companions
 					offers[(int)ability]=new Offer(ZDOID.None,"Free",reason ?? "Ready",available);
 					continue;
 				}
-				if (ability == CompanionAbility.Enrage && enemyMarks.Length > 0 && combatWorkers.Length > 0)
+				if (combatWorkers.Length > 0 && (ability == CompanionAbility.Enrage && enemyMarks.Length > 0 || ability == CompanionAbility.Guardian))
 				{
 					recipient = null;
 					foreach (var id in combatWorkers)
@@ -529,11 +544,11 @@ namespace Kratyr.Companions
 				string status = blocked ?? (usable ? $"Ready · {ready[index]} nearby" : waiting[index] < long.MaxValue ? $"Ready in {waiting[index]}s" : unavailable);
 				if (ability == CompanionAbility.Forage)
 				{
-					if (combatWorkers.Length > 0) forageState = AbilitySwitch.ForageGroup(foraging, ready[index]);
+					if (combatWorkers.Length > 0) forageState = AbilitySwitch.FromCounts(foraging, ready[index]);
 					offers[index] = new Offer(target, "Free toggle", usable ? forageState == SwitchState.On ? "Stop gathering" : "Gather when safe" : status, usable, forageState);
 					return;
 				}
-				offers[index] = new Offer(target, $"Free · {CompanionNetwork.CastCooldown(ability, CompanionAbilities.LocalRank(ability), GameAccess.Data(player))}s cooldown", status, usable);
+				offers[index] = new Offer(target, $"Free · {CompanionNetwork.CastCooldown(ability, CompanionAbilities.LocalRank(ability), GameAccess.Data(player))}s {(ability == CompanionAbility.Rest ? "base cooldown" : "cooldown")}", status, usable);
 			}
 		}
 
@@ -581,15 +596,18 @@ namespace Kratyr.Companions
 			return true;
 		}
 
-		internal static bool ClassesPage => classesPage;
+		internal static bool ChroniclePage;
+		internal static bool ClassesPage => classesPage && !ChroniclePage;
 		internal static bool ShowingAbilityTiles => !classesPage && !editingMenus;
 		private static Vector2 tileScroll;
 		internal static void DrawPlayerNavigation(float width, GUIStyle button, GUIStyle activeButton, Action<Action> queue)
 		{
-			var row = GUILayoutUtility.GetRect(width, button.fixedHeight);
-			float half = (width - 4f) / 2f;
-			if (GUI.Button(new Rect(row.x, row.y, half, row.height), "Classes", classesPage ? activeButton : button) && !classesPage) queue(() => classesPage = true);
-			if (GUI.Button(new Rect(row.x + half + 4f, row.y, half, row.height), "Abilities", classesPage ? button : activeButton) && classesPage) queue(() => classesPage = false);
+			var row=GUILayoutUtility.GetRect(width,width,42,42);
+			float step=(width+4)/3;
+			Rect Slot(int i)=>new Rect(row.x+step*i,row.y,step-4,row.height);
+			if(ChronicleArt.Destination(Slot(0),0,"Classes",ClassesPage,button) && !ClassesPage) queue(()=>{classesPage=true; ChroniclePage=false;});
+			if(ChronicleArt.Destination(Slot(1),1,"Abilities",!classesPage && !ChroniclePage,button) && (classesPage || ChroniclePage)) queue(()=>{classesPage=false; ChroniclePage=false;});
+			if(ChronicleArt.Destination(Slot(2),2,"Chronicle",ChroniclePage,button) && !ChroniclePage) queue(()=>ChroniclePage=true);
 		}
 
 		internal static void DrawPage(float width, GUIStyle title, GUIStyle heading, GUIStyle label, GUIStyle button, GUIStyle activeButton,
@@ -744,7 +762,7 @@ namespace Kratyr.Companions
 		{
 			bool canClick = available && !selected;
 			bool hover = canClick && rect.Contains(Event.current.mousePosition);
-			var fill = selected || hover ? palette.Medium : !available ? palette.Inactive : classHeader ? palette.Medium : palette.Dark;
+			var fill = selected ? palette.Selected : !available ? palette.Inactive : hover ? palette.HoverSurface : palette.Normal;
 			CompanionPalette.Fill(rect, fill);
 			CompanionPalette.Outline(rect, selected || hover ? CompanionPalette.Highlight : palette.Light, selected ? 2f : 1f);
 			CompanionPalette.Fill(new Rect(rect.x + 2f, rect.y + 2f, rect.width - 4f, 3f), palette.Light);
@@ -788,8 +806,8 @@ namespace Kratyr.Companions
 				bool selected = tab == abilityTab;
 				bool ivory=tab==classes;
 				var ink=ivory ? leadershipTab : abilityTabStyle;
-				CompanionPalette.Fill(bounds,ivory ? (selected ? CompanionPalette.LeadershipSelected : CompanionPalette.LeadershipTab)
-					: selected ? Color.Lerp(palette.Medium,palette.Light,.35f) : palette.Medium);
+				ink.normal.textColor=palette.Ink(selected);
+				CompanionPalette.Fill(bounds,selected ? palette.Selected : bounds.Contains(Event.current.mousePosition) ? palette.HoverSurface : palette.Normal);
 				CompanionPalette.Outline(bounds,ivory ? CompanionPalette.LeadershipCards.Light : selected ? CompanionPalette.Highlight : palette.Light,selected ? 2 : 1);
 				float side=Mathf.Min(52,bounds.width*.24f);
 				bool compact=bounds.width<164;
@@ -848,7 +866,7 @@ namespace Kratyr.Companions
 			CompanionPalette.Outline(rect, palette.Light);
 			var line = TileContent(rect);
 			int required=AbilityMilestones.Required(resize ? AbilityMilestones.Resize : AbilityMilestones.Shrink);
-			bool met=CardHeader(line,"Order",required,true,false,false,palette,label);
+			bool met=CardHeader(line,"Order",required,true,null,false,palette,label);
 			line.y+=24;
 			TileLine(ref line, resize ? "Resize" : "Shrink", unlocked ? leadershipHeading : leadershipLockedHeading, true);
 			TileLine(ref line, resize ? "Switch a creature between normal size and its true size." : "Set a companion to half its normal size or restore its true size.", label, true);
@@ -858,11 +876,12 @@ namespace Kratyr.Companions
 				queue(resize ? LeadershipAbilities.UnlockResize : LeadershipAbilities.UnlockShrink);
 		}
 
-		private static bool CardHeader(Rect inner,string category,int required,bool ivory,bool enemy,bool passive,CompanionPalette palette,GUIStyle style)
+		private static bool CardHeader(Rect inner,string category,int required,bool ivory,CompanionAbility? ability,bool passive,CompanionPalette palette,GUIStyle style)
 		{
 			int eligible=LeadershipAbilities.EligibleLevel;
 			bool met=AbilityMilestones.Meets(eligible,required);
-			if(enemy) CommandStaff.DrawEnemyMark(inner.x+8,inner.y+10);
+			if (ability.HasValue && CommandStaff.DrawAbilityMark(ability.Value,inner.x+8,inner.y+10))
+				CompanionMenu.PlayerHint(new Rect(inner.x,inner.y,18,20), StaffFriendlies.Supports(ability.Value) ? "Accepts a marked friendly target" : "Accepts marked enemies");
 			else if(Event.current.type==EventType.Repaint)
 			{
 				var old=GUI.color;GUI.color=ivory ? CompanionPalette.LeadershipMuted : palette.Light;
@@ -914,6 +933,7 @@ namespace Kratyr.Companions
 
 		private static string AbilityType(CompanionAbility a) => a switch
 		{
+			CompanionAbility.PreventBreeding => "Husbandry",
 			CompanionAbility.SoulAnchor => "Toggle",
 			CompanionAbility.WorkDetail or CompanionAbility.Haul or CompanionAbility.Stockpile => "Industrialist · Labor",
 			CompanionAbility.Intimidate or CompanionAbility.Rally => "Commander · Combat",
@@ -955,8 +975,8 @@ namespace Kratyr.Companions
 				GUI.Label(area,value,style);CompanionMenu.PlayerHint(area,value);
 			}
 			int required=AbilityMilestones.Required(index);
-			bool met=CardHeader(inner,AbilityType(ability),required,ivory,StaffEnemies.Supports(ability),passive,palette,muted);
-			bool unranked=ability == CompanionAbility.NormalMode || CompanionAbilities.FreeOrder(ability);
+			bool met=CardHeader(inner,AbilityType(ability),required,ivory,ability,passive,palette,muted);
+			bool unranked=ability is CompanionAbility.NormalMode or CompanionAbility.PreventBreeding || CompanionAbilities.FreeOrder(ability);
 			string acquisition=state.Acquired ? unranked ? "Unlocked" : $"Rank {rank}" : "Locked";
 			Text(24,28,CompanionAbilities.Name(ability)+(state.Acquired ? " · "+acquisition : ""),heading);
 			Text(53,state.Acquired ? 44 : 84,Descriptions[index],body);
@@ -1073,6 +1093,7 @@ namespace Kratyr.Companions
 				CompanionAbility.Regroup => $"+{15+rank-1}% catch-up speed for {20+rank-1}s",
 				CompanionAbility.FocusFire => $"Prioritize the marked enemy for {30+rank-1}s",
 				CompanionAbility.Console => $"Reassured for {90+5*(rank-1)}s",
+				CompanionAbility.PreventBreeding => "Prevent mating and hold delivery until switched off",
 				CompanionAbility.Forage => $"{AbilityProgression.ForageSlots(rank)} food slots, {AbilityProgression.ForageRadius(rank)} m search radius, free toggle",
 				CompanionAbility.ClearOrders => "Cancel active assignments and resume normal behavior.",
 				CompanionAbility.Sleep => "Indefinite while safe. Use again to wake.",
@@ -1181,7 +1202,7 @@ namespace Kratyr.Companions
 				var palette = ability.HasValue ? CompanionPalette.For(ability.Value) : CompanionPalette.Menu;
 				CompanionPalette.Fill(rect, usable ? palette.Medium : ability.HasValue ? palette.Inactive : palette.Dark);
 				if (ability.HasValue) CompanionPalette.Outline(rect, palette.Light);
-				if (ability.HasValue && StaffEnemies.Supports(ability.Value)) CommandStaff.DrawEnemyMark(rect.xMax - 9f, rect.y + 9f);
+				if (ability.HasValue) CommandStaff.DrawAbilityMark(ability.Value,rect.xMax - 9f, rect.y + 9f);
 
 				toolbarText.normal.textColor = CompanionPalette.Text(usable);
 				toolbarText.fontStyle = FontStyle.Bold;
@@ -1270,11 +1291,11 @@ namespace Kratyr.Companions
 			var offer = offers[(int)ability];
 			var palette = CompanionPalette.For(ability);
 			bool hovered = offer.Ready && rect.Contains(Event.current.mousePosition);
-			CompanionPalette.Fill(rect, hovered ? Color.Lerp(palette.Medium, palette.Light, .2f) : offer.Ready ? palette.Medium : palette.Inactive);
+			CompanionPalette.Fill(rect, hovered ? palette.HoverSurface : offer.Ready ? palette.Normal : palette.Inactive);
 			CompanionPalette.Outline(rect, hovered ? CompanionPalette.Highlight : palette.Light, Mathf.Max(1f, scale));
+			title.normal.textColor=detail.normal.textColor=palette.Ink(hovered);
 			float inset = 7f * scale, y = rect.y + 6f * scale, width = rect.width - 2f * inset;
-			bool marked = StaffEnemies.Supports(ability);
-			if (marked) CommandStaff.DrawEnemyMark(rect.xMax - 11f, rect.y + 11f);
+			bool marked = CommandStaff.DrawAbilityMark(ability,rect.xMax - 11f, rect.y + 11f);
 			y += DrawOfferLine($"{number}  {CompanionAbilities.Name(ability)}", offer.Ready ? title : dimTitle, rect.x + inset, y, marked ? width - 18f : width);
 			y += DrawOfferLine(offer.Cost, offer.Ready ? detail : dimDetail, rect.x + inset, y, width);
 			bool toggle = offer.Switch != SwitchState.None;
@@ -1322,7 +1343,7 @@ namespace Kratyr.Companions
 		internal static void Reset()
 		{
 			tileScroll = Vector2.zero;
-			classesPage = true; classSlot = subclassSlot = 0; abilityTab = SpecializationRules.KindCount;
+			ChroniclePage = false; classesPage = true; classSlot = subclassSlot = 0; abilityTab = SpecializationRules.KindCount;
 			enrageConfirmUntil = -1f;
 			if (WheelOpen) CloseWheel();
 			toolbar = false;

@@ -56,12 +56,10 @@ namespace KratyrTweaks.Features
 				+ "OriginalSpecies uses the species alone. Requires restart.").Value;
 			if (!enabled.Value)
 			{
-				log.LogInfo("Creature name compatibility inactive by configuration.");
 				return;
 			}
 			if (!Chainloader.PluginInfos.TryGetValue(ZephyrGuid, out var zephyr) || zephyr.Instance == null)
 			{
-				log.LogInfo("Creature name compatibility inactive: Zephyrfit dependency absent.");
 				return;
 			}
 			var zephyrType = zephyr.Instance.GetType();

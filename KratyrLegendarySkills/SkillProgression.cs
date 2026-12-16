@@ -304,6 +304,13 @@ namespace Kratyr.LegendarySkills
 			return (float)(severity * Math.Pow(depth, exponent));
 		}
 
+		internal (float Mastery,float Jog,float Run,float Accel,float Response) RidingScales(float level)
+		{
+			float factor=Factor(level);
+			float loss=Math.Min(1f,Math.Max(0f,-factor));
+			return (Math.Min(1f,Math.Max(0f,factor)),1f-.10f*loss,1f-.16f*loss,1f-.12f*loss,1f-.08f*loss);
+		}
+
 		internal float Factor(float level)
 		{
 			if (!Finite(level)) return 0f;

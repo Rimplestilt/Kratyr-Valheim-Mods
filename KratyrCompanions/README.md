@@ -1,5 +1,11 @@
 # Kratyr Companions
 
+Start with the [development handoff](../docs/codex/README.md) for current build and test commands, or the [packaged guide](thunderstore/README.md) for gameplay.
+
+## Historical development notes
+
+The following notes describe earlier builds. Check current source for versions, protocols and paths.
+
 The [local 0.4.3 compatibility build](bin/Compatibility/KratyrCompanions.dll) targets Valheim 1.0.32, BepInEx 5, HarmonyX and .NET Framework 4.8. It adds the Expand World Prefabs ownership fix to the 0.4.2 build and uses companion protocol 14. Jotunn registers the Leadership skill and recall items when installed. See the [compatibility audit and playtest](../VALHEIM-1.0.32-COMPATIBILITY.md) for the dependency matrix.
 
 The [0.5.2 Creature Page and Command playtest](Tests/CREATURE-PLAYTEST.md) uses companion protocol 15 and has a separate workspace build.

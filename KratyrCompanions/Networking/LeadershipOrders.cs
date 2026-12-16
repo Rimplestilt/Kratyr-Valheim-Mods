@@ -11,6 +11,8 @@ namespace Kratyr.Companions
 			OrderResultRpc = "KC_LeadershipOrderResult_v1", OrderCooldownRpc = "KC_LeadershipOrderCooldown_v1";
 		private const string HoldKey = "KratyrCompanions.LeadershipHold", HoldPosition = "KratyrCompanions.LeadershipHoldPosition";
 		private const string HoldDamageRequest = "KC_HoldDamageRequest_v1", HoldDamageApply = "KC_HoldDamageApply_v1";
+		private const string HoldMoveRequest = "KC_HoldMoveRequest_v1", HoldMoveApply = "KC_HoldMoveApply_v1";
+		private static readonly int HoldMoveKey = "KratyrCompanions.HoldMovementOverride".GetStableHashCode();
 		private static readonly int HoldDamageKey = "KratyrCompanions.HoldResumeOnDamage".GetStableHashCode();
 		private const string EnragedUntil = "KratyrCompanions.EnragedUntil", EnrageRankKey = "KratyrCompanions.EnrageRank",
 			EnrageRecovery = "KratyrCompanions.EnrageRecovery", GuardianUntil = "KratyrCompanions.GuardianUntil",
@@ -21,6 +23,7 @@ namespace Kratyr.Companions
 		private static readonly Dictionary<ZDOID, float> holdTravelGuards = new Dictionary<ZDOID, float>();
 		private static readonly List<ZDOID> expiredHoldGuards = new List<ZDOID>();
 		private static long orderSequence;
+		private const string GuardianAlly = "KC.Guardian.Ally";
 		private static readonly List<Character> Guardians = new List<Character>();
 		private static readonly ConditionalWeakTable<Character, TargetSample> targets = new ConditionalWeakTable<Character, TargetSample>();
 		private sealed class TargetSample { internal Character Target; internal float Next, NextMark; }
@@ -48,8 +51,10 @@ namespace Kratyr.Companions
 			rpc.Register<long,long,int>("KC_ConsoleResult",ReceiveConsoleResult);
 			rpc.Register<long,long>("KC_ClearRefused", ReceiveClearRefusal);
 			rpc.Register<int, long>(OrderCooldownRpc, ReceiveOrderCooldown);
-			rpc.Register<ZDOID, bool>(HoldDamageRequest, ReceiveHoldDamage);
-			rpc.Register<ZDOID, long, bool>(HoldDamageApply, ApplyHoldDamage);
+			rpc.Register<ZDOID, bool>(HoldDamageRequest, (sender, id, value) => ReceiveHoldOption(sender, id, value, false));
+			rpc.Register<ZDOID, long, bool>(HoldDamageApply, (sender, id, actor, value) => ApplyHoldOption(sender, id, actor, value, HoldDamageKey));
+			rpc.Register<ZDOID, bool>(HoldMoveRequest, (sender, id, value) => ReceiveHoldOption(sender, id, value, true));
+			rpc.Register<ZDOID, long, bool>(HoldMoveApply, (sender, id, actor, value) => ApplyHoldOption(sender, id, actor, value, HoldMoveKey));
 			pendingOrders.Clear(); cooldowns.Clear();
 			holdTravelGuards.Clear(); expiredHoldGuards.Clear();
 			orderSequence = DateTime.UtcNow.Ticks;
@@ -88,31 +93,37 @@ namespace Kratyr.Companions
 			return bounded;
 		}
 		internal static bool Holding(ZDO data, long actor) => actor != 0L && data?.GetLong(HoldKey, 0L) == actor
-			&& data.GetLong(CompanionState.ControllerKey, 0L) == actor;
-		internal static bool Holding(ZDO data) => Holding(data, data?.GetLong(CompanionState.ControllerKey, 0L) ?? 0L);
+			&& (data.GetLong(CompanionState.ControllerKey, 0L)==actor || UnclaimedCommand(data,actor));
+		internal static bool Holding(ZDO data) => Holding(data, data?.GetLong(HoldKey, 0L) ?? 0L);
 		internal static bool HoldingForTravel(ZDO data)
 			=> data.GetLong(HoldKey, 0L) != 0L || holdTravelGuards.TryGetValue(data.m_uid, out float until) && Time.unscaledTime < until;
 		internal static bool ResumesHoldOnDamage(ZDO data) => data?.GetBool(HoldDamageKey, false) == true;
+		internal static bool MovementOverridesHold(ZDO data) => data?.GetBool(HoldMoveKey, false) == true;
+		internal static void OnStaffMoveAccepted(ZDO data, long actor)
+		{
+			if (Holding(data, actor) && MovementOverridesHold(data)) ApplyHold(data, actor, resume: true);
+		}
 		internal static void ResetHoldOptions(ZDO data)
 		{
 			if (ResumesHoldOnDamage(data)) data.Set(HoldDamageKey, false);
+			if (MovementOverridesHold(data)) data.Set(HoldMoveKey, false);
 		}
-		internal static void SetHoldDamageOption(ZDOID id, bool enable)
+		internal static void SetHoldOption(ZDOID id, bool enable, bool movement = false)
 		{
-			if (CompanionNetwork.IsHost) DispatchHoldDamage(GameAccess.Data(Player.m_localPlayer), id, enable);
+			if (CompanionNetwork.IsHost) DispatchHoldOption(GameAccess.Data(Player.m_localPlayer), id, enable, movement);
 			else if (ZNet.instance.GetServerPeer() is ZNetPeer host)
-				ZRoutedRpc.instance.InvokeRoutedRPC(host.m_uid, HoldDamageRequest, id, enable);
+				ZRoutedRpc.instance.InvokeRoutedRPC(host.m_uid, movement ? HoldMoveRequest : HoldDamageRequest, id, enable);
 		}
-		private static void ReceiveHoldDamage(long sender, ZDOID id, bool enable)
+		private static void ReceiveHoldOption(long sender, ZDOID id, bool enable, bool movement)
 		{
 			if (!CompanionNetwork.IsHost || ZNet.instance.GetPeer(sender) is not ZNetPeer peer || !peer.IsReady()) return;
 			var player = ZDOMan.instance.GetZDO(peer.m_characterID);
-			if (player?.GetOwner() == sender) DispatchHoldDamage(player, id, enable);
+			if (player?.GetOwner() == sender) DispatchHoldOption(player, id, enable, movement);
 		}
 		private static bool MaySetHoldOptions(ZDO data, long actor)
 			=> actor != 0L && (Construct.Valid(data) || GameAccess.Eligible(data)) && data.GetLong(CompanionState.BorrowerKey, 0L) == 0L
 				&& (GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey, 0L)) == actor;
-		private static void DispatchHoldDamage(ZDO player, ZDOID id, bool enable)
+		private static void DispatchHoldOption(ZDO player, ZDOID id, bool enable, bool movement)
 		{
 			if (!CompanionNetwork.CanUseAbilities || player == null || player.GetBool(ZDOVars.s_dead, false) || Rank(player, CompanionAbility.Hold) == 0) return;
 			var data = ZDOMan.instance.GetZDO(id);
@@ -120,15 +131,15 @@ namespace Kratyr.Companions
 			if (!MaySetHoldOptions(data, actor) || data.GetOwner() == 0L || CompanionFading.Blocking(data)) return;
 			float range = CompanionNetwork.CommandRangeFor(Leadership.Level(player), data, actor);
 			if ((data.GetPosition() - player.GetPosition()).sqrMagnitude > range * range) return;
-			ZRoutedRpc.instance.InvokeRoutedRPC(data.GetOwner(), HoldDamageApply, id, actor, enable);
+			ZRoutedRpc.instance.InvokeRoutedRPC(data.GetOwner(), movement ? HoldMoveApply : HoldDamageApply, id, actor, enable);
 		}
-		private static void ApplyHoldDamage(long sender, ZDOID id, long actor, bool enable)
+		private static void ApplyHoldOption(long sender, ZDOID id, long actor, bool enable, int key)
 		{
 			if (!IsHostSender(sender)) return;
 			var data = ZDOMan.instance.GetZDO(id);
 			if (data?.IsOwner() != true || !MaySetHoldOptions(data, actor) || CompanionFading.Blocking(data)
-				|| ResumesHoldOnDamage(data) == enable) return;
-			data.Set(HoldDamageKey, enable);
+				|| data.GetBool(key, false) == enable) return;
+			data.Set(key, enable);
 			ZDOMan.instance.ForceSendZDO(id);
 		}
 		internal static void ResumeHoldAfterDamage(Character character, ZDO data)
@@ -184,20 +195,22 @@ namespace Kratyr.Companions
 			if (!(Construct.Valid(data) || GameAccess.Eligible(data) || CompanionAbilities.FreeOrder(ability) && GameAccess.IsPlayerSummon(data)) || actor == 0L || data.GetBool(ZDOVars.s_dead, false)
 				|| CompanionFading.Blocking(data) || data.GetLong(CompanionState.LostKey, 0L) != 0L) return "Select a living companion";
 			long owner = GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey, 0L);
-			bool unclaimedHold = ability == CompanionAbility.Hold && owner == 0 && !GameAccess.IsSummon(data)
-				&& CompanionState.Read(data, readNames: false).FollowingUnclaimed(actor);
+			bool unclaimedOrder = ability is CompanionAbility.Hold or CompanionAbility.Sleep && UnclaimedCommand(data,actor);
 			bool personal = owner == actor && data.GetLong(CompanionState.BorrowerKey) == 0L;
-			if (!personal && !unclaimedHold && !(ability == CompanionAbility.ClearOrders && CanRecallGroundOrder(data,actor)))
+			if(personal && ability is (CompanionAbility.Hold or CompanionAbility.Sleep) && OtherFollower(data,actor)) return "Following another player";
+			if (!personal && !unclaimedOrder && !(ability == CompanionAbility.ClearOrders && CanRecallGroundOrder(data,actor)))
 				return "Requires your own companion outside a loan";
 			if (ability == CompanionAbility.Hold)
 			{
-				if (data.GetLong(CompanionState.ControllerKey, 0L) != actor) return "Requires a follower";
-				if (resume) return Holding(data, actor) ? null : "Already following";
-				if (Holding(data, actor)) return "Already holding";
+				if (!unclaimedOrder && data.GetLong(CompanionState.ControllerKey, 0L) != actor) return "Requires a follower";
+				if (resume && !Holding(data,actor)) return "Already released";
+				if (resume && !unclaimedOrder) return null;
+				if (!resume && Holding(data)) return "Already holding";
 			}
 			else if (ability == CompanionAbility.Enrage && (Holding(data) || GuardianRank(data) > 0)) return "End Hold or Guardian first";
 			if (GameAccess.Instance(data.m_uid)?.GetComponent<Growup>()) return "Wait for the companion to mature";
-			if (data.GetLong(ZDOVars.s_user, 0L) != 0L) return ability == CompanionAbility.Sleep && !resume ? SleepRefusal(data,SleepBlock.Rider) : "Dismount first";
+			if (data.GetLong(ZDOVars.s_user, 0L) != 0L && (!CompanionNetwork.RiderCanCommand(data,actor) ||
+				ability is not (CompanionAbility.Guardian or CompanionAbility.Enrage or CompanionAbility.Hold or CompanionAbility.ClearOrders or CompanionAbility.FocusFire or CompanionAbility.Console))) return ability == CompanionAbility.Sleep && !resume ? SleepRefusal(data,SleepBlock.Rider) : "Dismount first";
 			if (EnrageRank(data) > 0) return "The companion is enraged";
 			float range = CompanionNetwork.CommandRangeFor(Leadership.Level(player), data, actor);
 			if (checkRange && (data.GetPosition() - player.GetPosition()).sqrMagnitude > range * range) return "Companion is out of range";
@@ -239,7 +252,7 @@ namespace Kratyr.Companions
 		internal static void RequestOrder(CompanionAbility ability, ZDOID id, bool resumeFromRoster = false)
 		{
 			if (ability == CompanionAbility.CallFollower) { RecallNetwork.CallFollower(id); return; }
-			if (ability is CompanionAbility.Enrage or CompanionAbility.FocusFire && CommandStaff.EnemyMarks() is { Length: > 0 } marks)
+			if (CommandStaff.LeadershipMarks(ability) is { Length: > 0 } marks)
 			{
 				CompanionNetwork.RequestStaffOrder(StaffOrder.Leadership, (int)ability, 0, new[] { id }, marks);
 				return;
@@ -290,6 +303,11 @@ namespace Kratyr.Companions
 						(order.SleepRefusals ??= new()).Add(SleepRefusal(data,SleepBlock.Duty));
 					continue;
 				}
+				if (ability == CompanionAbility.Guardian && enemies is { Length: > 0 } && (enemies.Length != 1 || !StaffFriendlies.GuardTarget(player, data, enemies[0], requireLoaded: false)))
+				{
+					failure = "The marked friendly is unavailable or out of reach.";
+					continue;
+				}
 				string problem = BlockOrder(player, data, ability, resume);
 				if (problem != null) { failure ??= problem; continue; }
 				long owner = data.GetOwner();
@@ -326,7 +344,7 @@ namespace Kratyr.Companions
 			{
 				var packet = new ZPackage();
 				packet.Write(target.Id); packet.Write(player.m_uid); packet.Write(target.Token); packet.Write((int)ability); packet.Write(rank); packet.Write(resume);
-				if (ability is CompanionAbility.Enrage or CompanionAbility.FocusFire && enemies is { Length: > 0 }) CompanionNetwork.WriteStaffIds(packet, enemies);
+				if (ability is CompanionAbility.Enrage or CompanionAbility.FocusFire or CompanionAbility.Guardian && enemies is { Length: > 0 }) CompanionNetwork.WriteStaffIds(packet, enemies);
 				ZRoutedRpc.instance.InvokeRoutedRPC(target.Owner, OrderApplyRpc, packet);
 			}
 		}
@@ -337,11 +355,13 @@ namespace Kratyr.Companions
 			var id = packet.ReadZDOID(); var player = ZDOMan.instance.GetZDO(packet.ReadZDOID()); long token = packet.ReadLong();
 			var ability = (CompanionAbility)packet.ReadInt(); int rank = packet.ReadInt(); bool resume = packet.ReadBool();
 			var data = ZDOMan.instance.GetZDO(id);
-			var enemies = ability is CompanionAbility.Enrage or CompanionAbility.FocusFire && packet.GetPos() < packet.Size()
+			var enemies = ability is CompanionAbility.Enrage or CompanionAbility.FocusFire or CompanionAbility.Guardian && packet.GetPos() < packet.Size()
 				? CompanionNetwork.ReadStaffIds(packet, AbilityProgression.StaffObjectMarks) : Array.Empty<ZDOID>();
 			long actor = GameAccess.PlayerId(player);
 			// Hold is issued at the departure point. The host already checked range there, and the caster may now be inside a portal.
-			if (enemies == null || packet.GetPos() != packet.Size() || data?.IsOwner() != true || BlockOrder(player, data, ability, resume, checkCasterCooldown: false, checkRange: ability != CompanionAbility.Hold) != null)
+			if (enemies == null || packet.GetPos() != packet.Size() || data?.IsOwner() != true
+				|| ability == CompanionAbility.Guardian && enemies.Length != 0 && (enemies.Length != 1 || !StaffFriendlies.GuardTarget(player, data, enemies[0], requireLoaded: true))
+				|| BlockOrder(player, data, ability, resume, checkCasterCooldown: false, checkRange: ability != CompanionAbility.Hold) != null)
 			{
 				ZRoutedRpc.instance.InvokeRoutedRPC(sender, OrderResultRpc, actor, -token);
 				return;
@@ -392,6 +412,7 @@ namespace Kratyr.Companions
 			}
 			else
 			{
+				data.Set(GuardianAlly, enemies.Length == 0 ? ZDOID.None : enemies[0]);
 				data.Set(GuardianRankKey, rank);
 				data.Set(GuardianUntil, Loyalty.Now + 19L + rank);
 			}
@@ -445,6 +466,7 @@ namespace Kratyr.Companions
 		private static void FinishOrder(long actor, PendingOrder order)
 		{
 			pendingOrders.Remove(actor);
+			Chronicle.Cast(actor, order.Ability, order.Confirmed);
 			string message = order.Group ? $"{(order.Waking ? "Wake" : CompanionAbilities.Name(order.Ability))} applied to {order.Confirmed} of {order.Requested} selected companions." : order.Ability == CompanionAbility.Sleep && order.Confirmed == 0 ? "The companion did not confirm the order." : null;
 			if (order.Ability == CompanionAbility.ClearOrders && !order.Group && order.Refusals == null)
 				message = order.Confirmed > 0 ? "Orders cleared." : "The companion did not confirm the order.";
@@ -516,7 +538,7 @@ namespace Kratyr.Companions
 			{
 				data.Set(ZDOVars.s_patrol, false);
 				var handler = GameAccess.FindPlayer(actor);
-				if (handler) data.Set(ZDOVars.s_follow, handler.GetPlayerName());
+				if (handler && data.GetLong(CompanionState.ControllerKey)==actor) data.Set(ZDOVars.s_follow, handler.GetPlayerName());
 			}
 		}
 
@@ -614,14 +636,26 @@ namespace Kratyr.Companions
 		}
 		internal static Character PreferredGuardian(MonsterAI ai, Character self)
 		{
-			if (Guardians.Count == 0 || GameAccess.IsCompanion(GameAccess.Data(self)) || (self.GetZDOID().GetHashCode() & 3) == 0) return null;
+			if (Guardians.Count == 0 || GameAccess.IsCompanion(GameAccess.Data(self))) return null;
 			float best = 12f * 12f;
 			Character chosen = null;
 			foreach (var guard in Guardians)
 			{
 				if (!guard || guard.IsDead() || !BaseAI.IsEnemy(self, guard) || CompanionFading.Blocking(guard)) continue;
 				float distance = (guard.transform.position - self.transform.position).sqrMagnitude;
-				if (distance >= best || !ai.CanSenseTarget(guard)) continue;
+				if (distance >= best) continue;
+				var guardData = GameAccess.Data(guard);
+				if (guardData == null) continue;
+				var ward = guardData.GetZDOID(GuardianAlly);
+				if (ward != ZDOID.None)
+				{
+					var ally = GameAccess.Instance(ward)?.GetComponent<Character>();
+					if (!ally || !StaffFriendlies.FriendlyTo(guard, ally) || (guard.transform.position - ally.transform.position).sqrMagnitude > 144f) continue;
+					var threatTarget = ai.GetTargetCreature();
+					if (threatTarget != ally && threatTarget != guard && BehaviorPatches.RecordedThreat(GameAccess.Data(ally)) != self) continue;
+				}
+				else if ((self.GetZDOID().GetHashCode() & 3) == 0) continue;
+				if (!ai.CanSenseTarget(guard)) continue;
 				chosen = guard;
 				best = distance;
 			}

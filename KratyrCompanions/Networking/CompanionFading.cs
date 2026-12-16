@@ -10,6 +10,8 @@ namespace Kratyr.Companions
 		internal static readonly int LedgerHash = LedgerPrefab.GetStableHashCode();
 		internal const string PendingKey = "KratyrCompanions.PendingFatal", AppliedKey = "KratyrCompanions.AppliedRevival";
 		internal const string MarkerKey = "KratyrCompanions.FadingMarker";
+		internal static readonly int MarkerHash = MarkerKey.GetStableHashCode(), PendingHash = PendingKey.GetStableHashCode();
+		private static readonly int TerminalHash = TerminalKey.GetStableHashCode();
 		private const string RewardPendingKey = "KratyrCompanions.FadingRewardPending";
 		private const string SavedLinkKey = "KratyrCompanions.FadingSavedLink";
 		internal const string DeathReceiptKey = "KratyrCompanions.FinalizedFading";
@@ -68,7 +70,7 @@ namespace Kratyr.Companions
 				clock.Change(Now, running, rate);
 			}
 			internal double Remaining => clock.At(Now);
-			internal bool Blocked => Stage == FadingStage.Fading || Stage == FadingStage.Restoring || Stage == FadingStage.Lost;
+			internal bool Blocked => BlocksMovement(Stage);
 			internal float PotentialHealth => Maximum * Parameters.HealthAt(Remaining);
 			internal string Label
 			{
@@ -132,19 +134,20 @@ namespace Kratyr.Companions
 		internal static bool Blocking(ZDO data)
 		{
 			if (!Plugin.Active || data == null) return false;
-			return Blocking(data, Stage(data.m_uid));
+			bool host = Host;
+			return Blocking(data, Stage(data.m_uid, host), host);
 		}
-		internal static bool Blocking(ZDO data, FadingStage current)
+		private static bool Blocking(ZDO data, FadingStage current, bool host)
 		{
 			if (data == null) return false;
-			if (current == FadingStage.Fading || current == FadingStage.Restoring || current == FadingStage.Lost) return true;
-			if (data.GetLong(TerminalKey, 0L) != 0L) return true;
-			if (localFatal.TryGetValue(data.m_uid, out var pending)) return pending.Until > Now;
+			if (BlocksMovement(current)) return true;
+			if (HasTerminalRecord(data)) return true;
+			if (localFatal.Count != 0 && localFatal.TryGetValue(data.m_uid, out var pending)) return pending.Until > Now;
 			if (current == FadingStage.Cooldown) return false;
-			return !(Host ? indexed : receivedSnapshot) && (rpc == null || Now < syncUntil)
-				&& data.GetLong(MarkerKey, 0L) != 0L;
+			return !(host ? indexed : receivedSnapshot) && (rpc == null || Now < syncUntil)
+				&& data.GetLong(MarkerHash, 0L) != 0L;
 		}
-		internal static bool Blocking(Component creature) => creature && Blocking(GameAccess.Data(creature));
+		internal static bool Blocking(Component creature) => Blocking(GameAccess.Data(creature));
 		internal static bool CanBeCalled(ZDO data)
 			=> data != null && Stage(data.m_uid) == FadingStage.Fading && !HasTerminalRecord(data)
 				&& Inspect(data.m_uid).Remaining > 0d;
@@ -155,15 +158,39 @@ namespace Kratyr.Companions
 			if (Host && Stage(id) == FadingStage.Fading) revision++;
 		}
 		internal static bool PermanentlyLost(ZDO data) => data != null && Stage(data.m_uid) == FadingStage.Lost;
-		private static FadingStage Stage(ZDOID id)
-			=> Host ? entries.TryGetValue(id, out var entry) ? entry.Stage : FadingStage.None
-				: remote.TryGetValue(id, out var view) ? view.Stage : FadingStage.None;
+		private static FadingStage Stage(ZDOID id) => Stage(id, Host);
+		private static FadingStage Stage(ZDOID id, bool host)
+			=> host ? entries.Count != 0 && entries.TryGetValue(id, out var entry) ? entry.Stage : FadingStage.None
+				: remote.Count != 0 && remote.TryGetValue(id, out var view) ? view.Stage : FadingStage.None;
+
+		// Read the live ledger once. Physics needs no clock, owner, position or health snapshot.
+		internal static (FadingStage Stage, long Token, bool Unsummon, float RestoredHealth, bool Blocked)
+			PhysicsState(ZDO data, out bool blocking)
+		{
+			bool host = Host;
+			FadingStage stage = FadingStage.None;
+			long token = 0;
+			bool unsummon = false;
+			float restored = 0f;
+			if (host)
+			{
+				if (entries.Count != 0 && entries.TryGetValue(data.m_uid, out var entry))
+					(stage, token, unsummon, restored) = (entry.Stage, entry.Token, entry.Unsummon, entry.RestoredHealth);
+			}
+			else if (remote.Count != 0 && remote.TryGetValue(data.m_uid, out var view))
+				(stage, token, unsummon, restored) = (view.Stage, view.Token, view.Unsummon, view.RestoredHealth);
+
+			blocking = Blocking(data, stage, host);
+			return (stage, token, unsummon, restored, BlocksMovement(stage));
+		}
+		private static bool BlocksMovement(FadingStage stage) =>
+			stage == FadingStage.Fading || stage == FadingStage.Restoring || stage == FadingStage.Lost;
 		internal static View Inspect(ZDOID id)
 		{
 			if (Host) return entries.TryGetValue(id, out var entry) ? Describe(entry) : default;
 			return remote.TryGetValue(id, out var state) ? state : default;
 		}
-		internal static bool HasTerminalRecord(ZDO data) => data.GetLong(TerminalKey, 0L) != 0L;
+		internal static bool HasTerminalRecord(ZDO data) => data.GetLong(TerminalHash, 0L) != 0L;
 		internal static bool NativeDeathAllowed(ZDO data) => data == null || !Blocking(data);
 		private static long Owner(ZDO data) => GameAccess.SummonerId(data) is long original && original != 0L
 			? original : data.GetLong(CompanionState.OwnerKey, 0L);
@@ -248,9 +275,10 @@ namespace Kratyr.Companions
 			if (!FromHost(sender) || !localFatal.TryGetValue(id, out var pending) || pending.Token != token) return;
 			localFatal[id] = (token, 0d);
 		}
-		internal static bool FailedFatal(ZDO data)
+		// Called only on the owner, including after ownership transfer and reconnect.
+		internal static bool FailedFatalOnOwner(ZDO data)
 		{
-			if (data?.IsOwner() != true || data.GetLong(PendingKey, 0L) == 0L) return false;
+			if (data.GetLong(PendingHash, 0L) == 0L) return false;
 			if (localFatal.TryGetValue(data.m_uid, out var pending))
 			{
 				if (pending.Until > Now) return false;
@@ -285,6 +313,7 @@ namespace Kratyr.Companions
 				Borrower = data.GetLong(CompanionState.BorrowerKey, 0L)
 			};
 			entries.Add(entry.Id, entry);
+			Chronicle.StageFading(ledger,data);
 			if (data.IsOwner())
 			{
 				data.Set(MarkerKey, entry.Token);
@@ -293,13 +322,14 @@ namespace Kratyr.Companions
 			Save(entry);
 			Publish(entry.Id, Describe(entry));
 			Plugin.Log.LogInfo($"{CompanionNetwork.SummonRosterName(data)} ({data.m_uid}) entered Fading.");
+			Chronicle.HallUpdate(data,owner,HallStatus.Fading);
 			NotifyKeepers(data, CompanionNetwork.SummonRosterName(data) + " is Fading.");
 			return true;
 		}
 		internal static void Tick()
 		{
 			if (!CompanionNetwork.IsReady || rpc == null || ZDOMan.instance == null) return;
-			TickRevival();
+			using (PerformanceTrace.Measure("CompanionFading.TickRevival")) TickRevival();
 			if (!Host || Now < nextTick || GameAccess.Objects == null || !ZNetScene.instance) return;
 			nextTick = Now + 0.25d;
 			if (!indexed && RecallContent.FadingLedgerReady) Index();
@@ -380,6 +410,9 @@ namespace Kratyr.Companions
 			{
 				if (!SummonLifetime.RestoreFromFading(entry.Id, entry.RestoredLife, entry.Token, entry.OwnerLevel)) return;
 				entry.Stage = FadingStage.Cooldown;
+				Chronicle.ClearFading(ZDOMan.instance.GetZDO(entry.Ledger));
+				Chronicle.HallUpdate(data,entry.Owner,entry.Borrower!=0?HallStatus.Loaned:HallStatus.LastKnown);
+				Chronicle.HostActivity(ZDOMan.instance.GetZDO(entry.Ledger)?.GetLong("KC.Chronicle.Reviver") ?? 0, "lifecycle.revivals");
 				entry.Clock = new SummonClock { Remaining = entry.Parameters.Cooldown, Anchor = Now,
 					Running = entry.Parameters.CooldownOffline || HandlerOnline(data) };
 				Save(entry);
@@ -428,6 +461,22 @@ namespace Kratyr.Companions
 			if (!entry.Unsummon) data.Set(TerminalKey, entry.Token);
 			Save(entry);
 			Publish(entry.Id, Describe(entry));
+			if (!abandoned) Chronicle.Terminal(CompanionLoss.Recipient(data), data.m_uid, entry.Unsummon ? ChronicleFact.Expired : ChronicleFact.Death);
+			if(!entry.Unsummon && !abandoned)
+			{
+				long recipient=CompanionLoss.Recipient(data);
+				var ledger=ZDOMan.instance.GetZDO(entry.Ledger);
+				var ownerHistory=Chronicle.CaptureHall(data,recipient,HallStatus.Fallen);
+				var memorial=Chronicle.BorrowerMemorial(data,recipient,out long borrower);
+				if(ownerHistory!=null) ownerHistory.DeathEvent=entry.Token;
+				if(memorial!=null) memorial.DeathEvent=entry.Token;
+				string outcome=cooldownDeath?"Fell during revival cooldown":"Faded before revival";
+				Chronicle.SealDetails(data,ownerHistory,recipient,ledger,outcome);
+				Chronicle.SealDetails(data,memorial,borrower,ledger,outcome);
+				Chronicle.PublishHall(recipient,ownerHistory);
+				Chronicle.PublishHall(borrower,memorial);
+			}
+			else Chronicle.HallUpdate(data,CompanionLoss.Recipient(data),entry.Unsummon?HallStatus.Expired:HallStatus.Former);
 			CompanionLoss.Report(data);
 			NotifyKeepers(data, CompanionNetwork.SummonRosterName(data) + " was permanently lost.", borrowerOnly: true);
 			Plugin.Log.LogInfo($"Finalized companion loss for {CompanionNetwork.SummonRosterName(data)} ({data.m_uid}).");

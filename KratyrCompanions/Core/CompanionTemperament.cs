@@ -17,9 +17,10 @@ namespace Kratyr.Companions
 				if (status != TemperamentDataStatus.Valid) Plugin.Log.LogWarning($"Preserving {status} temperament data on {data.m_uid}.");
 				return true;
 			}
+			if (inheritsTame || character.GetComponent<Growup>()) return true;
 			if (!tame) tame = character.GetComponent<Tameable>();
 			if (Plugin.Settings.ExcludedPrefabs.Contains(TamedProgression.PrefabName(character.gameObject))
-				|| !GameAccess.Eligible(tame) && !inheritsTame) return false;
+				|| !GameAccess.Eligible(tame)) return false;
 			bool summon = GameAccess.IsSummon(tame, data) || GameAccess.SummonerId(data) != 0;
 			if (summon && (!CompanionNetwork.TracksSummons || data.GetLong(CompanionState.SummonKey) != 1
 				|| data.GetLong(CompanionState.AwaitingSlotKey) != 0 || GameAccess.SummonerId(data) == 0)) return false;
@@ -41,6 +42,7 @@ namespace Kratyr.Companions
 			var target = GameAccess.Data(adult);
 			if (source == null || !GameAccess.Tamed(source) || target == null || Construct.IsPrefab(target)) return;
 			if (TamedProgression.ShadowEnabled) TamedProgression.FlushShadow(juvenile.GetComponent<Character>());
+			Chronicle.Grow(source, target);
 			TemperamentStorage.Inherit(source,target);
 		}
 	}

@@ -60,6 +60,7 @@ namespace Kratyr.Companions
 		{
 			if (!TamedStatRules.Finite(xp) || xp <= 0f) return;
 			player.RaiseSkill(skill, xp);
+			Chronicle.Experience(player, ChronicleRecord.LeadershipBranch, xp);
 			LeadershipAbilities.RecordPractice(player, xp);
 		}
 
@@ -69,6 +70,14 @@ namespace Kratyr.Companions
 		internal static int RawLevel(Skills skills, Skills.SkillType type)
 			=> Mathf.FloorToInt(RawSkillLevel(skills, type));
 
+		internal static float ChronicleProgress(Player player,int branch)
+		{
+			var type=branch==ChronicleRecord.LeadershipBranch?skill:Specializations.Skill((CompanionKind)branch);
+			var skills=player?player.GetSkills():null;
+			var entries=skills?SkillData?.GetValue(skills) as Dictionary<Skills.SkillType,Skills.Skill>:null;
+			if(entries==null || !entries.TryGetValue(type,out var entry)) return -1f;
+			return Mathf.Clamp01(entry.GetLevelPercentage());
+		}
 		internal static float RawSkillLevel(Skills skills, Skills.SkillType type)
 		{
 			var entries = skills ? SkillData?.GetValue(skills) as Dictionary<Skills.SkillType, Skills.Skill> : null;

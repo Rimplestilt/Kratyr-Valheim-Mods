@@ -161,6 +161,7 @@ namespace Kratyr.Companions
 				}
 				if (!ExchangeKit(kit,Preview,sources,incoming,Returns,() => ConstructAssembly.PayKitRepairs(player,Bill)))
 					return "Parts or repair materials unavailable. Check storage.";
+				ConstructAssembly.RecordAssembly(player,Preview,incoming);
 				SelectService(null);
 				foreach (var source in touched) ConstructStorage.Changed(source,true,false);
 				return "Golem Kit updated.";

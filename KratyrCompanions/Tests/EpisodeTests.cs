@@ -78,6 +78,29 @@ internal static class EpisodeTests
 	internal static void Run()
 	{
 		ReleaseBalanceMatrix();
+		var alert = new EpisodeClock();
+		alert.Begin(1,EpisodeStage.Severe,1,10);
+		Check(!alert.TakeNearbyAlert(),"developing warning stays private");
+		alert.Advance(11,EpisodeStage.Extreme,1,1);
+		Check(alert.TakeNearbyAlert() && !alert.TakeNearbyAlert(),"direct severe warning once");
+		alert.Advance(21,EpisodeStage.Extreme,1.5,1);
+		Check(alert.TakeNearbyAlert(),"escalation to extreme");
+		alert.Ease(22);
+		Check(!alert.TakeNearbyAlert(),"no downgrade alert");
+		alert.Advance(32,EpisodeStage.Extreme,2,1);
+		Check(alert.Stage==EpisodeStage.Extreme && !alert.TakeNearbyAlert(),"no repeated peak");
+		alert.Recover(33);
+		Check(!alert.TakeNearbyAlert(),"silent recovery");
+		alert.Begin(100,EpisodeStage.Extreme,1,10);
+		alert.Advance(110,EpisodeStage.Extreme,1,1);
+		Check(alert.TakeNearbyAlert(),"fresh episode can warn immediately at extreme");
+		foreach(EpisodeStage quiet in new[]{EpisodeStage.Normal,EpisodeStage.Minor,EpisodeStage.Moderate,EpisodeStage.Recovery})
+			Check(!new EpisodeClock{Stage=quiet}.TakeNearbyAlert(),"private "+quiet);
+		foreach(CreatureMood mood in Enum.GetValues(typeof(CreatureMood)))
+			Check(EpisodeRules.PublicMood(mood)==(mood is CreatureMood.Angry or CreatureMood.Vicious or CreatureMood.Rebellious or CreatureMood.Destructive),"legacy notice "+mood);
+		Check(EpisodeRules.NearbyListener(1600,40,false,false) && !EpisodeRules.NearbyListener(1601,40,false,false) &&
+			!EpisodeRules.NearbyListener(4,40,true,false) && !EpisodeRules.NearbyListener(4,40,false,true) &&
+			!EpisodeRules.NearbyListener(4,1,false,false),"host radius and active bystanders");
 		var young = Relationship(0,0,0,10);
 		var middle = Relationship(50,50,50,50);
 		var protectedHandler = Relationship(90,80,80,50);

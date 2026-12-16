@@ -12,7 +12,7 @@ namespace Kratyr.Companions
 		private static bool inventoryOpen;
 		private static readonly ItemDrop.ItemData[] replacements = new ItemDrop.ItemData[3];
 		private static readonly Rect[] targets = new Rect[3], moduleTargets = new Rect[ConstructPockets.ModuleSlots];
-		private static ItemDrop.ItemData held, hoveredPart;
+		private static ItemDrop.ItemData held;
 		private static Rect viewport;
 		private static int dragFrame;
 		private static GUIStyle slotStyle, countStyle;
@@ -42,7 +42,6 @@ namespace Kratyr.Companions
 		internal static void DrawInventory(ref Rect parent, Construct creature, GUIStyle heading, GUIStyle close, GUIStyle button, GUIStyle count,
 			Action<Action> queue)
 		{
-			hoveredPart = null;
 			statsWidth = parent.width - 134f;
 			if (!inventoryOpen || !creature) return;
 			var player = Player.m_localPlayer;
@@ -151,7 +150,7 @@ namespace Kratyr.Companions
 				var kind = ConstructModules.ItemKind(item);
 				var part = ConstructAssembly.PartType(item);
 				if (kind == ModuleKind.Empty && !part.HasValue) return;
-				if (repaint && over && rect.Contains(input.mousePosition)) hoveredPart = item;
+				if (repaint && held == null && over && rect.Contains(input.mousePosition)) CompanionMenu.BookItemHint(item);
 				if (ConstructRepairSupplies.Pending) return;
 				if (part.HasValue && !creature.Replacement(ConstructRepairSupplies.Source(player,item),part.Value,item,out _)) return;
 				if (repaint) CompanionPalette.Outline(rect,ConstructWorkbench.Eligible,1);
@@ -190,14 +189,13 @@ namespace Kratyr.Companions
 
 		internal static void DrawDraggedPart()
 		{
-			if (Event.current.type != EventType.Repaint || (held == null && hoveredPart == null)) return;
+			if (Event.current.type != EventType.Repaint || held == null) return;
 			var pointer = Event.current.mousePosition;
 			int depth = GUI.depth;
 			GUI.depth = depth - 2;
 			try
 			{
-				if (held != null) WardenCargoUi.DrawInventoryItem(new Rect(pointer.x + 8f, pointer.y + 8f, 44f, 44f), held, slotStyle, countStyle);
-				else ConstructWorkbench.DrawItemTooltip(pointer, hoveredPart);
+				WardenCargoUi.DrawInventoryItem(new Rect(pointer.x + 8f, pointer.y + 8f, 44f, 44f), held, slotStyle, countStyle);
 			}
 			finally { GUI.depth = depth; }
 		}
@@ -262,7 +260,7 @@ namespace Kratyr.Companions
 			book.Bonuses.Rate("Mechanist movement",.05f*g.Mechanist);
 			book.Bonuses.Rate("Mechanist attack speed",.05f*g.Mechanist);
 			full.Factor("Core ability wear",g.WearFactor(ConstructPart.Core,true),true);
-			full.Rate("Swim speed bonus",g.JointEffect(JointStat.Swim));
+			full.Rate("Swim speed bonus",g.JointEffect(JointStat.Swim)+g.Bonus("tidewalker"));
 			var mode = new BookSection("Creator and Operating Mode");
 			mode.Add("Artificer",g.CreatorLevel.ToString("0.#"));
 			mode.Add("Mode",CompanionAbilities.Name(g.ActiveMode));

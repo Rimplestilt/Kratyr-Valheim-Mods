@@ -4,6 +4,7 @@ using BepInEx.Configuration;
 
 namespace Kratyr.Companions
 {
+	internal enum TooltipPosition { Below, Above, BottomLeft }
 	internal enum HudBorder { Left, Frame }
 	internal enum AlertLevel { Critical, Agitation, Quiet }
 	internal sealed class PresentationSettings
@@ -16,6 +17,7 @@ namespace Kratyr.Companions
 		internal readonly ConfigEntry<ColumnFlow> Flow;
 		internal readonly ConfigEntry<HealthFormat> Health;
 		internal readonly ConfigEntry<HudCorner> Corner;
+		internal readonly ConfigEntry<TooltipPosition> Placement;
 		internal readonly ConfigEntry<BookStart> DefaultBook;
 		internal readonly ConfigEntry<AlertLevel> Alerts;
 		internal readonly List<ConfigEntryBase> Hud=new(), Book=new(), Notices=new();
@@ -51,6 +53,7 @@ namespace Kratyr.Companions
 			MarkScale=N("HUD","StaffMarkScalePercent",100,75,150);
 			MarkOutline=Bind("HUD","OutlineStaffMarks",true,"Draw a dark outline around staff target symbols.");
 			Marks=Bind("HUD","StaffMarks",true,"Show faction-colored staff marks."); GroupKind=Bind("HUD","GroupByKind",false,"Group the name-sorted list by faction.");
+			Placement=Bind("Book","TooltipPosition",TooltipPosition.Below,"Place hover text below or above the cursor or at the bottom left of the menu.");
 			DefaultBook=Bind("Book","StartPage",BookStart.Overview,"Preferred inspection page.");
 			MenuScale=N("Book","MenuScalePercent",100,75,150);
 			BookDensity=N("Book","MeterHeight",24,18,32); Numbers=Bind("Book","NumericalAxes",true,"Show axis numbers.");

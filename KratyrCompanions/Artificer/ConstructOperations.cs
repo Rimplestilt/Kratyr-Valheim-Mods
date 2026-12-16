@@ -15,6 +15,7 @@ namespace Kratyr.Companions
 		internal const string ChargeReady = "KC.Construct.ChargeReady", PreviousCharge = "KC.Construct.PreviousCharge";
 		private static long Clock => (long)(1000d * ZNet.instance.GetTimeSeconds());
 		internal CompanionAbility ActiveMode => ModeFor(Data);
+		internal static bool PoweredOverdrive(ZDO data) => ModeFor(data)==CompanionAbility.Overdrive && data.GetLong(FuelUntil)>Clock;
 		internal static CompanionAbility ModeFor(ZDO data) => (CompanionAbility)(data?.GetInt(ModeKey, (int)CompanionAbility.NormalMode) ?? (int)CompanionAbility.NormalMode);
 		private int ModeRank => Mathf.Clamp(Data.GetInt(RankKey, 1), 1, 21);
 		internal float ModeMovement => ActiveMode switch { CompanionAbility.SpeedMode => 1.20f + .02f * Mechanist, CompanionAbility.Overdrive => 1.05f, CompanionAbility.DefenseMode => DefenseMovement(ModeRank), _ => 1f };

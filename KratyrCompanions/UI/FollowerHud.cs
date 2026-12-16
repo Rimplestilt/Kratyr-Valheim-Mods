@@ -108,7 +108,6 @@ namespace Kratyr.Companions
 			ClearPresentation();
 			snapshot.Clear();
 			FollowerHudCanvas.Reset();
-			diagnosticFrame = -1;
 			nextRefresh = nextSnapshot = 0f;
 			scroll = Vector2.zero;
 		}
@@ -175,25 +174,9 @@ namespace Kratyr.Companions
 			if (Plugin.Settings.Presentation.Enabled.Value) RefreshPresentation();
 		}
 
-		private static int diagnosticFrame = -1;
-		internal static void NoteSettingsPreview() => diagnosticFrame = Time.frameCount + 3;
-
-		private static void ReportHud()
-		{
-			diagnosticFrame = -1;
-			string mode = Settings.DirectHud.Value ? "direct" : "canvas";
-			string state = !Plugin.Settings.ShowFollowerHud.Value ? "disabled" : !Hud.instance ? "waiting for game HUD"
-				: Hud.IsUserHidden() ? "game HUD hidden" : rows.Count == 0 ? "no followers"
-				: Settings.DirectHud.Value ? (CompanionMenu.NativeUiOpen() ? "native menu open" : "drawing directly")
-				: FollowerHudCanvas.Diagnostic();
-			Plugin.Log.LogInfo($"Follower HUD check. Mode={mode} rows={rows.Count} screen={Screen.width}x{Screen.height} safe={Screen.safeArea} {state}");
-		}
-
 		internal static void Draw()
 		{
 			if (Plugin.Settings.Presentation.Enabled.Value && Event.current.type!=EventType.Repaint) return;
-			if (diagnosticFrame >= 0 && Time.frameCount >= diagnosticFrame && Event.current.type == EventType.Repaint)
-				ReportHud();
 			if (CompanionMenu.EditingHud || !Plugin.Settings.ShowFollowerHud.Value || rows.Count==0 || !HudVisible())
 			{ FollowerHudCanvas.Hide(); return; }
 			if (Settings.DirectHud.Value)
@@ -351,7 +334,7 @@ namespace Kratyr.Companions
 		{
 			if(Event.current.type!=EventType.Repaint) return;
 			var previous=GUI.color;
-			Image(StaffMarkIcon.Bounds(x,y,size*StaffMarkIcon.Scale,false),StaffMarkIcon.Get(color,false),Color.white);
+			Image(StaffMarkIcon.Bounds(x,y,size*StaffMarkIcon.Scale),StaffMarkIcon.Get(color),Color.white);
 			GUI.color=previous;
 		}
 

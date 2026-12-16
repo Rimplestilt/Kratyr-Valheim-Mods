@@ -116,7 +116,7 @@ namespace Kratyr.Companions
 					{
 						if (target.Item1 == typeof(EggGrow) || target.Item1 == typeof(Procreation))
 							harmony.Patch(method, prefix: new HarmonyMethod(typeof(NaturalBreeding),
-								target.Item1 == typeof(EggGrow) ? nameof(EggCanUpdate) : nameof(BreederCanUpdate)) { priority = Priority.First });
+								target.Item1 == typeof(EggGrow) ? nameof(EggCanUpdate) : nameof(BreederCanUpdate)) { priority = Priority.First, before = new[] { ProviderCompatibility.Zephyrfit, ProviderCompatibility.LetMeTameYou } });
 						var prefix = Patch(nameof(BirthPrefix));
 						prefix.priority = Priority.First;
 						prefix.before = new[] { "MidnightsFX.StarLevelSystem", ProviderCompatibility.Zephyrfit };
@@ -176,6 +176,7 @@ namespace Kratyr.Companions
 				BirthDiagnostic(__instance, __originalMethod, !___m_nview ? "missing ZNetView" : "missing ZDO");
 				return false;
 			}
+			if (Plugin.Active && Beastmaster.BreedingPaused(___m_nview.GetZDO())) return false;
 			if (!___m_nview.IsOwner()) return true;
 			// Modded tames may receive their Tameable after Procreation.Awake cached its components.
 			if (!___m_tameable) ___m_tameable = __instance.GetComponent<Tameable>();
@@ -474,8 +475,11 @@ namespace Kratyr.Companions
 
 		private static GameObject OnSpawn(GameObject child, Component parent)
 		{
-			if (parent is Growup growth && child)
-				CompanionTemperament.CopyGrowth(growth, child.GetComponent<Character>());
+			if (parent is Growup growth && child && child.TryGetComponent<Character>(out var adult))
+			{
+				CompanionTemperament.CopyGrowth(growth,adult);
+				CreatureHistory.CopyGrowth(GameAccess.Data(growth),GameAccess.Data(adult));
+			}
 			var birth = current;
 			if (birth == null || birth.Parent != parent || !child) return child;
 			var character = child.GetComponent<Character>();
@@ -533,7 +537,7 @@ namespace Kratyr.Companions
 			}
 			return child;
 		}
-		private static void BirthPostfix(Component __instance)
+		private static void BirthPostfix(Component __instance,bool __runOriginal)
 		{
 			var birth = current;
 			if (birth == null || birth.Parent != __instance || !birth.Child) return;
@@ -547,6 +551,12 @@ namespace Kratyr.Companions
 				if (__instance is EggGrow || __instance is EggHatch) birth.Child.SetTamed(true);
 				ApplyInheritedLevel(birth.Child, birth.Level);
 				Loyalty.InitializeOffspring(birth.Child, birth.StartingTrust);
+				if (__runOriginal && !birth.Child.IsDead() && birth.Child.GetHealth()>0)
+				{
+					var childData=GameAccess.Data(birth.Child);
+					CreatureHistory.RecordBorn(childData);
+					if (__instance is Procreation) CreatureHistory.LiveBirth(birth.Source,childData);
+				}
 				TamedProgression.Refresh(birth.Child);
 			}
 		}

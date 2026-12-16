@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+using BepInEx;
+using UnityEngine;
+
+namespace Kratyr.Companions
+{
+	internal static partial class CompanionMenu
+	{
+		private static readonly CreatureTab[] ridingTabs={CreatureTab.Overview,CreatureTab.Details,CreatureTab.Ability,
+			CreatureTab.Temperament,CreatureTab.Attributes,CreatureTab.Traits,CreatureTab.History,CreatureTab.Mount};
+		private static CreatureTab[] BookOrder(Inspection detail) => detail.Construct ? ConstructTabs : mountVisible ? ridingTabs : BiologicalTabs;
+		private static bool mountVisible,showPack,mountPending,cargoSeen;
+		internal static bool MountInventory {get;private set;}
+		private static float cargoUntil;
+		private static long mountRevision;
+		private static string saddleIconId,bagsIconId;
+		private static string mountOverview,mountNotice,mountPin,mountTicket,mountPreview,ridingProgress;
+		private static float ridingFill;
+		private static int mountGroup,requestedSlot,focusedRow=-1;
+		private static List<string[]> mountRows;
+		private static readonly string[] mountGroups={"Ground","Jump & swim","Stamina & load","Bonuses"};
+		private static readonly Rect[] mountTargets=new Rect[2];
+		private static readonly ItemDrop.ItemData[] equipment=new ItemDrop.ItemData[2];
+		private static GUIStyle gearStyle,gearCount;
+		private static ItemDrop.ItemData mountHeld,mountCandidate;
+		private static int mountDragFrame;
+		private static bool placeGear;
+		private static Vector2 dragOrigin;
+		private static string[] MountHeader => mountRows?[0];
+
+		private static Texture2D SaddleArt()
+		{
+			string[] pattern={
+				"................","................","..xx............","..xox.......xx..",
+				"..xooxxxxxxxox..",".xoooooooooooox.",".xxxxxxxxxxxxxx.","..xoooooxxxxox..",
+				"..xoooxx....xx..","...xxx.x........",".......x........","......xxx.......",
+				".....x...x......",".....xxxxx......","................","................"};
+			var texture=new Texture2D(16,16,TextureFormat.RGBA32,false){filterMode=FilterMode.Point};
+			for (int y=0;y<16;y++) for(int x=0;x<16;x++)
+				texture.SetPixel(x,15-y,pattern[y][x] switch { 'x'=>new Color32(249,220,158,255),'o'=>new Color32(155,91,48,255),_=>Color.clear });
+			texture.Apply(false,true);
+			return texture;
+		}
+
+		private static void CancelMountAction()
+		{
+			if (mountTicket!=null || MountInventory)
+				KratyrTamingIntegration.MountAction?.Invoke(selected,"cancel",null,mountRevision,mountTicket);
+			mountTicket=mountPreview=null;
+			mountHeld=mountCandidate=null;
+			mountPending=showPack=MountInventory=cargoSeen=placeGear=false;
+			mountNotice=null;
+			requestedSlot=-1;
+		}
+		private static void ResetMount()
+		{
+			CancelMountAction();
+			mountVisible=false;
+			mountRows=null;
+			mountNotice=mountPin=mountOverview=null;
+			mountGroup=0; focusedRow=-1;
+			equipment[0]=equipment[1]=null;
+			saddleIconId=bagsIconId=null;
+		}
+
+		private static void RefreshMount(bool construct,ZDO data)
+		{
+			mountVisible=false;
+			if (!construct && selected && data!=null && !CompanionFading.Blocking(data))
+			{
+				try
+				{
+					bool eligible=KratyrTamingIntegration.MountPolicy?.Invoke(data,7)==1;
+					if (creatureTab!=CreatureTab.Mount && creatureTab!=CreatureTab.Overview)
+					{
+						mountVisible=eligible || selected.TryGetComponent<Tameable>(out var provider) && provider.m_saddle;
+						return;
+					}
+					mountRows=KratyrTamingIntegration.MountRows?.Invoke(selected,creatureTab==CreatureTab.Overview?"overview":null);
+					if (mountRows==null && selected.TryGetComponent<Tameable>(out var native) && native.m_saddle)
+					{
+						var s=native.m_saddle;
+						mountRows=new List<string[]> {
+							new[]{"Native / external gear","Native","","Use native controls","","Unavailable","0","0","Read only","Provider managed","0",""},
+							new[]{"Ground"},new[]{"Native speed",selected.m_speed.ToString("0.##"),"-","Provider","Native base before controller modifiers."},
+							new[]{"Jump"},new[]{"Swim",selected.m_swimSpeed.ToString("0.##"),"-","Native","Native base swim speed."},
+							new[]{"Stamina"},new[]{"Stamina","-","-",$"{s.GetStamina():0.#} / {s.GetMaxStamina():0.#}","Native saddle stamina"},
+							new[]{"Bonuses"},new[]{"Provider","-","-","Native","Kratyr Taming 0.7 enables supported gear and training."} };
+					}
+					if (mountRows?.Count>0)
+					{
+						var h=MountHeader;
+						long rev=long.Parse(h[7]);
+						if (!mountPending && (mountTicket!=null || showPack) && (rev!=mountRevision || h[6]!="1"))
+						{
+							CancelMountAction();
+							mountNotice="Mount changed. Review equipment.";
+						}
+						if (rev!=mountRevision || saddleIconId!=h[2] || bagsIconId!=h[4])
+						{
+							ItemDrop.ItemData Item(string id) => id.Length==0 ? null : ObjectDB.instance?.GetItemPrefab(id)?.GetComponent<ItemDrop>()?.m_itemData;
+							equipment[0]=Item(saddleIconId=h[2]); equipment[1]=Item(bagsIconId=h[4]);
+						}
+						mountRevision=rev;
+						mountOverview="Mount   /   "+h[3]+(h[4].Length==0?"":"   /   Bags "+h[5]);
+						mountVisible=true;
+						ridingProgress=null;
+						if (creatureTab==CreatureTab.Mount && GameAccess.Tamed(data) && !selected.GetComponent<Growup>() &&
+							CreatureTraining.Read(data) is CreatureTrainingRecord record)
+						{
+							var row=record.Attributes[(int)CreatureAttribute.Riding];
+							int draft=trainingDraft[(int)CreatureAttribute.Riding];
+							int cost=CreatureTraining.RidingCost(row.Natural);
+							bool max=row.Natural>=CreatureTraining.RidingCap;
+							ridingFill=max?1:Mathf.Clamp01(row.XP/cost);
+							string next=max ? "Max" : !CreatureTraining.Settings.Natural || CreatureTraining.RidingSetting(2)==0 ? "XP off" :
+								showAttributePercent ? $"{ridingFill:0.#%}" : $"{row.XP:0.##} / {cost} XP";
+							ridingProgress=$"Creature Riding {CreatureTraining.RidingLevel(row,draft)}   /   {row.Natural} natural + {row.Allocated} TP"+
+								(draft>0?$" (+{draft} draft)":"")+"   /   "+next+"     Attributes >";
+						}
+					}
+				}
+				catch(Exception ex) { Plugin.ReportFault("Mount inspection",ex); mountRows=null; }
+			}
+			if (!mountVisible)
+			{
+				ResetMount();
+				if (creatureTab==CreatureTab.Mount) { creatureTab=CreatureTab.Overview; bookNavigation.Choose(creatureTab); }
+			}
+		}
+
+		private static void DrawMountHeader(CreaturePageStyle theme)
+		{
+			var h=MountHeader;
+			if (h==null) return;
+			bool edit=h[6]=="1" && !mountPending && !MountInventory;
+			gearStyle ??= WardenCargoUi.InventorySlotStyle(theme.Button);
+			gearCount ??= WardenCargoUi.InventoryCountStyle(labelStyle);
+			var bar=BookLine(27);
+			CompanionPalette.Fill(bar,theme.Base);
+			BookText(new Rect(bar.x,bar.y,bar.width-155,27),"Riding gear    /    "+h[0],theme.Caption);
+			if (FixedButton(new Rect(bar.xMax-150,bar.y,150,26),showPack?"Hide inventory":"Player inventory",edit,theme.Button))
+				queuedAction=()=>{ if (showPack) CancelMountAction(); else OpenPack(-1); };
+			for(int slot=0;slot<2;slot++)
+			{
+				int index=slot;
+				bool bag=slot==1,filled=h[bag?4:2].Length>0;
+				var row=BookLine(50);
+				CompanionPalette.Fill(row,theme.Tile);
+				var image=new Rect(row.x+2,row.y+2,46,46);
+				WardenCargoUi.DrawInventoryItem(image,equipment[slot],gearStyle,gearCount);
+				var target=new Rect(row.x,row.y,row.width-245,50);
+				if (Event.current.type==EventType.Repaint)
+				{
+					mountTargets[index]=WardenCargoUi.ToScreen(target);
+					if (mountHeld==null && target.Contains(Event.current.mousePosition)) BookItemHint(equipment[slot]);
+				}
+				if (edit && filled && Event.current.type==EventType.MouseDown && Event.current.button==0 && Event.current.shift && target.Contains(Event.current.mousePosition))
+				{
+					queuedAction=()=>RemoveGear(index);
+					Event.current.Use();
+				}
+				if (mountHeld!=null && Compatible(mountHeld,index)) CompanionPalette.Outline(target,theme.Accent,2);
+				string name=bag?"Saddlebags":h[1]=="Vertical"?"Back carrier":"Saddle";
+				BookText(new Rect(row.x+55,row.y,target.width-56,24),name+(bag?"":"   /   "+h[1]),theme.Caption);
+				BookText(new Rect(row.x+55,row.y+23,target.width-56,24),h[bag?5:3],theme.Note);
+				if (bag && filled && FixedButton(new Rect(row.xMax-242,row.y+12,86,26),"Open bags",h[10]=="1" && !mountPending && !MountInventory,theme.Button))
+					queuedAction=OpenMountBags;
+				if (FixedButton(new Rect(row.xMax-152,row.y+12,72,26),filled?"Swap":"Equip",edit && (!bag || h[2].Length>0),theme.Button))
+					queuedAction=()=>OpenPack(index);
+				if (FixedButton(new Rect(row.xMax-76,row.y+12,74,26),"Remove",edit && filled,theme.Button))
+					queuedAction=()=>RemoveGear(index);
+			}
+			if (mountCandidate!=null && !mountPending)
+			{
+				var preview=BookLine(29);
+				BookText(new Rect(preview.x,preview.y,preview.width-161,29),mountPreview,theme.Note,mountPreview);
+				if (FixedButton(new Rect(preview.xMax-158,preview.y,78,26),"Confirm",edit,theme.Button)) queuedAction=ConfirmGear;
+				if (FixedButton(new Rect(preview.xMax-76,preview.y,76,26),"Cancel",true,theme.Button)) queuedAction=CancelMountAction;
+			}
+			BookText(BookLine(20),mountPending?"Waiting for equipment ownership...":MountInventory?"Opening bags...":mountNotice??("Natural strengths   /   "+h[9]),theme.Note);
+			if (ridingProgress!=null)
+			{
+				var progress=BookLine(28);
+				if (GUI.Button(progress,ridingProgress,theme.Button)) queuedAction=GoToRiding;
+				CompanionPalette.Fill(new Rect(progress.x,progress.yMax-3,progress.width*ridingFill,3),theme.Accent);
+			}
+			var tabs=BookLine(27);
+			for(int i=0;i<4;i++)
+			{
+				int index=i;
+				if (GUI.Button(GridCell(tabs,i,4),mountGroups[i],mountGroup==i?theme.Selected:theme.Button))
+					queuedAction=()=>SwitchMountGroup(index);
+			}
+		}
+		private static void GoToRiding() { ChooseBookPage(CreatureTab.Attributes); detailScroll.y=10000; }
+		private static void SwitchMountGroup(int index)
+		{
+			mountGroup=index; mountPin=null; focusedRow=-1; detailScroll=Vector2.zero;
+		}
+		private static void DrawMountRows(CreaturePageStyle theme)
+		{
+			if (MountHeader==null) return;
+			int group=-1,line=0;
+			BookText(BookLine(22),MountHeader[8],theme.Note);
+			if (mountGroup==3)
+			{
+				var links=BookLine(27);
+				if (GUI.Button(GridCell(links,0,2),"Attributes",theme.Button)) queuedAction=GoToRiding;
+				if (GUI.Button(GridCell(links,1,2),"Traits / Modifiers",theme.Button)) queuedAction=()=>ChooseBookPage(CreatureTab.Traits);
+			}
+			else Columns(BookLine(23),"Stat","Species","Innate","Effective",theme.Caption,null);
+			foreach(var row in mountRows)
+			{
+				if (row.Length==1) { group++; continue; }
+				if (group!=mountGroup || row.Length!=5) continue;
+				var rect=BookLine(26);
+				bool pin=mountPin==row[0],focus=line++==focusedRow;
+				if (GUI.Button(rect,GUIContent.none,pin || focus ? theme.Selected : theme.Button))
+					queuedAction=()=>mountPin=pin?null:row[0];
+				if (mountGroup==3) BookText(rect,row[0]+"   "+row[3],theme.Note,row[4]);
+				else Columns(rect,row[0],row[1],row[2],row[3],theme.Note,row[4]);
+				PlayerHint(rect,row[4]);
+				if (pin)
+				{
+					var hint=BookLine(32);
+					BookText(new Rect(hint.x,hint.y,hint.width-35,32),row[4],theme.Note,row[4]);
+					if (GUI.Button(new Rect(hint.xMax-28,hint.y,28,26),"x",theme.Button)) queuedAction=()=>mountPin=null;
+				}
+			}
+			void Columns(Rect r,string label,string basis,string innate,string value,GUIStyle style,string tip)
+			{
+				void Cell(float x,float width,string s,GUIStyle ink=null) =>
+					BookText(new Rect(r.x+r.width*x+4,r.y,r.width*width-6,r.height),s,ink ?? style,tip);
+				GUIStyle signed = innate.Length > 1 ? innate[0] switch {
+					'+' => theme.InnatePositive, '-' or '\u2212' => theme.InnateNegative, _ => null
+				} : null;
+				Cell(0,.34f,label);Cell(.34f,.18f,basis);Cell(.52f,.18f,innate,signed);Cell(.70f,.30f,value);
+			}
+		}
+	}
+}

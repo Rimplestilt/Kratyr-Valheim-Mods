@@ -251,6 +251,7 @@ namespace Kratyr.Companions
 			limit = Math.Min(limit, OwnerCapacity(data));
 			if (limit <= 0) return;
 			Inventory cargo = null;
+			long accepted = 0;
 			var pickups = trip.Pickups;
 			pickups.Clear();
 			bool waiting = false;
@@ -268,11 +269,13 @@ namespace Kratyr.Companions
 				cargo ??= Read(data);
 				if (cargo == null || !ForageFood(drop.m_itemData) || SpaceFor(cargo,drop.m_itemData,-1,limit) < drop.m_itemData.m_stack) continue;
 				InsertStack(cargo,drop.m_itemData.Clone(),-1,limit);
+				accepted += drop.m_itemData.m_stack;
 				pickups.Add(view);
 			}
 			// Commit once per batch, then remove only the distinct drops included in that write.
 			if (pickups.Count == 0 || !Write(data,cargo)) return;
 			foreach (var view in pickups) view.Destroy();
+			Chronicle.WorkerActivity(actor, "beastmaster.forage_items", accepted);
 			pickups.Clear();
 			if (!waiting) { trip.Output = null; trip.NextSearch = Time.time + 1f; }
 			if (!trip.Credited)

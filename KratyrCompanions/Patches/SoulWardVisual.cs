@@ -15,7 +15,8 @@ namespace Kratyr.Companions
 		{
 			var visual = new HarmonyMethod(typeof(SoulWardVisual), nameof(UpdateVisual));
 			var tick = AccessTools.DeclaredMethod(typeof(Character), "CustomFixedUpdate", new[] { typeof(float) });
-			if (tick != null) harmony.Patch(tick, postfix: visual);
+			// Humanoid calls the Character base tick. Only its outer postfix should update the shell.
+			if (tick != null) harmony.Patch(tick, postfix: new HarmonyMethod(typeof(SoulWardVisual), nameof(CharacterVisual)));
 			var humanoid = AccessTools.DeclaredMethod(typeof(Humanoid), "CustomFixedUpdate", new[] { typeof(float) });
 			if (humanoid != null) harmony.Patch(humanoid, postfix: visual);
 			var destroy = AccessTools.DeclaredMethod(typeof(Character), "OnDestroy", System.Type.EmptyTypes);
@@ -37,6 +38,11 @@ namespace Kratyr.Companions
 			if (!active.TryGetValue(__instance, out var shell)) return;
 			if (shell) Object.Destroy(shell);
 			active.Remove(__instance);
+		}
+
+		private static void CharacterVisual(Character __instance)
+		{
+			if (!(__instance is Humanoid)) UpdateVisual(__instance);
 		}
 
 		private static void UpdateVisual(Character __instance)

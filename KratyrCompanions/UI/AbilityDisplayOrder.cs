@@ -25,7 +25,10 @@ namespace Kratyr.Companions
 		private static void Rebuild()
 		{
 			var ids = Enumerable.Range(0, levels.Length).OrderBy(Level).ThenBy(Tie).ToArray();
-			for (int index = 0; index < ids.Length; index++) positions[ids[index]] = index;
+			// Action grids stay stable when hosts change skill requirements.
+			// The player unlock pages below keep their own level ordering.
+			int position=0;
+			foreach (int id in ids.OrderBy(ActionGroup).ThenBy(id=>id)) positions[id]=position++;
 			Branches = Enumerable.Range(0, SpecializationRules.KindCount + 1)
 				.Select(branch => ids.Where(id => Branch(id) == branch).ToArray()).ToArray();
 			Library = ids.Where(id => id < CompanionAbilities.All.Length).Select(id => (CompanionAbility)id)
@@ -33,7 +36,43 @@ namespace Kratyr.Companions
 				.OrderBy(a => CompanionAbilities.IsLeadership(a) ? -1 : Branch((int)a)).ToArray();
 		}
 
-		internal static int Position(int id) => (uint)id < positions.Length ? positions[id] : -1;
+		internal static int Position(int id) => (uint)id < positions.Length ? positions[id] : int.MaxValue;
+
+		internal static int ActionGroup(int id)
+		{
+			if (id==AbilityMilestones.Resize) return 1;
+			if (id==AbilityMilestones.Shrink) return 2;
+			return (CompanionAbility)id switch
+			{
+				CompanionAbility.CallFollower => 0,
+				CompanionAbility.Sleep => 3,
+				CompanionAbility.Hold => 4,
+				CompanionAbility.ClearOrders => 5,
+				CompanionAbility.Regroup => 6,
+				CompanionAbility.Console => 7,
+				CompanionAbility.FocusFire => 8,
+				CompanionAbility.Guardian => 9,
+				CompanionAbility.Enrage => 10,
+				CompanionAbility.Rest => 20,
+				CompanionAbility.PreventBreeding => 21,
+				CompanionAbility.Conditioning => 22,
+				CompanionAbility.Trailblaze or CompanionAbility.IronClimb or CompanionAbility.TreasureHunter => 23,
+				CompanionAbility.Forage => 24,
+				CompanionAbility.PackHunt or CompanionAbility.BloodScent or CompanionAbility.Cripple => 25,
+				CompanionAbility.WorkDetail or CompanionAbility.Haul or CompanionAbility.Stockpile => 30,
+				CompanionAbility.Rations or CompanionAbility.RevivalDuty or CompanionAbility.MaintainGolem => 31,
+				CompanionAbility.Intimidate or CompanionAbility.Rally => 32,
+				CompanionAbility.SoulLink or CompanionAbility.SoulWard or CompanionAbility.Soulbond or CompanionAbility.Conduit => 40,
+				CompanionAbility.Sustain or CompanionAbility.SoulAnchor or CompanionAbility.SpiritRecall => 41,
+				CompanionAbility.BindCircle or CompanionAbility.Subsume => 42,
+				CompanionAbility.Repair or CompanionAbility.Tinker or CompanionAbility.CoreInfusion => 50,
+				CompanionAbility.StorageModule or CompanionAbility.PersonalGolemStorage => 51,
+				CompanionAbility.DeployGolem or CompanionAbility.ReclaimGolem => 52,
+				CompanionAbility.NormalMode or CompanionAbility.DefenseMode or CompanionAbility.SpeedMode or CompanionAbility.AttackMode => 53,
+				CompanionAbility.Overdrive or CompanionAbility.Discharge or CompanionAbility.Recharge => 54,
+				_ => 100
+			};
+		}
 
 		private static int Branch(int id) => id >= AbilityMilestones.Resize || CompanionAbilities.IsLeadership((CompanionAbility)id)
 			? SpecializationRules.KindCount : (int)CompanionAbilities.Kind((CompanionAbility)id);

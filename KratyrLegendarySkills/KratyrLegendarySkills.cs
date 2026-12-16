@@ -14,7 +14,29 @@ namespace Kratyr.LegendarySkills
 	[BepInDependency(BalrondNegative, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class KratyrLegendarySkills : BaseUnityPlugin
 	{
-		public const string GUID = "com.kratyr.legendaryskills", Name = "Kratyr Legendary Skills", Version = "0.7.0";
+		public const string GUID = "com.kratyr.legendaryskills", Name = "Kratyr Legendary Skills", Version = "0.7.2";
+		// Optional, read-only bridge. Never trust a level from a mount or a player packet.
+		private static SkillProgression ridePolicy;
+		private static float rideLevel;
+		private static long rideActor;
+		private static (int Revision,float Mastery,float Jog,float Run,float Accel,float Response,string Label) rideReadout;
+		public static (int Revision,float Mastery,float Jog,float Run,float Accel,float Response,string Label) TryGetRidingEffectsV1(Player rider)
+		{
+			var policy=Policy;
+			if (policy==null || !rider || rider!=Player.m_localPlayer || rider.IsDead() || rider.GetPlayerID()==0 || !rider.GetSkills()) return default;
+			const Skills.SkillType id=Skills.SkillType.Ride;
+			float level=policy.Limits((int)id).Clamp(rider.GetSkills().GetSkillLevel(id));
+			if (!SkillProgression.Finite(level)) return default;
+			if (ridePolicy!=policy || rideActor!=rider.GetPlayerID() || rideLevel!=level)
+			{
+				ridePolicy=policy; rideLevel=level; rideActor=rider.GetPlayerID();
+				var v=policy.RidingScales(level);
+				rideReadout=(rideReadout.Revision==int.MaxValue?1:rideReadout.Revision+1,v.Mastery,v.Jog,v.Run,v.Accel,v.Response,
+					"KLS "+level.ToString("0.##",CultureInfo.InvariantCulture));
+			}
+			return rideReadout;
+		}
+
 		private const string LegendaryPurple = "#B58AFF";
 		internal const string BalrondSkills = "balrond.astafaraios.BalrondExtraSkills";
 		private const string BalrondNegative = "balrond.astafaraios.BalrondNegativeSkills";

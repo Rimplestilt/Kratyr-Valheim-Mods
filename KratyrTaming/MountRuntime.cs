@@ -1,0 +1,525 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
+using Jotunn.Managers;
+using UnityEngine;
+
+namespace Kratyr.Taming
+{
+	internal static partial class MountRuntime
+	{
+		internal static readonly Dictionary<Sadle, GroundMount> Controllers = new();
+		private static readonly Dictionary<Character, GroundMount> mounts = new();
+		internal static MountDocument Policy => MountSettings.Current;
+		internal static readonly Action<Sadle> ResetControls = AccessTools.MethodDelegate<Action<Sadle>>(AccessTools.DeclaredMethod(typeof(Sadle), "ResetControlls"));
+		private static readonly AccessTools.FieldRef<Player, Vector3> detach = AccessTools.FieldRefAccess<Player, Vector3>("m_detachOffset");
+		private static readonly Dictionary<MonsterAI, GroundMount> managedAi = new();
+		private static readonly HashSet<GroundMount> changed = new();
+		private static GroundMount forced, pending;
+		private static string operation, nonce;
+		private static ItemDrop.ItemData pendingItem;
+		private static float expires;
+		private static long equipmentRevision;
+		internal static void Install(Harmony h)
+		{
+			MountAccess.Bind(h);
+			RideBridge.InstallAptitudes();
+			h.Patch(AccessTools.DeclaredMethod(typeof(ZNet),nameof(ZNet.Save),new[]{typeof(bool),typeof(bool),typeof(bool)}),
+				prefix:new HarmonyMethod(typeof(RideTraining),nameof(RideTraining.Flush)));
+			new Terminal.ConsoleCommand("kt_riding","Inspect selected mount profile, authority and pending Riding progress",a =>
+				RideBridge.Dump(Target()?.Body ?? RideHandling.Current?.Body,a.Context));
+			RideHandling.Install(h);
+			MountSettings.Install();
+			PrefabManager.OnVanillaPrefabsAvailable += MountEquipment.Register;
+			foreach (var t in new[]{typeof(Spawn),typeof(Forget),typeof(Sync),typeof(UseGear),typeof(UseOnSaddle),typeof(Click),
+				typeof(BodyUse),typeof(SaddleHint),typeof(BodyHint),typeof(Stop),typeof(Detach),typeof(Portal),typeof(Control),typeof(LevelChanged),typeof(Death),typeof(Drop),typeof(UseStop)})
+				h.PatchAll(t);
+			foreach (var name in new[] { "RPC_RequestControl", "RPC_RequestRespons", "RPC_ReleaseControl", "RPC_RemoveSaddle" })
+				h.Patch(AccessTools.DeclaredMethod(typeof(Sadle), name), prefix: new HarmonyMethod(typeof(MountRuntime), nameof(NativeOnly)));
+			new Terminal.ConsoleCommand("kt_riding_export","Host only. Export loaded ground profiles and calibration candidates",a=>
+				a.Context.AddString(RideBridge.Export(mounts.Values)));
+			new Terminal.ConsoleCommand("kt_mount", "Open placement editor for the creature under the crosshair", a =>
+			{
+				try
+				{
+					MountEditor.Open(Target());
+				}
+				catch (Exception e) { a.Context.AddString(e.GetBaseException().Message); }
+			});
+			new Terminal.ConsoleCommand("kt_mountinfo", "Inspect the target mount's equipment, seat and physical size", a =>
+			{
+				var m = Target();
+				if (m == null)
+				{
+					a.Context.AddString(Policy?.Enabled == true ? "No supported tame under crosshair." : "Ground riding is disabled in the host Mounts.yaml.");
+					return;
+				}
+				a.Context.AddString(m.Species + "  gear=" + m.Data.GetString(GroundMount.Gear) + "  bags=" + m.Data.GetString(GroundMount.Bags) +
+					"  height=" + m.Body.GetCollider().bounds.size.y.ToString("0.00") + " m  rider=" + m.Data.GetLong(ZDOVars.s_user));
+				if (m.Profile(out var profile))
+					a.Context.AddString(RideStats.Resolve(Policy,m.Species,profile.Posture).ToString());
+				if (m.Fit != null)
+					a.Context.AddString("Bone " + m.Fit.Path + "  seat " + m.Fit.Seat.position + "  safe dimensions=" + m.Fit.Safe(m.Body));
+			});
+			new Terminal.ConsoleCommand("kt_unfit", "Return the targeted creature's bags or saddle to your inventory", a =>
+			{
+				var m = Target();
+				if (m == null)
+					a.Context.AddString("Target a supported tame.");
+				else
+					Begin(m, "remove", null);
+			});
+		}
+		internal static GroundMount Known(Character c) => c && mounts.TryGetValue(c, out var m) ? m : null;
+		internal static void RequestCargoOwnership(GroundMount m) => Begin(m, "cargo", null);
+		internal static GroundMount Target()
+		{
+			var hover = Player.m_localPlayer ? Player.m_localPlayer.GetHoverObject() : null;
+			var c = hover ? hover.GetComponentInParent<Character>() : null;
+			if (!c && Camera.main && Player.m_localPlayer)
+			{
+				var camera = Camera.main.transform;
+				var hits = Physics.RaycastAll(camera.position, camera.forward, 15f, LayerMask.GetMask("character", "character_net", "Default", "piece", "terrain"), QueryTriggerInteraction.Ignore);
+				Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+				foreach (var hit in hits)
+				{
+					c = hit.collider.GetComponentInParent<Character>();
+					if (c == Player.m_localPlayer)
+						continue;
+					break;
+				}
+			}
+			return c ? Bind(c) : null;
+		}
+		internal static GroundMount Bind(Character c)
+		{
+			if (!Plugin.Ready || !c || c is Player)
+				return null;
+			if (mounts.TryGetValue(c, out var m))
+				return m;
+			var v = c.GetComponent<ZNetView>();
+			var d = v ? v.GetZDO() : null;
+			if (d == null || Policy == null)
+				return null;
+			var prefab = ZNetScene.instance.GetPrefab(d.GetPrefab());
+			if (!prefab || (!Policy.Species.ContainsKey(prefab.name) || !Policy.Enabled) && d.GetString(GroundMount.Gear).Length == 0)
+				return null;
+			if (c.m_flying || c.GetBaseAI() && c.GetBaseAI().m_randomFly ||
+				d.GetBool(ZDOVars.s_haveSaddleHash) && d.GetString(GroundMount.Gear).Length == 0)
+				return null;
+			var tame = c.GetComponent<Tameable>();
+			if (!tame || tame.m_saddle || LegacyGuard.Gear(d) || c.GetComponentInChildren<Sadle>(true) || !c.GetComponent<MonsterAI>() || c.GetComponent<Growup>() || !BiologyRuntime.Safe(c, d))
+				return null;
+			m = new GroundMount(c, tame, v, prefab.name);
+			mounts.Add(c, m);
+			RideBridge.Ensure(c,false);
+			managedAi[m.Brain] = m;
+			v.Register<string>("KT_FitResult1", (sender, message) => { if (m.Data?.GetOwner() == sender && message.Length < 256) Message(message); });
+			v.Register<string, string>("KT_SetFit1", (sender, prior, raw) => MountSettings.Individual(m, sender, prior, raw));
+			m.Refresh();
+			return m;
+		}
+		internal static void PolicyChanged(bool discovery, bool global, HashSet<string> species)
+		{
+			if (!Plugin.Ready)
+				return;
+			if (discovery)
+			foreach (var c in Character.GetAllCharacters())
+				Bind(c);
+			foreach (var m in mounts.Values)
+			if (global || species.Contains(m.Species))
+				m.Refresh();
+		}
+		internal static void Clear()
+		{
+			MountedControls.ResetRide();
+			RideBridge.ClearSession();
+			selection=null; receipt=outcome=null;
+			MountEditor.Close();
+			Cancel();
+			foreach (var m in mounts.Values)
+				m.Dispose();
+			mounts.Clear();
+			Controllers.Clear();
+			managedAi.Clear();
+			changed.Clear();
+			MountCargo.Clear();
+			MountSettings.Clear();
+		}
+		internal static void Message(string s)
+		{
+			if (Player.m_localPlayer)
+				Player.m_localPlayer.Message(MessageHud.MessageType.Center, s);
+		}
+		private static void Cancel()
+		{
+			if (operation=="book" && selection!=null) FinishBook("Cancelled or expired. Review gear before retrying.");
+			pending = null;
+			operation = nonce = null;
+			pendingItem = null;
+		}
+		private static void Begin(GroundMount m, string op, ItemDrop.ItemData item)
+		{
+			var p = Player.m_localPlayer;
+			if (pending != null || !m.Allowed(p) || m.Occupied || p.IsAttached())
+			{
+				Message("Mount is busy or unavailable.");
+				return;
+			}
+			if (op == "ride" && !m.CanRide(p))
+			{
+				Message(GroundMount.HalfSize(m.Data) ? Small : "A calm, safely fitted mount and clear exit are required.");
+				return;
+			}
+			pending = m;
+			equipmentRevision = m.Data.GetLong(GroundMount.EquipmentRevision);
+			operation = op;
+			pendingItem = item;
+			nonce = Guid.NewGuid().ToString("N");
+			expires = Time.unscaledTime + 6;
+			if (op == "ride")
+				m.View.InvokeRPC("KT_Ride1", nonce, m.Data.GetLong(GroundMount.Epoch));
+			else if (!m.Data.IsOwner())
+				m.View.InvokeRPC("KT_EquipmentOwner1");
+			Tick();
+		}
+		internal static void Tick()
+		{
+			RideTraining.Tick();
+			if (changed.Count != 0)
+			{
+				foreach (var target in changed)
+				if (target.Body && target.Data != null)
+				{
+					target.Refresh();
+					target.CheckSession();
+				}
+				changed.Clear();
+			}
+			if (pending == null)
+				return;
+			var m = pending;
+			var p = Player.m_localPlayer;
+			if (!p || !m.Body || m.Data == null || !m.Near(p) || Time.unscaledTime > expires)
+			{
+				Cancel();
+				Message("Mount request expired.");
+				return;
+			}
+			if (!m.Data.IsOwner())
+				return;
+			if (operation == "ride")
+			{
+				if (m.Data.GetString(GroundMount.Session) != nonce)
+					return;
+				m.Attach(p, nonce);
+				Cancel();
+				return;
+			}
+			if (m.Data.GetLong(GroundMount.EquipmentRevision) != equipmentRevision) { Cancel(); Message("The equipment changed. Try again."); return; }
+			if (operation=="book")
+			{
+				try { FinishBook(CommitBook(m,p)); }
+				catch (Exception e) { FinishBook("Gear unavailable. "+e.GetBaseException().Message); }
+				finally { Cancel(); }
+				return;
+			}
+			var item = pendingItem;
+			string op = operation;
+			Cancel();
+			try
+			{
+				string message;
+				if (op == "cargo") { MountCargo.Open(m); return; }
+				if (op == "remove")
+					m.Remove(p, false, m.Data.GetString(GroundMount.Bags).Length != 0 ? GroundMount.Bags : GroundMount.Gear, out message);
+				else
+					m.Equip(p, item, op, out message);
+				Message(message);
+			}
+			catch (Exception e) { Message(e.GetBaseException().Message); }
+		}
+		internal static bool KcMovement(MonsterAI __0) => Controllers.Count == 0 || !managedAi.TryGetValue(__0, out var m) ||
+			!m.Occupied || !m.Controller || !m.Controller.HaveValidUser();
+		internal static void SizeChanged(Character __0)
+		{
+			if (__0 && mounts.TryGetValue(__0, out var m) && m.Fit != null)
+				changed.Add(m);
+		}
+		[HarmonyPatch(typeof(Character), nameof(Character.SetLevel), typeof(int))]
+		private static class LevelChanged
+		{
+			private static void Postfix(Character __instance) => SizeChanged(__instance);
+		}
+		internal static void ForceEnd(GroundMount m)
+		{
+			var player = Player.m_localPlayer;
+			if (Riding(player) != m)
+				return;
+			forced = m;
+			try
+			{
+				player.StopDoodadControl();
+			}
+			finally { forced = null; }
+		}
+		private const string Small="Restore normal or true size before riding.";
+		private static bool SmallSaddle(Sadle saddle)
+		{
+			var c=saddle.GetCharacter();
+			return c && GroundMount.HalfSize(c.GetComponent<ZNetView>()?.GetZDO());
+		}
+		private static bool NativeOnly(Sadle __instance, System.Reflection.MethodBase __originalMethod) =>
+			!Controllers.ContainsKey(__instance) && (__originalMethod.Name!="RPC_RequestControl" || !SmallSaddle(__instance));
+		private static bool Use(GroundMount m, Humanoid who, ItemDrop.ItemData item, ref bool result)
+		{
+			string id = item?.m_dropPrefab ? item.m_dropPrefab.name : "";
+			if (!MountEquipment.Item(id) || m == null)
+				return true;
+			if (who == Player.m_localPlayer)
+				Begin(m, id, item);
+			result = true;
+			return false;
+		}
+		[HarmonyPatch]
+		internal static class Spawn
+		{
+			// Humanoid.Start gives default items but never calls Character.Start.
+			// Both paths run after Awake, when the network view and tame are ready.
+			[HarmonyTargetMethods]
+			internal static IEnumerable<MethodBase> TargetMethods()
+			{
+				const BindingFlags flags = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+				yield return typeof(Character).GetMethod("Start", flags, null, Type.EmptyTypes, null);
+				yield return typeof(Humanoid).GetMethod("Start", flags, null, Type.EmptyTypes, null);
+			}
+			private static void Postfix(Character __instance)
+			{
+				if (__instance is Player) return;
+				Bind(__instance);
+				RideBridge.Ensure(__instance,false);
+			}
+		}
+		[HarmonyPatch(typeof(Character), "OnDestroy")]
+		private static class Forget
+		{
+			private static void Prefix(Character __instance)
+			{
+				if (RideHandling.Current?.Body==__instance) MountedControls.ResetRide();
+				if (mounts.TryGetValue(__instance, out var m))
+				{
+					mounts.Remove(__instance);
+					managedAi.Remove(m.Brain);
+					changed.Remove(m);
+					m.Dispose();
+				}
+			}
+		}
+		[HarmonyPatch(typeof(Tameable), "TamingUpdate")]
+		private static class Sync
+		{
+			private static void Postfix(Tameable __instance)
+			{
+				if (!Plugin.Ready || mounts.Count == 0)
+					return;
+				var c = __instance.GetComponent<Character>();
+				if (c && mounts.TryGetValue(c, out var m))
+				{
+					m.Refresh();
+					m.CheckSession();
+				}
+			}
+		}
+		[HarmonyPatch(typeof(Tameable), nameof(Tameable.UseItem), typeof(Humanoid), typeof(ItemDrop.ItemData))]
+		private static class UseGear
+		{
+			private static bool Prefix(Tameable __instance, Humanoid __0, ItemDrop.ItemData __1, ref bool __result)
+			{
+				if (!(__1?.m_dropPrefab) || !MountEquipment.Item(__1.m_dropPrefab.name)) return true;
+				var body = __instance.GetComponent<Character>();
+				var mount = Bind(body);
+				if (mount != null) return Use(mount, __0, __1, ref __result);
+				if (__0 != Player.m_localPlayer || !body) return true;
+				Message(body.GetComponent<Growup>() ? "Wait for this animal to grow up." :
+					__instance.m_saddle ? "Use this creature's own saddle." :
+					Policy?.Enabled != true ? "Ground riding is disabled in the host Mounts.yaml." :
+					!body.IsTamed() ? "Tame this creature before fitting gear." :
+					"No compatible Kratyr mount profile for this creature.");
+				__result = true;
+				return false;
+			}
+		}
+		[HarmonyPatch(typeof(Sadle), nameof(Sadle.UseItem), typeof(Humanoid), typeof(ItemDrop.ItemData))]
+		private static class UseOnSaddle
+		{
+			private static bool Prefix(Sadle __instance, Humanoid __0, ItemDrop.ItemData __1, ref bool __result) =>
+			!Controllers.TryGetValue(__instance, out var m) || Use(m, __0, __1, ref __result);
+		}
+		// Intercept the game's existing use target before petting, saddle removal or rename.
+		[HarmonyPatch(typeof(Player), "Interact", typeof(GameObject), typeof(bool), typeof(bool))]
+		private static class BodyUse
+		{
+			private static bool Prefix(Player __instance, GameObject __0, bool __1)
+			{
+				bool remove = ZInput.GetKey(KeyCode.LeftControl) || ZInput.GetKey(KeyCode.RightControl);
+				if (__1 || !Plugin.Ready || __instance != Player.m_localPlayer ||
+					!(remove || ZInput.GetKey(KeyCode.LeftShift) || ZInput.GetKey(KeyCode.RightShift)) ||
+					MountAccess.InputBlocked || __instance.InAttack() || __instance.InDodge()) return true;
+				if (RideHandling.Mounted) return false;
+				if (!__0 || __instance.GetDoodadController()!=null) return true;
+				var body = __0.GetComponentInParent<Character>();
+				if (!body) return true;
+				// A modded character can also replace Start or gain Tameable late.
+				var m = Bind(body);
+				if (m == null)
+				{
+					var saddle=body.GetComponent<Tameable>()?.m_saddle;
+					if (!saddle || !saddle.isActiveAndEnabled || Controllers.ContainsKey(saddle)) return true;
+					saddle.Interact(__instance,false,remove);
+					return false;
+				}
+				if (!m.Controller || !m.Controller.gameObject.activeSelf) return true;
+				Begin(m,remove ? "remove" : "ride",null);
+				return false;
+			}
+		}
+		[HarmonyPatch(typeof(Sadle), nameof(Sadle.GetHoverText))]
+		private static class SaddleHint
+		{
+			private static void Postfix(Sadle __instance,ref string __result)
+			{
+				if (ZInput.IsGamepadActive() || string.IsNullOrEmpty(__result) || !__instance.GetCharacter()) return;
+				__result=Localization.instance.Localize(__instance.m_hoverText+
+					(SmallSaddle(__instance) ? "\n"+Small : "\n[<color=yellow>$KEY_Use</color>] Mount")+
+					"\n[<color=yellow>Ctrl + $KEY_Use</color>] Remove gear");
+			}
+		}
+		[HarmonyPatch(typeof(Tameable), nameof(Tameable.GetHoverText))]
+		private static class BodyHint
+		{
+			[HarmonyPriority(Priority.Last)]
+			private static void Postfix(Tameable __instance, ref string __result)
+			{
+				if (!__instance.m_saddle || !__instance.m_saddle.isActiveAndEnabled || RideHandling.Mounted) return;
+				if (Controllers.TryGetValue(__instance.m_saddle,out var m) && (m.Occupied || !m.Allowed(Player.m_localPlayer))) return;
+				if (__instance.HaveRider() || !__instance.IsTamed() || SmallSaddle(__instance.m_saddle)) return;
+				__result += Localization.instance.Localize("\n[<color=yellow>Shift + $KEY_Use</color>] Mount");
+			}
+		}
+		[HarmonyPatch(typeof(Sadle), nameof(Sadle.Interact), typeof(Humanoid), typeof(bool), typeof(bool))]
+		private static class Click
+		{
+			private static bool Prefix(Sadle __instance, Humanoid __0, bool __1, bool __2, ref bool __result)
+			{
+				if (!__2 && SmallSaddle(__instance))
+				{
+					if (!__1 && __0==Player.m_localPlayer) Message(Small);
+					__result=true;
+					return false;
+				}
+				if (!Controllers.TryGetValue(__instance, out var m))
+					return true;
+				if (!__1 && __0 == Player.m_localPlayer)
+					Begin(m, __2 ? "remove" : "ride", null);
+				__result = true;
+				return false;
+			}
+		}
+		[HarmonyPatch(typeof(Sadle), "RPC_Controls", typeof(long), typeof(Vector3), typeof(int), typeof(float))]
+		private static class Control
+		{
+			private static bool Prefix(Sadle __instance, long __0) => !Controllers.TryGetValue(__instance, out var m) ||
+				m.Data?.IsOwner() == true && m.Data.GetOwner() == __0 && m.Data.GetLong(ZDOVars.s_user) == __0 && m.Data.GetString(GroundMount.Session).Length != 0;
+		}
+		internal static GroundMount Riding(Player p) => p && p.GetDoodadController() is Sadle s && s && Controllers.TryGetValue(s, out var m) ? m : null;
+		[HarmonyPatch(typeof(Player), nameof(Player.StopDoodadControl))]
+		private static class Stop
+		{
+			private static bool Prefix(Player __instance)
+			{
+				var m = Riding(__instance);
+				if (m?.Fit == null || forced == m || m.Data == null || __instance.IsDead() || !m.Body || m.Body.IsDead())
+					return true;
+				if (m.Fit.Exit(__instance, out _))
+					return true;
+				Message("No clear dismount spot. Move to open ground.");
+				return false;
+			}
+		}
+		[HarmonyPatch(typeof(Player), nameof(Player.AttachStop))]
+		private static class Detach
+		{
+			private static void Prefix(Player __instance)
+			{
+				var m = Riding(__instance);
+				if (m?.Fit?.Seat)
+					detach(__instance) = m.Fit.Seat.InverseTransformPoint(m.Fit.Exit(__instance, out var pt) ? pt : __instance.transform.position);
+			}
+		}
+		[HarmonyPatch(typeof(Sadle), nameof(Sadle.OnUseStop), typeof(Player))]
+		private static class UseStop
+		{
+			private static bool Prefix(Sadle __instance, Player __0)
+			{
+				if (!Controllers.TryGetValue(__instance, out var m))
+				{
+					if (__0==Player.m_localPlayer && RideHandling.Current?.Controller==__instance) MountedControls.ResetRide();
+					return true;
+				}
+				if (m.Data != null && m.LocalRide != null)
+				{
+					if (m.Data.IsOwner())
+						m.Release(__0.GetZDOID().UserID, m.LocalRide);
+					else
+						m.View.InvokeRPC("KT_Release1", m.LocalRide);
+				}
+				MountedControls.EndRide(m);
+				m.LocalRide = null;
+				__0.AttachStop();
+				return false;
+			}
+		}
+		[HarmonyPatch(typeof(Player), nameof(Player.TeleportTo), typeof(Vector3), typeof(Quaternion), typeof(bool))]
+		private static class Portal
+		{
+			private static bool Prefix(Player __instance)
+			{
+				if (Riding(__instance) == null)
+					return true;
+				__instance.StopDoodadControl();
+				return Riding(__instance) == null;
+			}
+		}
+		[HarmonyPatch(typeof(Tameable), "OnDeath")]
+		private static class Death
+		{
+			private static bool Prefix(Tameable __instance) => !DropAll(__instance);
+		}
+		private static bool DropAll(Tameable t)
+		{
+			var c = t.GetComponent<Character>();
+			if (!c || !mounts.TryGetValue(c, out var m) || m.Data == null || m.Data.GetString(GroundMount.Gear).Length == 0)
+				return false;
+			if (m.Data.IsOwner())
+			{
+				RideBridge.BeforeDrop(c);
+				if (m.Data.GetString(GroundMount.Bags).Length != 0)
+					m.Remove(null, true, GroundMount.Bags, out _);
+				m.Remove(null, true, GroundMount.Gear, out _);
+			}
+			return true;
+		}
+		[HarmonyPatch(typeof(Tameable), nameof(Tameable.DropSaddle), typeof(Vector3))]
+		private static class Drop
+		{
+			private static bool Prefix(Tameable __instance, ref bool __result)
+			{
+				if (!DropAll(__instance))
+					return true;
+				__result = true;
+				return false;
+			}
+		}
+	}
+}

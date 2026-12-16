@@ -10,9 +10,19 @@ namespace Kratyr.Companions
 		internal EpisodeStage Stage, Planned;
 		internal long Since, Until, Deadline;
 		private double pressure;
+		private EpisodeStage announced;
+
+		// An episode can ease and then escalate again. Only a new peak warrants another alert.
+		internal bool TakeNearbyAlert()
+		{
+			if (Stage is not (EpisodeStage.Severe or EpisodeStage.Extreme) || Stage <= announced) return false;
+			announced = Stage;
+			return true;
+		}
 
 		internal void Begin(long now, EpisodeStage severity, double factor, int warning)
 		{
+			announced = EpisodeStage.Normal;
 			Stage = EpisodeStage.Developing;
 			Planned = severity;
 			Since = now;
@@ -80,6 +90,11 @@ namespace Kratyr.Companions
 
 	internal static class EpisodeRules
 	{
+		internal static bool PublicMood(CreatureMood mood) => MoodRules.IsHostile(mood) || mood == CreatureMood.Destructive;
+
+		internal static bool NearbyListener(float distanceSquared, float range, bool dead, bool teleporting) =>
+			!dead && !teleporting && range > 0 && distanceSquared <= range * range;
+
 		internal static string Label(EpisodeStage stage, CreatureMood mood) => stage switch
 		{
 			EpisodeStage.Normal => "", EpisodeStage.Developing => "Warning · Developing", EpisodeStage.Recovery => "Recovering",

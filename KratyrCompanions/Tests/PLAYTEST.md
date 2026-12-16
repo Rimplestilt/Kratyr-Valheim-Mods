@@ -1,5 +1,23 @@
 # First playtest matrix
 
+## Prevent Breeding (0.25.12)
+
+- Test a fed pair with each parent paused in turn, then allow both to breed. Repeat with the pack's native/Zephyrfit route and in a copied world with Kratyr Taming custom breeding.
+- Enable the setting during pregnancy, travel past the due time, change sector owner and reload. Delivery should wait until disabled and then complete once. Previously laid eggs should hatch normally.
+- Staff-select mixed beasts while another player's tame is yellow-marked. Confirm the first cast pauses all eligible selected beasts, the second allows breeding, and the yellow-marked tame keeps its own setting.
+
+## Friendly staff targets (0.25.11)
+
+- On two peers, mark a controlled companion, the other player, their tame, an unclaimed tame, a hostile and a drop. Verify the shapes and colors, single yellow replacement, click-to-remove, and that group commands only reach controlled companions.
+- Cast Guardian on your marked worker with a marked ally within 12 m. Check an enemy targeting the ally, an unrelated enemy, and an ally moving away. Repeat without a yellow mark to verify ordinary Guardian.
+- Mark a downed player and another keeper's Fading companion in turn. Verify Revival Duty honors the medic's target settings, range and mead cost. A healthy marked target should block the cast. Check the ability page, creature tiles, wheel and hotbar.
+
+## Downed HUD and Hold (0.25.10)
+
+- Compare hostile and tame bars before being downed, during the revive window and after revival or death. Check that monsters still ignore the downed player.
+- Hold two followers and enable Movement command overrides for one. A rejected staff move must leave both holding. After a valid group move only the enabled follower should resume following. Repeat as a client and verify persistence after reconnect, independent damage settings and reset on owner change.
+- Verify the sustained summon timer appears first in both HUD modes while Dormant and Holding, including with secondary statuses off. Disable countdowns and verify the timer disappears.
+
 ## Group work and follower loss (0.25.8, protocol 97)
 
 Use a copied world with the same build on the host and clients. Repeat with a remote player issuing the orders.

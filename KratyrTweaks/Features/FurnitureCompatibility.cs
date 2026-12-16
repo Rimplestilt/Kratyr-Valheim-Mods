@@ -24,7 +24,6 @@ namespace KratyrTweaks.Features
 				return;
 			}
 			harmony.Patch(lookup, postfix: new HarmonyMethod(typeof(FurnitureCompatibility), nameof(ResolveBlackMetal)));
-			log.LogInfo("Furniture BlackMetal recipe compatibility installed.");
 		}
 
 		private static void ResolveBlackMetal(object __instance, string __0, System.Reflection.MethodBase __originalMethod, ref ItemDrop __result)

@@ -6,13 +6,14 @@ Run from the workspace root in Windows PowerShell with the .NET SDK and .NET Fra
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\package-thunderstore.ps1 -GameDir 'D:\SteamLibrary\steamapps\common\Valheim' -ProfileDir 'D:\ValheimProfiles\ReleaseTest'
 ```
 
-The script builds all three projects by default. Use `-Project KratyrCompanions`, `-Project KratyrLegendarySkills`, or `-Project KratyrTweaks` for one build. The manifest and ZIP version come from the compiled `BepInPlugin` attribute. Update the plugin version and the corresponding `thunderstore/CHANGELOG.md` for future releases. Review the resulting `dist/liminalroar-*.zip` files before running the shared publisher.
+The script builds all four projects by default. Use `-Project KratyrCompanions`, `-Project KratyrLegendarySkills`, `-Project KratyrTweaks`, or `-Project KratyrTaming` for one build. The manifest and ZIP version come from the compiled `BepInPlugin` attribute. Update the plugin version and the corresponding `thunderstore/CHANGELOG.md` for future releases. Review the resulting `dist/liminalroar-*.zip` files before running the shared publisher.
 
 | Package | Required | Optional |
 | --- | --- | --- |
 | Kratyr Companions | BepInExPack | Jötunn 2.30.2 for Leadership and recall content. The package README lists the taming, feeding, and summon integrations. |
 | Kratyr Legendary Skills | BepInExPack | Kratyr Companions, Balrond Extra Skills |
 | Kratyr Tweaks | BepInExPack | None |
+| Kratyr Taming | BepInExPack, Jötunn 2.30.3, YamlDotNet 16.3.1 | Companions, Legendary Skills, Balrond Extra Skills |
 
 ## Distribution review
 
@@ -22,13 +23,15 @@ The script builds all three projects by default. Use `-Project KratyrCompanions`
 
 ## Before uploading
 
+- For Taming, use a clean profile without either legacy provider. Check that the standalone host starts and the trough builds with 12 Wood away from a workbench. Test a saddle, cargo, a jump and a reconnect. Verify catalog mode separately with a legacy provider. Keep personal YAML and world data out of the ZIP.
+
 - Import each ZIP into a clean profile and check plugin startup on the compatibility baseline. Check Companions both with and without Jötunn, verify Companions group orders and Legendary Skills host sync with a host and client, and check both Tweaks HUD settings in-game.
 - Select the team that owns the existing package. The Companions listing uses `LiminalModding`. Select **AI Generated** where available. The public READMEs disclose AI assistance. [Thunderstore global rules](https://wiki.thunderstore.io/moderation/global-rules)
 - Keep metadata filenames case-sensitive and at the ZIP root. [Package requirements](https://wiki.thunderstore.io/mods/creating-a-package) · [BepInEx folder layout](https://wiki.thunderstore.io/mods/packaging-your-mods)
 
 ## Preview and publish
 
-Use the root `publish-thunderstore.ps1` for both registries. Its default target is Thunderstore. Select `-Platform Hexium` for Hexium alone or `-Platform Both` for a coordinated release. The default project selection covers Companions, Legendary Skills, and Tweaks. Use `-Project` and `-Version` to select one exact ZIP.
+Use the root `publish-thunderstore.ps1` for both registries. Its default target is Thunderstore. Select `-Platform Hexium` for Hexium alone or `-Platform Both` for a coordinated release. The default project selection covers Companions, Legendary Skills, Tweaks, and Taming. Use `-Project` and `-Version` to select one exact ZIP.
 
 If the Windows execution policy blocks local scripts, start a session from the workspace root with `powershell.exe -NoProfile -ExecutionPolicy Bypass` before using the commands below. Run `.\Tests\ReleaseWorkflow.ps1` in that session for offline regression checks with simulated registries and Discord.
 
@@ -65,6 +68,7 @@ Thunderstore uses each project's `thunderstore/publish.toml`. Hexium uses the sh
 | Package | Additional Hexium categories |
 | --- | --- |
 | Companions | Taming, Creatures |
+| Taming | Taming, Creatures |
 | Legendary Skills | Skill, Progression |
 | Tweaks | Quality of Life, User Interface |
 
@@ -84,4 +88,4 @@ Keep the version receipts in `%LOCALAPPDATA%\Kratyr\release-announcements`. New 
 
 Older successful receipts contain only `PS`. To update one, copy the original Discord message ID and use the approved single-project command with `-DiscordMessageId <id>` and the exact `-Version`. The publisher verifies the original embed's release page and download URL via the same webhook before attaching the ID and editing. Without the ID, the old receipt continues to block duplicate posts.
 
-For local test builds, copy the DLLs into the existing `1.0-modded` plugin folders and leave `mods.yml` to r2modman. After publishing, use **Settings → Refresh online mod list** in r2modman and update the installed packages there. The manager checks the exact installed version against the [Valheim package index](https://thunderstore.io/c/valheim/api/v1/package-listing-index/). A release can be downloadable before that index includes it. Manually advancing the installed version during that interval makes r2modman label it **Unlinked**.
+Use the Gale profile at `%APPDATA%\com.kesomannen.gale\valheim\profiles\1.0-modded` for local tests. Install the test DLL in the existing plugin folder and leave package metadata to Gale. After publishing, update the packages through Gale when the new versions appear.

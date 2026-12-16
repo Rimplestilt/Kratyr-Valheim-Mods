@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal static class CreatureTraining
+	internal static partial class CreatureTraining
 	{
 		private static readonly int RecordKey = "KratyrCompanions.IndividualTraining".GetStableHashCode();
 		internal static readonly int RecoveredXpKey = "KC.RecoveredWildXP".GetStableHashCode();
@@ -36,13 +36,13 @@ namespace Kratyr.Companions
 			internal bool HasAttributes, HasTraits;
 			internal float[] TraitEffects;
 			internal StatBonus Attributes, Traits;
-			internal float Range, Resilience, Jump, Swim, Healing, TaskPower, Stamina;
+			internal float Range, Resilience, Physical, Elemental, Precision, Focus, Potency, Ingenuity, Jump, Swim, SwimAcceleration, Healing, TaskPower, Stamina;
 		}
 		private sealed class Activity
 		{
 			internal long Actor;
 			internal float At, Distance, Injury, LastInjury, Recovered, NextRecoveryAward;
-			internal float HostileDamage, NextInjuryAward, NextStatusAward;
+			internal float HostileDamage, NextInjuryAward, ElementalDamage, NextHarvest;
 			internal Vector3 Position;
 		}
 		private const float InjuryCreditSeconds = 180f, CareAwardInterval = 30f;
@@ -108,8 +108,21 @@ namespace Kratyr.Companions
 			settings = next;
 		}
 
+		// Growup replaces the juvenile with a different prefab. Cache the
+		// life stage per prefab so stat checks never scan components each tick.
+		private static readonly Dictionary<int,bool> growing = new();
+		private static bool Growing(ZDO data)
+		{
+			int id = data.GetPrefab();
+			if (growing.TryGetValue(id, out bool young)) return young;
+			var prefab = GameAccess.Prefab(data);
+			if (!prefab) return true;
+			return growing[id] = prefab.GetComponent<Growup>() != null;
+		}
+
 		internal static void ResetWorld()
 		{
+			growing.Clear();
 			host = remote = default;
 			lastSettingsPayload = null;
 			HostSettingsRevision = RemoteSettingsRevision = 0;
@@ -163,13 +176,14 @@ namespace Kratyr.Companions
 		{
 			origin = default;
 			summon = false;
-			if (!GameAccess.Tamed(data) || Loyalty.BondBroken(data)) return false;
+			if (!GameAccess.Tamed(data) || Loyalty.BondBroken(data) || Growing(data)) return false;
 			origin = TamedProgression.Origin(data);
 			summon = data.GetLong(CompanionState.SummonKey, 0L) == 1L;
 			return summon ? CompanionNetwork.TracksSummons && data.GetLong(CompanionState.AwaitingSlotKey, 0L) == 0L && GameAccess.SummonerId(data) != 0L
 				: origin == DomesticOrigin.Tamed || origin == DomesticOrigin.Offspring || origin == DomesticOrigin.DevTamed;
 		}
 
+		internal static bool HasHistory(ZDO data) => !string.IsNullOrEmpty(data.GetString(RecordKey,""));
 		internal static CreatureTrainingRecord Read(ZDO data)
 		{
 			string raw = data.GetString(RecordKey, "");
@@ -214,7 +228,8 @@ namespace Kratyr.Companions
 		internal static CreatureTrait[] ParentTraits(ZDO data)
 			=> TraitsEnabled(data) ? Read(data)?.Traits ?? CreatureTraits.Empty : CreatureTraits.Empty;
 		internal static MountProfile MountProfileFor(ZDO data)
-			=> MountProfiles.For(GameAccess.Prefab(data)?.name, mountProfiles);
+			=> MountedSpecies(GameAccess.Prefab(data)?.name);
+		internal static MountProfile MountedSpecies(string species) => MountProfiles.For(species, mountProfiles);
 		private static void Save(ZDO data, CreatureTrainingRecord record)
 		{
 			string text = record.Encode();
@@ -244,7 +259,7 @@ namespace Kratyr.Companions
 				|| args.Args.Length > countIndex && (!int.TryParse(args.Args[countIndex], out levels) || levels <= 0))
 			{
 				args.Context.AddString(overall ? "Usage: kratyr_train_level [positive levels]"
-					: "Usage: kratyr_train_attribute <Vitality|Strength|Agility|Resilience|Endurance|Discipline|Recovery> [positive levels]");
+					: "Usage: kratyr_train_attribute <Vitality|Strength|Agility|Fortitude|Endurance|Discipline|Recovery|Resilience|Potency|Precision|Focus|Ingenuity> [positive levels]");
 				return;
 			}
 
@@ -384,6 +399,7 @@ namespace Kratyr.Companions
 				construct.RefreshTrainingEffects();
 			}
 			else TamedProgression.Refresh(creature);
+			if(option==UpgradeStar) Chronicle.WorkerActivity(actor,"deed.first_upgrade",1);
 			return true;
 		}
 
@@ -395,23 +411,95 @@ namespace Kratyr.Companions
 				&& data.GetLong(CompanionState.LostKey, 0L) == 0 && !CompanionFading.Blocking(data);
 		}
 
-		internal static bool TrySpend(ZDO data, long actor, int[] allocation, int revision)
+		internal static string Unavailable(ZDO data, CreatureAttribute id, CreatureTrainingRecord.Attribute ranks, int draft, out bool capped)
 		{
-			if (!CanSpend(data, actor) || Read(data) is not CreatureTrainingRecord record
-				|| !record.Spend(allocation, revision)) return false;
-			Save(data, record);
+			capped = false;
+			var settings = Settings;
+			float level = CreatureTrainingRecord.Effective(ranks, settings.Overflow, settings.OverflowFactor, draft);
+			if (id == CreatureAttribute.Riding)
+			{
+				if (!RidingCandidate(data)) return "Requires an adult mount and Kratyr Taming 0.7.";
+				if (RidingSetting(1)==0) return "Riding allocations disabled by host.";
+				capped=ranks.Natural+ranks.Allocated+draft>=RidingCap;
+				return capped ? "Riding rank cap reached." : null;
+			}
+			if (id is CreatureAttribute.Potency or CreatureAttribute.Focus or CreatureAttribute.Ingenuity)
+			{
+				bool work = id == CreatureAttribute.Ingenuity;
+				var ability = work ? CompanionAbility.WorkDetail : CompanionAbility.Rest;
+				if (work && Construct.IsPrefab(data))
+				{
+					var instance = GameAccess.Instance(data.m_uid);
+					var golem = instance ? instance.GetComponent<Construct>() : null;
+					if (!golem || golem.ActiveSlot(ModuleKind.Logging) < 0 && golem.ActiveSlot(ModuleKind.Excavation) < 0)
+						return "Requires an active Logging or Excavation module.";
+				}
+				else
+				{
+					if (!CompanionNetwork.CanUseAbilities || !CompanionNetwork.AbilityApplies(ability, Specializations.Classify(data)))
+						return work ? "No supported harvesting action." : "No supported Rest ability.";
+					var player = Specializations.PlayerRecord(data.GetLong(CompanionState.OwnerKey));
+					if (CompanionAbilities.Rank(player, ability) <= 0) return $"Requires {CompanionAbilities.Name(ability)}.";
+				}
+				if (level >= 100f || CreatureTrainingRecord.Effective(ranks, settings.Overflow, settings.OverflowFactor, draft+1) <= level) { capped = true; return "Effect capped by effective ranks or host overflow settings."; }
+			}
+			if (id == CreatureAttribute.Precision)
+			{
+				var body = GameAccess.Instance(data.m_uid);
+				if (!body || !(body.GetComponent<Character>() is Humanoid humanoid) || humanoid.GetInventory() == null)
+					return "No verified ranged attacks.";
+				bool found = false;
+				foreach (var item in humanoid.GetInventory().GetAllItems())
+					if (item?.m_shared != null && item.IsWeapon() && (Projectile(item.m_shared.m_attack) || Projectile(item.m_shared.m_secondaryAttack)))
+					{ found = true; break; }
+				if (!found || (!Construct.IsPrefab(data) && !ProgressionPatches.LevelDamageActive)) return "No supported projectile attack.";
+			}
+			if ((id is CreatureAttribute.Resilience or CreatureAttribute.Fortitude) && !CombatTraining.ReductionActive)
+				return "Damage reduction unavailable.";
+			if (id is CreatureAttribute.Resilience or CreatureAttribute.Fortitude or CreatureAttribute.Precision or CreatureAttribute.Strength)
+			{
+				var effect = id is CreatureAttribute.Resilience or CreatureAttribute.Fortitude ? TrainingEffect.Resilience : TrainingEffect.Damage;
+				if (settings.Bonus(effect,ranks,draft+1) <= settings.Bonus(effect,ranks,draft)) { capped = true; return "Effect capped or disabled."; }
+			}
+			return null;
+		}
+
+		internal static bool Projectile(Attack attack) => attack?.m_attackType == Attack.AttackType.Projectile && attack.m_attackProjectile;
+
+		private static bool ValidAllocation(ZDO data, CreatureTrainingRecord record, int[] allocation)
+		{
+			if (allocation?.Length != CreatureTrainingRecord.AttributeCount) return false;
+			for (int i = 0; i < allocation.Length; i++)
+				if (allocation[i] > 0 && Unavailable(data,(CreatureAttribute)i,record.Attributes[i],allocation[i]-1,out _) != null) return false;
 			return true;
 		}
 
-		internal static void Award(ZDO data, float experience, TrainingActivity activity, long receipt = 0, bool kill = false, bool boss = false, long victoryHandler = 0)
+		internal static bool TrySpend(ZDO data, long actor, int[] allocation, int revision)
+		{
+			if (!CanSpend(data, actor) || Read(data) is not CreatureTrainingRecord record
+				|| !ValidAllocation(data, record, allocation) || !record.Spend(allocation, revision)) return false;
+			Save(data, record);
+			Chronicle.WorkerActivity(actor,"deed.first_point",1);
+			return true;
+		}
+
+		internal static void Award(ZDO data, float experience, TrainingActivity activity, long receipt = 0, bool kill = false, bool boss = false, long victoryHandler = 0,bool verifiedVictory=false, float secondary=0f)
 		{
 			if (data?.IsOwner() != true || !(activity == TrainingActivity.Revival ? TrainingEnabled(data) : EarnsExperience(data))
 				|| Read(data) is not CreatureTrainingRecord record || !(experience > 0f)
 				|| receipt != 0 && receipt <= record.LastCombatAward) return;
 			var settings = Settings;
-			bool attributeOnly = activity is TrainingActivity.Discipline or TrainingActivity.HostileStatus;
-			if (attributeOnly && (!settings.Natural || record.Attributes[(int)(activity == TrainingActivity.Discipline
-				? CreatureAttribute.Discipline : CreatureAttribute.Resilience)].Natural >= settings.NaturalCap)) return;
+			bool attributeOnly = activity is TrainingActivity.Discipline or TrainingActivity.Rest or TrainingActivity.Harvest
+				or TrainingActivity.MountedJump or TrainingActivity.MountedSwim;
+			if (attributeOnly && (!settings.Natural || !HasRoom(activity switch
+			{
+				TrainingActivity.Rest => CreatureAttribute.Potency,
+				TrainingActivity.Harvest => CreatureAttribute.Ingenuity,
+				TrainingActivity.MountedJump => CreatureAttribute.Agility,
+				TrainingActivity.MountedSwim => CreatureAttribute.Endurance,
+				_ => CreatureAttribute.Discipline
+			}) && !(activity == TrainingActivity.Rest && HasRoom(CreatureAttribute.Focus)))) return;
+			bool HasRoom(CreatureAttribute id) => record.Attributes[(int)id].Natural < settings.NaturalCap;
 			EnsureTraits(data, record);
 			float rate = prefabRates.TryGetValue(data.GetPrefab(), out float preset) ? preset
 				: data.GetLong(CompanionState.SummonKey, 0L) == 1L ? settings.SummonRate
@@ -425,10 +513,25 @@ namespace Kratyr.Companions
 			float learning = 1f + TraitBonus(data, TraitEffect.NaturalXP);
 			float training = attributeOnly ? 0f : earned * Specializations.FollowerClassMultiplier(data);
 			if (training > 0) training *= 1f + CompanionCare.Bonus(data,ExceptionalState.Inspired);
-			record.Award(new TrainingAward(training, earned * learning, activity, kill, boss),
+			int priorLevel=record.Level, priorNatural=HighestNatural(record), priorPerfect=Perfect(record), priorBalanced=Balanced(record);
+			record.Award(new TrainingAward(training, earned * learning, activity, kill, boss, secondary),
 				settings.LevelCurve, settings.AttributeCurve, settings.Points, settings.Natural ? settings.NaturalCap : 0, settings.Levels);
 			if (receipt != 0) record.LastCombatAward = receipt;
+			if(verifiedVictory && boss && receipt!=0 && activity==TrainingActivity.Combat) CreatureHistory.BossVictory(data,kill);
 			Save(data, record);
+			if(Chronicle.Enabled && (record.Level>priorLevel || HighestNatural(record)>priorNatural || Perfect(record)>priorPerfect || (priorBalanced==0 && Balanced(record)>0)))
+			{
+				var state=Construct.IsPrefab(data)?Construct.State(data):CompanionState.Read(data,false);
+				long handler=state.Controller!=0 ? state.Controller : state.Owner;
+				if(handler!=0 && (handler==state.Owner || handler==state.Borrower) && (victoryHandler==0 || victoryHandler==handler))
+				{
+					if(record.Level>priorLevel) RecordLevel(data,handler,priorLevel,record.Level);
+					if(priorNatural<25 && HighestNatural(record)>=25) Chronicle.TrainingFact(data,handler,ChronicleFact.Natural25);
+					if(priorBalanced==0 && Balanced(record)>0) Chronicle.TrainingFact(data,handler,ChronicleFact.Balanced);
+					if(priorPerfect<3 && Perfect(record)>=3) Chronicle.WorkerActivity(handler,"mythic.natural_paragon",1);
+					if(HighestNatural(record)>priorNatural) Chronicle.WorkerActivity(handler,"peak.natural",HighestNatural(record));
+				}
+			}
 			if (kill && receipt != 0 && activity == TrainingActivity.Combat)
 			{
 				if(victoryHandler!=0 && victoryHandler==data.GetLong(CompanionState.ControllerKey))
@@ -437,11 +540,52 @@ namespace Kratyr.Companions
 			}
 		}
 
+		private static int Balanced(CreatureTrainingRecord record)
+		{
+			int n=0;
+			foreach(var stat in record.Attributes) if(stat.Natural>=10) n++;
+			return n>=4?1:0;
+		}
+		private static int Perfect(CreatureTrainingRecord record)
+		{
+			int n=0;
+			foreach(var stat in record.Attributes) if(stat.Natural>=100) n++;
+			return n;
+		}
+		private static void RecordLevel(ZDO data,long actor,int prior,int level)
+		{
+			Chronicle.HistoryChanged(data);
+			if(prior<5 && level>=5) Chronicle.TrainingFact(data,actor,ChronicleFact.Level5);
+			if(prior<15 && level>=15) Chronicle.TrainingFact(data,actor,ChronicleFact.Level15);
+			if(prior<30 && level>=30) Chronicle.TrainingFact(data,actor,ChronicleFact.Level30);
+			if(prior<10 && level>=10 && Construct.IsPrefab(data)) Chronicle.TrainingFact(data,actor,ChronicleFact.Golem10);
+			Chronicle.WorkerActivity(actor,"peak.training",level);
+			if(Specializations.Classify(data)==CompanionKind.Beast) Chronicle.WorkerActivity(actor,"peak.beast",level);
+		}
+
+		private static int HighestNatural(CreatureTrainingRecord record)
+		{
+			int best=0;
+			foreach(var stat in record.Attributes) best=Math.Max(best,stat.Natural);
+			return best;
+		}
+
+		internal static bool ApplyReset(ZDO data, long actor, int revision, long receipt)
+		{
+			if (data?.IsOwner() != true || !SoulEssence.CanTrain(data, actor)
+				|| Read(data) is not CreatureTrainingRecord record || !record.ResetAllocations(revision, receipt)) return false;
+			Save(data, record);
+			ZDOMan.instance.ForceSendZDO(data.m_uid);
+			return true;
+		}
+
 		internal static bool ApplyEssence(ZDO data, long actor, int amount, long receipt)
 		{
-			if (data?.IsOwner() != true || !SoulEssence.CanTrain(data, actor) || Read(data) is not CreatureTrainingRecord record
-				|| !record.ApplyEssence(amount, receipt, Settings.LevelCurve, Settings.Points)) return false;
+			if (data?.IsOwner() != true || !SoulEssence.CanTrain(data, actor) || Read(data) is not CreatureTrainingRecord record) return false;
+			int prior=record.Level;
+			if(!record.ApplyEssence(amount, receipt, Settings.LevelCurve, Settings.Points)) return false;
 			Save(data, record);
+			if(record.Level>prior) RecordLevel(data,actor,prior,record.Level);
 			ZDOMan.instance.ForceSendZDO(data.m_uid);
 			return true;
 		}
@@ -454,6 +598,11 @@ namespace Kratyr.Companions
 			if (activities.TryGetValue(creature, out var current) && now - current.LastInjury <= InjuryCreditSeconds)
 				AwardCare(data, current, Math.Max(1f, creature.GetMaxHealth()), now);
 			if (!Settings.Travel) return;
+			if (data.GetLong(ZDOVars.s_user)!=0 && KratyrTamingIntegration.MountPolicy!=null)
+			{
+				if (activities.TryGetValue(creature,out var mounted)) { mounted.Actor=0; mounted.Distance=0; }
+				return;
+			}
 			bool construct = Construct.IsPrefab(data);
 			long actor = construct ? Construct.State(data).Controller
 				: data.GetLong(CompanionState.LostKey, 0L) == 1 ? 0L : data.GetLong(CompanionState.ControllerKey, 0L);
@@ -470,24 +619,30 @@ namespace Kratyr.Companions
 			if (sample.Distance < 80f) return;
 			if (!GameAccess.FindPlayer(actor)) { sample.Distance = 0f; return; }
 			record.Travel = Math.Min(1e9f, record.Travel + sample.Distance);
+			Chronicle.HistoryChanged(data);
 			if (construct) CompanionBond.Gain(data, Construct.State(data), actor, sample.Distance / 400f
 				* (1f + Specializations.BenefitsFor(data)[HandlingEffect.BondGain]), Loyalty.Now);
 			Award(data, sample.Distance / 40f, TrainingActivity.Travel);
 			sample.Distance = 0f;
 		}
 
-		internal static void RecordHostileInjury(Character creature, ZDO data, float amount)
+		internal static void RecordHostileInjury(Character creature, ZDO data, float amount, float physical, float elemental)
 		{
 			if (!(amount > 0f) || !TamedStatRules.Finite(amount) || creature.GetHealth() <= 0f) return;
 			var activity = activities.GetValue(creature, _ => new Activity());
 			float now = Time.unscaledTime;
 			if (now - activity.LastInjury > InjuryCreditSeconds)
-				activity.Injury = activity.Recovered = activity.HostileDamage = 0f;
+				activity.Injury = activity.Recovered = activity.ElementalDamage = activity.HostileDamage = 0f;
 			activity.LastInjury = now;
 			float max = Math.Max(1f, creature.GetMaxHealth());
 			activity.Injury = Math.Min(max, activity.Injury + amount);
 			if (!EarnsExperience(data)) return;
-			activity.HostileDamage = Math.Min(max, activity.HostileDamage + amount);
+			float credit = Math.Min(max - activity.HostileDamage, amount);
+			if (credit > 0f)
+			{
+				activity.HostileDamage += credit * (physical + elemental);
+				activity.ElementalDamage += credit * elemental;
+			}
 			AwardCare(data, activity, max, now);
 		}
 
@@ -513,9 +668,10 @@ namespace Kratyr.Companions
 			if (now >= activity.NextInjuryAward && injury >= CreatureTrainingRules.CareAwardThreshold)
 			{
 				float xp = Math.Min(8f, 24f * injury);
-				activity.HostileDamage = 0f;
+				float share = Math.Min(1f, activity.ElementalDamage / activity.HostileDamage);
+				activity.ElementalDamage = activity.HostileDamage = 0f;
 				activity.NextInjuryAward = now + CareAwardInterval;
-				Award(data, xp, TrainingActivity.Injury);
+				Award(data, xp, TrainingActivity.Injury, secondary: share);
 			}
 			float recovery = CreatureTrainingRules.CareFraction(activity.Recovered, max);
 			if (now >= activity.NextRecoveryAward && recovery > 0f
@@ -528,16 +684,13 @@ namespace Kratyr.Companions
 			}
 		}
 
-		internal static bool CanTrainStatus(Character creature)
-			=> !activities.TryGetValue(creature, out var activity) || Time.unscaledTime >= activity.NextStatusAward;
-
-		internal static void RecordHostileStatus(Character creature, ZDO data)
+		internal static void Harvest(Character creature, ZDO data)
 		{
-			float now = Time.unscaledTime;
+			if (!EarnsExperience(data)) return;
 			var activity = activities.GetValue(creature, _ => new Activity());
-			if (now < activity.NextStatusAward) return;
-			activity.NextStatusAward = now + CareAwardInterval;
-			Award(data, 1f, TrainingActivity.HostileStatus);
+			if (Time.unscaledTime < activity.NextHarvest) return;
+			activity.NextHarvest = Time.unscaledTime + CareAwardInterval;
+			Award(data, 1f, TrainingActivity.Harvest);
 		}
 
 		internal static void RecordRevival(Character creature, ZDO data)
@@ -552,10 +705,34 @@ namespace Kratyr.Companions
 			var effects = Effects(data);
 			return effects == null ? default : (effects.Attributes, effects.Traits);
 		}
-		internal static float Resilience(ZDO data) => Effects(data)?.Resilience ?? 0f;
+		internal static (float Physical, float Elemental, float Other) Defense(ZDO data)
+		{
+			var effects = Effects(data);
+			return effects == null ? default : (effects.Physical, effects.Elemental, effects.Resilience);
+		}
+		internal static float Precision(ZDO data) => Effects(data)?.Precision ?? 0f;
+		internal static float Focus(ZDO data) => Effects(data)?.Focus ?? 0f;
+		internal static float Potency(ZDO data) => Effects(data)?.Potency ?? 0f;
+		internal static float Ingenuity(ZDO data) => Effects(data)?.Ingenuity ?? 0f;
 		internal static float MountJump(ZDO data) => Effects(data)?.Jump ?? 0f;
 		internal static float ImpactMultiplier(ZDO data) => 1f + (Effects(data)?.TraitEffects[(int)TraitEffect.ImpactTaken] ?? 0f);
-		internal static float MountSwim(ZDO data) => Effects(data)?.Swim ?? 0f;
+		internal static float SwimAcceleration(ZDO data) => Effects(data)?.SwimAcceleration ?? 0f;
+		internal static (float Speed,float Acceleration,float TraitSpeed,float TraitAcceleration) RiddenSwimModifiers(ZDO data)
+		{
+			var effects=Effects(data);
+			return (effects?.Swim ?? 0f,effects?.SwimAcceleration ?? 0f,
+				effects?.TraitEffects[(int)TraitEffect.SwimSpeed] ?? 0f,
+				effects?.TraitEffects[(int)TraitEffect.SwimAcceleration] ?? 0f);
+		}
+		internal static (float Speed,float Acceleration) SwimmingBonuses(ZDO data,bool ridden,MountProfile profile,float nativeSpeed)
+		{
+			var effects=Effects(data);
+			float traitAcceleration=effects?.TraitEffects[(int)TraitEffect.SwimAcceleration] ?? 0f;
+			float speed=profile.SwimSpeed>0f ? profile.Swimming(effects?.Swim ?? 0f)
+				: MountProfile.NativeSwim(nativeSpeed,ridden?0f:effects?.Attributes.Movement??0f,
+					traitAcceleration>0f?effects.TraitEffects[(int)TraitEffect.SwimSpeed]:0f);
+			return (speed,traitAcceleration+(effects?.SwimAcceleration??0f));
+		}
 		internal static float HealingMultiplier(ZDO data) => 1f + (Effects(data)?.Healing ?? 0f);
 		internal static float TaskMultiplier(ZDO data) => 1f + (Effects(data)?.TaskPower ?? 0f);
 		internal static float ConstructJointWearMultiplier(ZDO data) => 1f - (Effects(data)?.Stamina ?? 0f);
@@ -587,12 +764,21 @@ namespace Kratyr.Companions
 				Effect(CreatureAttribute.Agility, TrainingEffect.AttackSpeed));
 			cache.Traits = new StatBonus(traitEffects[(int)TraitEffect.Health], traitEffects[(int)TraitEffect.Damage], traitEffects[(int)TraitEffect.Movement]);
 			cache.Range = Effect(CreatureAttribute.Discipline, TrainingEffect.Range) + traitEffects[(int)TraitEffect.CommandRange];
-			cache.Resilience = Math.Min(0.95f, Effect(CreatureAttribute.Resilience, TrainingEffect.Resilience) + traitEffects[(int)TraitEffect.Resilience]);
+			cache.Resilience = Math.Min(.95f, traitEffects[(int)TraitEffect.Resilience]);
+			cache.Physical = Math.Min(.95f, cache.Resilience + Effect(CreatureAttribute.Fortitude, TrainingEffect.Resilience));
+			cache.Elemental = Math.Min(.95f, cache.Resilience + Effect(CreatureAttribute.Resilience, TrainingEffect.Resilience));
+			cache.Precision = Effect(CreatureAttribute.Precision, TrainingEffect.Damage);
+			cache.Focus = Specialist(CreatureAttribute.Focus);
+			cache.Potency = Specialist(CreatureAttribute.Potency);
+			cache.Ingenuity = Specialist(CreatureAttribute.Ingenuity);
+			float Specialist(CreatureAttribute id) => attributes ? CreatureTrainingRecord.SpecialistBonus(id,
+				CreatureTrainingRecord.Effective(record.Attributes[(int)id], settings.Overflow, settings.OverflowFactor)) : 0f;
 			cache.Jump = Effect(CreatureAttribute.Agility, TrainingEffect.JumpHeight) + traitEffects[(int)TraitEffect.JumpHeight];
+			cache.SwimAcceleration = Effect(CreatureAttribute.Endurance, TrainingEffect.SwimAcceleration);
 			cache.Swim = Effect(CreatureAttribute.Endurance, TrainingEffect.SwimSpeed) + traitEffects[(int)TraitEffect.SwimSpeed];
 			cache.Healing = Effect(CreatureAttribute.Recovery, TrainingEffect.Healing);
 			cache.TaskPower = Effect(CreatureAttribute.Discipline, TrainingEffect.TaskPower);
-			cache.Stamina = Math.Min(0.95f, Effect(CreatureAttribute.Endurance, TrainingEffect.Stamina));
+			cache.Stamina = Effect(CreatureAttribute.Endurance, TrainingEffect.Stamina);
 			cache.EffectVersion = effectVersion;
 			cache.EffectRevision = record.Revision;
 			cache.HasAttributes = attributes;
@@ -600,9 +786,7 @@ namespace Kratyr.Companions
 			return cache;
 
 			float Effect(CreatureAttribute attribute, TrainingEffect type)
-				=> attributes ? CreatureTrainingRecord.AttributeBonus(
-					CreatureTrainingRecord.Effective(record.Attributes[(int)attribute], settings.Overflow, settings.OverflowFactor),
-					settings.Rate(type), settings.Cap(type)) : 0f;
+				=> attributes ? settings.Bonus(type, record.Attributes[(int)attribute]) : 0f;
 		}
 	}
 }

@@ -13,6 +13,7 @@ namespace Kratyr.Companions
 		private readonly ShadowEmotionRules rules;
 		private byte[] checkpoint;
 		private EmotionAxes savedAxes;
+		private long victoryStamp;
 		private uint revision;
 		private double last, due, flushAt, lastWrite, environmentAt, hungrySince = -1;
 		private bool hungry, interior, sheltered;
@@ -53,6 +54,7 @@ namespace Kratyr.Companions
 
 		internal ShadowTemperament(ZDO data, double now, Vector3 position)
 		{
+			victoryStamp=data.GetLong(CreatureHistory.VictoryStamp);
 			id = data.m_uid; epoch = data.OwnerRevision; this.position = position;
 			checkpoint = Bytes(data);
 			if (TemperamentRecord.Decode(TemperamentStorage.Read(data), out frozen) != TemperamentDataStatus.Valid) return;
@@ -79,6 +81,7 @@ namespace Kratyr.Companions
 			if (now < last) { last = now; due = now + 1; position = creature.transform.position; return; }
 			double elapsed = now - last;
 			if (elapsed <= 0) return;
+			victoryStamp=data.GetLong(CreatureHistory.VictoryStamp);
 			long start = PerformanceTrace.Sampling ? Stopwatch.GetTimestamp() : 0;
 			var ai = creature.GetBaseAI() as MonsterAI;
 			var target = ai ? ai.GetFollowTarget() : null;
@@ -231,8 +234,10 @@ namespace Kratyr.Companions
 		{
 			var extra=OriginRuntime.Enabled && magical!=SpecificMood.Unknown ? magical : ExperienceArchive.Enabled ? combined : SpecificMood.Unknown;
 			if(!OriginRuntime.Enabled && OriginRules.MagicLabel(projection.Primary)) projection=default;
-			return projection=TemperamentRules.Project(axes,now,projection,extra);
+			return projection=TemperamentRules.Project(VictoryAxes(axes),now,projection,extra);
 		}
+		private EmotionAxes VictoryAxes(EmotionAxes axes) => CreatureHistory.Victorious(victoryStamp,Loyalty.Now)
+			? new EmotionAxes(axes.Happiness+15,axes.Anger,axes.Fear,axes.Stress,axes.Excitement,axes.Fatigue,axes.Boredom,axes.Loneliness,axes.Confidence) : axes;
 		internal void Meal(long stamp, ZDO data, long feeder)
 		{
 			if (OriginRuntime.Enabled && (frozen.Capabilities & TemperamentCapabilities.Eats)==0) return;
@@ -276,6 +281,7 @@ namespace Kratyr.Companions
 			if (rules == null || updates == 0) return false;
 			axes=rules.Axes; context=rules.LastContext;
 			mood=Project(axes,Time.timeAsDouble);
+			axes=VictoryAxes(axes);
 			return true;
 		}
 

@@ -36,7 +36,7 @@ namespace Kratyr.Companions
 			data.Set(ZDOVars.s_tameTimeLeft, Math.Min(left, tame.m_tamingTime * (1f - credit)));
 			data.Set(RetameStarted, true);
 		}
-		private static void ExpireWildMemory(ZDO data)
+		internal static void ExpireWildMemory(ZDO data)
 		{
 			if (WildAge(data) < LoyaltyRules.WildMemorySeconds) return;
 			CompanionBond.Clear(data);
@@ -98,6 +98,7 @@ namespace Kratyr.Companions
 			float loyalty = data.GetFloat(ValueKey, -1f);
 			return loyalty >= 0f ? Math.Min(100f, loyalty) : LoyaltyRules.Initial(profile, stars);
 		}
+		internal static float StoredTrust(ZDO data) => data.GetFloat(ValueKey,-1f);
 		internal static int? Display(Character creature, ZDO data)
 		{
 			var rules = CompanionNetwork.LoyaltyRules;
@@ -242,6 +243,7 @@ namespace Kratyr.Companions
 			if (!view || !view.IsValid() || !view.IsOwner() || !GameAccess.Eligible(tame)) return;
 			var data = view.GetZDO();
 			if (!GameAccess.Tamed(data) || !Change(tame, data, rules, rules.Feed, feeder)) return;
+			Chronicle.WorkerActivity(feeder, "relationship.feeds", 1);
 			CompanionMood.OfferedMeal(data, data.GetFloat(ReliabilityKey, 50f), rules.Moods);
 			if (feeder != 0)
 				GainBond(data, CompanionState.Read(data, readNames: false), feeder, 0.5f, Now);
@@ -283,6 +285,7 @@ namespace Kratyr.Companions
 			data.Set(CareKey, Now);
 			data.Set(ValueKey, LoyaltyRules.Clamp(value + gain * profile.GainScale
 				* Beastmaster.TrainerGain(data, actor) * (1f + CreatureTraining.TraitBonus(data, TraitEffect.TrustGain)), 0f, 100f));
+			if (value < 100f && data.GetFloat(ValueKey) >= 100f) Chronicle.Witness(data, data.GetLong(CompanionState.OwnerKey), ChronicleFact.MaxTrust);
 			return true;
 		}
 		internal static void Damaged(Character creature, ZDO data, Character attacker, float healthLost, bool staggered)
@@ -343,20 +346,14 @@ namespace Kratyr.Companions
 				&& UnityEngine.Random.value < chance * DisobedienceMultiplier(data, Specializations.BenefitsFor(data));
 		}
 
+		// RestorePrefix verifies ownership, tame state and intact bond before dispatch.
 		internal static void Update(Tameable tame, ZDO data)
 		{
-			var rules = CompanionNetwork.LoyaltyRules;
-			if (BondBroken(data))
-			{
-				if (data.IsOwner()) ExpireWildMemory(data);
-				return;
-			}
-			if (!GameAccess.Tamed(data)) return;
-			bool activeTrust = rules?.Enabled == true;
-			if (!data.IsOwner()) return;
 			var timer = timers.GetValue(tame, _ => new Runtime());
 			if (Time.time < timer.NextUpdate) return;
 			timer.NextUpdate = Time.time + 10f;
+			var rules = CompanionNetwork.LoyaltyRules;
+			bool activeTrust = rules?.Enabled == true;
 			var creature = tame.GetComponent<Character>();
 			if (!creature || creature.IsDead() || !GameAccess.Eligible(tame)) return;
 			long now = Now;
@@ -424,7 +421,11 @@ namespace Kratyr.Companions
 				data.Set(CareKey, now);
 			}
 			value = LoyaltyRules.Clamp(value, 0f, 100f);
-			if (value != data.GetFloat(ValueKey)) data.Set(ValueKey, value);
+			if (value != data.GetFloat(ValueKey))
+			{
+				data.Set(ValueKey, value);
+				if (value >= 100f) Chronicle.Witness(data, state.Owner, ChronicleFact.MaxTrust);
+			}
 			if (CompanionActivity.Started(data) > 0) return;
 			if (rules.DynamicSelected)
 			{
@@ -464,7 +465,8 @@ namespace Kratyr.Companions
 				state.Write(data);
 			}
 			CompanionMood.Start(data, creature, mood, threat, handling, handler.GetPlayerID());
-			Notify(tame, state, handler.GetPlayerID(), GameAccess.CommandLabel(tame, data) + " " + CompanionMood.Text(creature, data) + ".");
+			Notify(tame, state, handler.GetPlayerID(), GameAccess.CommandLabel(tame, data) + " " + CompanionMood.Text(creature, data) + ".",
+				nearbyAlert: EpisodeRules.PublicMood(mood));
 		}
 
 		// Ownership can migrate while Character still caches the previous owner's tame flag.
@@ -516,18 +518,23 @@ namespace Kratyr.Companions
 			if (creature.GetBaseAI() is MonsterAI brain) BehaviorPatches.ReleaseToWild(brain);
 			new CompanionState { Revision = state.Revision + 1, Summon = summon ? 1L : 0L }.Write(data);
 			Plugin.Log.LogInfo($"Bond broken for {name} ({creature.name}, {data.m_uid}), summon={summon}, nativeTamed={creature.IsTamed()}, savedTamed={GameAccess.Tamed(data)}.");
-			Notify(tame, state, 0, name + " broke its bond and went wild.");
+			Notify(tame, state, 0, name + " broke its bond and went wild.", nearbyAlert: true);
 		}
 
 		private static readonly ConditionalWeakTable<Player, Runtime> warningNotices = new();
-		internal static void Notify(Tameable tame, CompanionState state, long handler, string message, bool episodeWarning = false)
+		internal static void Notify(Tameable tame, CompanionState state, long handler, string message, bool episodeWarning = false, bool nearbyAlert = false)
 		{
 			var view = GameAccess.View(tame);
+			// Use the host's base radius. Leadership and individual handling bonuses are private.
+			float range = nearbyAlert ? CompanionNetwork.CommandRangeFor(0) : 0f;
 			foreach (var player in Player.GetAllPlayers())
 			{
 				if (!player) continue;
 				long actor = player.GetPlayerID();
-				if (actor == 0 || actor != handler && actor != state.Owner && actor != state.Borrower && actor != state.Controller) continue;
+				if (actor == 0) continue;
+				bool responsible = actor == handler || actor == state.Owner || actor == state.Borrower || actor == state.Controller;
+				if (!responsible && (!nearbyAlert || !EpisodeRules.NearbyListener(
+					(player.transform.position - tame.transform.position).sqrMagnitude, range, player.IsDead(), player.IsTeleporting()))) continue;
 				if (episodeWarning)
 				{
 					var timer = warningNotices.GetOrCreateValue(player);

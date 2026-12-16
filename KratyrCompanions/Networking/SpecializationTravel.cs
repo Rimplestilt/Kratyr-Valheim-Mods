@@ -33,7 +33,7 @@ namespace Kratyr.Companions
 			long lender = state.IsSummon ? GameAccess.SummonerId(data) : state.Owner;
 			return state.Borrower == handler && lender != 0L && lender != handler && HandlerInRange(lender, data, 0f) ? lender : 0L;
 		}
-		private static bool TracksTravelExperience => SpecializationEnabled || LeadershipTraining.Nearby > 0f;
+		private static bool TracksTravelExperience => Chronicle.Enabled || SpecializationEnabled || LeadershipTraining.Nearby > 0f;
 		internal static void RecordSpecializationTeleport(Player player)
 		{
 			var data = TracksTravelExperience ? GameAccess.Data(player) : null;
@@ -79,6 +79,8 @@ namespace Kratyr.Companions
 			if (!(handlerDistance >= 1f && handlerDistance <= MaximumTravelStep && creatureDistance >= 1f && creatureDistance <= MaximumTravelStep)
 				|| Vector3.Dot(handlerMove, creatureMove) < 0.5f * handlerDistance * creatureDistance) return;
 
+			if(!mounted && Chronicle.Enabled && !LeadershipAbilities.Holding(data,actor))
+				Chronicle.Journey(data,actor,now,now-previous.Time,handlerDistance,creatureDistance);
 			if (SpecializationEnabled)
 			{
 				float distance = Math.Min(handlerDistance, creatureDistance);

@@ -5,7 +5,7 @@ using BepInEx.Configuration;
 
 namespace Kratyr.Companions
 {
-	internal enum TrainingEffect { Health, Damage, Movement, AttackSpeed, Resilience, Stamina, Range, Healing, JumpHeight, SwimSpeed, TaskPower }
+	internal enum TrainingEffect { Health, Damage, Movement, AttackSpeed, Resilience, Stamina, Range, Healing, JumpHeight, SwimSpeed, TaskPower, SwimAcceleration }
 
 	internal sealed class CreatureTrainingConfig
 	{
@@ -26,7 +26,7 @@ namespace Kratyr.Companions
 		internal readonly ConfigEntry<KeyboardShortcut> MountSprint;
 		private readonly ConfigEntry<int>[] traitWeights;
 		private readonly ConfigEntry<float>[] effectRates, effectCaps;
-		internal static readonly string[] EffectNames = { "VitalityHealth", "StrengthDamage", "AgilityMovement", "AgilityAttackSpeed", "ResilienceReduction", "EnduranceStamina", "DisciplineRange", "RecoveryHealing", "AgilityJumpHeight", "EnduranceSwimSpeed", "DisciplineTaskPower" };
+		internal static readonly string[] EffectNames = { "VitalityHealth", "StrengthDamage", "AgilityMovement", "AgilityAttackSpeed", "ResilienceReduction", "EnduranceStamina", "DisciplineRange", "RecoveryHealing", "AgilityJumpHeight", "EnduranceSwimSpeed", "DisciplineTaskPower", "EnduranceSwimAcceleration" };
 
 		internal CreatureTrainingConfig(ConfigFile config)
 		{
@@ -87,7 +87,7 @@ namespace Kratyr.Companions
 			mountJump = Toggle(mounts, "JumpEnabled", true, "Use Kratyr's jump profiles for ground mounts.");
 			mountSwim = Toggle(mounts, "SwimEnabled", true, "Use Kratyr's mounted swim profiles.");
 			jumpBond = Number(mounts, "MaxBondJumpBonus", 0.08f, 0f, 0.5f, "Fractional jump height gained at 100 Bond with the rider.");
-			mountProfiles = config.Bind(mounts, "PrefabOverrides", "", "Host: Prefab=jump height,swim speed,forward jump speed,max forward reach. Height and reach are in metres, speeds in metres/second. Older two-value entries inherit the species' forward settings. Separate prefabs with semicolons. 0 jump prevents jumping. 0 swim keeps native swimming.");
+			mountProfiles = config.Bind(mounts, "PrefabOverrides", "", "Host: Prefab=jump height,swim speed,forward speed cap in air,max forward reach. Height and reach are in metres, speeds in metres/second. Older two-value entries inherit the species' forward settings. Separate prefabs with semicolons. 0 jump prevents jumping. 0 swim keeps native swimming.");
 			MountSprint = config.Bind(mounts, "AutoSprintShortcut", new KeyboardShortcut(UnityEngine.KeyCode.R), "Local: toggle auto sprint while riding. Clear the shortcut to disable.");
 			traitWeights = new[]
 			{
@@ -96,15 +96,24 @@ namespace Kratyr.Companions
 				Integer(traits, "TwoTraitWeight", 18, 0, 10000, "Weight for two traits."),
 				Integer(traits, "ThreeTraitWeight", 2, 0, 10000, "Weight for three traits.")
 			};
-			float[] rates = { 0.0075f, 0.0045f, 0.002f, 0.0015f, 0.0025f, 0.01f, 0.003f, 0.005f, 0.0025f, 0.002f, 0.0025f };
-			float[] caps = { 4f, 4f, 0.5f, 0.5f, 0.4f, 2f, 1f, 1f, 0.35f, 0.30f, 0.25f };
-			float[] maxima = { 10f, 10f, 0.5f, 0.5f, 0.95f, 2f, 2f, 2f, 1f, 1f, 1f };
+			float[] rates = { 0.0075f, 0.0045f, 0.002f, 0.0015f, 0.0025f, 0.01f, 0.003f, 0.005f, 0.0025f, 0.002f, 0.0025f, 0.004f };
+			float[] caps = { 4f, 4f, 0.5f, 0.5f, 0.4f, 2f, 1f, 1f, 0.35f, 0.30f, 0.50f, 1f };
+			float[] maxima = { 10f, 10f, 0.5f, 0.5f, 0.95f, 2f, 2f, 2f, 1f, 1f, 1f, 2f };
 			effectRates = new ConfigEntry<float>[rates.Length];
 			effectCaps = new ConfigEntry<float>[caps.Length];
 			for (int i = 0; i < rates.Length; i++)
 			{
-				effectRates[i] = Number("Training Attribute Effects", EffectNames[i] + "PerPoint", rates[i], 0f, 1f, "Fractional effect per effective point.");
+				effectRates[i] = Number("Training Attribute Effects", EffectNames[i] + "PerPoint", rates[i], 0f, 1f,
+					i == (int)TrainingEffect.Stamina ? "Joint wear reduction per rank above 100. The first 100 ranks give 80% of this rate. Maximum reduction is 95%."
+						: "Fractional effect per effective point.");
 				effectCaps[i] = Number("Training Attribute Effects", EffectNames[i] + "Cap", caps[i], 0f, maxima[i], "Maximum fractional effect.");
+			}
+			var capUpdated = Toggle(main, "TaskPowerCap0273Applied", false, "One-time upgrade of the previous 25% task power cap.");
+			if (!capUpdated.Value)
+			{
+				var taskCap = effectCaps[(int)TrainingEffect.TaskPower];
+				if (taskCap.Value == .25f) taskCap.Value = caps[(int)TrainingEffect.TaskPower];
+				capUpdated.Value = true;
 			}
 			config.SettingChanged += (_, args) =>
 			{
@@ -160,6 +169,11 @@ namespace Kratyr.Companions
 		internal float[] EffectRates, EffectCaps;
 		internal float Rate(TrainingEffect effect) => EffectRates?[(int)effect] ?? 0f;
 		internal float Cap(TrainingEffect effect) => EffectCaps?[(int)effect] ?? 0f;
+		internal float Bonus(TrainingEffect effect, CreatureTrainingRecord.Attribute attribute, int draft = 0)
+			=> effect == TrainingEffect.Stamina
+				? CreatureTrainingRecord.JointWearReduction(attribute, Rate(effect), Cap(effect), draft)
+				: CreatureTrainingRecord.AttributeBonus(CreatureTrainingRecord.Effective(attribute, Overflow, OverflowFactor, draft),
+					Rate(effect), Cap(effect));
 		internal void Write(ZPackage packet)
 		{
 			packet.Write(Enabled); packet.Write(Tames); packet.Write(Offspring); packet.Write(Persistent); packet.Write(Temporary);

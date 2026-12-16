@@ -11,6 +11,7 @@ function Read-ReleaseEntry($Zip, [string]$Name) {
 
 function Get-KratyrRelease([string]$Project, [string]$Version) {
     $projects = @{
+        KratyrTaming = @{ Folder = 'KratyrTaming'; Package = 'Kratyr_Taming' }
         KratyrCompanions = @{ Folder = 'KratyrCompanions'; Package = 'Kratyr_Companions' }
         KratyrLegendarySkills = @{ Folder = 'KratyrLegendarySkills'; Package = 'Kratyr_Legendary_Skills' }
         KratyrTweaks = @{ Folder = 'KratyrTweaks'; Package = 'Kratyr_Tweaks' }

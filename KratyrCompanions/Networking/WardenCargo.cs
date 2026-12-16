@@ -303,7 +303,9 @@ namespace Kratyr.Companions
 			var copy = nearest.m_itemData.Clone();
 			int previousSlots = cargo.GetAllItems().Count;
 			if (!cargo.AddItem(copy) || cargo.GetAllItems().Count > Math.Max(previousSlots, capacity) || !Write(data, cargo)) return false;
+			int collected = nearest.m_itemData.m_stack;
 			view.Destroy();
+			Chronicle.WorkerActivity(actor, "warden.haul_items", collected);
 			trip.Target = null;
 			CompanionNetwork.TrainTacticalDiscipline(data);
 			return true;
@@ -372,7 +374,7 @@ namespace Kratyr.Companions
 			var cargo = Read(data);
 			var storage = Chest(destination)?.GetInventory();
 			if (cargo == null || storage == null) return false;
-			bool deposited = false;
+			int deposited = 0;
 			foreach (var item in new List<ItemDrop.ItemData>(cargo.GetAllItems()))
 			{
 				int count = item.m_stack;
@@ -393,10 +395,11 @@ namespace Kratyr.Companions
 				if (!storage.AddItem(copy)) continue;
 				if (count == item.m_stack) cargo.RemoveItem(item);
 				else item.m_stack -= count;
-				deposited = true;
+				deposited += count;
 			}
-			if (deposited && Write(data, cargo))
+			if (deposited > 0 && Write(data, cargo))
 			{
+				Chronicle.WorkerActivity(actor, "warden.stockpile_items", deposited);
 				ZDOMan.instance.ForceSendZDO(data.m_uid);
 				ZDOMan.instance.ForceSendZDO(id);
 				CompanionNetwork.TrainTacticalDiscipline(data);

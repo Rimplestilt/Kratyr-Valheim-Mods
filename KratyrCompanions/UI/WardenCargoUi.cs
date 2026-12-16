@@ -274,7 +274,12 @@ namespace Kratyr.Companions
 			{
 				var item = player ? inventory.GetItemAt(i % columns, i / columns) : inventory.GetItemAt(i, 0);
 				var bounds = new Rect(start.x + (i % columns) * pitch, start.y + (i / columns) * pitch, side, side);
-				if (repaint) cells.Add(ToScreen(bounds));
+				if (repaint)
+				{
+					cells.Add(ToScreen(bounds));
+					if (held == null && item != null && bounds.Contains(Event.current.mousePosition) &&
+						(player || cargoViewport.Contains(cursorScreen))) CompanionMenu.BookItemHint(item);
+				}
 				bool source = held != null && held == item && heldFromPlayer == player && heldSlot == i;
 				DrawItem(bounds, source && splitAmount == 0 ? null : item, source && splitAmount > 0 ? sourceCount - splitAmount : -1);
 			}

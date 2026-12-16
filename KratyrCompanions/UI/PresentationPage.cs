@@ -85,7 +85,14 @@ namespace Kratyr.Companions
 					void Choice<T>(string title,ConfigEntry<T> entry) where T:struct,Enum
 					{
 						GUILayout.BeginHorizontal();GUILayout.Label(title,labelStyle);
-						if(GUILayout.Button(PresentationText.Get(entry.Value.ToString()),buttonStyle,GUILayout.Width(135)))
+						string option=(object)entry.Value switch
+						{
+							TooltipPosition.Below=>"Below cursor",
+							TooltipPosition.Above=>"Above cursor",
+							TooltipPosition.BottomLeft=>"Bottom left",
+							_=>entry.Value.ToString()
+						};
+						if(GUILayout.Button(PresentationText.Get(option),buttonStyle,GUILayout.Width(135)))
 						{
 							var options=(T[])Enum.GetValues(typeof(T));entry.Value=options[(Array.IndexOf(options,entry.Value)+1)%options.Length];
 						}
@@ -95,7 +102,6 @@ namespace Kratyr.Companions
 					{
 						DrawTogglePair("Temperament presentation",s.Enabled,"Show follower HUD",cfg.ShowFollowerHud);
 						Toggle(PresentationText.Get("HUD compatibility mode"),s.DirectHud);
-						if (Event.current.type == EventType.Repaint) FollowerHud.NoteSettingsPreview();
 						var moveRow=SettingsRow(24);
 						if(s.Enabled.Value && GUI.Button(GridCell(moveRow,0,2),PresentationText.Get("Move HUD"),buttonStyle))
 							queuedAction=()=>{ FinishSettingsInputs();typingProfile=false;FollowerHud.BeginMove(); };
@@ -130,7 +136,7 @@ namespace Kratyr.Companions
 						DrawTogglePair("Group by faction",s.GroupKind,"Outline staff marks",s.MarkOutline);
 						NumericSetting("Staff mark scale (%)",s.MarkScale);
 					}
-					else if(group==1) { GUILayout.Label("Companions menu and Creature Book",sectionStyle);NumericSetting("Menu scale (%)",s.MenuScale);GUILayout.Label("Creature Book",sectionStyle); Choice("Default page",s.DefaultBook);NumericSetting("Meter row height",s.BookDensity);GUILayout.Label("Height of emotion and personality rows in the Temperament tab.",labelStyle);DrawTogglePair("Numeric axis values",s.Numbers,"Tooltips",s.Tips); }
+					else if(group==1) { GUILayout.Label("Companions menu and Creature Book",sectionStyle);NumericSetting("Menu scale (%)",s.MenuScale);Choice("Tooltip position",s.Placement);DrawMilestoneSettings();var guideRow=SettingsRow(24);cfg.ShowCompendium.Value=GUI.Toggle(guideRow,cfg.ShowCompendium.Value,"Show Compendium button");PlayerHint(guideRow,"Show the searchable handbook beside Settings.");GUILayout.Label("Creature Book",sectionStyle); Choice("Default page",s.DefaultBook);NumericSetting("Meter row height",s.BookDensity);GUILayout.Label("Height of emotion and personality rows in the Temperament tab.",labelStyle);DrawTogglePair("Numeric axis values",s.Numbers,"Tooltips",s.Tips); }
 					else if(group==2) { Choice("Shadow mood notices",s.Alerts);Toggle("Recovery notices",s.Recovery);Toggle("Ability notices",s.Effects);Toggle("Portal results",cfg.PortalNotices); }
 					else
 					{
@@ -149,6 +155,7 @@ namespace Kratyr.Companions
 						if(group==3) { binding=null; bindingMessage=""; foreach(var key in Shortcuts(cfg)) key.BoxedValue=key.DefaultValue; return; }
 						PresentationSettings.Reset(group==0 ? s.Hud : group==1 ? s.Book : s.Notices);
 						if(group==0) {cfg.SimpleFollowerHud.Value=(bool)cfg.SimpleFollowerHud.DefaultValue;cfg.ShowFollowerHud.Value=(bool)cfg.ShowFollowerHud.DefaultValue;}
+						if(group==1) {cfg.ShowCompendium.Value=true;cfg.MilestoneNotifications.Value=(bool)cfg.MilestoneNotifications.DefaultValue;cfg.MilestoneSound.Value=(bool)cfg.MilestoneSound.DefaultValue;}
 						if(group==2) cfg.PortalNotices.Value=(bool)cfg.PortalNotices.DefaultValue;
 					};
 					GUILayout.EndScrollView();

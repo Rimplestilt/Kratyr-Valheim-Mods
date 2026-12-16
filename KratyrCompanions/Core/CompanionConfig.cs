@@ -7,6 +7,7 @@ namespace Kratyr.Companions
 {
 	internal sealed class CompanionConfig
 	{
+		internal readonly ConfigEntry<bool> ChronicleEnabled, TrustPortableMedals, ShowCompendium, ShowMilestoneFilters, MilestoneNotifications, MilestoneSound;
 		internal readonly ConfigEntry<bool> Enabled, Claiming, UnclaimedFollow, Hover, Menu, Summons, Combat, IndividualDistance, DebugCreatures;
 		internal readonly ConfigEntry<bool> SummonSlotLimit, LeadershipEnabled, KeepFollowerCollision;
 		internal readonly ConfigEntry<int> MaxClaims, MaxFollowers, NearbyRange;
@@ -55,6 +56,12 @@ namespace Kratyr.Companions
 		internal readonly LoyaltyConfig Loyalty;
 		internal CompanionConfig(ConfigFile config)
 		{
+			ShowCompendium = config.Bind("Interface", "Show Compendium button", true, "Show the searchable companion handbook beside Settings.");
+			ShowMilestoneFilters = config.Bind("Chronicle", "Show milestone filters", false, "Show the filter controls above the milestone cards. Updated by Show filters and Hide filters.");
+			MilestoneNotifications = config.Bind("Chronicle", "Milestone notifications", true, "Show a brief notification when this character earns a milestone.");
+			MilestoneSound = config.Bind("Chronicle", "Milestone sound", false, "Play a quiet tone with milestone notifications.");
+			TrustPortableMedals = config.Bind("Chronicle", "Trust portable medal saves", false, "Host setting. Allow connected players to redeem Medal Points from their character saves, including offline achievements. Modified clients can forge grants to their own wallets.");
+			ChronicleEnabled = config.Bind("Chronicle", "Record history", true, "Record verified companion history for this character. Hosts also forward verified companion events to online players.");
 			Enabled = config.Bind("General", "Enabled", true, "Enable on startup. Restart all peers after changing.");
 			Claiming = config.Bind("Ownership", "EnableClaiming", true, "Host: permit new claims and releasing existing claims.");
 			SoulEssenceFraction = config.Bind("Training", "SoulEssenceFraction", 0.5f, new ConfigDescription(
@@ -142,7 +149,7 @@ namespace Kratyr.Companions
 			FollowHops = config.Bind("Movement", "EnableFollowerHops", true, "Host: allow jump-capable followers to hop up short, clear terrain ledges during detours.");
 			FollowClearSaplings = config.Bind("Movement", "ClearWildSaplings", true, "Host: during detours, allow non-passive followers to break small wild saplings blocking their way. Planted trees and structures are excluded.");
 			DebugCreatures = config.Bind("Compatibility", "LogCreatureInspection", false, "Local: log prefab and summon evidence when inspecting a creature.");
-			LogSlowFrames = config.Bind("Diagnostics", "LogSlowFrames", false, "Local: log frame gaps above 500 ms and measured companion work taking 20 ms or more, including HUD, summon timers and target searches. Every 10 seconds report frame percentiles, AI and roster candidates, sense checks and per-peer reply bytes.");
+			LogSlowFrames = config.Bind("Diagnostics", "LogSlowFrames", false, "Local: log frame gaps above 500 ms and measured companion work taking 20 ms or more, including HUD, summon timers and target searches. Every 10 seconds report inclusive task counts, total and peak times, frame percentiles, AI and roster candidates, sense checks and per-peer reply bytes.");
 			Hover = config.Bind("Interface", "ShowHoverHelp", true, "Local: show companion controls in hover text.");
 			Menu = config.Bind("Interface", "EnableMenu", true, "Local: enable the two menus.");
 			ShowOtherFollowerColors = config.Bind("Interface", "ShowOtherFollowerColors", true, "Show other players’ chosen colors around their active followers’ names.");

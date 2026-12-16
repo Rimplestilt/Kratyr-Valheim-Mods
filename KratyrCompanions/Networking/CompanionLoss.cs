@@ -79,6 +79,7 @@ namespace Kratyr.Companions
 
 		internal static void Deliver(long actor, long peer)
 		{
+			Chronicle.DeliverHall(actor,peer);
 			if (actor == 0 || sent.TryGetValue(actor, out var flight) && flight.Retry > Time.unscaledTime) return;
 			var ledger = SoulEssence.Wallet(actor, false);
 			string saved = ledger?.GetString(QueueKey, "");
@@ -107,6 +108,7 @@ namespace Kratyr.Companions
 			while (packet.GetPos() < packet.Size())
 			{
 				var loss = Notice.Read(packet);
+				Chronicle.Loss(player, loss);
 				CompanionLossPins.Receive(player, loss);
 				last = loss.Sequence;
 			}

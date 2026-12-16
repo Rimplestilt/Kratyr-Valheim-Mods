@@ -1,0 +1,23 @@
+schemaVersion: 1
+defaults:
+  taming:
+    policy: inherit
+    maximumStars: -1
+groups:
+  meadowsForager:
+    taming:
+      wildFoods: [FishRaw, Raspberry]
+      maintenanceFoods: [FishRaw]
+species:
+  Neck:
+    groups: [meadowsForager]
+    sex: {mode: MaleFemale, maleChance: 0.5}
+    # The reviewed egg profile enforces a local population limit and a growth delay.
+    breeding: {mode: EggLaying}
+    taming:
+      policy: enable
+      durationSeconds: 900
+      fedSeconds: 600
+      searchIntervalSeconds: 10
+      requiredWorldKeys: []
+      minimumSkill: 0

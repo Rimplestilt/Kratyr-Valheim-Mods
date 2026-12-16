@@ -143,7 +143,7 @@ namespace Kratyr.Companions
 			{
 				data.Set(TaskTarget,ZDOID.None); return false;
 			}
-			if(struck) nextToolStrike=Time.time+2f;
+			if(struck) nextToolStrike=Time.time+CreatureTrainingRecord.WorkInterval(2f, CreatureTraining.Ingenuity(data));
 			return true;
 		}
 		private bool TreasurePing(float range,out int delay)

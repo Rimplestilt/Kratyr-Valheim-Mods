@@ -24,7 +24,7 @@ namespace Kratyr.Companions
 	[BepInDependency(FeedingTroughCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.25.8";
+		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.31.4";
 		internal static CompanionConfig Settings;
 		internal static ManualLogSource Log;
 		internal static bool Active;
@@ -44,6 +44,7 @@ namespace Kratyr.Companions
 			{
 				harmony = new Harmony(Guid);
 				CreaturePatches.Install(harmony);
+				Chronicle.Install(harmony);
 				CreatureNames.Install(harmony);
 				RosterIndex.Install(harmony);
 				NeckRecovery.Install(harmony);
@@ -151,9 +152,11 @@ namespace Kratyr.Companions
 				}
 				Run(CompanionFading.Tick);
 				Run(PlayerResurrection.Update);
+				Run(Construct.OilInput);
 				Run(CommandStaff.Update);
 				Run(ConstructWorkbench.Update);
 				Run(CompanionMenu.Update);
+				Run(CompanionMenu.UpdateMilestoneToast);
 				Run(AbilityUi.Update);
 				Run(SubclassProgress.Tick);
 				Run(FollowerHud.Update);
@@ -169,8 +172,17 @@ namespace Kratyr.Companions
 
 		private static void Run(Action step)
 		{
-			if (retry.TryGetValue(step, out float next) && Time.unscaledTime < next) return;
-			try { step(); if (next != 0f) retry.Remove(step); }
+			float next = 0f;
+			if (retry.Count != 0 && retry.TryGetValue(step, out next) && Time.unscaledTime < next) return;
+			try
+			{
+				if (PerformanceTrace.Sampling)
+				{
+					using (PerformanceTrace.MeasureStep(step)) step();
+				}
+				else step();
+				if (next != 0f) retry.Remove(step);
+			}
 			catch (Exception ex)
 			{
 				retry[step] = Time.unscaledTime + 1f;
@@ -192,6 +204,7 @@ namespace Kratyr.Companions
 			FollowerHud.Draw();
 			CommandStaff.DrawMarks();
 			CompanionMenu.Draw();
+			CompanionMenu.DrawMilestoneToast();
 			AbilityUi.Draw();
 			ConstructWorkbench.Draw();
 			PlayerResurrection.Draw();
@@ -201,6 +214,7 @@ namespace Kratyr.Companions
 		private void ResetWorld()
 		{
 			inWorld = false;
+			Chronicle.Reset();
 			retry.Clear();
 			lastFault.Clear();
 			PerformanceTrace.Reset();

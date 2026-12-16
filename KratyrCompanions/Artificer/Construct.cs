@@ -10,7 +10,7 @@ namespace Kratyr.Companions
 		private const string OriginKey = "KC_Construct.Origin", ChassisKey = "KC_Construct.Chassis", GradeKey = "KC_Construct.Grade";
 		private const string NameKey = "KC_Construct.Name", FollowKey = "KC_Construct.Follow", DestroyedKey = "KC_Construct.Destroyed";
 		private const string CreatorLevelKey = "KC_Construct.CreatorArtificer";
-		private const string CoreCollapseKey = "KC_Construct.CoreCollapse";
+		internal const string CoreCollapseKey = "KC_Construct.CoreCollapse";
 		private const string TrainedLevelKey = "KC_Construct.TrainedLevel";
 		internal const int Trust = 100, Reliability = 100;
 		private static readonly Dictionary<int, ConstructChassis> prefabShapes = PrefabShapes();
@@ -360,11 +360,13 @@ namespace Kratyr.Companions
 			if (!ZNetScene.instance || !CaptureKit(data,golem.Materials,out var kit)) { Plugin.Notify("Kit unavailable."); return; }
 			// Repacking is not a death. Carry the previous reward baseline, even if empty.
 			kit.m_customData[PaidTrainingKey]=data.GetString(KitTrainingKey,"");
+			Chronicle.KeepKitIdentity(data, kit);
 			string name=DisplayName(data);
 			bool stored=PersonalGolemStorage.AddGround(player.GetInventory(),kit);
 			if (!stored && !ItemDrop.DropItem(kit,1,player.transform.position+Vector3.up,Quaternion.identity))
 			{ Plugin.Notify("Could not place the kit."); return; }
 			data.Set(DestroyedKey,true);
+			Chronicle.Reclaimed(player, data);
 			player.m_customData[ReclaimReady]=System.DateTime.UtcNow.AddMinutes(5).Ticks.ToString();
 			ZNetScene.instance.Destroy(golem.gameObject);
 			Plugin.Notify(name+(stored ? " reclaimed." : " reclaimed. Kit dropped at your feet."));
@@ -394,6 +396,7 @@ namespace Kratyr.Companions
 				ConstructModules.PutInKit(module, kit, slot);
 			}
 			CopyProfileToKit(data,kit);
+			CreatureHistory.Pack(data,kit.m_customData);
 			kit.m_customData[KitTrainingKey] = CreatureTraining.SnapshotForGrowth(data).Record;
 			return true;
 		}
@@ -502,7 +505,7 @@ namespace Kratyr.Companions
 			text += "\n[<color=yellow>$KEY_Use</color>] Check condition";
 			long oilTime = OilRemaining(Data);
 			if (oilTime > 0) text += $"\nOiled · {oilTime / 60}:{oilTime % 60:D2}";
-			else if (CanOrder(player)) text += "\n[<color=yellow>$KEY_AltPlace + $KEY_Use</color>] Oil · 1 resin";
+			else if (CanOrder(player)) text += "\n[<color=yellow>Shift + Right Click</color>] Oil · 1 resin";
 			if (Plugin.Settings.QuickFollow.Value.MainKey != KeyCode.None
 				&& (following ? state.CanControl(actor) : state.CanFollow(actor, Plugin.Settings.UnclaimedFollow.Value)))
 				text += $"\n[<color=yellow>{Plugin.Settings.QuickFollow.Value}</color>] {(following ? "Unfollow" : "Follow me")}";
@@ -511,10 +514,29 @@ namespace Kratyr.Companions
 
 		public float GetHoverOffset() => 0f;
 
+		internal static bool OilClick { get; private set; }
+		internal static void OilInput()
+		{
+			var input = BepInEx.UnityInput.Current;
+			if (!input.GetKey(KeyCode.Mouse1)) OilClick = false;
+			if (!input.GetKeyDown(KeyCode.Mouse1)) return;
+			OilClick = false;
+			if (!(input.GetKey(KeyCode.LeftShift) || input.GetKey(KeyCode.RightShift)) ||
+				CompanionMenu.BlockInput || CompanionMenu.NativeUiOpen()) return;
+			var player = Player.m_localPlayer;
+			if (!player || player.IsAttached() || player.GetDoodadController()!=null ||
+				player.InAttack() || player.InDodge() || player.InPlaceMode()) return;
+			var hover = player.GetHoverObject();
+			var target = hover ? hover.GetComponentInParent<Construct>() : null;
+			if (!target || !target.CanOrder(player)) return;
+			OilClick = true;
+			target.RequestOil(player);
+		}
+
 		public bool Interact(Humanoid user, bool hold, bool alt)
 		{
 			if (hold || user is not Player player) return false;
-			return alt ? RequestOil(player) : CheckCondition(player);
+			return !alt && CheckCondition(player);
 		}
 
 		public bool UseItem(Humanoid user, ItemDrop.ItemData item)

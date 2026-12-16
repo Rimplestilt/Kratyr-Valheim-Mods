@@ -56,7 +56,7 @@ namespace Kratyr.Companions
 			{
 				if (!seen.Add(id)) continue;
 				var data = ZDOMan.instance.GetZDO(id);
-				if (!StaffTarget(data, actor, name, origin, leadership) || !CanTakeStaffGroundOrder(data)
+				if (!StaffTarget(data, actor, name, origin, leadership) || !CanTakeStaffGroundOrder(data,actor)
 					|| Character.InInterior(data.GetPosition()) != Character.InInterior(point) || data.GetOwner() == 0L) continue;
 				if (data.IsOwner())
 				{
@@ -89,7 +89,7 @@ namespace Kratyr.Companions
 
 		private static bool ApplyStaffGround(ZDO data, long actor, Vector3 point)
 		{
-			if (!CanTakeStaffGroundOrder(data)) return false;
+			if (!CanTakeStaffGroundOrder(data,actor)) return false;
 			if (Construct.Valid(data))
 			{
 				var construct = Construct.State(data);
@@ -103,6 +103,8 @@ namespace Kratyr.Companions
 			// The walkable mesh can be rebuilt on demand. Let native MoveTo find and refresh the path to this surface.
 			LeadershipAbilities.ClearTacticalFocus(data);
 			CompanionActivity.Interrupt(data);
+			// Resuming clears old travel. Do this after validation and before storing the new destination.
+			LeadershipAbilities.OnStaffMoveAccepted(data, actor);
 			data.Set(GroundDestination, surface.point);
 			data.Set(GroundActor, actor);
 			data.Set(GroundUntil, Loyalty.Now + 90L);
@@ -110,10 +112,10 @@ namespace Kratyr.Companions
 			return true;
 		}
 
-		private static bool CanTakeStaffGroundOrder(ZDO data)
+		private static bool CanTakeStaffGroundOrder(ZDO data,long actor)
 			=> Construct.Valid(data) || GameAccess.Tamed(data) && !data.GetBool(ZDOVars.s_dead, false) && !CompanionFading.Blocking(data)
 				&& data.GetLong(CompanionState.LostKey, 0L) == 0L && data.GetLong(CompanionState.AwaitingSlotKey, 0L) == 0L
-				&& data.GetLong(ZDOVars.s_user, 0L) == 0L && !Loyalty.BondBroken(data) && !Loyalty.RefusesFollow(data)
+				&& RiderCanCommand(data,actor) && !Loyalty.BondBroken(data) && !Loyalty.RefusesFollow(data)
 				&& CompanionMood.Current(data) == CreatureMood.Normal && LeadershipAbilities.EnrageRank(data) == 0
 				&& !AbilityEffects.FearActive(data) && !Resting(data);
 
@@ -135,7 +137,7 @@ namespace Kratyr.Companions
 				&& data.GetLong(GroundActor, 0L) == data.GetLong(CompanionState.ControllerKey, 0L);
 
 		internal static bool StaffGroundActive(ZDO data)
-			=> data?.IsOwner() == true && data.GetLong(GroundUntil, 0L) > Loyalty.Now && CanTakeStaffGroundOrder(data)
+			=> data?.IsOwner() == true && data.GetLong(GroundUntil, 0L) > Loyalty.Now && CanTakeStaffGroundOrder(data,data.GetLong(GroundActor,0L))
 				&& (!Construct.Valid(data) || Construct.State(data).Handler == data.GetLong(GroundActor, 0L));
 
 		internal static void ClearStaffGroundOrder(ZDO data)
@@ -174,7 +176,7 @@ namespace Kratyr.Companions
 		internal static bool UpdateStaffStation(MonsterAI ai, ZDO data, float dt)
 		{
 			long actor = data.GetLong(GroundStationActor, 0L);
-			if (!IsStationed(data, actor) || !CanTakeStaffGroundOrder(data) || ai.IsSleeping() || ai.GetTargetCreature()) return false;
+			if (!IsStationed(data, actor) || !CanTakeStaffGroundOrder(data,actor) || ai.IsSleeping() || ai.GetTargetCreature()) return false;
 			LeadershipAbilities.MoveToHoldPoint(ai, data.GetVec3(GroundStationPoint, ai.transform.position), dt);
 			return true;
 		}

@@ -40,7 +40,8 @@ namespace Kratyr.Companions
 		internal static bool Active(ZDO data) => data != null && ReadOrder(data) is Plan plan
 			&& (plan.Walking || Paid(data));
 
-		private static bool Paid(ZDO data) => data.GetString(EscrowKey, "").Length != 0;
+		private static readonly int EscrowHash = EscrowKey.GetStableHashCode();
+		private static bool Paid(ZDO data) => data.GetString(EscrowHash, "").Length != 0;
 		private static long Handler(ZDO data) => data.GetLong(CompanionState.ControllerKey, 0L);
 		private static bool CanWork(ZDO data, long actor)
 		{

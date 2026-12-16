@@ -30,7 +30,7 @@ namespace Kratyr.Companions
 		}
 		private const string RequestRpc = "KC_Request_v12", ApplyRpc = "KC_Apply_v12", ResultRpc = "KC_Result_v12";
 		// Phase 8 owners preserve saved temperament during growth even with simulation paused.
-		private const int Protocol = 97;
+		private const int Protocol = 109;
 		private const string ProtocolMismatch = "Companions version mismatch.";
 		internal const float DefaultBackstabLimit = 2f;
 		private const string BoundsRequestRpc = "KC_BoundsRequest_v12", BoundsResultRpc = "KC_BoundsResult_v12", SpawnRpc = "KC_Summon_v12";
@@ -151,6 +151,7 @@ namespace Kratyr.Companions
 			packet.Write(remoteTacticalRevision);
 			packet.Write(remoteHudRevision);
 			packet.Write(AugmentBalance.Fingerprint);
+			packet.Write(Chronicle.Enabled);
 			registered.InvokeRoutedRPC(server.m_uid, BoundsRequestRpc, packet);
 		}
 		private static void ReceiveBoundsRequest(long sender, ZPackage packet)
@@ -192,6 +193,7 @@ namespace Kratyr.Companions
 				long sustainCast = packet.ReadLong();
 				int knownTactics = packet.ReadInt(), knownHud = packet.ReadInt();
 				if (packet.Size() - packet.GetPos() >= sizeof(long)) SoulEssence.NoteBalance(peer, packet.ReadLong());
+				Chronicle.NoteInterest(peer, packet.ReadBool());
 				if (progressionClient) TamedProgression.NotePeer(peer, knownProgression);
 				var bounds = HostBounds;
 				var reply = new ZPackage(); reply.Write(Protocol); reply.Write(bounds.Min); reply.Write(bounds.Max); reply.Write(bounds.Default); reply.Write(bounds.Enabled);
@@ -267,6 +269,7 @@ namespace Kratyr.Companions
 				CompanionFading.WriteSnapshot(reply, actor, knownFading);
 				SummonActions.WriteSettings(reply, actor, knownSummonActions);
 				PlayerResurrection.WritePolicy(reply);
+				reply.Write(Chronicle.Enabled); reply.Write(Chronicle.EliteProvider);
 				if (followers != null) WriteHudChanges(reply, peer, knownHud, followers);
 				if (PerformanceTrace.Sampling) PerformanceTrace.Reply(sender, reply.Size());
 				registered.InvokeRoutedRPC(sender, BoundsResultRpc, reply);
@@ -348,6 +351,7 @@ namespace Kratyr.Companions
 					SummonActions.ReadSettings(packet);
 					PlayerResurrection.ReadPolicy(packet);
 				}
+				Chronicle.RemoteRecording = packet.ReadBool(); Chronicle.RemoteElite = packet.ReadBool();
 				if (packet.GetPos() < packet.Size()) ReadHudChanges(packet);
 				hasBounds = true;
 				DynamicEpisodes.SyncRisk(remoteLoyalty);
@@ -428,6 +432,7 @@ namespace Kratyr.Companions
 			WardenRevivalDuty.Register(rpc);
 			LeadershipAbilities.Register(rpc);
 			RegisterTraining(rpc);
+			Chronicle.Register(rpc);
 			SoulEssence.Register(rpc);
 			GolemDuty.Register(rpc);
 			CompanionInspection.Register(rpc);
@@ -574,13 +579,18 @@ namespace Kratyr.Companions
 			if (objects == null) return usage;
 			bool summons = view == RosterView.Summons;
 			bool countSlots = !displayOnly || roster != null;
+			int party=0;
+			bool checkParty=Chronicle.Enabled && IsHost && actor!=0 && !Chronicle.HasActivity(actor,"deed.all_classes");
 			string legacyName = (summons || followers != null) && GameAccess.UniqueNativeName(playerName, actor) ? playerName : "";
 			foreach (var data in RosterIndex.Entries(objects))
 			{
 				if (Construct.Valid(data))
 				{
 					var constructState = Construct.State(data);
+					if(constructState.Owner==actor) Chronicle.HallBaseline(data,actor,constructState.Borrower);
 					bool following = constructState.Controller == actor;
+					if(checkParty && following && !data.GetBool(ZDOVars.s_dead) && !LeadershipAbilities.Holding(data,actor))
+						party|=8;
 					if (roster != null && roster.Count < MaximumRosterSize && !summons
 						&& (view == RosterView.Claimed ? constructState.Owner == actor : following))
 						roster.Add(new RosterEntry(data.m_uid, Construct.DisplayName(data), data.GetPrefab(), false, false, true, false,
@@ -601,6 +611,7 @@ namespace Kratyr.Companions
 				}
 				bool tamed = GameAccess.Tamed(data);
 				if ((!tamed && !(summons && roster != null && Loyalty.RogueSummon(data))) || data.GetBool(ZDOVars.s_dead, false)) continue;
+				if(tamed && actor!=0 && data.GetLong(CompanionState.OwnerKey)==actor) Chronicle.HallBaseline(data,actor,data.GetLong(CompanionState.BorrowerKey));
 				if (roster != null && roster.Count < MaximumRosterSize)
 				{
 					if (summons && GameAccess.SummonedBy(data, actor, legacyName) && GameAccess.IsSummon(data))
@@ -612,6 +623,12 @@ namespace Kratyr.Companions
 						roster.Add(DescribeRosterEntry(data, actor, playerName, position, GameAccess.IsSummon(data)));
 				}
 				if (!tamed) continue;
+				if(checkParty && data.GetLong(CompanionState.ControllerKey)==actor && data.GetLong(CompanionState.LostKey)==0
+					&& !CompanionFading.Blocking(data) && !LeadershipAbilities.Holding(data,actor))
+				{
+					int kind=(int)Specializations.Classify(data);
+					if((uint)kind<3) party|=1<<kind;
+				}
 				if (followers != null && followers.Count < MaximumRosterSize && FollowerHudAssigned(data, actor, legacyName)
 					&& (!unloadedHudOnly || !GameAccess.Instance(data.m_uid)))
 					followers.Add(DescribeFollowerHud(data));
@@ -626,6 +643,7 @@ namespace Kratyr.Companions
 					&& !string.IsNullOrEmpty(playerName) && GameAccess.SavedFollow(data) == playerName && GameAccess.Eligible(data))
 					usage.Followers++;
 			}
+			if(party==15) Chronicle.HostActivity(actor,"deed.all_classes");
 			return usage;
 		}
 
@@ -1182,7 +1200,7 @@ namespace Kratyr.Companions
 				BehaviorPatches.ClearTargets(GameAccess.Monster(tame));
 			if (CompanionCare.Enabled && command == Command.Reassure) DynamicEpisodes.KeepReassuredOrder(zdo,current.Revision,state.Revision);
 			if (current.Controller != state.Controller || current.Owner != state.Owner || current.Borrower != state.Borrower) CompanionCare.Cancel(zdo);
-			if (tactical.Order != TacticalOrder.Forage) CompanionActivity.Interrupt(zdo);
+			if (tactical.Order is not (TacticalOrder.Forage or TacticalOrder.PreventBreeding or TacticalOrder.AllowBreeding)) CompanionActivity.Interrupt(zdo);
 			state.Write(zdo); // publish revision last; host waits for replicated values
 			if (!IsHost) ZDOMan.instance.ForceSendZDO(zdo.m_uid);
 			if (ownerChanged)
@@ -1262,10 +1280,12 @@ namespace Kratyr.Companions
 		}
 		internal static void Tick()
 		{
+			CreatureNames.CheckRename();
 			if (!IsHost) { RequestBounds(); return; }
 			TickFollowerLoss();
 			TickSpecializationCombat();
 			TickSpecializationCare();
+			Chronicle.RetryEvidence();
 			if (summoning.Count != 0)
 			{
 				float now = Time.realtimeSinceStartup;
@@ -1308,6 +1328,7 @@ namespace Kratyr.Companions
 						&& s.Lost == p.After.Lost
 						&& s.OwnerName == (p.After.OwnerName ?? "") && s.BorrowerName == (p.After.BorrowerName ?? ""))
 					{
+						Chronicle.Confirm(zdo, p.Before, s);
 						CompleteCommand(entry.Key, p, true, p.Success);
 						continue;
 					}

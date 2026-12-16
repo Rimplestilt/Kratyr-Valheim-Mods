@@ -10,6 +10,8 @@ Use BepInExPack for Valheim. Legendary Skills replaces **Kratyr Expanded Skills*
 
 The config is `BepInEx/config/com.kratyr.legendaryskills.cfg`. On multiplayer, install the same version on the host and clients. `[6 - Multiplayer] Lock Host Configuration` shares gameplay settings with clients running Legendary Skills. Window colors and sorting are local.
 
+With Kratyr Taming installed, negative player Riding levels reduce ground speed, acceleration and responsiveness. You keep full braking and steering authority.
+
 ## Progression
 
 - **Caps** default to −100 and 500 in a new config. Set them globally or enter built-in names and numeric custom skill IDs in `Skill Cap Overrides`, for example `Run=-50,180;15003=-25,150`. Caps apply when the character enters a world with the active configuration.

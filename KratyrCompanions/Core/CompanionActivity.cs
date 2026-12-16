@@ -224,7 +224,7 @@ namespace Kratyr.Companions
 			else if (s.Tame && s.Tame.HaveRider()) reason = SleepBlock.Rider;
 			else if (ActivityRules.NeedsFoodWake(commanded,hungry,s.AlreadyHungry,hungry && DynamicEpisodes.CurrentFood(ai))) reason = SleepBlock.Food;
 			else if (data.GetLong(CompanionState.LostKey)!=0 || data.GetLong(CompanionState.BorrowerKey)!=0
-				|| data.GetLong(CompanionState.AwaitingSlotKey)!=0 || commanded && order !=
+				|| data.GetLong(CompanionState.AwaitingSlotKey)!=0 || commanded && !LeadershipAbilities.UnclaimedCommand(data,order) && order !=
 				(GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey))) reason = SleepBlock.Unavailable;
 			else if (LeadershipAbilities.GuardianRank(data)>0 || CompanionNetwork.HasStationOrder(data) || CompanionNetwork.StaffGroundActive(data)
 				|| CompanionNetwork.TacticEnd(data)>0 || s.Construct && s.Construct.BusyForFollowWork || WardenCargo.Collecting(ai)

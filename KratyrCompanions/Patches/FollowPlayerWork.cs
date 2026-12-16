@@ -124,7 +124,7 @@ namespace Kratyr.Companions
 				Time.time >= clock.NextStrike, CompanionNetwork.WorkRange, out bool struck, record.GetInt(HitSection, -1)))
 			{
 				clock.WorkingUntil = Time.time + 1f;
-				if (struck) clock.NextStrike = Time.time + 2f;
+				if (struck) clock.NextStrike = Time.time + CreatureTrainingRecord.WorkInterval(2f, CreatureTraining.Ingenuity(worker));
 			}
 		}
 	}

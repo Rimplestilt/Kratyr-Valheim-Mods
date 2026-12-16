@@ -191,6 +191,8 @@ namespace Kratyr.Companions
                     return "Conversion amount or balance changed.";
                 wallet.Set(BalanceKey, toDust ? essence - input : essence + output);
                 wallet.Set(DustKey, toDust ? dust + output : dust - input);
+                Chronicle.Account(wallet, actor, toDust ? "essence.spent" : "dust.spent", input);
+                Chronicle.Account(wallet, actor, toDust ? "dust.converted_in" : "essence.converted_in", output);
                 wallet.Set(RevisionKey, req.Revision + 1);
                 return $"Converted {input:N0} into {output:N0} {(toDust ? "Anima Dust" : "Soul Essence")}.";
             }
@@ -247,6 +249,7 @@ namespace Kratyr.Companions
             station.Set(ZDOVars.s_items, outputPackage.GetArray());
             station.Set(BenchTicket, 0L);
             wallet.Set(DustKey, dust - due);
+            Chronicle.Account(wallet, actor, "dust.spent", due);
             if (!crafted && rank > 0)
             {
                 int completed = wallet.GetInt(RuneRollsKey) + 1;

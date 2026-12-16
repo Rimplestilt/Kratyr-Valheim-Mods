@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 param(
-    [ValidateSet('All', 'KratyrCompanions', 'KratyrLegendarySkills', 'KratyrTweaks')]
+    [ValidateSet('All', 'KratyrCompanions', 'KratyrLegendarySkills', 'KratyrTweaks', 'KratyrTaming')]
     [string]$Project = 'All',
     [string]$GameDir = 'C:\Program Files (x86)\Steam\steamapps\common\Valheim',
     [string]$ProfileDir = (Join-Path $env:APPDATA 'com.kesomannen.gale\valheim\profiles\1.0-modded')
@@ -8,6 +8,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $projects = [ordered]@{
+    KratyrTaming        = @{ Folder = 'KratyrTaming'; Guid = 'com.kratyr.taming' }
     KratyrCompanions    = @{ Folder = 'KratyrCompanions'; Guid = 'com.kratyr.companions' }
     KratyrLegendarySkills = @{ Folder = 'KratyrLegendarySkills'; Guid = 'com.kratyr.legendaryskills' }
     KratyrTweaks        = @{ Folder = 'KratyrTweaks'; Guid = 'com.kratyr.tweaks' }

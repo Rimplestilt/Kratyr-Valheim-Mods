@@ -57,7 +57,6 @@ namespace KratyrTweaks.Features
 				prefix: new HarmonyMethod(typeof(ZephyrfitMountRegistryCompatibility), nameof(FilterHostRegistry)),
 				postfix: new HarmonyMethod(typeof(ZephyrfitMountRegistryCompatibility), nameof(ReportHostRegistry)),
 				transpiler: new HarmonyMethod(typeof(ZephyrfitMountRegistryCompatibility), nameof(ReplaceSpeciesLimit)));
-			log.LogInfo("Zephyrfit mount registry compatibility installed on its snapshot validator.");
 			var tick = registry.GetMethod("Tick", all, null, Type.EmptyTypes, null);
 			if (tick != null && tick.IsStatic && tick.ReturnType == typeof(void))
 				harmony.Patch(tick, transpiler: new HarmonyMethod(typeof(ZephyrfitMountRegistryCompatibility), nameof(GuardClientQuery)));

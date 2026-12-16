@@ -578,6 +578,9 @@ namespace Kratyr.Companions
 					long goal=BitConverter.DoubleToInt64Bits(total+heal);
 					ledger.Set(SacrificeHealing,goal);
 					reservations[ledger.m_uid].HealingGoal=goal;
+					ledger.Set("KC.Chronicle.Recall", link.Spell == CompanionAbility.SpiritRecall);
+					ledger.Set("KC.Chronicle.HasSpell", true);
+					Chronicle.StageFarewell(ledger,data,link.Actor,link.Spell==CompanionAbility.SpiritRecall);
 					ledger.Set(SacrificeToken,token);
 					reservations[ledger.m_uid].RecoverSacrifice=true;
 				}
@@ -626,11 +629,18 @@ namespace Kratyr.Companions
 				return SoulEssence.CreditSubsume(ledger.GetZDOID(OriginalKey),reward);
 			}
 			public void GrantHealing()=>SoulEssence.GrantHealing(Wallet,actor,ledger.GetLong(SacrificeHealing));
-			public void Complete()=>ledger.Set(SacrificeSettled,true);
+			public void Complete()
+			{
+				ledger.Set(SacrificeSettled,true);
+				Chronicle.CommitFarewell(ledger,actor);
+				if (ledger.GetBool("KC.Chronicle.HasSpell"))
+					Chronicle.Terminal(actor, ledger.GetZDOID(OriginalKey), ledger.GetBool("KC.Chronicle.Recall") ? ChronicleFact.Recalled : ChronicleFact.Subsumed);
+			}
 		}
 		private static void Finish(Link link, bool success, string message)
 		{
 			resolved.Add(link.Target);
+			if (success && link.Spell != CompanionAbility.BindCircle) Chronicle.Cast(link.Actor, link.Spell, link.Affected);
 			long until = 0L;
 			if (success)
 			{

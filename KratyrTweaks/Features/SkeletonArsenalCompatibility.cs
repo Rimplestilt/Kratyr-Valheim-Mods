@@ -56,7 +56,6 @@ namespace KratyrTweaks.Features
 					installed.Add(method);
 					harmony.Patch(method, transpiler: patch);
 				}
-				log.LogInfo("Elite skeleton weapon compatibility installed for the arsenal, crossbowman, and Crypt Executioner.");
 			}
 			catch
 			{

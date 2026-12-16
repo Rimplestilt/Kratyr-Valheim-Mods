@@ -12,13 +12,17 @@ namespace Kratyr.Companions
 		private const string QueryRpc = "KC_EssenceQuery_v1", WalletRpc = "KC_EssenceWallet_v2", DeathRpc = "KC_EssenceDeath_v1",
 			BuyRpc = "KC_EssenceBuy_v1", SpendRpc = "KC_EssenceSpend_v2", ApplyRpc = "KC_EssenceApply_v1";
 		private const string ActorKey = "KC_Essence.Actor", BalanceKey = "KC_Essence.Balance", CreditKey = "KC_Essence.Credited",
-			TargetKey = "KC_Essence.Target", AmountKey = "KC_Essence.Amount", ReceiptKey = "KC_Essence.Receipt";
+			TrainingDustKey = "KC_Essence.TrainingDust", TargetKey = "KC_Essence.Target", AmountKey = "KC_Essence.Amount", ReceiptKey = "KC_Essence.Receipt";
 		private const int MaximumBalance = 1_000_000_000, RetainedDeaths = 128;
+		private const string ResetRequestRpc = "KC_ResetAttributes_v1", ResetApplyRpc = "KC_ApplyAttributeReset_v1";
+		private const string ResetRevisionKey = "KC.Essence.ResetRevision";
 		private sealed class Spend
 		{
 			internal ZDO Ledger;
 			internal ZDOID Target;
-			internal int Amount;
+			internal bool Dust;
+			internal int Amount, ResetRevision = -1;
+			internal bool IsReset => ResetRevision >= 0;
 			internal long Actor, Receipt;
 			internal float RetryAt;
 		}
@@ -43,6 +47,8 @@ namespace Kratyr.Companions
 		{
 			internal Reward Reward;
 			internal CompanionLoss.Notice Notice;
+			internal HallSnapshot History,BorrowedHistory;
+			internal long Borrower;
 			internal long Peer;
 			internal float Until;
 		}
@@ -52,7 +58,8 @@ namespace Kratyr.Companions
 			var notice = CompanionLoss.Describe(data);
 			if (notice.Owner == 0 || CompanionFading.Blocking(data) || CompanionFading.HasTerminalRecord(data) || SummonActions.IsRetiring(data.m_uid)) return null;
 			TryReward(data, out var reward, notice.Owner);
-			return new Fall { Notice = notice, Reward = reward, Peer = data.GetOwner(), Until = Time.unscaledTime + 8f };
+			var borrowed=Chronicle.BorrowerMemorial(data,notice.Owner,out long borrower);
+			return new Fall { BorrowedHistory=borrowed, Borrower=borrower, History=Chronicle.CaptureHall(data,notice.Owner,HallStatus.Fallen), Notice = notice, Reward = reward, Peer = data.GetOwner(), Until = Time.unscaledTime + 8f };
 		}
 		private static void BeforeDestroyed(ZDOID __0)
 		{
@@ -88,6 +95,7 @@ namespace Kratyr.Companions
 			if (!AbilityProgression.ReconcilePurchase(Purchased(player, branch), previous, count, out int total)) return false;
 			player.m_customData[key] = total.ToString();
 			player.m_customData[receipt] = count.ToString();
+			Chronicle.Purchases(player, branch, total);
 			return true;
 		}
 		private static bool remotePending, receivedWallet;
@@ -96,6 +104,7 @@ namespace Kratyr.Companions
 
 		internal static bool Ready { get; set; }
 		private static bool Enabled => Ready && Plugin.Settings.SoulEssenceFraction.Value > 0f && CreatureTraining.Settings.Levels;
+		internal static bool ChronicleRecovery => Host ? Enabled : remoteFraction > 0f;
 		private static bool Host => CompanionNetwork.IsHost;
 
 		internal static void Install(Harmony harmony)
@@ -139,15 +148,19 @@ namespace Kratyr.Companions
 			RegisterBench(network);
 			network.Register<ZPackage>(EditRpc,ReceiveEdit);
 			network.Register(QueryRpc, ReceiveQuery);
+			network.Register<ZPackage>(MedalRpc, ReceiveMedalGrant);
 			network.Register<ZPackage>(WalletRpc, ReceiveWallet);
 			network.Register<int, int, long>(BuyRpc, ReceiveBuy);
 			network.Register<ZDOID>(DeathRpc, ReceiveDeath);
 			network.Register<ZDOID, int, long>(SpendRpc, ReceiveSpend);
+			network.Register<ZDOID, int, long>(ResetRequestRpc, ReceiveReset);
+			network.Register<ZDOID, long, int, long>(ResetApplyRpc, ReceiveResetApply);
 			network.Register<ZDOID, long, int, long>(ApplyRpc, ReceiveApply);
 		}
 
 		internal static void Reset()
 		{
+			nextMedalCheck=0; remoteMedalTrust=false; remoteMedalDust=remoteMedalEssence=0;
 			indexed = false;
 			wallets.Clear();
 			creditedDeaths.Clear();
@@ -233,6 +246,7 @@ namespace Kratyr.Companions
 			if (count >= int.MaxValue - 500) return;
 			wallet.Set(BalanceKey, balance - price);
 			wallet.Set(key, count + 1);
+			Chronicle.Account(wallet, actor, "essence.spent", price);
 			wallet.Set(RevisionKey, revision + 1);
 			if (sender == ZNet.GetUID()) SyncLocalPurchases(wallet);
 			if (RankBranch(branch)) { Notify(actor, $"Purchased one {Choice(branch)} rank."); return; }
@@ -271,6 +285,7 @@ namespace Kratyr.Companions
 		}
 		private static void SyncLocalPurchases(ZDO wallet)
 		{
+			Chronicle.SyncLocal(Player.m_localPlayer, wallet);
 			AcceptHealing(Player.m_localPlayer,wallet.GetLong(HealingTotalKey));
 			bool changed = false;
 			for (int i = 0; i < PurchasedKeys.Length; i++)
@@ -310,6 +325,9 @@ namespace Kratyr.Companions
 		private static bool FinishFall(ZDOID id, Fall fall)
 		{
 			if (fall.Reward.Owner != 0 && !Credit(id, fall.Reward)) return false;
+			Chronicle.Terminal(fall.Notice.Owner, id, ChronicleFact.Death);
+			Chronicle.PublishHall(fall.Notice.Owner,fall.History);
+			Chronicle.PublishHall(fall.Borrower,fall.BorrowedHistory);
 			CompanionLoss.Report(fall.Notice);
 			return true;
 		}
@@ -331,7 +349,10 @@ namespace Kratyr.Companions
 				if (Capture(data) is Fall fall) deaths[data.m_uid] = fall;
 			}
 			else if (CompanionLoss.Recipient(data) != 0 && ZNet.instance?.GetServerPeer() is ZNetPeer host)
+			{
+				ZDOMan.instance.ForceSendZDO(host.m_uid,data.m_uid);
 				rpc.InvokeRoutedRPC(host.m_uid, DeathRpc, data.m_uid);
+			}
 		}
 
 		private static void ReceiveDeath(long sender, ZDOID id)
@@ -481,6 +502,7 @@ namespace Kratyr.Companions
 			int credited = Math.Min(amount, MaximumBalance - previous);
 			if (credited > 0) wallet.Set(key, previous + credited);
 			wallet.Set(CreditKey, recorded + (receipt == identity ? identity : identity + "~" + receipt) + "|");
+			Chronicle.Account(wallet, wallet.GetLong(ActorKey), dust ? "dust.recovered" : "essence.recovered", credited);
 			return credited;
 		}
 
@@ -503,7 +525,7 @@ namespace Kratyr.Companions
 				var target = data.GetZDOID(TargetKey);
 				long receipt = data.GetLong(ReceiptKey, 0L);
 				if (reserved > 0 && target != ZDOID.None && receipt > 0)
-					spends[actor] = new Spend { Ledger = data, Actor = actor, Amount = reserved, Target = target, Receipt = receipt };
+					spends[actor] = new Spend { Ledger = data, Dust = data.GetBool(TrainingDustKey), Actor = actor, Amount = reserved, ResetRevision = data.GetInt(ResetRevisionKey, -1), Target = target, Receipt = receipt };
 			}
 		}
 
@@ -521,8 +543,12 @@ namespace Kratyr.Companions
 			return data;
 		}
 
-		private static void AddBalance(ZDO wallet, int amount)
-			=> wallet.Set(BalanceKey, (int)Math.Min(MaximumBalance, wallet.GetInt(BalanceKey, 0) + (long)amount));
+		private static void RefundTraining(Spend spend)
+		{
+			string key = spend.Dust ? DustKey : BalanceKey;
+			long balance = spend.Ledger.GetInt(key) + (long)spend.Amount;
+			spend.Ledger.Set(key, (int)Math.Min(MaximumBalance, balance));
+		}
 
 		private static ZDO PlayerAt(long peer) => peer == ZNet.GetUID() ? GameAccess.Data(Player.m_localPlayer)
 			: ZNet.instance.GetPeer(peer) is ZNetPeer client && client.IsReady() && ZDOMan.instance.GetZDO(client.m_characterID) is ZDO player
@@ -539,7 +565,29 @@ namespace Kratyr.Companions
 			Send(sender, GameAccess.PlayerId(player));
 		}
 
+		internal static void RequestReset(ZDOID id, int revision)
+		{
+			if (rpc == null || id == ZDOID.None || revision < 0) return;
+			if (Host) ReceiveReset(ZNet.GetUID(), id, revision, Revision);
+			else if (ZNet.instance?.GetServerPeer() is ZNetPeer host)
+				rpc.InvokeRoutedRPC(host.m_uid, ResetRequestRpc, id, revision, Revision);
+		}
+
+		private static void ReceiveReset(long sender, ZDOID id, int trainingRevision, long revision)
+		{
+			if (trainingRevision >= 0) ReserveTraining(sender, id, CreatureTrainingRecord.ResetCost, revision, trainingRevision);
+		}
+
+		private static void ReceiveResetApply(long sender, ZDOID id, long actor, int revision, long receipt)
+		{
+			if (!Host && ZNet.instance?.GetServerPeer()?.m_uid == sender && revision >= 0 && receipt > 0)
+				CreatureTraining.ApplyReset(ZDOMan.instance.GetZDO(id), actor, revision, receipt);
+		}
+
 		private static void ReceiveSpend(long sender, ZDOID id, int amount, long revision)
+			=> ReserveTraining(sender, id, amount, revision, -1);
+
+		private static void ReserveTraining(long sender, ZDOID id, int amount, long revision, int resetRevision)
 		{
 			if (!Host || !Enabled || PlayerAt(sender) is not ZDO player || player.GetBool(ZDOVars.s_dead, false)
 				|| PlayerResurrection.IsDownedRecord(player)) return;
@@ -551,16 +599,21 @@ namespace Kratyr.Companions
 			float range = CompanionNetwork.CommandRangeFor(leadership, target, actor);
 			if ((target.GetPosition() - player.GetPosition()).sqrMagnitude > range * range) return;
 			var record = CreatureTraining.Read(target);
-			int balance = wallet.GetInt(BalanceKey, 0);
-			if (record == null || amount <= 0 || amount > balance || amount > record.EssenceCapacity(CreatureTraining.Settings.LevelCurve, amount)
+			bool dust = Construct.IsPrefab(target);
+			string currency = dust ? DustKey : BalanceKey;
+			int balance = wallet.GetInt(currency, 0);
+			if (record == null || record.LastSoulSpend == long.MaxValue || wallet.GetLong(ReceiptKey) == long.MaxValue || amount <= 0 || amount > balance
+				|| (resetRevision >= 0 ? !record.CanReset(resetRevision) : amount > record.EssenceCapacity(CreatureTraining.Settings.LevelCurve, amount))
 				|| wallet.GetLong(RevisionKey, 0L) != revision) { Notify(actor, "Wallet or training level changed. Check the amount and try again."); return; }
 			wallet.Set(RevisionKey, revision + 1);
 			long receipt = Math.Max(DateTime.UtcNow.Ticks, Math.Max(record.LastSoulSpend, wallet.GetLong(ReceiptKey, 0L)) + 1L);
-			wallet.Set(BalanceKey, balance - amount);
+			wallet.Set(currency, balance - amount);
+			wallet.Set(TrainingDustKey, dust);
+			wallet.Set(ResetRevisionKey, resetRevision);
 			wallet.Set(TargetKey, id);
 			wallet.Set(AmountKey, amount);
 			wallet.Set(ReceiptKey, receipt);
-			spends.Add(actor, new Spend { Ledger = wallet, Target = id, Amount = amount, Actor = actor, Receipt = receipt });
+			spends.Add(actor, new Spend { Ledger = wallet, Dust = dust, ResetRevision = resetRevision, Target = id, Amount = amount, Actor = actor, Receipt = receipt });
 			Send(sender, actor);
 		}
 
@@ -583,6 +636,7 @@ namespace Kratyr.Companions
 				if (!Host) LocalWallet(Player.m_localPlayer);
 				else if (Wallet(Player.m_localPlayer.GetPlayerID(), false) is ZDO local) { SyncLocalPurchases(local); remoteBalance = 0; }
 			}
+			RecoverMedalWallet();
 			if (!Host) return;
 			Index();
 			ExpireDisconnectedEdits();
@@ -609,16 +663,25 @@ namespace Kratyr.Companions
 			{
 				var data = ZDOMan.instance.GetZDO(spend.Target);
 				var record = data == null ? null : CreatureTraining.Read(data);
-				if (record?.LastSoulSpend >= spend.Receipt) Complete(spend, true);
+				if (record?.LastSoulSpend >= spend.Receipt) { Chronicle.HistoryChanged(data); Complete(spend, true); }
 				else if (data == null || Owner(data) != spend.Actor || data.GetBool(ZDOVars.s_dead, false)
-					|| CompanionFading.PermanentlyLost(data) || record?.Level >= CreatureTrainingRecord.SafetyLimit
-					|| record != null && record.EssenceCapacity(CreatureTraining.Settings.LevelCurve, spend.Amount) < spend.Amount) Complete(spend, false);
+					|| CompanionFading.PermanentlyLost(data) || (spend.IsReset
+						? record == null || !record.CanReset(spend.ResetRevision) || spend.Amount != CreatureTrainingRecord.ResetCost
+							|| Construct.IsPrefab(data) != spend.Dust
+						: record?.Level >= CreatureTrainingRecord.SafetyLimit
+							|| record != null && record.EssenceCapacity(CreatureTraining.Settings.LevelCurve, spend.Amount) < spend.Amount))
+					Complete(spend, false);
 				else if (Enabled && now >= spend.RetryAt && CanTrain(data, spend.Actor))
 				{
 					spend.RetryAt = now + 1f;
-					if (data.IsOwner()) CreatureTraining.ApplyEssence(data, spend.Actor, spend.Amount, spend.Receipt);
+					if (data.IsOwner())
+					{
+						if (spend.IsReset) CreatureTraining.ApplyReset(data, spend.Actor, spend.ResetRevision, spend.Receipt);
+						else CreatureTraining.ApplyEssence(data, spend.Actor, spend.Amount, spend.Receipt);
+					}
 					else if (ZNet.instance.GetPeer(data.GetOwner()) is ZNetPeer peer && peer.IsReady() && TamedProgression.SupportsPeer(peer))
-						rpc.InvokeRoutedRPC(peer.m_uid, ApplyRpc, spend.Target, spend.Actor, spend.Amount, spend.Receipt);
+						rpc.InvokeRoutedRPC(peer.m_uid, spend.IsReset ? ResetApplyRpc : ApplyRpc, spend.Target, spend.Actor,
+							spend.IsReset ? spend.ResetRevision : spend.Amount, spend.Receipt);
 				}
 			}
 			foreach (long actor in settledSpends)
@@ -631,11 +694,15 @@ namespace Kratyr.Companions
 
 		private static void Complete(Spend spend, bool paid)
 		{
-			if (spend.Ledger.GetInt(AmountKey, 0) > 0 && !paid) AddBalance(spend.Ledger, spend.Amount);
+			if (spend.Ledger.GetInt(AmountKey, 0) > 0 && !paid) RefundTraining(spend);
+			if(paid && !spend.IsReset && spend.Dust && spend.Ledger.GetInt(AmountKey)>0) Chronicle.Account(spend.Ledger,spend.Actor,"deed.first_dust_training",1);
+			if (paid && spend.Ledger.GetInt(AmountKey) > 0) Chronicle.Account(spend.Ledger, spend.Actor, spend.Dust ? "dust.spent" : "essence.spent", spend.Amount);
 			spend.Ledger.Set(TargetKey, ZDOID.None);
 			spend.Ledger.Set(AmountKey, 0);
+			spend.Ledger.Set(ResetRevisionKey, -1);
 			settledSpends.Add(spend.Actor);
-			Notify(spend.Actor, paid ? $"Transferred {spend.Amount:N0} Soul Essence into Training XP." : $"Returned {spend.Amount:N0} Soul Essence.");
+			string currency = spend.Dust ? "Anima Dust" : "Soul Essence";
+			Notify(spend.Actor, paid && spend.IsReset ? $"Attribute TP returned. Spent {spend.Amount} {currency}." : paid ? $"Transferred {spend.Amount:N0} {currency} into Training XP." : $"Returned {spend.Amount:N0} {currency}.");
 		}
 
 		private static void Notify(long actor, string message)
@@ -683,7 +750,11 @@ namespace Kratyr.Companions
 				packet.Write(wallet?.GetInt(RuneRollsKey) ?? 0);
 				packet.Write(wallet?.GetLong(HealingTotalKey) ?? 0L);
 				packet.Write(Enabled ? Plugin.Settings.SoulEssenceFraction.Value : 0f);
+				packet.Write(Enabled && Plugin.Settings.TrustPortableMedals.Value);
+				packet.Write(wallet?.GetLong(MedalEssenceReceipt) ?? 0L);
+				packet.Write(wallet?.GetLong(MedalDustReceipt) ?? 0L);
 				rpc.InvokeRoutedRPC(peer, WalletRpc, packet);
+				Chronicle.SyncTotals(recipient, actor, wallet);
 			}
 		}
 
@@ -712,6 +783,8 @@ namespace Kratyr.Companions
 			if (packet.Size()-packet.GetPos() >= sizeof(int)) AcceptRuneRolls(player, ZNet.instance.GetWorldUID(), packet.ReadInt());
 			if(packet.Size()-packet.GetPos()>=sizeof(long)) AcceptHealing(player,packet.ReadLong());
 			remoteFraction = packet.Size()-packet.GetPos() >= sizeof(float) ? packet.ReadSingle() : -1f;
+			remoteMedalTrust=packet.Size()-packet.GetPos()>=17 && packet.ReadBool();
+			if(remoteMedalTrust) { remoteMedalEssence=packet.ReadLong(); remoteMedalDust=packet.ReadLong(); }
 			if (!string.IsNullOrEmpty(message)) Plugin.Notify(message);
 		}
 	}

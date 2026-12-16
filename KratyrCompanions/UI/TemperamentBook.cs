@@ -209,26 +209,29 @@ namespace Kratyr.Companions
 		private static void DrawTemperamentPage(Inspection detail,CreaturePageStyle theme)
 		{
 			var s=bookSample;
-			if(s==null) { GUILayout.Label("An enrolled companion and inspection access within 8 m are required.",theme.Note); return; }
-			BookHeading(PresentationText.Get("General wellbeing"),theme);
+			if(s==null) { GUILayout.Label($"Inspect an enrolled companion within {CompanionInspection.MoodRange(GameAccess.Data(Player.m_localPlayer))} m (Leadership).",theme.Note); return; }
+			BookHeading(PresentationText.Get("General wellbeing"),theme,"The overall rating reflects the balance of current emotions. Intense fear, anger or stress can bring it down.");
+			if(detail.Victorious) BookText(BookLine(),"Victorious · Boss victory",theme.Caption,VictoryHelp);
 			var heading=BookLine(29);
 			var general=s.HasMood ? s.Mood.General : Wellbeing.Unknown;
 			DrawBookGlyph(new Rect(heading.x+2,heading.y,28,28),TemperamentIcons.FaceGlyph(general),TemperamentIcons.FaceColor(general));
+			const string moodHelp="The first word rates overall wellbeing. The next names a prominent feeling, such as Tense when stress stands out. A second mood can appear alongside it.";
+			PlayerHint(heading,moodHelp);
 			heading.xMin+=32;
-			BookText(GridCell(heading,0,2),s.Heading,theme.Caption);
-			BookText(GridCell(heading,1,2),s.Source,bookRight);
-			BookText(BookLine(20),s.Personality+" · "+s.Preference,bookLeft);
+			BookText(GridCell(heading,0,2),s.Heading,theme.Caption,moodHelp);
+			BookText(GridCell(heading,1,2),s.Source,bookRight,"Owner sample comes from the peer simulating this creature. Last checkpoint is its latest saved emotional reading. Shadow mood tracks feelings while dynamic behavior episodes are off.");
+			BookText(BookLine(20),s.Personality+" · "+s.Preference,bookLeft,"The first label summarizes lasting personality traits. The last names the companion’s preference.");
 			if(s.Live && (s.Reasons & (ShadowContext.Hungry|ShadowContext.Group))==(ShadowContext.Hungry|ShadowContext.Group))
-				BookText(BookLine(20),PresentationText.Get("Several familiar companions are nearby."),bookLeft);
-			if(ZDOMan.instance?.GetZDO(s.Id)?.GetLong(LeadershipAbilities.ReassuredUntil)>Loyalty.Now) BookText(BookLine(20),"Reassured",bookLeft);
-			if(s.Guidance!=null) BookText(BookLine(20),s.Guidance,bookLeft);
-			if(s.Stage!=EpisodeStage.Normal) BookText(BookLine(20),s.Episode,bookLeft);
-			if(s.Benefit!=null) BookText(BookLine(20),s.Benefit,bookLeft);
-			if(s.OriginNeed!=null) BookText(BookLine(20),s.OriginNeed,bookLeft);
-			if(s.Habitat!=null) BookText(BookLine(20),PresentationText.Get("Habitat preference")+" · "+s.Habitat,bookLeft);
-			BookHeading(PresentationText.Get("Emotional state")+"   ·   "+PresentationText.Get("Intensity / 100"),theme);
+				BookText(BookLine(20),PresentationText.Get("Several familiar companions are nearby."),bookLeft,"Familiar companions are close enough to count as company.");
+			if(ZDOMan.instance?.GetZDO(s.Id)?.GetLong(LeadershipAbilities.ReassuredUntil)>Loyalty.Now) BookText(BookLine(20),"Reassured",bookLeft,"Recent reassurance from a handler is still in effect.");
+			if(s.Guidance!=null) BookText(BookLine(20),s.Guidance,bookLeft,"An observation from the latest emotional sample, with a care suggestion when appropriate.");
+			if(s.Stage!=EpisodeStage.Normal) BookText(BookLine(20),s.Episode,bookLeft,"The current behavior episode and its severity.");
+			if(s.Benefit!=null) BookText(BookLine(20),s.Benefit,bookLeft,"A temporary benefit from exceptional care or mood.");
+			if(s.OriginNeed!=null) BookText(BookLine(20),s.OriginNeed,bookLeft,"An emotional need associated with this companion’s nature.");
+			if(s.Habitat!=null) BookText(BookLine(20),PresentationText.Get("Habitat preference")+" · "+s.Habitat,bookLeft,"Surroundings this companion tends to find comfortable.");
+			BookHeading(PresentationText.Get("Emotional state")+"   ·   "+PresentationText.Get("Intensity / 100"),theme,"Each bar measures a current feeling from 0 to 100. Several feelings can be strong at the same time.");
 			var headers=BookLine(20);
-			for(int col=0;col<3;col++) BookText(GridCell(headers,col,3),PresentationText.Get(EmotionGroups[col]),bookLeft);
+			for(int col=0;col<3;col++) BookText(GridCell(headers,col,3),PresentationText.Get(EmotionGroups[col]),bookLeft,EmotionGroupHelp[col]);
 			void DrawAxes(bool emotions)
 			{
 				for(int row=0;row<3;row++)
@@ -246,31 +249,63 @@ namespace Kratyr.Companions
 							DrawBookGlyph(new Rect(cell.x+1,cell.y+1,15,15),glyph,ink);
 						string number=known ? (Plugin.Settings.Presentation.Numbers.Value ? AxisNumbers[value] : null) : "—";
 						Color fill=emotions ? Color.Lerp(TemperamentIcons.NeutralInk,ink,value/100f) : ink;
-						TemperamentMeter(cell,emotions ? s.EmotionLabels[i] : s.TraitLabels[i],number,known ? value/100f : -1,fill,18);
+						TemperamentMeter(cell,emotions ? s.EmotionLabels[i] : s.TraitLabels[i],number,known ? value/100f : -1,fill,18,emotions ? EmotionHelp[i] : TraitHelp[i]);
 					}
 				}
 			}
 			DrawAxes(true);
-			BookHeading(PresentationText.Get("Personality"),theme);
+			BookHeading(PresentationText.Get("Personality"),theme,"These lasting traits describe how this creature tends to react. Higher bars mean more pronounced traits.");
 			DrawAxes(false);
-			BookHeading(PresentationText.Get("Relationships"),theme);
+			BookHeading(PresentationText.Get("Relationships"),theme,"Trust is shared familiarity, Bond is personal to a handler, and Reliability belongs to the creature.");
 			var relationships=BookLine(32);
 			void Relation(int column,string name,float? value,Color ink,string format)
 			{
 				TemperamentMeter(GridCell(relationships,column,3),PresentationText.Get(name),value?.ToString(format) ?? "—",
-					value.HasValue ? value.Value/100f : -1,ink,0);
+					value.HasValue ? value.Value/100f : -1,ink,0,RelationshipHelp[column]);
 			}
 			Relation(0,"Trust",detail.Trust,TemperamentIcons.Ink(0xC7B481),"0'%'");
 			Relation(1,"Your Bond",detail.Bond,TemperamentIcons.Ink(0xB9A4BB),"0.#'%'");
 			Relation(2,"Reliability",detail.Reliability,TemperamentIcons.Ink(0x96A9CA),"0'/100'");
-			if(s.Relationship!=null) BookText(BookLine(22),s.Relationship,bookLeft);
+			if(s.Relationship!=null) BookText(BookLine(22),s.Relationship,bookLeft,"The current handler’s personal bond. Your own bond is shown above.");
 			if(s.Recent?.Length>0)
 			{
-				BookHeading(PresentationText.Get("Recent experiences"),theme);
-				foreach(string line in s.Recent) BookText(BookLine(20),line,bookLeft);
+				BookHeading(PresentationText.Get("Recent experiences"),theme,"Recent events this companion remembers. Older memories expire.");
+				foreach(string line in s.Recent) BookText(BookLine(20),line,bookLeft,"A remembered event that gives context to recent behavior.");
 			}
 		}
 
+		private static readonly string[] EmotionHelp={
+			"Current contentment and enjoyment.",
+			"Current irritation or hostility.",
+			"How threatened or frightened this companion feels.",
+			"Current strain. When stress stands out, the mood can read Tense, Stressed or Overwhelmed.",
+			"Current stimulation and eagerness for activity.",
+			"How tired this companion is. Rest can ease fatigue.",
+			"Restlessness from a lack of stimulation.",
+			"How isolated this companion feels. Familiar company can ease loneliness.",
+			"How secure and self-assured this companion feels."
+		};
+		private static readonly string[] TraitHelp={
+			"Inclination to respond aggressively during a fight.",
+			"Willingness to face danger. Less courageous creatures are more inclined to flee during fearful episodes.",
+			"Interest in unfamiliar surroundings. Curious creatures are more inclined to wander during an episode.",
+			"How strongly this creature values company and social contact.",
+			"Natural drive to stay active. Low energy makes pausing more likely during an episode.",
+			"How readily this creature becomes emotionally unsettled.",
+			"How strongly this creature prefers to act on its own.",
+			"How readily this creature stays calm while waiting.",
+			"How strongly this creature tends to react to its surroundings."
+		};
+		private static readonly string[] RelationshipHelp={
+			"How familiar this creature is with its keepers. Trust stays with the creature across handlers.",
+			"Your personal bond with this creature. Each eligible handler builds a separate bond.",
+			"How dependably this creature responds to handling. Higher reliability helps reduce the risk of misbehavior."
+		};
+		private static readonly string[] EmotionGroupHelp={
+			"Contentment, self-assurance and stimulation.",
+			"Irritation, perceived danger and strain.",
+			"Tiredness, restlessness and the need for company."
+		};
 		private static readonly string[] EmotionGroups={"Positive & drive","Pressure","Needs & social"};
 		private static readonly int[] EmotionOrder={0,1,5,8,2,6,4,3,7};
 		private static readonly Color PersonalityInk=TemperamentIcons.Ink(0xBCB097);
@@ -285,7 +320,7 @@ namespace Kratyr.Companions
 			GUI.DrawTexture(r,TemperamentIcons.Get(glyph));
 			GUI.color=old;
 		}
-		private static void TemperamentMeter(Rect cell,string label,string number,float fraction,Color fill,float inset)
+		private static void TemperamentMeter(Rect cell,string label,string number,float fraction,Color fill,float inset,string hint)
 		{
 			if(Event.current.type!=EventType.Repaint) return;
 			var text=cell;text.height-=5;
@@ -295,6 +330,7 @@ namespace Kratyr.Companions
 			text.xMin+=inset;text.xMax=value.x;
 			BookText(text,label,bookLeft);
 			BookText(value,number,bookRight);
+			PlayerHint(cell,hint);
 			var bar=new Rect(cell.x+1,cell.yMax-4,cell.width-2,4);
 			CompanionPalette.Fill(bar,CompanionPalette.Divider);
 			if(fraction<=0) return;

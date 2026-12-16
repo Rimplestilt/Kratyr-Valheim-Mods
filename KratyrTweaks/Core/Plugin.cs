@@ -9,6 +9,7 @@ namespace KratyrTweaks.Core
 {
 	[BepInDependency(BackpackCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInDependency(GrowthCoats.FurGuid, BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(ComfortHud.OtherGuid, BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 	[BepInDependency(CreatureNames.ZephyrGuid, BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInDependency(CreatureNames.StarGuid, BepInDependency.DependencyFlags.SoftDependency)]
@@ -26,7 +27,7 @@ namespace KratyrTweaks.Core
 	{
 		public const string PluginGuid = "com.kratyr.tweaks";
 		public const string PluginName = "Kratyr Tweaks";
-		public const string PluginVersion = "0.3.0";
+		public const string PluginVersion = "0.3.2";
 
 		internal static ConfigEntry<bool> AlwaysShowStamina { get; private set; }
 		internal static ConfigEntry<bool> AlwaysShowEitr { get; private set; }
@@ -57,6 +58,7 @@ namespace KratyrTweaks.Core
 			InstallCompatibility(PickupEquip.Install);
 			InstallCompatibility(BackpackCompatibility.Install);
 			InstallCompatibility(BossWeaponDrops.Install);
+			InstallCompatibility(ComfortHud.Install);
 			try { PortalPins.Configure(Config, harmony); }
 			catch (Exception ex) { Logger.LogWarning("Portal pins unavailable: " + ex.Message); }
 		}
@@ -73,6 +75,7 @@ namespace KratyrTweaks.Core
 			PickupEquip.Update();
 			BackpackCompatibility.Flush();
 			PortalPins.Update();
+			ComfortHud.Update();
 		}
 
 		private void OnDestroy()
@@ -80,6 +83,7 @@ namespace KratyrTweaks.Core
 			TombstonePolicy.Reset();
 			PickupEquip.Reset();
 			PortalPins.Reset();
+			ComfortHud.Reset();
 			CreatureNames.Uninstall();
 			if (harmony != null)
 			{

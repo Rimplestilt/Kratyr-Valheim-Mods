@@ -105,6 +105,7 @@ namespace Kratyr.Companions
 			"attuned" => "Adds effective ranks to learned Discharge or Defense Mode (50% each, max rank 64). Refining keeps the chosen ability.",
 			"regroup" => "Increases speed when returning after combat beyond the handler’s command range.",
 			"surefooted" => "Increases climbable grade and restores a share of speed lost uphill.",
+			"tidewalker" => "Increases swimming speed while the Form works. Stacks with Agility and Seal Pelt joints.",
 			"powerful" => "Damage Bonuses\nIncreases blunt, slash and pierce damage.",
 			"vampiric" => "Heals the golem for a share of HP lost by the target. Total life steal caps at 50%.",
 			"precise" => "Adds critical hit chance to the base 5%, up to 95%.",

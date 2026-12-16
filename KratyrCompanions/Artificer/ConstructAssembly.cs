@@ -344,8 +344,15 @@ namespace Kratyr.Companions
 				if (!Exchange(player, spends, item, part == ConstructPart.Chassis && input.Shape.Dvergr
 					? () => item.m_customData[ChassisTypeKey] = RollForm().Id.ToString() : (Action)null)) return "Could not fit this part in your inventory.";
 			}
+			if (part == ConstructPart.Core && input.Item == null) RecordCoreInfusion(player, complete);
 			result = item;
 			return null;
+		}
+
+		private static void RecordCoreInfusion(Player player, string code)
+		{
+			if (CoreFabrication.Valid(code) && !CoreFabrication.WithinInfusionRank(code, 0))
+				Chronicle.LocalActivity(player, "artificer.core_infusions");
 		}
 
 		internal static Dictionary<string, int> RepairCosts(ConstructMaterials materials, ConstructPart part, float condition, long repairer = 0)
@@ -733,7 +740,32 @@ namespace Kratyr.Companions
 				result.m_customData[GolemComponentSnapshot.Key(ConstructPart.Chassis)] = GolemComponentSnapshot.Capture(plannedForm);
 				result.m_customData[ConstructMaterials.SavedKey] = materials.WithDvergr(variant).Code;
 			}
-			return Exchange(player, inputs, result, plannedForm != null && form.Shape.Dvergr ? ResolvePlannedForm : (Action)null) ? null : "Could not fit the kit in your inventory.";
+			if (!Exchange(player, inputs, result, plannedForm != null && form.Shape.Dvergr ? ResolvePlannedForm : (Action)null)) return "Could not fit the kit in your inventory.";
+			var core = parts[(int)ConstructPart.Core];
+			if (core.Item == null) RecordCoreInfusion(player, core.Additions);
+			RecordAssembly(player,result,null);
+			if(!player.NoCostCheat() && TryKit(result,out var assembled))
+				Chronicle.Record(player)?.Observe(1,1,0,assembled.Chassis.Id+1,ChronicleFact.Designs);
+			return null;
+		}
+
+		internal static void RecordAssembly(Player player,ItemDrop.ItemData kit,ItemDrop.ItemData[] replacements)
+		{
+			if(!Chronicle.Enabled || player.NoCostCheat() || KitMissing(kit)!=0) return;
+			int highest=0,sevens=0;
+			bool installedSeven=false;
+			foreach(var part in Parts)
+			{
+				if(!GolemAugments.Decode(GolemAugments.Read(kit,GolemAugments.KeyFor(part)),out var rolls)) return;
+				bool installed=replacements==null || replacements[(int)part]!=null;
+				foreach(var roll in rolls)
+				{
+					if(installed) highest=Math.Max(highest,roll.Tier);
+					if(roll.Tier==7){sevens++;installedSeven|=installed;}
+				}
+			}
+			if(highest>0) Chronicle.LocalActivity(player,"peak.augment",highest);
+			if(installedSeven && sevens>=3) Chronicle.LocalActivity(player,"mythic.perfection_stone");
 		}
 
 		private static bool GatherCraftCosts(Player player, Dictionary<string, int> costs, out List<Spend> spends,Dictionary<string,int> fixedCosts=null,CraftingStation nearby=null)
@@ -766,7 +798,11 @@ namespace Kratyr.Companions
 			var kind = ConstructModules.ItemKind(module);
 			if (ModuleDefinition.All.ContainsKey(kind) && UnityEngine.Random.Range(0,100) < ModuleRules.GoldChance(rank)
 				&& !ConstructModules.SetGildedAppearance(module,kind)) return false;
-			return Exchange(player, inputs, module);
+			if (!Exchange(player, inputs, module)) return false;
+			Chronicle.LocalActivity(player, "artificer.modules_crafted");
+			if(!player.NoCostCheat() && ModuleDefinition.All.ContainsKey(kind))
+				Chronicle.Record(player)?.Observe(1,1,0,(int)kind,ChronicleFact.Modules);
+			return true;
 		}
 
 		private static bool GatherCosts(Inventory pack, Dictionary<string, int> costs, out List<Spend> spends,CraftingStation nearby=null)

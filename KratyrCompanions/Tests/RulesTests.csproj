@@ -55,6 +55,14 @@
 		<Compile Include="..\Core\CreatureTraits.cs" Link="CreatureTraits.cs" />
 		<Compile Include="..\Core\MountProfiles.cs" Link="MountProfiles.cs" />
 		<Compile Include="..\Core\StatPreviewText.cs" Link="StatPreviewText.cs" />
+		<Compile Include="..\Core\ServiceProgress.cs" Link="ServiceProgress.cs" />
+		<Compile Include="..\Core\GrandMilestones.cs" Link="GrandMilestones.cs" />
+		<Compile Include="..\Core\HallArchive.cs" Link="HallArchive.cs" />
+		<Compile Include="..\Core\ChronicleCatalog.cs" Link="ChronicleCatalog.cs" />
+		<Compile Include="..\Core\ChronicleMilestones.cs" Link="ChronicleMilestones.cs" />
+		<Compile Include="..\Core\ChronicleActivity.cs" Link="ChronicleActivity.cs" />
+		<Compile Include="..\Core\ChronicleRecord.cs" Link="ChronicleRecord.cs" />
+		<Compile Include="..\Core\ChronicleMetrics.cs" Link="ChronicleMetrics.cs" />
 		<Compile Include="..\Core\CompanionBond.cs" Link="CompanionBond.cs" />
 		<EmbeddedResource Include="..\CreatureLoyaltyTuning.csv" LogicalName="Kratyr.Companions.CreatureLoyaltyTuning.csv" />
 	</ItemGroup>

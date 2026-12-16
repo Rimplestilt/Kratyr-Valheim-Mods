@@ -94,52 +94,48 @@ namespace Kratyr.Companions
 				Order(CompanionAbility.Conditioning, "Feed two accepted foods for increased XP",
 					!abilities ? abilityBlock : BeastConditioning.Block(player, GameAccess.Instance(id)?.GetComponent<Character>()),
 					() => CompanionNetwork.RequestAbility(CompanionAbility.Conditioning, id));
-			if (authorised || state.Controller == actor)
+			bool unclaimedOrder=LeadershipAbilities.UnclaimedCommand(data,actor);
+			if (authorised || state.Controller == actor || unclaimedOrder)
 			{
-				bool sizeAccess = authorised || state.FollowingUnclaimed(actor);
-				if (LeadershipAbilities.ResizeUnlocked && sizeAccess)
+				bool sizeAccess = personal || unclaimedOrder;
+				if (sizeAccess && LeadershipAbilities.ResizeUnlocked) SizeTile(Resize,LeadershipAbilities.SizeMode.Normal);
+				if (sizeAccess && LeadershipAbilities.ShrinkUnlocked) SizeTile(-20,LeadershipAbilities.SizeMode.Half);
+				void SizeTile(int key,LeadershipAbilities.SizeMode mode)
 				{
-					bool normal = LeadershipAbilities.Size(data) == LeadershipAbilities.SizeMode.Normal;
-					Add(Resize, "Resize", normal ? "Restore true size" : "Set to normal size",
-						!abilities ? abilityBlock : mounted ? "Dismount first" : !LeadershipAbilities.InRange(playerData, data) ? "Move within 8 m"
-						: LeadershipAbilities.CanResize(data, actor) ? null : "Companion unavailable", CompanionPalette.Leadership, () => LeadershipAbilities.RequestResize(id, normal ? LeadershipAbilities.SizeMode.True : LeadershipAbilities.SizeMode.Normal), toggle: AbilitySwitch.State(normal));
-				}
-				if (LeadershipAbilities.ShrinkUnlocked && sizeAccess)
-				{
-					bool half = LeadershipAbilities.Size(data) == LeadershipAbilities.SizeMode.Half;
-					Add(-20, "Shrink", half ? "Restore true size" : "Set to half normal size",
-						!abilities ? abilityBlock : mounted ? "Dismount first" : !LeadershipAbilities.InRange(playerData, data) ? "Move within 8 m"
-						: LeadershipAbilities.CanResize(data, actor) ? null : "Companion unavailable", CompanionPalette.Leadership,
-						() => LeadershipAbilities.RequestResize(id, half ? LeadershipAbilities.SizeMode.True : LeadershipAbilities.SizeMode.Half), toggle: AbilitySwitch.State(half));
+					var size=AbilitySwitch.Sizing(mode,LeadershipAbilities.Size(data)==mode ? 1 : 0,1);
+					Add(key,size.Title,size.Action,
+						!abilities ? abilityBlock : mounted ? "Dismount first" : !LeadershipAbilities.InRange(playerData,data) ? "Move within 8 m"
+						: LeadershipAbilities.CanResize(data,actor) ? null : "Companion unavailable",CompanionPalette.Leadership,
+						() => LeadershipAbilities.RequestResize(id,size.Target),toggle:size.State);
 				}
 				if (state.Controller == actor)
 				{
 					Order(CompanionAbility.CallFollower, "Move this follower beside you", RecallNetwork.CallBlock(player, data),
 						() => RecallNetwork.CallFollower(id));
 				}
-				if (personal || state.FollowingUnclaimed(actor) || CompanionNetwork.HasGroundOrderFrom(data,actor))
+				if (personal || unclaimedOrder || CompanionNetwork.HasGroundOrderFrom(data,actor))
 					foreach (var ability in CompanionAbilities.All)
 					{
-						if (!personal && !(ability == CompanionAbility.Hold && state.FollowingUnclaimed(actor))
+						if (!personal && !(unclaimedOrder && ability is CompanionAbility.Hold or CompanionAbility.Sleep)
 							&& !(ability == CompanionAbility.ClearOrders && CompanionNetwork.HasGroundOrderFrom(data,actor))) continue;
 						if (!CompanionAbilities.IsLeadership(ability) || ability == CompanionAbility.CallFollower || CompanionAbilities.LocalRank(ability) == 0) continue;
 						bool resume = ability == CompanionAbility.Hold && LeadershipAbilities.Holding(data, actor);
 						var info = ability switch
 						{
-							CompanionAbility.Hold => resume ? "Resume following" : "Hold position and keep the follower slot",
+							CompanionAbility.Hold => resume ? "Release hold" : state.Controller==0 ? "Hold position" : "Hold position and keep the follower slot",
 							CompanionAbility.ClearOrders => "Ask this companion to stop its current orders",
 							CompanionAbility.Regroup => "Disengage and return to you on foot",
 							CompanionAbility.Console => "Offer comfort and reassurance",
 							CompanionAbility.FocusFire => "Prioritize a marked hostile",
 							CompanionAbility.Sleep => CompanionActivity.SleepRequested(data) ? "Wake this companion" : "Sleep while safe",
 							CompanionAbility.Enrage => "Rampage for 2 minutes",
-							_ => "Draw enemy attention and reduce damage taken"
+							_ => "Draw enemy attention and reduce damage taken. Mark a friendly to protect them."
 						};
 						Order(ability, info, !abilities ? abilityBlock : LeadershipAbilities.BlockOrder(playerData, data, ability, resume),
 							() => LeadershipAbilities.RequestOrder(ability, id), ability == CompanionAbility.Enrage ? "May attack allies and players" : null);
 					}
 				if (state.IsSummon && authorised) SummonOrders();
-				else if (!state.IsSummon && !construct) FollowerOrders();
+				else if (!state.IsSummon && !construct && (authorised || state.Controller==actor)) FollowerOrders();
 			}
 			bool hasCargo = WardenCargo.CanInspect(data);
 			bool canEdit = hasCargo && personal && abilities && !construct && Specializations.Classify(data) == CompanionKind.Enemy;
@@ -178,7 +174,10 @@ namespace Kratyr.Companions
 				bool wasEnabled = GUI.enabled;
 				GUI.enabled = wasEnabled && inRange && !CompanionFading.Blocking(data);
 				if (GUILayout.Toggle(resumeOnDamage, "Resume upon taking damage") != resumeOnDamage)
-					queue(() => LeadershipAbilities.SetHoldDamageOption(id, !resumeOnDamage));
+					queue(() => LeadershipAbilities.SetHoldOption(id, !resumeOnDamage));
+				bool overrideHold = LeadershipAbilities.MovementOverridesHold(data);
+				if (GUILayout.Toggle(overrideHold, "Movement command overrides") != overrideHold)
+					queue(() => LeadershipAbilities.SetHoldOption(id, !overrideHold, movement: true));
 				GUI.enabled = wasEnabled;
 			}
 			if (hasCargo)
@@ -340,6 +339,7 @@ namespace Kratyr.Companions
 					string task = ability switch
 					{
 						CompanionAbility.Rest => "Stop and recover HP", CompanionAbility.Trailblaze => "Improve travel and saddle stamina",
+						CompanionAbility.PreventBreeding => AbilitySwitch.BreedingAction(AbilitySwitch.For(ability, data)),
 						CompanionAbility.Forage => CompanionNetwork.Foraging(data) ? "Stop gathering" : "Gather food when safe",
 						CompanionAbility.TreasureHunter => "Search near you for buried treasure",
 						CompanionAbility.IronClimb => "Improve uphill speed and grip",
@@ -458,7 +458,16 @@ namespace Kratyr.Companions
 					var tile = tiles[first + col];
 					var rect = new Rect(row.x + col * (width + Gap), row.y, width, TileHeight);
 					DrawTile(rect, tile, queue, surface);
-					if (Event.current.type != EventType.Repaint || tile.Tooltip == null || !rect.Contains(Event.current.mousePosition)) continue;
+					if (Event.current.type != EventType.Repaint || !rect.Contains(Event.current.mousePosition)) continue;
+					if (surface == SwitchSurface.Creature)
+					{
+						string explanation = tile.Tooltip ?? tile.Description;
+						if (explanation == tile.Blocked) explanation = tile.Description;
+						if (!string.IsNullOrEmpty(tile.Blocked) && tile.Blocked != explanation) explanation += "\n" + tile.Blocked;
+						CompanionMenu.PlayerHint(rect, tile.Name + "\n" + explanation);
+						continue;
+					}
+					if (tile.Tooltip == null) continue;
 					const float height = 66f;
 					float tooltipWidth = Math.Min(310f, row.width);
 					float y = rect.y - height - Gap;
@@ -479,14 +488,14 @@ namespace Kratyr.Companions
 			bool ready = tile.Blocked == null;
 			var palette = tile.Palette;
 			bool highlighted = ready && (confirming || rect.Contains(Event.current.mousePosition));
-			CompanionPalette.Fill(rect, highlighted ? palette.Light : ready ? palette.Medium : palette.Inactive);
+			CompanionPalette.Fill(rect, ready ? confirming ? palette.Selected : highlighted ? palette.HoverSurface : palette.Normal : palette.Inactive);
 			CompanionPalette.Outline(rect, highlighted ? CompanionPalette.Highlight : palette.Light);
-			titleStyle.normal.textColor = detailStyle.normal.textColor = CompanionPalette.Text(ready);
+			titleStyle.normal.textColor = detailStyle.normal.textColor = ready ? palette.Ink(highlighted) : CompanionPalette.Secondary;
 			var bounds = new Rect(rect.x + 7f, rect.y + 5f, rect.width - 14f, 20f);
 			var title = bounds;
-			if (StaffEnemies.Supports((CompanionAbility)tile.Key) && tile.Name == CompanionAbilities.Name((CompanionAbility)tile.Key))
+			if ((uint)tile.Key < (uint)CompanionAbilities.All.Length && tile.Name == CompanionAbilities.Name((CompanionAbility)tile.Key)
+				&& CommandStaff.DrawAbilityMark((CompanionAbility)tile.Key, rect.xMax - 13f, title.center.y))
 			{
-				CommandStaff.DrawEnemyMark(rect.xMax - 13f, title.center.y);
 				title.width -= 19f;
 			}
 			GUI.Label(title, tile.Name, titleStyle);

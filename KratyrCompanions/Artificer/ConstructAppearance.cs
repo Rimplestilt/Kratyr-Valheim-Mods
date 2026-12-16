@@ -9,7 +9,7 @@ namespace Kratyr.Companions
 {
 	internal static class ConstructAppearance
 	{
-		internal static Color KitGold => new Color32(255, 214, 48, 255);
+		internal static Color KitGold => new Color32(250, 225, 160, 255);
 		private const string FurRandomizer = "BalrondFurRandomizer.FurRandomizer";
 		private static readonly int ColorId = Shader.PropertyToID("_Color"), BaseColorId = Shader.PropertyToID("_BaseColor");
 		private static readonly string[] TextureSlots = { "_MainTex", "_BaseMap", "_EmissionMap" };

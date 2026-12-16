@@ -4,8 +4,8 @@ using System.Linq;
 
 namespace Kratyr.Companions
 {
-	internal enum CreatureAttribute { Vitality, Strength, Agility, Resilience, Endurance, Discipline, Recovery }
-	internal enum TrainingActivity { Combat, Travel, Recovery, Injury, Revival, Discipline, HostileStatus }
+	internal enum CreatureAttribute { Vitality, Strength, Agility, Fortitude = 3, Endurance, Discipline, Recovery, Resilience = 7, Potency, Precision, Focus, Ingenuity, Riding = 12 }
+	internal enum TrainingActivity { Combat, Travel, Recovery, Injury, Revival, Discipline, Rest, Harvest, MountedJump, MountedSwim }
 
 	internal readonly struct TrainingCurve
 	{
@@ -16,18 +16,52 @@ namespace Kratyr.Companions
 
 	internal readonly struct TrainingAward
 	{
-		internal readonly float Experience, AttributeExperience;
+		internal readonly float Experience, AttributeExperience, Secondary;
 		internal readonly TrainingActivity Activity;
 		internal readonly bool Kill, Boss;
-		internal TrainingAward(float experience, float attributeExperience, TrainingActivity activity, bool kill = false, bool boss = false)
+		internal TrainingAward(float experience, float attributeExperience, TrainingActivity activity, bool kill = false, bool boss = false, float secondary = 0f)
 		{
-			Experience = experience; AttributeExperience = attributeExperience; Activity = activity; Kill = kill; Boss = boss;
+			Secondary = secondary; Experience = experience; AttributeExperience = attributeExperience; Activity = activity; Kill = kill; Boss = boss;
 		}
 	}
 
 	internal sealed class CreatureTrainingRecord
 	{
-		internal const int AttributeCount = 7;
+		internal const int AttributeCount = 13;
+		private const int OriginalCount = 7, ExpandedCount = 12, RidingExtension = 1 + 12;
+		internal static int RidingCost(int rank, int basis = 20, int step = 2) => basis + step * rank;
+
+		internal bool AwardRide(int cm, int metres, int basis, int step, int cap)
+		{
+			ref var row = ref Attributes[(int)CreatureAttribute.Riding];
+			cap = Math.Min(100, cap);
+			if (cm <= 0 || metres <= 0 || basis <= 0 || step < 0 || row.Natural >= cap) return false;
+			int level = row.Natural;
+			double progress = row.XP + cm / (100d * metres);
+			while (level < cap && progress + 0.00001 >= RidingCost(level, basis, step))
+				progress -= RidingCost(level++, basis, step);
+			int refund = Math.Max(0, Math.Min(level - row.Natural, level + row.Allocated - cap));
+			if (refund > SafetyLimit - Points) return false;
+			row.Natural = level;
+			row.Allocated -= refund;
+			Points += refund;
+			row.XP = level >= cap ? 0 : (float)Math.Max(0, progress);
+			AdvanceRevision();
+			return true;
+		}
+		// Formats 6–8 extend 3–5 with five additional natural/allocated/XP triples.
+		private const int Extension = 5 * 12;
+		internal static float WorkInterval(float seconds, float efficiency) => seconds / (1f + efficiency);
+		internal static int RestInterval(int seconds, int floor, float focus)
+			=> Math.Max(Math.Max(1, floor), (int)Math.Round(seconds * (1f - focus)));
+
+		internal static float SpecialistBonus(CreatureAttribute id, float effective)
+			=> Math.Min(100f, effective) * (id switch
+			{
+				CreatureAttribute.Focus => .0015f,
+				CreatureAttribute.Potency or CreatureAttribute.Ingenuity => .0025f,
+				_ => 0f
+			});
 		private const byte LegacyFormat = 1, UnrankedFormat = 2, Format = 3, SoulFormat = 4, TransferTotalFormat = 5;
 		private const int BinarySize = 133;
 		private const int UpgradeDataSize = 2 * sizeof(int) + sizeof(long);
@@ -106,10 +140,39 @@ namespace Kratyr.Companions
 			for (int i = 0; i < AttributeCount; i++)
 			{
 				int count = allocation[i];
+				if (i == (int)CreatureAttribute.Riding && count > 100 - Attributes[i].Natural - Attributes[i].Allocated) return false;
 				if (count < 0 || count > Points - total || count > SafetyLimit - Attributes[i].Allocated) return false;
 				total += count;
 			}
 			return total > 0;
+		}
+
+		internal const int ResetCost = 100;
+
+		internal int RefundablePoints
+		{
+			get
+			{
+				int total = 0;
+				foreach (var attribute in Attributes) total += attribute.Allocated;
+				return total;
+			}
+		}
+
+		internal bool CanReset(int revision)
+		{
+			int refund = RefundablePoints;
+			return Revision == revision && refund > 0 && refund <= SafetyLimit - Points;
+		}
+
+		internal bool ResetAllocations(int revision, long receipt)
+		{
+			if (receipt <= LastSoulSpend || !CanReset(revision)) return false;
+			Points += RefundablePoints;
+			for (int i = 0; i < Attributes.Length; i++) Attributes[i].Allocated = 0;
+			LastSoulSpend = receipt;
+			AdvanceRevision();
+			return true;
 		}
 
 		internal bool Spend(int[] allocation, int expectedRevision)
@@ -135,7 +198,7 @@ namespace Kratyr.Companions
 		internal int AddNaturalLevels(CreatureAttribute attribute, int levels, int cap)
 		{
 			int index = (int)attribute;
-			if (index < 0 || index >= AttributeCount) return 0;
+			if (index < 0 || index >= AttributeCount || attribute == CreatureAttribute.Riding) return 0;
 			ref var entry = ref Attributes[index];
 			cap = Math.Min(cap, SafetyLimit);
 			int gained = Math.Min(levels, cap - entry.Natural);
@@ -201,27 +264,33 @@ namespace Kratyr.Companions
 			return (int)Math.Min(balance, Math.Max(0d, Math.Ceiling(room)));
 		}
 
+		internal (int Level, float XP) PreviewEssence(int amount, TrainingCurve curve)
+		{
+			int level = Level;
+			double available = (double)XP + amount;
+			if (curve.Power == 0f)
+			{
+				float cost = curve.Required(level);
+				int levels = (int)Math.Min(SafetyLimit - level, Math.Floor(available / cost));
+				level += levels;
+				available -= levels * (double)cost;
+			}
+			else while (level < SafetyLimit)
+			{
+				float cost = curve.Required(level);
+				if (available < cost) break;
+				available -= cost;
+				level++;
+			}
+			return (level, level == SafetyLimit ? 0f : (float)available);
+		}
+
 		internal bool ApplyEssence(int amount, long receipt, TrainingCurve curve, int points)
 		{
 			if (receipt <= LastSoulSpend || amount <= 0 || EssenceCapacity(curve, amount) < amount) return false;
 			transferredXP = TransferredXP(curve) + amount;
 			int previous = Level;
-			double available = (double)XP + amount;
-			if (curve.Power == 0f)
-			{
-				float cost = curve.Required(Level);
-				int levels = (int)Math.Min(SafetyLimit - Level, Math.Floor(available / cost));
-				Level += levels;
-				available -= levels * (double)cost;
-			}
-			else while (Level < SafetyLimit)
-			{
-				float cost = curve.Required(Level);
-				if (available < cost) break;
-				available -= cost;
-				Level++;
-			}
-			XP = Level == SafetyLimit ? 0f : (float)available;
+			(Level, XP) = PreviewEssence(amount, curve);
 			int gained = Level - previous;
 			GrantPoints(gained, points);
 			LastSoulSpend = receipt;
@@ -242,7 +311,8 @@ namespace Kratyr.Companions
 				if (award.Kill) Kills = Math.Min(int.MaxValue - 1, Kills) + 1;
 				else Assists = Math.Min(int.MaxValue - 1, Assists) + 1;
 				if (award.Boss) Bosses = Math.Min(int.MaxValue - 1, Bosses) + 1;
-				Train(CreatureAttribute.Strength, 0.60f);
+				Train(CreatureAttribute.Strength, .60f * (1f - award.Secondary));
+				Train(CreatureAttribute.Precision, .60f * award.Secondary);
 				Train(CreatureAttribute.Vitality, 0.25f);
 				Train(CreatureAttribute.Agility, 0.15f);
 			}
@@ -252,28 +322,34 @@ namespace Kratyr.Companions
 				Train(CreatureAttribute.Endurance, 0.35f);
 				Train(CreatureAttribute.Discipline, 0.20f);
 			}
+			else if (award.Activity == TrainingActivity.MountedJump) Train(CreatureAttribute.Agility, 1f);
+			else if (award.Activity == TrainingActivity.MountedSwim) Train(CreatureAttribute.Endurance, 1f);
 			else if (award.Activity == TrainingActivity.Injury)
 			{
-				Train(CreatureAttribute.Resilience, 0.85f);
+				Train(CreatureAttribute.Fortitude, .85f * (1f - award.Secondary));
+				Train(CreatureAttribute.Resilience, .85f * award.Secondary);
 				Train(CreatureAttribute.Vitality, 0.15f);
 			}
 			else if (award.Activity == TrainingActivity.Revival)
 			{
 				Train(CreatureAttribute.Recovery, 0.65f);
-				Train(CreatureAttribute.Resilience, 0.35f);
 			}
 			else if (award.Activity == TrainingActivity.Discipline)
 			{
 				Train(CreatureAttribute.Discipline, 1f);
 			}
-			else if (award.Activity == TrainingActivity.HostileStatus)
+			else if (award.Activity == TrainingActivity.Rest)
 			{
-				Train(CreatureAttribute.Resilience, 1f);
+				Train(CreatureAttribute.Potency, 1f);
+				Train(CreatureAttribute.Focus, .5f);
+			}
+			else if (award.Activity == TrainingActivity.Harvest)
+			{
+				Train(CreatureAttribute.Ingenuity, 1f);
 			}
 			else
 			{
 				Train(CreatureAttribute.Recovery, 0.80f);
-				Train(CreatureAttribute.Resilience, 0.20f);
 			}
 			AdvanceRevision();
 
@@ -309,16 +385,25 @@ namespace Kratyr.Companions
 			return Math.Min(total, threshold) + Math.Max(0, total - threshold) * overflow;
 		}
 
+		// Joint wear uses actual ranks. The general overflow multiplier still applies to swimming.
+		internal static float JointWearReduction(Attribute value, float rate, float cap, int extraPoints = 0)
+		{
+			int ranks = value.Natural + value.Allocated + extraPoints;
+			float weighted = Math.Min(100, ranks) * .8f + Math.Max(0, ranks - 100);
+			return AttributeBonus(weighted, rate, Math.Min(.95f, cap));
+		}
+
 		internal static float AttributeBonus(float effective, float rate, float cap)
 			=> Math.Min(cap, effective * rate);
 
 		internal string Encode()
 		{
-			using (var stream = new MemoryStream(BinarySize + UpgradeDataSize + 2 * sizeof(long) + 3 * CreatureTraits.MaxTraits))
+			using (var stream = new MemoryStream(BinarySize + Extension + RidingExtension + UpgradeDataSize + 2 * sizeof(long) + 3 * CreatureTraits.MaxTraits))
 			using (var writer = new BinaryWriter(stream))
 			{
 				byte format = LastSoulSpend == 0 ? Format : transferredXP < 0 ? SoulFormat : TransferTotalFormat;
-				writer.Write(format);
+				writer.Write((byte)(format + 6));
+				writer.Write((byte)AttributeCount);
 				writer.Write(Revision); writer.Write(Level); writer.Write(Points); writer.Write(Traits?.Length ?? -1); writer.Write(Kills); writer.Write(Assists); writer.Write(Bosses);
 				writer.Write(XP); writer.Write(LifetimeXP); writer.Write(Travel); writer.Write(LastCombatAward);
 				foreach (var attribute in Attributes)
@@ -341,7 +426,7 @@ namespace Kratyr.Companions
 		{
 			if (string.IsNullOrEmpty(encoded)) return new CreatureTrainingRecord();
 			if (encoded.Length < (BinarySize + 2) / 3 * 4
-				|| encoded.Length > (BinarySize + UpgradeDataSize + 2 * sizeof(long) + 3 * CreatureTraits.MaxTraits + 2) / 3 * 4) return null;
+				|| encoded.Length > (BinarySize + Extension + RidingExtension + UpgradeDataSize + 2 * sizeof(long) + 3 * CreatureTraits.MaxTraits + 2) / 3 * 4) return null;
 			try
 			{
 				byte[] bytes = Convert.FromBase64String(encoded);
@@ -349,6 +434,11 @@ namespace Kratyr.Companions
 				using (var reader = new BinaryReader(new MemoryStream(bytes, false)))
 				{
 					byte format = reader.ReadByte();
+					bool expanded = format >= 6 && format <= 8;
+					bool riding = format >= 9 && format <= 11;
+					if (riding && reader.ReadByte() != AttributeCount) return null;
+					if (riding) format -= 6;
+					else if (expanded) format -= 3;
 					if (format != LegacyFormat && format != UnrankedFormat && format != Format && format != SoulFormat && format != TransferTotalFormat) return null;
 					int revision = reader.ReadInt32(), level = reader.ReadInt32(), points = reader.ReadInt32(), traitValue = reader.ReadInt32();
 					bool ranked = format >= Format;
@@ -356,7 +446,7 @@ namespace Kratyr.Companions
 					if (traitValue < -1 || (format == LegacyFormat
 						? traitValue >= 1 << CreatureTraits.LegacyCount || bytes.Length != BinarySize
 						: traitValue > CreatureTraits.MaxTraits
-							|| bytes.Length != BinarySize + (ranked ? UpgradeDataSize : 0) + transferBytes
+							|| bytes.Length != BinarySize + (riding ? Extension + RidingExtension : expanded ? Extension : 0) + (ranked ? UpgradeDataSize : 0) + transferBytes
 								+ Math.Max(0, traitValue) * (ranked ? 3 : 2))) return null;
 					var record = new CreatureTrainingRecord
 					{
@@ -367,10 +457,11 @@ namespace Kratyr.Companions
 					if (record.Revision < 0 || !ValidCount(record.Level) || !ValidCount(record.Points)
 						|| record.Kills < 0 || record.Assists < 0 || record.Bosses < 0 || record.LastCombatAward < 0
 						|| !ValidNumber(record.XP) || !ValidNumber(record.LifetimeXP) || !ValidNumber(record.Travel)) return null;
-					for (int i = 0; i < record.Attributes.Length; i++)
+					for (int i = 0; i < (riding ? AttributeCount : expanded ? ExpandedCount : OriginalCount); i++)
 					{
 						var attribute = new Attribute { Natural = reader.ReadInt32(), Allocated = reader.ReadInt32(), XP = reader.ReadSingle() };
 						if (!ValidCount(attribute.Natural) || !ValidCount(attribute.Allocated) || !ValidNumber(attribute.XP)) return null;
+						if (i == (int)CreatureAttribute.Riding && (attribute.Natural + attribute.Allocated > 100 || attribute.XP > 1000000f)) return null;
 						record.Attributes[i] = attribute;
 					}
 					if (ranked)
@@ -422,6 +513,8 @@ namespace Kratyr.Companions
 
 	internal static class CreatureTrainingRules
 	{
+		internal static bool VictoryActive(long stamp,long now) => stamp>0 && now>=stamp && now-stamp<480;
+		internal static bool VictoryReady(long stamp,long now) => now>0 && (stamp==0 || now>=stamp && now-stamp>=1800);
 		internal const float CareAwardThreshold = 0.05f;
 
 		internal static float CareFraction(float amount, float maximum)

@@ -92,6 +92,8 @@ namespace Kratyr.Companions
             if (!(reference > 0)) return false;
             float physical = ExtraPhysical;
             float general = DamageFactor;
+            if (hit.m_ranged)
+                general = Mathf.Max(0, general - CreatureTraining.StatBonuses(Data).Attributes.Damage + CreatureTraining.Precision(Data));
             float physicalFactor = Mathf.Max(0, general + physical);
             hit.m_damage.m_blunt *= physicalFactor; hit.m_damage.m_slash *= physicalFactor; hit.m_damage.m_pierce *= physicalFactor;
             hit.m_damage.m_damage *= general;

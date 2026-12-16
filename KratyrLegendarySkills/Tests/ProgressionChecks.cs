@@ -24,11 +24,11 @@ internal static class ProgressionChecks
 	private static SkillProgression Make(bool cross = true, bool protect = false, bool extendedFactors = false, bool tune = false,
 		SkillLossCurve negative = SkillLossCurve.Normal, SkillLossCurve standard = SkillLossCurve.Normal, SkillLossCurve legendary = SkillLossCurve.Normal,
 		int grace = 60, bool negativeSkills = true, int maximum = 200, float factorCap = 1.5f, int godLevel = 500,
-		PositiveDeathCurve? positiveDeath = null, float? standardLoss = null, float? legendaryLoss = null)
+		PositiveDeathCurve? positiveDeath = null, float? standardLoss = null, float? legendaryLoss = null,float negativeScale=1f)
 		=> new SkillProgression(new SkillLimits(-100, maximum), new SkillBand(2f, 1f, 1.5f, 1f, 0.1f, negative),
 			new SkillBand(1f, 1f, 1.5f, standardLoss ?? (tune ? 2f : 1f), 0f, standard),
 			new SkillBand(tune ? 4f : 1f, 1f, 1.5f, legendaryLoss ?? (tune ? 0.5f : 1f), 0f, legendary),
-			cross, protect, true, 1f, 1f, extendedFactors, factorCap, 0.25f, 0.25f, 0.25f, 0.25f, "",
+			cross, protect, true, 1f, negativeScale, extendedFactors, factorCap, 0.25f, 0.25f, 0.25f, 0.25f, "",
 			new Dictionary<int, SkillLimits> { { 15003, new SkillLimits(-30, 160) } }, graceMinutes: grace,
 			negativeSkills: negativeSkills, godLevel: godLevel, positiveDeath: positiveDeath);
 
@@ -252,6 +252,11 @@ internal static class ProgressionChecks
 		var config = Make();
 		float level = 158f, progress = 0f;
 		Check(config.Earn(15003, ref level, ref progress, 10_000f) && Near(level, 160f), "custom caps use the native numeric ID");
+		Check(Near(config.RidingScales(-25).Run,.96f) && Near(config.RidingScales(-1).Run,.9984f) &&
+			Near(config.RidingScales(-100).Jog,.90f) && Near(config.RidingScales(-50).Accel,.94f) &&
+			Near(config.RidingScales(-100).Response,.92f) && Near(config.RidingScales(200).Mastery,1f) &&
+			Near(Make(negativeScale:0).RidingScales(-25).Run,1f) && Near(Make(negativeScale:2).RidingScales(-25).Run,.92f) &&
+			Near(Make(negativeSkills:false).RidingScales(-25).Run,1f),"signed Riding scales respect policy once");
 		Check(Near(config.Factor(-50), -0.5f) && Near(config.Factor(175), 1f)
 			&& Near(Make(extendedFactors: true).Factor(175), 1.5f), "real signed factors and opt-in extended effects");
 		Check(SkillProgression.TryParseLimits("Run=-40,220;15003=-25,150", Parse, out var parsed)

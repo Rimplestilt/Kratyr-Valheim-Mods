@@ -6,13 +6,13 @@ namespace Kratyr.Companions
 {
 	internal static partial class CompanionNetwork
 	{
-		private const string TrainingRequestRpc = "KC_TrainingRequest_v2", TrainingApplyRpc = "KC_TrainingApply_v2", TrainingResultRpc = "KC_TrainingResult_v2";
+		private const string TrainingRequestRpc = "KC_TrainingRequest_v3", TrainingApplyRpc = "KC_TrainingApply_v3", TrainingResultRpc = "KC_TrainingResult_v3";
 		private const string TrainingAwardRpc = "KC_TrainingAward_v1";
 		private sealed class PendingTraining
 		{
 			internal long Receipt, VictoryHandler;
-			internal float Amount, Deadline, Retry;
-			internal bool Kill, Boss;
+			internal float Amount, Deadline, Retry, Ranged;
+			internal bool Kill, Boss, VerifiedVictory;
 		}
 		private static readonly Dictionary<ZDOID, Queue<PendingTraining>> trainingAwards = new Dictionary<ZDOID, Queue<PendingTraining>>();
 		private static readonly List<ZDOID> trainingFinished = new List<ZDOID>();
@@ -189,7 +189,7 @@ namespace Kratyr.Companions
 		private static void ShowTrainingResult(ZDOID id, int request, bool clearDraft, string message)
 			=> CompanionMenu.TrainingResult(id, request, clearDraft, message);
 
-		internal static void QueueCombatTraining(ZDO data, float amount, bool kill, bool boss, long handler)
+		internal static void QueueCombatTraining(ZDO data, float amount, bool kill, bool boss, long handler, bool verifiedVictory, float ranged)
 		{
 			if (!IsReady || !IsHost || data == null || pendingTrainingCount >= 1024) return;
 			if (!trainingAwards.TryGetValue(data.m_uid, out var queue))
@@ -199,7 +199,7 @@ namespace Kratyr.Companions
 			nextReceipt = Math.Max(DateTime.UtcNow.Ticks, Math.Max(nextReceipt, saved) + 1L);
 			queue.Enqueue(new PendingTraining
 			{
-				Receipt = nextReceipt, Amount = amount, Kill = kill, Boss = boss, VictoryHandler = kill && (CompanionCare.Enabled || ExperienceArchive.Enabled) ? handler : 0L,
+				Receipt = nextReceipt, Amount = amount, Ranged = ranged, Kill = kill, Boss = boss, VerifiedVictory=verifiedVictory, VictoryHandler = kill && (CompanionCare.Enabled || ExperienceArchive.Enabled) ? handler : 0L,
 				Deadline = Time.unscaledTime + 15f
 			});
 			pendingTrainingCount++;
@@ -230,8 +230,10 @@ namespace Kratyr.Companions
 				while (queue.Count != 0)
 				{
 					var pending = queue.Peek();
-					if (data == null || pending.Deadline <= now || CreatureTraining.Read(data)?.LastCombatAward >= pending.Receipt)
+					bool recorded=data!=null && CreatureTraining.Read(data)?.LastCombatAward >= pending.Receipt;
+					if (data == null || pending.Deadline <= now || recorded)
 					{
+						if(recorded) Chronicle.HistoryChanged(data);
 						queue.Dequeue();
 						pendingTrainingCount--;
 						continue;
@@ -240,12 +242,13 @@ namespace Kratyr.Companions
 					pending.Retry = now + 0.7f;
 					if (!CreatureTraining.EarnsExperience(data)) break;
 					if (data.IsOwner())
-						CreatureTraining.Award(data, pending.Amount, TrainingActivity.Combat, pending.Receipt, pending.Kill, pending.Boss, pending.VictoryHandler);
+						CreatureTraining.Award(data, pending.Amount, TrainingActivity.Combat, pending.Receipt, pending.Kill, pending.Boss, pending.VictoryHandler,pending.VerifiedVictory,pending.Ranged);
 					else if (ZNet.instance.GetPeer(data.GetOwner()) is ZNetPeer peer && TamedProgression.SupportsPeer(peer))
 					{
 						var packet = new ZPackage(); packet.Write(entry.Key); packet.Write(pending.Receipt);
-						packet.Write(pending.Amount); packet.Write(pending.Kill); packet.Write(pending.Boss);
-						if (pending.VictoryHandler != 0) packet.Write(pending.VictoryHandler);
+						packet.Write(pending.Amount); packet.Write(pending.Kill); packet.Write(pending.Boss); packet.Write(pending.Ranged);
+						if (pending.VictoryHandler != 0 || pending.VerifiedVictory) packet.Write(pending.VictoryHandler);
+						if(pending.VerifiedVictory) packet.Write(true);
 						registered.InvokeRoutedRPC(peer.m_uid, TrainingAwardRpc, packet);
 					}
 					break;
@@ -264,10 +267,12 @@ namespace Kratyr.Companions
 				if (data == null) return;
 				float amount = ReadAmount(packet,out long receipt);
 				bool kill = packet.ReadBool(), boss = packet.ReadBool();
+				float ranged = packet.ReadSingle();
+				if (!(ranged >= 0 && ranged <= 1)) return;
 				int tail = packet.Size() - packet.GetPos();
-				if (tail != 0 && tail != sizeof(long)) return;
+				if (tail != 0 && tail != sizeof(long) && tail != sizeof(long)+1) return;
 				long handler = tail == 0 ? 0L : packet.ReadLong();
-				CreatureTraining.Award(data,amount,TrainingActivity.Combat,receipt,kill,boss,handler);
+				CreatureTraining.Award(data,amount,TrainingActivity.Combat,receipt,kill,boss,handler,boss && tail==sizeof(long)+1 && packet.ReadBool(),ranged);
 			}
 			catch (Exception ex) { Plugin.Log.LogWarning("Could not apply combat training. " + ex.Message); }
 		}

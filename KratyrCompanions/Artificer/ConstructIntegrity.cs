@@ -28,7 +28,7 @@ namespace Kratyr.Companions
 
 		internal float Condition(ConstructPart part) => Integrity(Data)[(int)part];
 		internal bool PartMissing(ConstructPart part) => PartMissing(Data, part);
-		private static bool PartMissing(ZDO data, ConstructPart part) => ((data?.GetInt(MissingPartsKey, 0) ?? 0) & (1 << (int)part)) != 0;
+		internal static bool PartMissing(ZDO data, ConstructPart part) => ((data?.GetInt(MissingPartsKey, 0) ?? 0) & (1 << (int)part)) != 0;
 		internal bool Working(ConstructPart part) => !PartMissing(part) && Condition(part) > 0f;
 		internal float PlatingDefense => !Working(ConstructPart.Chassis) ? 0f : appliedMaterials.PlatingArmor * Condition(ConstructPart.Chassis) / 100f;
 		internal float CoreEffect(CoreStat stat) => !Working(ConstructPart.Core) ? 0f : appliedMaterials.Core(stat);
@@ -69,8 +69,8 @@ namespace Kratyr.Companions
 			Body.m_walkSpeed = woodWalkSpeed * movement;
 			float swim = Mathf.Clamp(Mathf.Clamp(1f / Mathf.Sqrt(mass), 0.60f, 1.45f) + handling - 1f, .05f, 8f);
 			Body.m_canSwim = true;
-			Body.m_swimSpeed = woodSwimSpeed * Mathf.Clamp(swim + JointEffect(JointStat.Swim), .05f, 8f);
-			Body.m_swimAcceleration = woodSwimAcceleration * swim;
+			Body.m_swimSpeed = woodSwimSpeed * Mathf.Clamp(swim + JointEffect(JointStat.Swim) + Bonus("tidewalker"), .05f, 8f);
+			Body.m_swimAcceleration = woodSwimAcceleration * swim * (1f + CreatureTraining.SwimAcceleration(data));
 			DamageFactor = Mathf.Max(0, appliedMaterials.ActiveDamageFactor(form) + ModeDamage - 1f
 				+ .10f * ConstructModules.Count(data,ModuleKind.Attack) - .05f * ConstructModules.Count(data,ModuleKind.Speed)
 				+ Mathf.Lerp(-.25f,0f,condition.y/100f) + ConstructMaterials.CreatorBonuses(CreatorLevel).Damage + training.Damage + Bonus("empowered"));

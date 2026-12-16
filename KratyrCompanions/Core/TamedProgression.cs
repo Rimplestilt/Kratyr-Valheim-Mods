@@ -54,7 +54,7 @@ namespace Kratyr.Companions
 			internal Tameable Tame;
 			internal string Prefab, AdultPrefab;
 			internal bool NaturalPrefab, InheritsTame;
-			internal float BaseHealth, Damage, StarScalingBlend, Movement, AttackSpeed, NextStarHealthCheck;
+			internal float BaseHealth, Damage, RangedDamage, StarScalingBlend, Movement, AttackSpeed, NextStarHealthCheck;
 		}
 		private readonly struct StatEvaluation
 		{
@@ -148,7 +148,9 @@ namespace Kratyr.Companions
 				data.Set(OriginKey, (int)(devTaming ? DomesticOrigin.DevTamed : DomesticOrigin.Tamed));
 				if (!devTaming)
 				{
-					RecordBeastmaster(data, data, TamingExperience.Feeder(data));
+					long feeder = TamingExperience.Feeder(data);
+					RecordBeastmaster(data, data, feeder);
+					Chronicle.Witness(data, feeder, ChronicleFact.Tamed);
 				}
 			}
 			Refresh(entry);
@@ -270,6 +272,7 @@ namespace Kratyr.Companions
 					state.OwnerName = ownerName;
 					state.Revision++;
 					state.Write(data);
+					if (origin == DomesticOrigin.Offspring) Chronicle.Witness(data, owner, ChronicleFact.Owned);
 				}
 				if (state.Owner == owner && source.GetLong(OwnerSnapshotKey, 0L) == owner)
 				{
@@ -469,7 +472,7 @@ namespace Kratyr.Companions
 			if (session.Values == null) return;
 			var data = entry.View.GetZDO();
 			float applied = data.GetFloat(AppliedHpKey, 0f);
-			entry.Damage = entry.Movement = entry.AttackSpeed = 0f;
+			entry.Damage = entry.RangedDamage = entry.Movement = entry.AttackSpeed = 0f;
 			bool tamed = GameAccess.Tamed(data);
 			if (entry.Character.IsDead() || !tamed && applied == 0f) return;
 			DomesticOrigin origin = RecoverJuvenileOrigin(entry, data);
@@ -530,6 +533,7 @@ namespace Kratyr.Companions
 			bool pauseHealth = HealthWritesPaused(data);
 			var stats = EvaluateStats(entry, data, session, origin, summoned, persist: !pauseHealth);
 			entry.Damage = stats.Total.Damage;
+			entry.RangedDamage = entry.Damage - stats.Attributes.Damage + CreatureTraining.Precision(data);
 			entry.Movement = stats.Total.Movement;
 			entry.AttackSpeed = stats.Total.AttackSpeed;
 			entry.StarScalingBlend = stats.Blend;
@@ -705,10 +709,10 @@ namespace Kratyr.Companions
 			return TamedStatRules.NativeMaximum(current, total, applied);
 		}
 
-		internal static (float Bonus, float Blend) DamageBonus(Character character)
-			=> character && byCharacter.TryGetValue(character, out var entry) && entry.Damage != 0f
+		internal static (float Bonus, float Blend) DamageBonus(Character character, bool ranged = false)
+			=> character && byCharacter.TryGetValue(character, out var entry) && (ranged ? entry.RangedDamage : entry.Damage) != 0f
 				&& entry.View.IsValid() && entry.View.IsOwner() && GameAccess.Tamed(entry.View.GetZDO())
-				? (entry.Damage, entry.StarScalingBlend) : default;
+				? (ranged ? entry.RangedDamage : entry.Damage, entry.StarScalingBlend) : default;
 
 		internal static float BondSpeed(Character character, bool attack)
 		{

@@ -79,7 +79,7 @@ namespace Kratyr.Companions
 			if (order == StaffOrder.Dismiss) { SummonActions.StaffDismiss(peer, player, available); return; }
 			if (leadershipOrder)
 			{
-				LeadershipAbilities.StaffLeadership(peer, player, available.ToArray(), leadershipAbility, argument != 0, leadershipAbility is CompanionAbility.Enrage or CompanionAbility.FocusFire ? targets : null);
+				LeadershipAbilities.StaffLeadership(peer, player, available.ToArray(), leadershipAbility, argument != 0, leadershipAbility is CompanionAbility.Enrage or CompanionAbility.FocusFire or CompanionAbility.Guardian ? targets : null);
 				return;
 			}
 			foreach (var id in available)
@@ -101,11 +101,17 @@ namespace Kratyr.Companions
 			return available;
 		}
 
+		internal static bool RiderCanCommand(ZDO data,long actor)
+		{
+			long rider=data.GetLong(ZDOVars.s_user,0L);
+			return rider==0 || actor!=0 && KratyrTamingIntegration.RiderControl!=null && SaddleActor(rider)==actor;
+		}
+
 		internal static bool StaffTarget(ZDO data, long actor, string name, Vector3 origin, int leadership, bool followersOnly = false)
 		{
 			bool construct = Construct.Valid(data);
 			if (actor == 0L || !construct && !GameAccess.Eligible(data) || data.GetBool(ZDOVars.s_dead, false) || CompanionFading.Blocking(data)
-				|| data.GetLong(ZDOVars.s_user, 0L) != 0L) return false;
+				|| !RiderCanCommand(data,actor)) return false;
 			var state = construct ? Construct.State(data)
 				: GameAccess.ControlState(CompanionState.Read(data, readNames: false), GameAccess.IsSummon(data), GameAccess.SavedFollow(data), actor, name);
 			float range = CommandRangeFor(leadership, data, actor);

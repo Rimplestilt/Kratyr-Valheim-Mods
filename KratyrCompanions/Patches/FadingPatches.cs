@@ -12,6 +12,8 @@ namespace Kratyr.Companions
 	internal static class FadingPatches
 	{
 		private static readonly ConditionalWeakTable<Character, Immobilized> frozen = new ConditionalWeakTable<Character, Immobilized>();
+		// Main-thread upper bound. If a weak key disappears without OnDestroy, only the fast path is lost.
+		private static int frozenCount;
 		private static readonly ConditionalWeakTable<Character, Revived> resumed = new ConditionalWeakTable<Character, Revived>();
 		[ThreadStatic] private static Character committing;
 		private static Action<Character> checkDeath;
@@ -45,6 +47,8 @@ namespace Kratyr.Companions
 				Hook(typeof(Character), nameof(Character.SetHealth), new[] { typeof(float) }, nameof(Health));
 				Hook(typeof(Character), "CheckDeath", Type.EmptyTypes, nameof(CheckDeath));
 				Hook(typeof(Character), nameof(Character.OnDeath), Type.EmptyTypes, nameof(NativeDeath));
+				var destroy = AccessTools.DeclaredMethod(typeof(Character), "OnDestroy", Type.EmptyTypes);
+				if (destroy != null) harmony.Patch(destroy, postfix: new HarmonyMethod(typeof(FadingPatches), nameof(ForgetFrozen)));
 				harmony.Patch(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.OnDeath), Type.EmptyTypes),
 					postfix: new HarmonyMethod(typeof(FadingPatches), nameof(AfterNativeDeath)));
 				Hook(typeof(Character), "CustomFixedUpdate", new[] { typeof(float) }, nameof(CharacterFixedUpdate));
@@ -137,6 +141,7 @@ namespace Kratyr.Companions
 			if (CompanionFading.Blocking(data)) return false;
 			if (__0 <= 0f && data?.IsOwner() == true && !__instance.IsDead() && __instance.GetHealth() > 0f)
 			{
+				MemorialLoss.Capture(__instance,data);
 				WardenRations.Interrupt(data);
 				if (CompanionFading.RecordCooldownDeath(data)) return true;
 				if (CompanionFading.Fatal(data)) __0 = CompanionFading.FadingHealth;
@@ -158,7 +163,7 @@ namespace Kratyr.Companions
 				finally { committing = null; }
 				return false;
 			}
-			return CompanionFading.NativeDeathAllowed(data);
+			return true; // Blocking was checked above, before the fatal branch.
 		}
 		private static bool NativeDeath(Character __instance, out (ZDO Creature, long Token) __state)
 		{
@@ -229,10 +234,15 @@ namespace Kratyr.Companions
 		{
 			if (!Plugin.Active || __instance.IsPlayer()) return true;
 			var data = GameAccess.Data(__instance);
-			WardenRations.Update(__instance, data);
-			SummonActions.UpdateHealing(__instance, data);
-			WardenRevivalDuty.ReportPayment(data);
-			var view = data == null ? default : CompanionFading.Inspect(data.m_uid);
+			if (data == null) { Thaw(__instance); return true; }
+			bool trace = PerformanceTrace.Sampling;
+			using (trace ? PerformanceTrace.Measure("WardenRations.Update") : default)
+				WardenRations.Update(__instance, data);
+			using (trace ? PerformanceTrace.Measure("SummonActions.UpdateHealing") : default)
+				SummonActions.UpdateHealing(__instance, data);
+			using (trace ? PerformanceTrace.Measure("WardenRevivalDuty.ReportPayment") : default)
+				WardenRevivalDuty.ReportPayment(data);
+			var view = CompanionFading.PhysicsState(data, out bool blocking);
 			if (view.Stage == FadingStage.Lost && !view.Unsummon)
 			{
 				Thaw(__instance);
@@ -240,13 +250,13 @@ namespace Kratyr.Companions
 				if (data.IsOwner() && !__instance.IsDead()) FinishDeath(__instance);
 				return true;
 			}
-			if (!CompanionFading.Blocking(data, view.Stage))
+			if (!blocking)
 			{
 				Thaw(__instance);
-				if (data?.IsOwner() == true)
+				if (data.IsOwner())
 				{
-					if (data.GetLong(CompanionFading.MarkerKey, 0L) != 0L) data.Set(CompanionFading.MarkerKey, 0L);
-					if (CompanionFading.FailedFatal(data))
+					if (data.GetLong(CompanionFading.MarkerHash, 0L) != 0L) data.Set(CompanionFading.MarkerKey, 0L);
+					if (CompanionFading.FailedFatalOnOwner(data))
 					{
 						FinishDeath(__instance);
 						return false;
@@ -271,7 +281,9 @@ namespace Kratyr.Companions
 				{
 					TamedProgression.Refresh(__instance, view.RestoredHealth);
 					__instance.SetHealth(__instance.GetMaxHealth() * view.RestoredHealth);
+					MemorialLoss.Clear(data);
 					data.Set(CompanionFading.AppliedKey, view.Token);
+					CreatureHistory.RecordRevival(data);
 					CreatureTraining.RecordRevival(__instance, data);
 					data.Set(CompanionFading.PendingKey, 0L);
 					ZDOMan.instance.ForceSendZDO(data.m_uid);
@@ -301,6 +313,7 @@ namespace Kratyr.Companions
 			{
 				memory = new Immobilized { Body = creature.GetComponent<Rigidbody>(), Sync = creature.GetComponent<ZSyncTransform>() };
 				frozen.Add(creature, memory);
+				frozenCount++;
 				if (memory.Body)
 				{
 					memory.Kinematic = memory.Body.isKinematic;
@@ -368,10 +381,14 @@ namespace Kratyr.Companions
 				}
 			}
 		}
+		private static void ForgetFrozen(Character __instance)
+		{
+			if (frozenCount != 0 && frozen.Remove(__instance)) frozenCount--;
+		}
 		private static void Thaw(Character creature)
 		{
-			if (!frozen.TryGetValue(creature, out var memory)) return;
-			frozen.Remove(creature);
+			if (frozenCount == 0 || !frozen.TryGetValue(creature, out var memory)) return;
+			ForgetFrozen(creature);
 			if (memory.Sync) syncGravity(memory.Sync) = memory.SyncGravity;
 			if (memory.Body)
 			{

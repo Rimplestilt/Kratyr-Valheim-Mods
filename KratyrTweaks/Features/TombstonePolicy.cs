@@ -76,7 +76,6 @@ namespace KratyrTweaks.Features
 				manualTakeAll.SettingChanged += Changed;
 				carryWeightGear.SettingChanged += Changed;
 				available = true;
-				log.LogInfo("Tombstone auto-equip available. Configure it under [Tombstone Auto Equip] on the host.");
 			}
 			catch (Exception ex) { log.LogWarning("Tombstone auto-equip policy unavailable: " + ex.Message); }
 		}

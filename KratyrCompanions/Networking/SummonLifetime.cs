@@ -456,6 +456,8 @@ namespace Kratyr.Companions
 		{
 			if (record.CleanupAfter == 0d)
 			{
+				Chronicle.HallUpdate(data,GameAccess.SummonerId(data),HallStatus.Expired);
+				Chronicle.Terminal(GameAccess.SummonerId(data), data.m_uid, ChronicleFact.Expired);
 				record.Clock.Change(now, false);
 				Save(record, now);
 				record.CleanupAfter = now + 3d;
@@ -730,7 +732,7 @@ namespace Kratyr.Companions
 			if (!active || player == null) return false;
 			long actor = GameAccess.PlayerId(player);
 			double now = Now;
-			bool sustained = false;
+			int sustained = 0;
 			foreach (var entry in records)
 			{
 				var data = ZDOMan.instance.GetZDO(entry.Key);
@@ -745,10 +747,14 @@ namespace Kratyr.Companions
 				record.Clock.Remaining = extended; record.Clock.Anchor = now;
 				record.Warnings &= SummonLifetimeRules.WarningMask(extended);
 				Save(record, now);
-				sustained = true;
+				sustained++;
 			}
-			if (sustained) revision++;
-			return sustained;
+			if (sustained > 0)
+			{
+				revision++;
+				Chronicle.Cast(actor, CompanionAbility.BindCircle, sustained);
+			}
+			return sustained > 0;
 		}
 
 		internal static void Notify(long peer, string message)

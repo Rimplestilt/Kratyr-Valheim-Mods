@@ -269,7 +269,8 @@ namespace Kratyr.Companions
 			var aiView = GameAccess.View(__instance);
 			if (!aiView || !aiView.IsValid()) return true;
 			var data = aiView.GetZDO();
-			if (aiView.IsOwner() && __instance.TryGetComponent<Character>(out var creature))
+			bool owner = aiView.IsOwner();
+			if (owner && __instance.TryGetComponent<Character>(out var creature))
 			{
 				var state = data;
 				if (CompanionNetwork.StaffGroundActive(state))
@@ -279,7 +280,7 @@ namespace Kratyr.Companions
 				}
 				if (LeadershipAbilities.TacticalTarget(__instance,state,out var priority)) { __state=(true,priority); return false; }
 				// Resolve the restrictive mode before tactics, Guardian aggro, or Enrage can supply a target.
-				if (FollowPlayerCombat.Assigned(state) && state.IsOwner() && Managed(__instance, state, includeLostRestricted: true))
+				if (FollowPlayerCombat.Assigned(state) && Managed(__instance, state, includeLostRestricted: true))
 				{
 					__state.Apply = true;
 					if (state.GetLong(CompanionState.AwaitingSlotKey, 0L) == 0L && !CompanionFading.Blocking(state)
@@ -290,12 +291,12 @@ namespace Kratyr.Companions
 							? tactic : FollowPlayerCombat.Target(__instance, creature, state);
 					return false;
 				}
-				if (LeadershipAbilities.EnrageRank(state) > 0 && state.IsOwner())
+				if (LeadershipAbilities.EnrageRank(state) > 0)
 				{
 					__state = (true, LeadershipAbilities.EnragedTarget(__instance, creature));
 					return false;
 				}
-				if (state?.IsOwner() == true && LeadershipAbilities.PreferredGuardian(__instance, creature) is Character guard && guard)
+				if (LeadershipAbilities.PreferredGuardian(__instance, creature) is Character guard && guard)
 				{
 					__state = (true, guard);
 					return false;
@@ -306,7 +307,7 @@ namespace Kratyr.Companions
 				__state.Apply = true;
 				return false;
 			}
-			if (!aiView.IsOwner() || !Managed(__instance, data, includeLostRestricted: true)) return true;
+			if (!owner || !Managed(__instance, data, includeLostRestricted: true)) return true;
 			bool awaiting = data.GetLong(CompanionState.AwaitingSlotKey, 0L) == 1;
 			var mood = CompanionMood.Current(data);
 			var mode = (CombatMode)data.GetLong(CompanionState.CombatKey, 0L);
@@ -765,6 +766,13 @@ namespace Kratyr.Companions
 			if (!view || !view.IsValid()) return;
 			var data = view.GetZDO();
 			if (!view.IsOwner()) { CompanionActivity.Relinquish(__instance); return; }
+			int control=KratyrTamingIntegration.RiderControl?.Invoke(__instance) ?? 0;
+			if (control!=0)
+			{
+				if (control==1 && !CompanionNetwork.UpdateStaffGroundOrder(__instance,data,__0))
+					CompanionNetwork.UpdateAbilityOrder(__instance,data,__0);
+				return;
+			}
 			Beastmaster.TrackScent(__instance, data);
 			bool tamed = GameAccess.Tamed(data);
 			bool holding = LeadershipAbilities.Holding(data);
@@ -952,7 +960,6 @@ namespace Kratyr.Companions
 					break;
 			}
 		}
-		private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Tameable, object> reportedHoldOffsets = new();
 
 		private static readonly AccessTools.FieldRef<Character, bool> CachedTamed = AccessTools.FieldRefAccess<Character, bool>("m_tamed");
 
@@ -974,34 +981,34 @@ namespace Kratyr.Companions
 				Loyalty.RestoreWild(__instance, data);
 				if (!Loyalty.RogueSummon(data))
 				{
-					Loyalty.Update(__instance, data);
+					Loyalty.ExpireWildMemory(data);
 					return false;
 				}
 				if (Loyalty.OriginalSummoner(data)) ___m_unsummonTime = 0f;
 				else AdvanceSummonerLogout(__instance, ref ___m_unsummonTime);
 				return false;
 			}
+			// Owner and intact bond were established above. Wild creatures have no loyalty timer.
+			if (!data.GetBool(ZDOVars.s_tamed, false) || Construct.IsPrefab(data)) return true;
 			Loyalty.Update(__instance, data);
 			if (Loyalty.BondBroken(data)) return false;
-			if (data.GetLong(CompanionState.RevisionKey, 0L) == 0 || !GameAccess.Tamed(data) || !GameAccess.Eligible(__instance)) return true;
+			if (data.GetLong(CompanionState.RevisionKey, 0L) == 0 || !GameAccess.Eligible(__instance)) return true;
 			bool summon = data.GetLong(CompanionState.SummonKey, 0L) == 1;
 			if (!summon && GameAccess.IsSummon(__instance, data)) return true;
 			long controller = data.GetLong(CompanionState.ControllerKey, 0L);
-			if (LeadershipAbilities.Holding(data, controller) && !Construct.IsPrefab(data))
+			bool holding = LeadershipAbilities.Holding(data, controller);
+			if (holding)
+			{
 				LeadershipAbilities.CheckMoodHold(__instance, data, controller);
+				holding = LeadershipAbilities.Holding(data, controller);
+			}
 			var ai = GameAccess.Monster(__instance);
 			var current = ai.GetFollowTarget();
-			if (!summon && LeadershipAbilities.Holding(data, controller) && !Construct.IsPrefab(data))
+			if (!summon && holding)
 			{
 				var anchor = LeadershipAbilities.HeldPosition(data);
 				LeadershipAbilities.SyncNativeHold(data, anchor);
 				if (current) ai.SetFollowTarget(null);
-				float distance = Vector3.Distance(__instance.transform.position, anchor);
-				if (distance > 12f && !CompanionNetwork.StaffGroundActive(data) && !reportedHoldOffsets.TryGetValue(__instance, out _))
-				{
-					reportedHoldOffsets.Add(__instance, new object());
-					Plugin.Log.LogInfo($"Hold position mismatch for {__instance.name} ({data.m_uid}): {distance:0.0} m from saved post {anchor}, actual {__instance.transform.position}.");
-				}
 				return false;
 			}
 			bool lost = data.GetLong(CompanionState.LostKey, 0L) == 1;
@@ -1039,7 +1046,7 @@ namespace Kratyr.Companions
 				ZDOMan.instance.ForceSendZDO(data.m_uid);
 				return false;
 			}
-			if (controller == 0 || LeadershipAbilities.Holding(data, controller) || LeadershipAbilities.EnrageRank(data) > 0)
+			if (controller == 0 || holding || LeadershipAbilities.EnrageRank(data) > 0)
 			{
 				if (current) ai.SetFollowTarget(null);
 			}

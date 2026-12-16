@@ -49,7 +49,6 @@ namespace KratyrTweaks.Features
 			harmony.Patch(effects, prefix: new HarmonyMethod(typeof(BackpackCompatibility), nameof(BeforeEffects)));
 			var refresh = new HarmonyMethod(typeof(BackpackCompatibility), nameof(AfterContents));
 			foreach (var method in new[] { save, load, deserialize }) harmony.Patch(method, postfix: refresh);
-			log.LogInfo("Adventure Backpacks per-item effects and carried weight refresh enabled.");
 		}
 
 		private static void BeforeEffects(Item __0)

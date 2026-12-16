@@ -69,13 +69,13 @@ namespace Kratyr.Companions
 			style.fontSize=size;
 		}
 
-		private static void BookHeading(string text, CreaturePageStyle theme)
+		private static void BookHeading(string text, CreaturePageStyle theme,string tip=null)
 		{
 			GUILayout.Space(BookGap);
 			var rect=BookLine(27);
 			CompanionPalette.Fill(rect,theme.Base);
 			CompanionPalette.Fill(new Rect(rect.x,rect.y,3,rect.height),theme.Accent);
-			BookText(rect,text,theme.Caption);
+			BookText(rect,text,theme.Caption,tip);
 		}
 
 		private static void BookRows(BookSection section,CreaturePageStyle theme)
@@ -190,16 +190,56 @@ namespace Kratyr.Companions
 			BookFold(book.Parts,theme);
 		}
 
+		private static Rect HintRect(Vector2 mouse, float width, float height, Rect bounds, TooltipPosition position)
+		{
+			const float margin=8;
+			float right=Mathf.Max(margin,bounds.width-width-margin);
+			float bottom=Mathf.Max(margin,bounds.height-height-margin);
+			if (position==TooltipPosition.BottomLeft) return new Rect(margin,bottom,width,height);
+			float below=mouse.y+32, above=mouse.y-height-18;
+			bool preferAbove=position==TooltipPosition.Above;
+			if (below>bottom && above>=margin) preferAbove=true;
+			if (above<margin && below<=bottom) preferAbove=false;
+			return new Rect(Mathf.Clamp(mouse.x-width/2,margin,right),
+				Mathf.Clamp(preferAbove ? above : below,margin,bottom),width,height);
+		}
+
+		// Docked inventories draw outside GUILayout.Window. Queue their hover and draw
+		// the text once inside the window, after its scroll views and equipment rows.
+		private static ItemDrop.ItemData bookItemHint, cachedHintItem;
+		private static string cachedItemText;
+		private static float refreshItemHint;
+		internal static void BookItemHint(ItemDrop.ItemData item)
+		{
+			if (item != null && Event.current.type == EventType.Repaint) bookItemHint = item;
+		}
+
 		private static void DrawBookHint()
 		{
-			if (Plugin.Settings.Presentation.Enabled.Value && !Plugin.Settings.Presentation.Tips.Value || Event.current.type!=EventType.Repaint || bookHint==null) return;
+			if (Event.current.type!=EventType.Repaint || Plugin.Settings.Presentation.Enabled.Value && !Plugin.Settings.Presentation.Tips.Value) return;
+			if (bookItemHint != null)
+			{
+				if (cachedHintItem != bookItemHint || Time.unscaledTime >= refreshItemHint)
+				{
+					cachedItemText = ConstructWorkbench.ItemTooltipText(bookItemHint);
+					cachedHintItem = bookItemHint;
+					refreshItemHint = Time.unscaledTime + .5f;
+				}
+				bookHint = cachedItemText;
+			}
+			else { cachedHintItem = null; cachedItemText = null; }
+			if (string.IsNullOrEmpty(bookHint)) return;
 			var mouse=Event.current.mousePosition;
 			var content=bookMeasure;
 			content.text=bookHint;
 			float width=Mathf.Min(Mathf.Min(330,window.width-16),bookTip.CalcSize(content).x+4);
 			float height=bookTip.CalcHeight(content,width);
-			var rect=new Rect(Mathf.Clamp(mouse.x-width/2,8,window.width-width-8),
-				mouse.y+height+24<window.height ? mouse.y+16 : mouse.y-height-8,width,height);
+			if (height>window.height-16)
+			{
+				width=Mathf.Min(window.width-16,width*1.7f);
+				height=Mathf.Min(window.height-16,bookTip.CalcHeight(content,width));
+			}
+			var rect=HintRect(mouse,width,height,window,Plugin.Settings.Presentation.Placement.Value);
 			CompanionPalette.Fill(rect,new Color32(18,20,23,252));
 			GUI.Label(rect,content,bookTip);
 		}

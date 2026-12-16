@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.31.4
+
+- **Back up your world and characters before updating.** Install the same release on every client and the server. Earlier builds cannot read the new Chronicle and training records.
+- Open **Player → Chronicle** for combat, class and companion records. Earn medals for milestones and Mythic challenges. Redeem Medal Points for Soul Essence or Anima Dust while keeping your medals. Multiplayer hosts can opt into trusting portable medal saves.
+- Browse personal records in the **Hall of Companions**. Choose earned titles, treasure companions and read their histories. Memorial shows portraits and the cause of death when known.
+- Preview training gains, allocate or refund TP and train golems with Anima Dust. Fortitude keeps previous physical resistance progress. Resilience now covers elemental hits. Juveniles develop their traits, personality and attributes at adulthood.
+- With **Kratyr Taming**, manage riding gear in the Creature Book and train Riding through travel. Paid jumps train Agility, swimming trains Endurance and standing jumps stay in place.
+- Use Prevent Breeding from the start. Mark allies for friendly abilities, resize groups with matching staff and book controls, and oil golems with Shift + Right Click.
+- Search the Compendium with highlighted matches. Improved tooltips, menu contrast and follower updates. Golems can swim faster with Tidewalker and benefit from further Endurance and Discipline training.
+
 ## 0.25.8
 
 - Work Detail keeps your staff selection when aiming directly. Workers spread across nearby sections of the same deposit and move on as chunks break, using the remaining order time.

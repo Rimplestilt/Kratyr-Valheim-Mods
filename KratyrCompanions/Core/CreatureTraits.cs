@@ -10,10 +10,11 @@ namespace Kratyr.Companions
 	{
 		Hardy = 0, Swift = 1, Powerful = 2, Frail = 3, Resilient = 4, Intelligent = 5, SlowLearner = 6,
 		Disciplined = 7, Devoted = 8, Independent = 9, SpringLegged = 10, HeavyFooted = 11,
-		Daredevil = 12, StrongSwimmer = 13, PoorSwimmer = 14, WebFooted = 15, Amphibious = 16, MountainClimber = 17
+		Daredevil = 12, StrongSwimmer = 13, PoorSwimmer = 14, WebFooted = 15, Amphibious = 16, MountainClimber = 17,
+		SureFooted = 18, FleetFooted, LongStride, Tireless, Nimble
 	}
 
-	internal enum TraitEffect { Health, Damage, Movement, Resilience, CommandRange, NaturalXP, TrustGain, TrustLoss, JumpHeight, SwimSpeed, SwimAcceleration, ImpactTaken, Climbing, Count }
+	internal enum TraitEffect { Health, Damage, Movement, Resilience, CommandRange, NaturalXP, TrustGain, TrustLoss, JumpHeight, SwimSpeed, SwimAcceleration, ImpactTaken, Climbing, Slope, Sprint, Reach, Drain, Turn, Response, Steps, Count }
 	internal enum TraitGroup { None, Constitution, Learning, Jump, Swimming }
 	internal enum TraitHabitat { Any, Jumping, Swimming, Aquatic }
 
@@ -66,8 +67,14 @@ namespace Kratyr.Companions
 	{
 		internal const int LegacyCount = 10, MaxTraits = 3, MaxCandidates = 2 * MaxTraits;
 		internal static readonly CreatureTrait[] Empty = Array.Empty<CreatureTrait>();
+		internal static Func<string,bool> MountTraits;
 		private static readonly TraitDefinition[] definitions =
 		{
+			new TraitDefinition(CreatureTrait.SureFooted, "Sure-footed", TraitGroup.None, TraitHabitat.Any, (TraitEffect.Slope,2f)),
+			new TraitDefinition(CreatureTrait.FleetFooted, "Fleet-footed", TraitGroup.None, TraitHabitat.Any, (TraitEffect.Sprint,.04f)),
+			new TraitDefinition(CreatureTrait.LongStride, "Long Stride", TraitGroup.None, TraitHabitat.Jumping, (TraitEffect.Reach,.08f)),
+			new TraitDefinition(CreatureTrait.Tireless, "Tireless", TraitGroup.None, TraitHabitat.Any, (TraitEffect.Drain,-.08f)),
+			new TraitDefinition(CreatureTrait.Nimble, "Nimble", TraitGroup.None, TraitHabitat.Any, (TraitEffect.Turn,.06f), (TraitEffect.Response,.04f)),
 			new TraitDefinition(CreatureTrait.MountainClimber, "Mountain Climber", TraitGroup.None, TraitHabitat.Any, (TraitEffect.Climbing, 0.05f))
 			{
 				Ranked = true, RankTwo = new[] { (TraitEffect.Climbing, 0.10f) }, RankThree = new[] { (TraitEffect.Climbing, 0.15f) }
@@ -84,11 +91,11 @@ namespace Kratyr.Companions
 			General(CreatureTrait.Independent, "Independent", TraitGroup.None, (TraitEffect.TrustLoss, -0.25f)),
 			new TraitDefinition(CreatureTrait.SpringLegged, "Spring-Legged", TraitGroup.Jump, TraitHabitat.Jumping, (TraitEffect.JumpHeight, 0.12f)),
 			new TraitDefinition(CreatureTrait.HeavyFooted, "Heavy-Footed", TraitGroup.Jump, TraitHabitat.Jumping,
-				(TraitEffect.JumpHeight, -0.15f), (TraitEffect.ImpactTaken, -0.05f))
+				(TraitEffect.JumpHeight, -0.15f), (TraitEffect.Response,-.05f), (TraitEffect.Steps,.10f), (TraitEffect.ImpactTaken, -0.05f))
 			{
 				Ranked = true,
-				RankTwo = new[] { (TraitEffect.JumpHeight, -0.25f), (TraitEffect.ImpactTaken, -0.10f) },
-				RankThree = new[] { (TraitEffect.JumpHeight, -0.40f), (TraitEffect.ImpactTaken, -0.20f) }
+				RankTwo = new[] { (TraitEffect.JumpHeight, -0.25f), (TraitEffect.Response,-.05f), (TraitEffect.Steps,.10f), (TraitEffect.ImpactTaken, -0.10f) },
+				RankThree = new[] { (TraitEffect.JumpHeight, -0.40f), (TraitEffect.Response,-.05f), (TraitEffect.Steps,.10f), (TraitEffect.ImpactTaken, -0.20f) }
 			},
 			new TraitDefinition(CreatureTrait.Daredevil, "Daredevil", TraitGroup.Jump, TraitHabitat.Jumping, (TraitEffect.JumpHeight, 0.25f), (TraitEffect.Resilience, -0.05f)),
 			new TraitDefinition(CreatureTrait.StrongSwimmer, "Strong Swimmer", TraitGroup.Swimming, TraitHabitat.Swimming, (TraitEffect.SwimSpeed, 0.15f)),
@@ -108,6 +115,7 @@ namespace Kratyr.Companions
 
 		internal static string DescribeEffects((TraitEffect Effect, float Fraction)[] effects, float scale = 1f) => string.Join(" · ", effects.Select(effect =>
 		{
+			if (effect.Effect == TraitEffect.Slope) return $"+{effect.Fraction*scale:0.#} degrees mounted slope";
 			string amount = (effect.Fraction * scale * 100f).ToString("+0.#;-0.#;0", CultureInfo.InvariantCulture) + "%";
 			string label = effect.Effect switch
 			{
@@ -115,7 +123,10 @@ namespace Kratyr.Companions
 				TraitEffect.Resilience => "damage reduction", TraitEffect.CommandRange => "tactical command range",
 				TraitEffect.NaturalXP => "natural attribute XP", TraitEffect.TrustGain => "Trust gain", TraitEffect.TrustLoss => "Trust loss",
 				TraitEffect.JumpHeight => "jump height", TraitEffect.SwimSpeed => "swim speed", TraitEffect.SwimAcceleration => "swim acceleration",
-				TraitEffect.ImpactTaken => "stagger buildup and knockback taken", TraitEffect.Climbing => "climbing strength", _ => ""
+				TraitEffect.ImpactTaken => "stagger buildup and knockback taken", TraitEffect.Climbing => "climbing strength",
+				TraitEffect.Sprint => "mounted sprint", TraitEffect.Reach => "jump launch and reach cap",
+				TraitEffect.Drain => "mounted sprint and jump drain", TraitEffect.Turn => "mounted steering",
+				TraitEffect.Response => "mounted response", TraitEffect.Steps => "footstep volume", _ => ""
 			};
 			return amount + " " + label;
 		}));
@@ -142,12 +153,15 @@ namespace Kratyr.Companions
 			void Pick(TraitDefinition trait)
 			{
 				result.Add(trait.Id);
-				pool.RemoveAll(t => t.Id == trait.Id || trait.Group != TraitGroup.None && t.Group == trait.Group);
+				pool.RemoveAll(t => t.Id == trait.Id || Conflict(t.Id,trait.Id) || trait.Group != TraitGroup.None && t.Group == trait.Group);
 			}
 		}
 
+		private static bool Conflict(CreatureTrait a,CreatureTrait b) =>
+			a==CreatureTrait.Nimble && b==CreatureTrait.HeavyFooted || b==CreatureTrait.Nimble && a==CreatureTrait.HeavyFooted;
+
 		private static List<TraitDefinition> Pool(int mask, string prefab, MountProfile profile, bool mobility, bool amphibious)
-			=> definitions.Where(t => ((int)t.Id < LegacyCount ? (mask & 1 << (int)t.Id) != 0
+			=> definitions.Where(t => (t.Id < CreatureTrait.SureFooted || MountTraits?.Invoke(prefab)==true) && ((int)t.Id < LegacyCount ? (mask & 1 << (int)t.Id) != 0
 				: t.Id == CreatureTrait.Amphibious ? amphibious : mobility) && t.Fits(profile, prefab)).ToList();
 
 		private static TraitDefinition Weighted(List<TraitDefinition> pool, string prefab, Random random, float trainer, bool equalWeight = false)
@@ -178,6 +192,7 @@ namespace Kratyr.Companions
 			for (int i = 0; i < previous.Length; i++)
 			{
 				if (i == index) continue;
+				pool.RemoveAll(t => Conflict(t.Id,previous[i]));
 				var group = Find(previous[i])?.Group ?? TraitGroup.None;
 				if (group != TraitGroup.None) pool.RemoveAll(trait => trait.Group == group);
 			}

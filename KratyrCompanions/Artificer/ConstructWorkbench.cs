@@ -502,7 +502,8 @@ namespace Kratyr.Companions
 			var wallet = SoulEssence.LocalWallet(Player.m_localPlayer);
 			using (new GUILayout.HorizontalScope())
 			{
-				GUILayout.Label($"{SoulEssence.DustText}     Soul Essence  {wallet.Balance:N0}", heading);
+				CompanionMenu.CurrencyLine(1,SoulEssence.DustText,heading);
+				CompanionMenu.CurrencyLine(0,$"Soul Essence  {wallet.Balance:N0}",heading);
 				if (Button(seeAugments ? "Back to augmenting" : "See augments", true, GUILayout.Width(166f)))
 					pending = () => {
 						seeAugments = !seeAugments;
@@ -595,7 +596,7 @@ namespace Kratyr.Companions
 						}
 						if (confirm && Button("Cancel",true)) pending=()=>augmentConfirmation=null;
 						if (price>=0 && integrity<wear) GUILayout.Label($"Needs {wear} Integrity; this component has {integrity}.",label);
-						if (due>SoulEssence.Dust) GUILayout.Label($"Need {due-SoulEssence.Dust:N0} more Anima Dust.",label);
+						if (due>SoulEssence.Dust) CompanionMenu.CurrencyLine(1,$"Need {due-SoulEssence.Dust:N0} more Anima Dust.",label);
 					}
 					void Submit(int op,int index,int price,Dictionary<string,int> payment)
 					{
@@ -624,7 +625,12 @@ namespace Kratyr.Companions
 			conversionQuantity=GUILayout.TextField(conversionQuantity,10);
 			int.TryParse(conversionQuantity,out int input);
 			int output=AugmentBalance.Convert(input,toDust);
-			GUILayout.Label($"Spend {input:N0} - receive {output:N0} - lose {Math.Max(0L,(long)input-output):N0}",label);
+			using (new GUILayout.HorizontalScope())
+			{
+				CompanionMenu.CurrencyLine(toDust ? 0 : 1,$"Spend {input:N0}",label);
+				CompanionMenu.CurrencyLine(toDust ? 1 : 0,$"Receive {output:N0}",label);
+				GUILayout.Label($"Conversion loss {Math.Max(0L,(long)input-output):N0}",label);
+			}
 			if (Button("Confirm conversion",output>0 && input<=(toDust?balance:SoulEssence.Dust) && !waiting))
 			{
 				SoulEssence.RequestConversion(toDust,input,output);
@@ -1396,8 +1402,8 @@ namespace Kratyr.Companions
 			try
 			{
 				bool hover = GUI.enabled && rect.Contains(Event.current.mousePosition);
-				CompanionPalette.Fill(rect, hover ? CompanionPalette.Hover
-					: selected ? CompanionPalette.Menu.Light : CompanionPalette.Menu.Medium);
+				CompanionPalette.Fill(rect, selected ? CompanionPalette.Menu.Selected
+					: hover ? CompanionPalette.Menu.HoverSurface : CompanionPalette.Menu.Normal);
 				while (segment.fontSize > 10 && segment.CalcSize(content).x > rect.width) segment.fontSize--;
 				if (id == null) return GUI.Button(rect, content, segment);
 				pressed = GUI.RepeatButton(rect, content, segment);

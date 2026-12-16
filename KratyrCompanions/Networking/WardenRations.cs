@@ -8,7 +8,8 @@ namespace Kratyr.Companions
 	internal static partial class WardenRations
 	{
 		private const string ApplyRpc = "KC_RationsApply_v1", XpRpc = "KC_RationsXP_v1";
-		private const string StampKey = "KratyrCompanions.RationsCast", ActorKey = "KratyrCompanions.RationsActor",
+		private static readonly int StampKey = "KratyrCompanions.RationsCast".GetStableHashCode();
+		private const string ActorKey = "KratyrCompanions.RationsActor",
 			StateKey = "KratyrCompanions.RationsRecovery", EarnedKey = "KratyrCompanions.RationsEffectiveHP",
 			LimitKey = "KratyrCompanions.RationsHealingLimit";
 		private struct Grant { internal long Stamp, Actor, PayingPeer; internal float Limit; }
@@ -218,6 +219,7 @@ namespace Kratyr.Companions
 				if (!WardenCargo.Write(data, cargo)) return;
 			}
 			data.Set(StampKey, stamp);
+			Chronicle.WorkerActivity(actor, "warden.rations_consumed", 1);
 			data.Set(ActorKey, actor);
 			data.Set(EarnedKey, 0f);
 			data.Set(LimitKey, amount);

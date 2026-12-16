@@ -1,10 +1,40 @@
 using System;
 namespace Kratyr.Companions
 {
-	public static class KratyrTamingIntegration
+	public static partial class KratyrTamingIntegration
 	{
+		// 0 = normal AI, 1 = manual waiting for explicit orders, 2 = rider steering.
+		internal static Func<MonsterAI,int> RiderControl { get; private set; }
+		public static void SetRiderControl(Func<MonsterAI,int> control) => RiderControl=control;
+		public static bool MountStaff(Character mount,bool toggle) => CommandStaff.MountedSelection(mount,toggle);
+
+		// KT registers its authority check only after binding the complete v1 contract.
+		internal static Func<Character,bool> MobilityOwner { get; private set; }
+		public static void SetMobilityOwnerV1(Func<Character,bool> owns) => MobilityOwner=owns;
+		public static (float Height,float Swim,float Speed,float Reach) MobilityBaseV1(string species)
+		{
+			var profile=CreatureTraining.MountedSpecies(species);
+			var settings=CreatureTraining.Settings;
+			return (settings.MountJump ? profile.JumpHeight : 0f,settings.MountSwim ? profile.SwimSpeed : 0f,
+				profile.JumpSpeed,profile.JumpReach);
+		}
+		public static (float Bonus,float Bond,float Cap) JumpModifiersV1(ZDO data,long rider) =>
+			(CreatureTraining.MountJump(data),CompanionBond.Value(data,rider),CreatureTraining.Settings.JumpBond);
+		public static (float Speed,float Acceleration,float TraitSpeed,float TraitAcceleration) SwimModifiersV1(ZDO data)
+			=> CreatureTraining.RiddenSwimModifiers(data);
+		public static float MountCostV1(Sadle saddle,float amount) => SpecializationPatches.EffectiveMountCost(saddle,amount);
+		public static bool SprintPressedV1() => CreatureTraining.Config.MountSprint.Value.IsDown();
+
+		internal static Type PassiveAnimalType { get; private set; }
+		public static void SetPassiveAnimalType(Type type)
+		{
+			if (type != null && type.IsSubclassOf(typeof(MonsterAI))) PassiveAnimalType = type;
+		}
+
 		internal static Func<Character, string> SexReader { get; private set; }
 		public static void SetSexReader(Func<Character, string> read) => SexReader = read;
+
+		public static bool BreedingPaused(ZDO beast) => Plugin.Active && Beastmaster.BreedingPaused(beast);
 
 		public static string CaptureParentTraits(ZDO mother, ZDO father)
 		{
@@ -30,6 +60,8 @@ namespace Kratyr.Companions
 			if (TamedProgression.CanTrackOffspring) target.Set("KratyrCompanions.DomesticOrigin", (int)DomesticOrigin.Offspring);
 			CreatureTraining.SetParentTraits(target, traits);
 			if (!growth) return;
+			Chronicle.Grow(source, target);
+			CreatureHistory.CopyGrowth(source,target);
 			CreatureTraining.TransferGrowth(CreatureTraining.SnapshotForGrowth(source), target);
 			long recovered = source.GetLong(CreatureTraining.RecoveredXpKey);
 			if (recovered != 0) target.Set(CreatureTraining.RecoveredXpKey, recovered);
@@ -42,6 +74,7 @@ namespace Kratyr.Companions
 				var previous = CompanionState.Read(source);
 				var next = CompanionState.Read(target);
 				next.Owner = owner; next.OwnerName = previous.OwnerName; next.Revision++; next.Write(target);
+				if (TamedProgression.Origin(target) == DomesticOrigin.Offspring) Chronicle.Witness(target, owner, ChronicleFact.Owned);
 			}
 			var identity = TemperamentStorage.Read(source);
 			if (TemperamentStorage.StoreIfMissing(target, identity))

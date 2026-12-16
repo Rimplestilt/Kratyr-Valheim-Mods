@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+
+- Kratyr Taming can now use your signed Riding skill. Negative levels reduce speed, acceleration and response while preserving steering and braking.
+- Removed timing checks when opening and sorting the skills list.
+
 ## 0.7.0
 
 - Maintenance release for the Gale build and skill reset checks. Skill progression, death penalties and saved settings are unchanged from 0.6.5.

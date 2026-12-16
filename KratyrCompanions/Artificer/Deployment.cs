@@ -381,6 +381,7 @@ namespace Kratyr.Companions
 					if (integrity < 100) construct.Data.Set(key, integrity);
 				}
 				Construct.RestoreKitProfile(construct.Data,kit);
+				CreatureHistory.Unpack(kit.m_customData,construct.Data);
 				construct.Data.Set(Construct.MissingPartsKey, ConstructAssembly.KitMissing(kit));
 				if (kit.m_customData.TryGetValue(Construct.KitTrainingKey, out var training) && !string.IsNullOrEmpty(training))
 				{
@@ -400,6 +401,7 @@ namespace Kratyr.Companions
 			drop.SetOwner(ZNet.GetUID());
 			if (item) ZNetScene.instance.Destroy(item);
 			else ZDOMan.instance.DestroyZDO(drop);
+			Chronicle.Animated(permit.Actor, spawned.GetComponent<Construct>().Data, kit);
 			try { LandingEffects?.Create(permit.Point, rotation); }
 			catch (Exception error) { Plugin.Log.LogDebug("Golem landing effect unavailable: " + error.Message); }
 			CompanionNetwork.ConstructResult(sender, follow ? $"{materials.ChassisName} deployed and following." : "Follower slots full. Golem is roaming.");

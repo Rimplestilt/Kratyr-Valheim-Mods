@@ -1,6 +1,6 @@
 {
     "name":  "Kratyr_Tweaks",
-    "version_number":  "0.3.0",
+    "version_number":  "0.3.2",
     "website_url":  "https://discord.gg/YzpbN4sZ",
     "description":  "HUD options, tombstone auto-equip, and optional Valheim modpack compatibility fixes.",
     "dependencies":  [

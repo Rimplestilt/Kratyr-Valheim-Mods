@@ -214,6 +214,7 @@ namespace Kratyr.Companions
 			float restored = Mathf.Max(0f, Body.GetHealth() - health);
 			CreatureTraining.Recover(Body, data, restored);
 			long handler = State(data).Handler;
+			Chronicle.Healing(handler, "artificer.repair_hp_restored", restored);
 			if (handler != 0L) CompanionBond.Gain(data, State(data), handler, restored / maximum * 2f
 				* (1f + handling[HandlingEffect.BondGain]), Loyalty.Now);
 			if (player && player.GetPlayerID() == handler && !player.NoCostCheat())

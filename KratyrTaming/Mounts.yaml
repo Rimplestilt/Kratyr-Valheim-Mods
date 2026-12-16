@@ -1,0 +1,65 @@
+schemaVersion: 1
+# Set false to disable extra saddle profiles.
+enabled: true
+individualOverrides: true
+# Omitted fields use these defaults. Changes rescale permanent rolls without rerolling.
+riding:
+  groundTrial: true
+  # references: {Wolf: {jog: 5, run: 10, family: Quick}}  # example only
+  innate: true
+  legacy: GenerateOnce
+  effects: true
+  experience: true
+  allocation: true
+  metres: 20
+  basis: 20
+  step: 2
+  ranges: {pace: 0.06, burst: 0.10, agility: 0.08, control: 0.08, climb: 3, water: 0.12, leap: 0.08, endurance: 0.08, jumpEfficiency: 0.10}
+  equipment:
+    Kratyr_MakeshiftSaddle: {response: 0, brake: 0}
+    Kratyr_RidingSaddle: {response: 0.04, brake: 0.03}
+    Kratyr_BackCarrier: {response: 0.04, brake: 0.03}
+# Optional species overrides. Unspecified values use the built-in handling profile.
+# handling:
+#   Wolf: {jog: 5.8, sprint: 12, turn: 425, response: 24, acceleration: 23, brake: 34, climb: 53, steps: 0.42}
+# Each species may specify cargoRows (0 disables new bags, 1-4 rows of four slots).
+# Existing cargo keeps the size recorded when it was first opened.
+species:
+  Wolf:
+    bone: Visual/WolfSmooth/CG/Pelvis/Spine/Spine1
+    saddle: [0, 0.29, 0]
+    seat: [0, 0.45, 0]
+    pose: native
+  Bjorn:
+    bone: Visual/Armature/Root/CoG/Hip/Spine_01/Spine_02
+    pose: native
+    saddle: [0, 0.75, 0]
+    seat: [0, 0.91, 0]
+    exit: [2.2, 0, 0]
+  Greydwarf_Elite:
+    posture: Vertical
+    bone: Visual/Armature.001/root/spine1/spine2
+    saddle: [0, 0, -0.32]
+    seat: [0, 0.05, -0.52]
+    interaction: [0, 1.05, -0.65]
+    exit: [1.65, 0, -0.3]
+  Boar:
+    bone: Visual/CG/Pelvis/Spine/Spine1
+    pose: native
+    saddle: [0, 0.37, 0]
+    seat: [0, 0.52, 0]
+  Fox_TW:
+    posture: Custom
+    bone: Visual/root/Fox_/Fox_ Pelvis/Fox_ Spine/Fox_ Spine1
+    minHeight: 1.15
+    saddle: [0, 0.25, 0]
+    scale: [0.78, 0.85, 0.85]
+    seat: [0, 0.38, 0]
+  Troll:
+    posture: Vertical
+    bone: Visual/Armature/Root/Spine0/Spine1/Spine2
+    maxHeight: 9
+    saddle: [0, 0, -0.85]
+    seat: [0, 0.05, -1.12]
+    interaction: [0, 1.3, -1.1]
+    exit: [2.35, 0, -0.5]

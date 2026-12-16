@@ -130,6 +130,7 @@ internal static class CompatibilityContracts
 			if (wrapper != null && starPatch != null) CheckVariant(original, wrapper, starPatch);
 		}
 		VerifyFollowerHud(game, companions);
+		VerifyMemorial(companions);
 		VerifyTemperamentSettings(game, companions);
 		VerifyReleaseDefaults(companions);
 		VerifyAbilityCardStates(companions);
@@ -567,6 +568,12 @@ internal static class CompatibilityContracts
 		const string rules = "Kratyr.Companions.PlayerResurrectionRules";
 		const string revival = "Kratyr.Companions.PlayerResurrection";
 		const string hooks = "Kratyr.Companions.PlayerResurrectionPatches";
+		var hudCode = ReadInstructions(Method(game, "EnemyHud", "UpdateHuds"), out _);
+		var hudPatch = Method(companions, hooks, "RewriteHudHostility");
+		var colors = (IEnumerable<CodeInstruction>)hudPatch.Invoke(null, new object[] { hudCode });
+		Check(colors.Count(i => i.operand is MethodInfo call && call.Name == "HudHostility") == 1,
+			"Only the EnemyHud color query bypasses downed targeting protection");
+		Calls(Method(companions, hooks, "HudHostility"), "BaseAI", "IsEnemy", 1);
 		const string network = "Kratyr.Companions.CompanionNetwork";
 		var order = (string[])Method(companions, rules, "PotionOrder").Invoke(null,
 			new object[] { "MeadHealthMinor, MeadHealthMedium; MeadHealthMajor, MeadHealthMinor" });
@@ -1579,7 +1586,8 @@ internal static class CompatibilityContracts
 		Calls(Method(companions,ns+"CreatureAttackPreview","Append"),ns+"Construct","ApplyBaseAttack",1);
 		Calls(Method(companions,ns+"Construct","ModifyAttack"),ns+"Construct","ApplyBaseAttack",1);
 		Calls(Method(companions,ns+"Construct","ApplyBaseAttack"),"UnityEngine.Random","get_value",0);
-		Calls(Method(companions,ns+"LeadershipAbilities","CanResize"),ns+"CompanionState","FollowingUnclaimed",1);
+		Calls(Method(companions,ns+"LeadershipAbilities","CanResize"),ns+"LeadershipAbilities","UnclaimedCommand",1);
+		Calls(Method(companions,ns+"LeadershipAbilities","BlockOrder"),ns+"LeadershipAbilities","UnclaimedCommand",1);
 		int tierOne=0;
 		for(int i=0;i<20000;i++) if(Roll("swift:4","Refine",0,100)=="swift:1") tierOne++;
 		Check(Math.Abs(tierOne/20000d-.60453)<.019,"Runesmith weighted refinement");
@@ -1593,7 +1601,9 @@ internal static class CompatibilityContracts
 		Check(((double[])surefooted.GetType().GetField("Values", Members).GetValue(surefooted)).SequenceEqual(new double[]{10,20,30,40,50,60,75}), "Surefooted strength at all seven tiers");
 		var regroup = definitions.Cast<object>().Single(d => (string)d.GetType().GetField("Id", Members).GetValue(d) == "regroup");
 		Check(((double[])regroup.GetType().GetField("Values", Members).GetValue(regroup)).SequenceEqual(new double[]{5,10,15,20,25,30,35}), "Regroup speed at all seven tiers");
-		Check(definitions.Length==32,"all 32 golem augment definitions registered");
+		var tidewalker=definitions.Cast<object>().Single(d=>(string)d.GetType().GetField("Id",Members).GetValue(d)=="tidewalker");
+		Check(((double[])tidewalker.GetType().GetField("Values",Members).GetValue(tidewalker)).SequenceEqual(new double[]{10,20,30,40,50,65,80}),"Tidewalker swim speed by tier");
+		Check(definitions.Length==33,"all 33 golem augment definitions registered");
 		var catalog = companions.GetType(ns+"AugmentCatalog",true);
 		var describeAugment = catalog.GetMethod("Describe",Members);
 		var firstChance = catalog.GetMethod("FirstChance",Members);
@@ -1610,7 +1620,7 @@ internal static class CompatibilityContracts
 			else Check(tip.Contains("Tier 7") && tip.Contains("77%") && !Tip(1).Contains("·  77%  ·"),"Runesmith tier odds for "+id);
 			if(id=="compact" || id=="massive") Check(tip.Contains("#FF9E96"),"Size penalty color");
 		}
-		foreach (var pair in new[]{("Chassis",18),("Core",16),("Joints",8)})
+		foreach (var pair in new[]{("Chassis",19),("Core",16),("Joints",8)})
 		{
 			var part=Enum.Parse(form.GetType(),pair.Item1);
 			double sum = definitions.Cast<object>().Sum(d => (double)firstChance.Invoke(null,new[]{d,part}));
@@ -1623,7 +1633,7 @@ internal static class CompatibilityContracts
 			for(int i=0;i<2500;i++)
 			{
 				object[] args={Enum.Parse(form.GetType(),name),"",Enum.Parse(op,"Augment"),-1,rng,null,0d};
-				Check((bool)gen.Invoke(null,args) && !((string)args[5]).Contains("compact:") && !((string)args[5]).Contains("massive:"),"Form-only size rolls");
+				Check((bool)gen.Invoke(null,args) && !((string)args[5]).Contains("compact:") && !((string)args[5]).Contains("massive:") && !((string)args[5]).Contains("tidewalker:"),"Form-only rolls");
 			}
 		int[] counts=new int[5],tiers=new int[7]; int n=0,foreign=0;
 		bool compact=false,massive=false;
@@ -1797,6 +1807,12 @@ internal static class CompatibilityContracts
 			&& (string)display.GetProperty("Countdown", Members).GetValue(lowTime) == "2:00"
 			&& (string)display.GetProperty("MaximumLabel", Members).GetValue(lowTime) == "20:00", "Only managed timers at or below two minutes warn, with the remaining and maximum times available separately");
 		Calls(Method(companions, hud, "DrawRow"), timer, "View", 1);
+		const string sustainHud = "Kratyr.Companions.SummonHudStatus";
+		Calls(Method(companions, hud, "RefreshPresentation"), sustainHud, "AddSustain", 1);
+		var statuses = new List<string> { "Dormant", "Holding" };
+		Method(companions, sustainHud, "AddSustain").Invoke(null, new object[] { statuses, display.GetProperty("Label", Members).GetValue(lowTime) });
+		Check(statuses.SequenceEqual(new[] { "<color=#a6f0f5>2:00 Sustaining</color>", "Dormant", "Holding" }),
+			"Sustained summon time fits in the first HUD status even with Dormant and Holding");
 		Calls(Method(companions, timer, "WriteTiming"), "Kratyr.Companions.CompanionNetwork", "CommandRangeFor", 1);
 		Calls(Method(companions, timer, "get_Now"), "UnityEngine.Time", "get_timeAsDouble", 1);
 		Calls(Method(companions, timer, "ReadyToSustain"), "Character", "IsSitting", 0);
@@ -1846,6 +1862,15 @@ internal static class CompatibilityContracts
 		Calls(Method(game, "Tameable", "Interact"), "Character", "Message", 1);
 		Calls(Method(companions, "Kratyr.Companions.CreaturePatches", "ShowPetMessage"), "Kratyr.Companions.Loyalty", "Pet", 1);
 		Calls(Method(companions, patches, "Health"), network, "Fatal", 1);
+		var physics = Method(companions, patches, "FixedUpdate");
+		Calls(physics, network, "PhysicsState", 1);
+		Calls(physics, network, "Inspect", 0);
+		Calls(physics, network, "FailedFatalOnOwner", 1);
+		Calls(physics, "Kratyr.Companions.WardenRations", "Update", 1);
+		Calls(physics, "Kratyr.Companions.WardenRevivalDuty", "ReportPayment", 1);
+		Calls(Method(companions, patches, "CheckDeath"), network, "Blocking", 1);
+		Calls(Method(companions, patches, "CheckDeath"), network, "NativeDeathAllowed", 0);
+		Calls(Method(companions, patches, "CheckDeath"), network, "Fatal", 1);
 		var fadingHooks = ReadInstructions(Method(companions, patches, "Install"), out _);
 		foreach (string name in new[] { "AddFireDamage", "AddSpiritDamage", "AddPoisonDamage", "AddFrostDamage", "AddLightningDamage" })
 		{
@@ -2086,7 +2111,9 @@ internal static class CompatibilityContracts
 		{
 			order.GetMethod("Rebuild",Members).Invoke(null,null);
 			int Position(string name)=>(int)order.GetMethod("Position",Members).Invoke(null,new object[]{Id(name)});
-			Check((Position("SpiritRecall")<Position("Subsume"))==(levels[Id("SpiritRecall")]<levels[Id("Subsume")]),"host Leadership thresholds order Summoner cards");
+			Check(Position("SpiritRecall")<Position("Subsume"),"action groups stay stable across host thresholds");
+			var unlocks=((int[][])order.GetProperty("Branches",Members).GetValue(null)).Single(row=>row.Contains(Id("SpiritRecall")));
+			Check(unlocks.Contains(Id("Subsume")) && (Array.IndexOf(unlocks,Id("SpiritRecall"))<Array.IndexOf(unlocks,Id("Subsume")))==(levels[Id("SpiritRecall")]<levels[Id("Subsume")]),"host Leadership thresholds order Summoner cards");
 			Check(Position("NormalMode")==Position("DefenseMode")+3 && Position("AttackMode")==Position("DefenseMode")+2
 				&& Position("SpeedMode")==Position("DefenseMode")+1,"golem modes remain a single ordered block");
 			var branches=(int[][])order.GetProperty("Branches",Members).GetValue(null);
@@ -2296,13 +2323,35 @@ internal static class CompatibilityContracts
 		Calls(Method(companions,"Kratyr.Companions.ExperienceArchive","Store"),"Kratyr.Companions.ExperienceArchive","Allowed",1);
 		Calls(Method(companions,"Kratyr.Companions.ExperienceArchive","Fetch"),"Kratyr.Companions.ExperienceArchive","Allowed",1);
 		foreach (var gate in new[]{"NearbyLiving","BiologicalTame"}) {
-			Calls(Method(companions,type,"Receive"),type,gate,1);
+			Calls(Method(companions,type,"Receive"),type,gate,gate=="NearbyLiving" ? 2 : 1);
 			Calls(Method(companions,type,"CanRead"),type,gate,1);
 		}
 		Calls(Method(companions,type,"Receive"),type,"CanPause",1);
 		Calls(Method(companions,type,"CanRead"),type,"CanPause",0);
 		Calls(Method(companions,"Kratyr.Companions.CompanionMenu","Close"),type,"Inspect",1);
 		Console.WriteLine("PASS selected-book sample codec, stale reply guards and owner/reader access contracts.");
+	}
+
+	private static void VerifyMemorial(Assembly companions)
+	{
+		const string ns="Kratyr.Companions.";
+		var snapshot=companions.GetType(ns+"HallSnapshot",true);
+		var h=Activator.CreateInstance(snapshot,true);
+		snapshot.GetField("Species",Members).SetValue(h,"KC_Construct_Neck");
+		snapshot.GetField("Branch",Members).SetValue(h,3);
+		var form=Method(companions,ns+"CompanionMenu","HallForm").Invoke(null,new[]{h});
+		Check((string)form?.GetType().GetField("Catalyst",Members).GetValue(form)=="TrophyNeck","Hall uses the saved Neck form");
+		var facts=Activator.CreateInstance(companions.GetType(ns+"HallFacts",true),true);
+		var add=Method(companions,ns+"HallFacts","Add");
+		foreach(var pair in new[]{("Cause of death","Blunt damage"),("Killed by","Boar"),("Final moments","Faded before revival")})
+			add.Invoke(facts,new object[]{0,pair.Item1,pair.Item2});
+		snapshot.GetField("Details",Members).SetValue(h,Method(companions,ns+"HallFacts","Pack").Invoke(facts,null));
+		var loss=Method(companions,ns+"MemorialLoss","Read").Invoke(null,new[]{h});
+		var tip=(string)loss.GetType().GetProperty("Tip",Members).GetValue(loss);
+		Check(tip.Contains("Killed by Boar") && tip.Contains("Blunt damage") && tip.Contains("Faded before revival"),"Hall cause round trip");
+		Calls(Method(companions,ns+"FadingPatches","Health"),ns+"MemorialLoss","Capture",1);
+		Calls(Method(companions,ns+"FadingPatches","FixedUpdate"),ns+"MemorialLoss","Clear",1);
+		Console.WriteLine("PASS Hall form, fatal hit, archive detail round trip and revival cleanup.");
 	}
 
 	private static void VerifyFollowerHud(Assembly game, Assembly companions)
@@ -2724,13 +2773,17 @@ internal static class CompatibilityContracts
 		foreach (var ability in Enum.GetValues(abilityType))
 			Check((bool)supportsMarks.Invoke(null, new[] { ability }) == (ability.ToString() is "Cripple" or "PackHunt" or "BloodScent" or "Intimidate" or "Enrage" or "FocusFire"),
 				"only enemy-targetable abilities advertise the staff target symbol");
+		var supportsFriendly = Method(companions, "Kratyr.Companions.StaffFriendlies", "Supports");
+		foreach (var ability in Enum.GetValues(abilityType))
+			Check((bool)supportsFriendly.Invoke(null, new[] { ability }) == (ability.ToString() is "Guardian" or "RevivalDuty"),
+				"only abilities that accept a friendly recipient advertise the friendly mark");
 		var planType = companions.GetType(network + "+TacticalPlan", true);
 		var orderType = companions.GetType("Kratyr.Companions.TacticalOrder", true);
 		var packetType = game.GetType("ZPackage", true);
 		var id = Activator.CreateInstance(game.GetType("ZDOID", true), 11L, 3U);
 		foreach (var (name, rank, size, stamp) in new[] { ("Hold", 0, 24, 0L), ("Rest", 27, 28, 0L), ("WorkDetail", 3, 28, 0L),
 			("Cripple", 2, 28, 0L), ("BloodScent", 3, 28, 0L), ("Intimidate", 4, 28, 0L),
-			("PackHunt", 6, 36, 17L), ("Haul", 1, 28, 0L), ("Forage", 10, 28, 0L), ("TreasureHunter", 5, 28, 0L), ("IronClimb", 1, 28, 0L) })
+			("PackHunt", 6, 36, 17L), ("Haul", 1, 28, 0L), ("Forage", 10, 28, 0L), ("PreventBreeding", 1, 28, 0L), ("AllowBreeding", 1, 28, 0L), ("TreasureHunter", 5, 28, 0L), ("IronClimb", 1, 28, 0L) })
 		{
 			var plan = planType.GetConstructors(Members).Single().Invoke(new[] { Enum.Parse(orderType, name), 7L, id, rank, stamp, null });
 			var packet = Activator.CreateInstance(packetType);
@@ -2773,7 +2826,11 @@ internal static class CompatibilityContracts
 		const string menu = "Kratyr.Companions.CompanionMenu";
 		Calls(Method(companions, "Kratyr.Companions.CreaturePatches", "CameraCapturePrefix"), menu, "get_CapturesCursor", 1);
 		Calls(Method(companions, menu, "get_CapturesCursor"), menu, "get_StaffMenuOpen", 1);
-		Calls(Method(companions, "Kratyr.Companions.CommandStaff", "Update"), "Kratyr.Companions.AbilityUi", "RefreshTargets", 2);
+		const string marking = "Kratyr.Companions.CommandStaff";
+		Calls(Method(companions, marking, "Update"), "Kratyr.Companions.AbilityUi", "RefreshTargets", 2);
+		Calls(Method(companions, marking, "Update"), marking, "ToggleMark", 1);
+		Calls(Method(companions, marking, "MountedSelection"), marking, "ToggleMark", 1);
+		Calls(Method(companions, marking, "ToggleMark"), "Kratyr.Companions.AbilityUi", "RefreshTargets", 2);
 		Calls(Method(companions, "Kratyr.Companions.CommandStaff", "Update"), "Kratyr.Companions.CommandStaff", "MarkFollowers", 1);
 		Calls(Method(companions, "Kratyr.Companions.CommandStaff", "MarkFollowers"), network, "StaffTarget", 1);
 		const string leadershipOrders = "Kratyr.Companions.LeadershipAbilities";
@@ -2782,6 +2839,8 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, leadershipOrders, "StaffLeadership"), leadershipOrders, "DispatchOrders", 1);
 		Calls(Method(companions, leadershipOrders, "DispatchOrder"), leadershipOrders, "DispatchOrders", 1);
 		Calls(Method(companions, leadershipOrders, "DispatchOrders"), leadershipOrders, "ApplyHold", 1);
+		Calls(Method(companions, leadershipOrders, "DispatchOrders"), "Kratyr.Companions.StaffFriendlies", "GuardTarget", 1);
+		Calls(Method(companions, leadershipOrders, "ReceiveOrderApply"), "Kratyr.Companions.StaffFriendlies", "GuardTarget", 1);
 		Calls(Method(companions, leadershipOrders, "DispatchOrders"), "Kratyr.Companions.Loyalty", "RefusesHold", 1);
 		Calls(Method(companions, leadershipOrders, "ReceiveOrderApply"), "Kratyr.Companions.Loyalty", "RefusesHold", 0);
 		Calls(Method(companions, leadershipOrders, "ReceiveOrderApply"), leadershipOrders, "ApplyHold", 1);
@@ -2792,6 +2851,10 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, network, "DispatchStaffGround"), network, "ApplyStaffGround", 1);
 		Calls(Method(companions, network, "ReceiveStaffGroundApply"), network, "ApplyStaffGround", 1);
 		Calls(Method(companions, network, "ApplyStaffGround"), network, "CanTakeStaffGroundOrder", 1);
+		Calls(Method(companions, network, "ApplyStaffGround"), leadershipOrders, "OnStaffMoveAccepted", 1);
+		Calls(Method(companions, leadershipOrders, "OnStaffMoveAccepted"), leadershipOrders, "MovementOverridesHold", 1);
+		Calls(Method(companions, leadershipOrders, "OnStaffMoveAccepted"), leadershipOrders, "ApplyHold", 1);
+		Calls(Method(companions, leadershipOrders, "ResetHoldOptions"), leadershipOrders, "MovementOverridesHold", 1);
 		Calls(Method(companions, network, "ApplyStaffGround"), "Pathfinding", "FindValidPoint", 0);
 		Calls(Method(companions, leadershipOrders, "ReceiveOrderApply"), leadershipOrders, "TryClearOrders", 1);
 		var clear = Method(companions, leadershipOrders, "TryClearOrders");
@@ -2839,11 +2902,33 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, network, "CanTakeStaffGroundOrder"), "Kratyr.Companions.CompanionMood", "Current", 1);
 		Calls(Method(companions, network, "UpdateStaffGroundOrder"), leadershipOrders, "SetHoldPosition", 1);
 		var aiUpdate = Method(companions, "Kratyr.Companions.BehaviorPatches", "UpdatePostfix");
-		Calls(aiUpdate, network, "UpdateStaffGroundOrder", 1);
+		// Manual riding has a separate early branch for ground and ability orders.
+		Calls(aiUpdate, network, "UpdateStaffGroundOrder", 2);
 		Calls(aiUpdate, network, "Resting", 1);
-		Calls(aiUpdate, network, "UpdateAbilityOrder", 2);
+		Calls(aiUpdate, network, "UpdateAbilityOrder", 3);
 		Calls(aiUpdate, network, "TryForage", 1);
 		const string packType = "Kratyr.Companions.WardenCargo";
+		var breedingToggle = Enum.Parse(abilityType, "PreventBreeding");
+		const string abilitiesClass = "Kratyr.Companions.CompanionAbilities";
+		Check(Method(companions, abilitiesClass, "Kind").Invoke(null, new[] { breedingToggle }).ToString() == "Beast"
+			&& (int)Method(companions, abilitiesClass, "UpgradeCost").Invoke(null, new object[] { breedingToggle, 0 }) == 0
+			&& (int)Method(companions, abilitiesClass, "LocalRank").Invoke(null, new[] { breedingToggle }) == 1
+			&& (int)Method(companions, abilitiesClass, "UpgradeCost").Invoke(null, new object[] { breedingToggle, 1 }) == 0
+			&& (int)Method(companions, network, "AbilityRemaining").Invoke(null, new object[] { null, breedingToggle }) == 0,
+			"Prevent Breeding is a free, already-unlocked Beastmaster toggle without a cooldown");
+		const string chronicle = "Kratyr.Companions.Chronicle";
+		Calls(Method(companions, network, "Tick"), chronicle, "Confirm", 1);
+		Calls(Method(companions, network, "ReceiveSpecializationEncounter"), network, "CaptureChronicleKill", 1);
+		Calls(Method(companions, "Kratyr.Companions.CombatTraining", "BeforeDeath"), network, "CaptureChronicleKill", 1);
+		Calls(Method(companions, "Kratyr.Companions.SummonActions", "Finish"), chronicle, "Cast", 1);
+		Calls(Method(companions, "Kratyr.Companions.LeadershipAbilities", "FinishOrder"), chronicle, "Cast", 1);
+		Calls(Method(companions, "Kratyr.Companions.Deployment", "Spawn"), chronicle, "Animated", 1);
+		Calls(Method(companions, "Kratyr.Companions.SoulEssence", "FinishFall"), chronicle, "Terminal", 1);
+		Calls(companions.GetType("Kratyr.Companions.CompanionFading", true).GetMethod("Finalize", Members | BindingFlags.DeclaredOnly), chronicle, "Terminal", 1);
+		Calls(Method(companions, "Kratyr.Companions.CompanionLoss", "Receive"), chronicle, "Loss", 1);
+		var groupState = Method(companions, "Kratyr.Companions.AbilitySwitch", "FromCounts");
+		foreach (var (paused, total, expected) in new[] { (0, 0, "Unavailable"), (0, 2, "Off"), (1, 2, "Mixed"), (2, 2, "On") })
+			Check(groupState.Invoke(null, new object[] { paused, total }).ToString() == expected, "staff toggle state " + expected);
 		var forage = Enum.Parse(abilityType, "Forage");
 		Check((int)Method(companions, network, "AbilityCooldown").Invoke(null, new object[] { forage, 1 }) == 0
 			&& (int)Method(companions, network, "AbilityRemaining").Invoke(null, new object[] { null, forage }) == 0,
@@ -2927,6 +3012,8 @@ internal static class CompatibilityContracts
 		}
 		Calls(Method(game, "Sadle", "UseStamina"), "Sadle", "HaveStamina", 0);
 		Method(zephyr, "Zephyrfit.Taming.MatingAuthority", "Ready");
+		Calls(Method(companions, breeding, "BreederCanUpdate"), "Kratyr.Companions.Beastmaster", "BreedingPaused", 1);
+		Calls(Method(companions, "Kratyr.Companions.Specializations", "BreedingAllowed"), "Kratyr.Companions.Beastmaster", "BreedingPaused", 1);
 		Calls(Method(companions, breeding, "ProviderReadinessPostfix"), "Kratyr.Companions.Specializations", "BreedingAllowed", 1);
 		System.Console.WriteLine("PASS saddle ownership, mount jump, swimming and Zephyrfit input contracts");
 	}

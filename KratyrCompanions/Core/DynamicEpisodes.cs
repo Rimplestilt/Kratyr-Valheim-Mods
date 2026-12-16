@@ -30,6 +30,7 @@ namespace Kratyr.Companions
 
 		private sealed class Live
 		{
+			internal bool ConsoleEligible;
 			internal Character Creature, Threat;
 			internal Player Handler;
 			internal Tameable Tame;
@@ -142,7 +143,7 @@ namespace Kratyr.Companions
 			return $" Last {(live.Emergency ? "emergency" : "scheduled")} check at {live.RolledAt}: {live.Chance:P4}, handler {r.Handler}, T {r.Trust:F1}, R {r.Reliability:F1}, B {r.Bond:F1}, L {r.Leadership}, S {r.Stars}, M {live.MoodFactor:F2}, D {r.Difficulty:F2}, C {r.Chance:F1}, G {r.Reductions:F3}.";
 		}
 
-		internal static bool Ease(ZDO data)
+		internal static bool Ease(ZDO data,long consoleActor=0)
 		{
 			if (!owners.TryGetValue(data,out var live) || !HasLease(data,live) || !data.IsOwner()) return false;
 			if (live.Clock.Stage is EpisodeStage.Normal or EpisodeStage.Recovery) return false;
@@ -150,6 +151,11 @@ namespace Kratyr.Companions
 			if (ended) live.Threat=null;
 			if (live.Family == CreatureMood.Independent && live.Clock.Stage == EpisodeStage.Minor) live.Family = CreatureMood.Lazy;
 			Publish(data,live);
+			if(consoleActor!=0 && live.ConsoleEligible && live.Handler && live.Handler.GetPlayerID()==consoleActor)
+			{
+				live.ConsoleEligible=false;
+				Chronicle.WorkerActivity(consoleActor,"care.console_effect",1);
+			}
 			return ended;
 		}
 
@@ -269,6 +275,13 @@ namespace Kratyr.Companions
 				}
 				if (live.Family == CreatureMood.Independent && live.Clock.Stage == EpisodeStage.Minor) live.Family = CreatureMood.Lazy;
 				if (previous != live.Clock.Stage || oldEnd != live.Clock.Until) Publish(data,live);
+				if (previous != live.Clock.Stage && live.Clock.TakeNearbyAlert())
+				{
+					string name = GameAccess.CommandLabel(tame,data);
+					string behavior = MoodRules.Description(live.Family,0,false);
+					Loyalty.Notify(tame,CompanionState.Read(data,false),rel.Handler,
+						$"{live.Clock.Stage} misbehavior · {name} {behavior}.", nearbyAlert: true);
+				}
 				return;
 			}
 			double risk = rel.Risk(factor);
@@ -313,6 +326,7 @@ namespace Kratyr.Companions
 				live.Destination = creature.transform.position + new Vector3(offset.x,0,offset.y);
 			}
 			live.RallyCredit = 0;
+			live.ConsoleEligible=true;
 			live.Clock.Begin(now,severity,factor,UnityEngine.Random.Range(10,31));
 			Publish(data,live);
 			Loyalty.Notify(tame,CompanionState.Read(data,false),rel.Handler,GameAccess.CommandLabel(tame,data) + " is becoming unsettled.", episodeWarning: true);

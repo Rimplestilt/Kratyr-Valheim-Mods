@@ -4,7 +4,7 @@
 		<LangVersion>latest</LangVersion>
 		<AssemblyName>KratyrTweaks</AssemblyName>
 		<RootNamespace>KratyrTweaks</RootNamespace>
-		<Version>0.2.10</Version>
+		<Version>0.3.1</Version>
 		<Deterministic>true</Deterministic>
 		<GameManaged>$(GameDir)\valheim_Data\Managed</GameManaged>
 		<BepInExCore>$(ProfileDir)\BepInEx\core</BepInExCore>
@@ -16,6 +16,9 @@
 		<Reference Include="assembly_utils" HintPath="$(GameManaged)\assembly_utils.dll" Private="false" />
 		<Reference Include="Splatform" HintPath="$(GameManaged)\Splatform.dll" Private="false" />
 		<Reference Include="UnityEngine" HintPath="$(GameManaged)\UnityEngine.dll" Private="false" />
+		<Reference Include="UnityEngine.UIModule" HintPath="$(GameManaged)\UnityEngine.UIModule.dll" Private="false" />
+		<Reference Include="UnityEngine.TextRenderingModule" HintPath="$(GameManaged)\UnityEngine.TextRenderingModule.dll" Private="false" />
+		<Reference Include="assembly_guiutils" HintPath="$(GameManaged)\assembly_guiutils.dll" Private="false" />
 		<Reference Include="UnityEngine.CoreModule" HintPath="$(GameManaged)\UnityEngine.CoreModule.dll" Private="false" />
 		<Reference Include="UnityEngine.AnimationModule" HintPath="$(GameManaged)\UnityEngine.AnimationModule.dll" Private="false" />
 		<Reference Include="UnityEngine.AssetBundleModule" HintPath="$(GameManaged)\UnityEngine.AssetBundleModule.dll" Private="false" />
@@ -29,5 +32,6 @@
 		<Error Condition="!Exists('$(GameManaged)\UnityEngine.CoreModule.dll')" Text="Unity game libraries not found. Supply GameDir pointing to the Valheim game root." />
 		<Error Condition="!Exists('$(GameManaged)\UnityEngine.AnimationModule.dll')" Text="UnityEngine.AnimationModule.dll not found." />
 	</Target>
+	<ItemGroup><Compile Remove="Tests\**\*.cs" /></ItemGroup>
 	<ItemGroup><Compile Include="..\Shared\EquipmentEffects.cs" Link="Compatibility\EquipmentEffects.cs" /></ItemGroup>
 </Project>

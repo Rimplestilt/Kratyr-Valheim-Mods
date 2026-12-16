@@ -22,7 +22,7 @@ namespace Kratyr.Companions
 		private static readonly Dictionary<long,Sample> sent=new();
 		private static Sample sample;
 		private static void ResetSamples() { requested=false; requestToken=0; sample=null; sent.Clear(); }
-		internal static bool CanRead(ZDO data) => NearbyLiving(GameAccess.Data(Player.m_localPlayer),data) && BiologicalTame(data);
+		internal static bool CanRead(ZDO data) => NearbyLiving(GameAccess.Data(Player.m_localPlayer),data,MoodRange(GameAccess.Data(Player.m_localPlayer))) && BiologicalTame(data);
 		internal static bool TrySample(Character creature,ZDO data,out EmotionAxes axes,out MoodView mood,out ShadowContext reason)
 		{
 			axes=default; mood=default; reason=default;

@@ -425,6 +425,7 @@ namespace Kratyr.Companions
 			ref bool __3, ref bool __4, ref bool __5, ref bool __6, ref bool __7, ref bool __8, ref bool __9, ref bool __10, ref bool __11)
 		{
 			if (__instance != Player.m_localPlayer) return;
+			if (Construct.OilClick) __5 = __6 = false;
 			if (CompanionMenu.BlocksMouseButtons) attack = attackHold = false;
 			if (!CompanionMenu.BlocksRenameKeys) return;
 			__0 = Vector3.zero;
@@ -470,7 +471,7 @@ namespace Kratyr.Companions
 		private static bool ChatInputPrefix() => !CompanionMenu.BlocksRenameKeys;
 		private static bool ScrollPrefix(ref float __result)
 		{
-			if (!CompanionMenu.BlockInput) return true;
+			if (CompanionMenu.MountInventory || !CompanionMenu.BlockInput) return true;
 			__result = 0; return false;
 		}
 	}

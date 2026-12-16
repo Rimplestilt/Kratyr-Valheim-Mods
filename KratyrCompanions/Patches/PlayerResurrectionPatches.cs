@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using BepInEx.Bootstrap;
@@ -70,6 +71,12 @@ namespace Kratyr.Companions
 				Patch(typeof(Player), nameof(Player.GetHoverText), Type.EmptyTypes, nameof(HoverText), postfix: true);
 				Patch(typeof(BaseAI), nameof(BaseAI.IsEnemy), new[] { typeof(Character), typeof(Character) }, nameof(Targeting), priority: Priority.Last, postfix: true);
 				installed = true;
+				try
+				{
+					harmony.Patch(AccessTools.DeclaredMethod(typeof(EnemyHud), "UpdateHuds", new[] { typeof(Player), typeof(Sadle), typeof(float) }),
+						transpiler: new HarmonyMethod(typeof(PlayerResurrectionPatches), nameof(RewriteHudHostility)));
+				}
+				catch (Exception ex) { Plugin.Log.LogWarning("Downed health bar colors unavailable. " + ex.Message); }
 			}
 			catch (Exception ex) { Plugin.Log.LogWarning("Player resurrection unavailable: " + ex.Message); }
 
@@ -156,9 +163,34 @@ namespace Kratyr.Companions
 			if (PlayerResurrection.Downed(__instance)) __result = PlayerResurrection.Hover(__instance);
 		}
 
+		// EnemyHud uses the targeting predicate to choose friendly or hostile bars.
+		// Preserve faction and mod checks. Skip only our downed veto for this HUD call.
+		[ThreadStatic] private static bool readingHudHostility;
+		private static IEnumerable<CodeInstruction> RewriteHudHostility(IEnumerable<CodeInstruction> instructions)
+		{
+			var code = instructions.ToList();
+			var enemy = typeof(BaseAI).GetMethod(nameof(BaseAI.IsEnemy), new[] { typeof(Character), typeof(Character) });
+			bool IsEnemyCall(CodeInstruction instruction) => instruction.opcode == System.Reflection.Emit.OpCodes.Call
+				&& instruction.operand is MethodInfo method && method == enemy;
+			if (code.Count(IsEnemyCall) == 1)
+				code.Single(IsEnemyCall).operand = typeof(PlayerResurrectionPatches).GetMethod(nameof(HudHostility), BindingFlags.Static | BindingFlags.NonPublic);
+			return code;
+		}
+
+		private static bool HudHostility(Character first, Character second)
+		{
+			bool previous = readingHudHostility;
+			try
+			{
+				readingHudHostility = true;
+				return BaseAI.IsEnemy(first, second);
+			}
+			finally { readingHudHostility = previous; }
+		}
+
 		private static void Targeting(Character __0, Character __1, ref bool __result)
 		{
-			if (__result && (__0 is Player first && PlayerResurrection.Downed(first)
+			if (__result && !readingHudHostility && (__0 is Player first && PlayerResurrection.Downed(first)
 				|| __1 is Player second && PlayerResurrection.Downed(second))) __result = false;
 		}
 	}

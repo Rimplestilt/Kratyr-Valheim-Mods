@@ -29,19 +29,23 @@ namespace Kratyr.Companions
 				finally { AttackActor(Probe) = null; }
 			}
 			float bonusFactor = TamedStatRules.ExtraDamage(1f, levelFactor, blend, bonus);
-			book.Damage.Factor("Level scaling",levelFactor);
+			float rangedFactor = wild || golem || !ProgressionPatches.LevelDamageActive ? bonusFactor :
+				TamedStatRules.ExtraDamage(1f,levelFactor,blend,bonus - CreatureTraining.StatBonuses(data).Attributes.Damage + CreatureTraining.Precision(data));
+			book.Damage.Factor("Level scaling" ,levelFactor);
 			if (!useNativePreview) book.Damage.Notes.Add("Level scaling uses a vanilla estimate.");
 			var inventory = creature.GetInventory();
 			if (inventory != null)
 				foreach (var weapon in inventory.GetAllItems())
-					if (weapon?.m_shared != null && weapon.IsWeapon()) Append(book, weapon, levelFactor, bonusFactor, golem);
-			if (book.Attacks.Count == 0) Append(book, creature.GetCurrentWeapon(), levelFactor, bonusFactor, golem);
+					if (weapon?.m_shared != null && weapon.IsWeapon()) Append(book, weapon, levelFactor, bonusFactor, rangedFactor, golem);
+			if (book.Attacks.Count == 0) Append(book, creature.GetCurrentWeapon(), levelFactor, bonusFactor, rangedFactor, golem);
 		}
 
-		private static void Append(CreatureBookStats book, ItemDrop.ItemData weapon, float levelFactor, float bonusFactor, Construct golem)
+		private static void Append(CreatureBookStats book, ItemDrop.ItemData weapon, float levelFactor, float bonusFactor, float rangedFactor, Construct golem)
 		{
 			var attack = weapon?.m_shared?.m_attack;
 			if (attack == null || string.IsNullOrEmpty(attack.m_attackAnimation)) return;
+			bool ranged = CreatureTraining.Projectile(attack);
+			if (ranged) bonusFactor = rangedFactor;
 			var damage = weapon.GetDamage();
 			float supported = damage.m_damage + damage.m_blunt + damage.m_slash + damage.m_pierce
 				+ damage.m_fire + damage.m_frost + damage.m_lightning + damage.m_poison + damage.m_spirit;
@@ -56,7 +60,7 @@ namespace Kratyr.Companions
 			group.Add("Pre-Kratyr",StatPreviewText.Amount(baseline));
 			if (golem)
 			{
-				var probe = new HitData { m_damage = damage };
+				var probe = new HitData { m_ranged = ranged, m_damage = damage };
 				probe.m_damage.Modify(attack.m_damageMultiplier * levelFactor);
 				float before = probe.GetTotalDamage();
 				if (before <= 0 || !golem.ApplyBaseAttack(probe)) return;

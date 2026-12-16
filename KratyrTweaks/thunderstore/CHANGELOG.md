@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- See which pieces contribute to room comfort while building, compare upgrades and search for comfort pieces in the hammer menu. The HUD steps aside when ComfortMe is enabled.
+- Reduced routine compatibility messages at startup.
+
 ## 0.3.0
 
 - Starred bosses drop at most one copy of each single-reward weapon, including Skullcrusher. Materials, trophies and per-player rewards keep their usual quantities.

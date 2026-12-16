@@ -4,6 +4,15 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
+	internal static class SummonHudStatus
+	{
+		// Keep the time visible even when secondary statuses are hidden or clipped.
+		internal static void AddSustain(List<string> statuses, string lifetime)
+		{
+			statuses.Insert(0, "<color=" + SummonLifetime.SustainingHex + ">" + lifetime + " " + SummonLifetime.SustainingLabel + "</color>");
+		}
+	}
+
 	internal static partial class FollowerHud
 	{
 		private static PresentationSettings Settings => Plugin.Settings.Presentation;
@@ -98,6 +107,12 @@ namespace Kratyr.Companions
 				{
 					string s=row.Context[i]; int start=s.IndexOf('>')+1,end=s.LastIndexOf('<');
 					string label=end>start ? s.Substring(start,end-start) : s;
+					if (label == SummonLifetime.SustainingLabel && !string.IsNullOrEmpty(lifetime))
+					{
+						SummonHudStatus.AddSustain(card.Status, lifetime);
+						lifetime = null; // The card retains the original value for change detection.
+						continue;
+					}
 					if (label=="Lost" || label=="Idle" && (row.Effects.Holding || row.Effects.TaskEnds>Loyalty.Now)
 						|| row.Entry.Mood!=CreatureMood.Normal && (label==row.Entry.Mood.ToString() || label.StartsWith("Disobeying") || label.StartsWith("Scared ·"))) continue;
 					if (!Settings.Timers.Value && label.IndexOf(':')>=0) { int space=label.LastIndexOf(' '); if(space>0) s=s.Substring(0,start)+label.Substring(0,space)+"</color>"; }

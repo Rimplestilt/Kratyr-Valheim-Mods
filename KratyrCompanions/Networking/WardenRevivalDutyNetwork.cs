@@ -242,6 +242,11 @@ namespace Kratyr.Companions
 		private static void Finish(ZDO worker, Grant grant, bool success)
 		{
 			grant.Success = success;
+			if (success && !grant.Recovered)
+			{
+				Chronicle.HostActivity(grant.Plan.Actor, "warden.revivals");
+				if (grant.Plan.Patient != 0L) Chronicle.HostActivity(grant.Plan.Actor, "combat.player_revivals");
+			}
 			grant.Ready = success ? Loyalty.Now + UnityEngine.Mathf.RoundToInt(RevivalDutyRules.Cooldown(grant.Plan.Rank) * Warden.SupportCooldown(grant.Plan.Actor)) : 0L;
 			RemoveReservation(grant);
 			if (success) CompanionNetwork.AwardAbilityExperience(grant.Plan.Actor, CompanionKind.Enemy, specialty: Subclass.Quartermaster);

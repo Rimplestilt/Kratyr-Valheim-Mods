@@ -83,6 +83,7 @@ namespace Kratyr.Companions
             editSessions.Remove(actor);
             wallet.Set(ConfirmedKey,after);
             wallet.Set(BalanceKey,balance-cost);
+            Chronicle.Account(wallet, actor, "essence.spent", cost);
             wallet.Set(RevisionKey,revision+1);
             if(peer==ZNet.GetUID()) PlayerClasses.Accept(Player.m_localPlayer,after);
             Notify(actor,$"Subclass selections confirmed. Spent {cost} Soul Essence.");

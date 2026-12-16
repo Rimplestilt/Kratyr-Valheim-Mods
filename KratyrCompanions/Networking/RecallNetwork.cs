@@ -597,6 +597,7 @@ namespace Kratyr.Companions
 		}
 		private static void Finish(Recall recall, int moved, string text)
 		{
+			if (recall.Action == Request.Call && moved > 0) Chronicle.Cast(recall.Actor, CompanionAbility.CallFollower, moved);
 			active.Remove(recall.Actor);
 			if (recall.Action == Request.Travel)
 			{

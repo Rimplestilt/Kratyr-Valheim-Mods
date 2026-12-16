@@ -13,7 +13,8 @@ namespace Kratyr.Companions
 		private static Type passiveAnimalAi;
 		private static MethodInfo restoreFollowerContact;
 
-		internal static bool UsesPassiveAnimalAi(MonsterAI ai) => passiveAnimalAi?.IsInstanceOfType(ai) == true;
+		internal static bool UsesPassiveAnimalAi(MonsterAI ai) =>
+			KratyrTamingIntegration.PassiveAnimalType?.IsInstanceOfType(ai) == true || passiveAnimalAi?.IsInstanceOfType(ai) == true;
 
 		internal static void Install(Harmony harmony)
 		{

@@ -132,9 +132,9 @@ namespace Kratyr.Companions
 			{
 				bool unlocked = ability.HasValue && CompanionAbilities.LocalRank(ability.Value) > 0;
 				var palette = ability.HasValue ? CompanionPalette.For(ability.Value) : CompanionPalette.Menu;
-				CompanionPalette.Fill(rect, dragging || !unlocked ? palette.Dark : highlighted ? palette.Light : palette.Medium);
+				CompanionPalette.Fill(rect, dragging || !unlocked ? palette.Dark : highlighted ? palette.Selected : palette.Normal);
 				CompanionPalette.Outline(rect, highlighted ? CompanionPalette.Highlight : palette.Light);
-				editTile.normal.textColor = CompanionPalette.Text(unlocked && !dragging);
+				editTile.normal.textColor = unlocked && !dragging ? palette.Ink(highlighted) : CompanionPalette.Secondary;
 				GUI.Label(rect, name, editTile);
 			}
 		}

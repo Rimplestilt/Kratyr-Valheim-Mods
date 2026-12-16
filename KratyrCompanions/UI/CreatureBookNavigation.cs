@@ -21,7 +21,7 @@ namespace Kratyr.Companions
 		}
 	}
 
-	internal enum CreatureTab { Overview, Details, Ability, Attributes, Traits, History, Repair, Modifications, Temperament }
+	internal enum CreatureTab { Overview, Details, Ability, Attributes, Traits, History, Repair, Modifications, Temperament, Mount = 9 }
 	internal struct CreatureBookNavigation
 	{
 		private CreatureTab requested;

@@ -5,6 +5,7 @@ namespace Kratyr.Companions
 	internal static class CompanionBond
 	{
 		internal const int Capacity = 8;
+		internal static Action<ZDO, long> ReachedMaximum;
 		private static readonly int[] Players = Keys("Player"), Values = Keys("Value"), Updated = Keys("Updated");
 		private static readonly int CombatKey = "KratyrCompanions.BondCombat".GetStableHashCode();
 
@@ -49,9 +50,11 @@ namespace Kratyr.Companions
 				if (remembered == player)
 				{
 					float saved = data.GetFloat(Values[i], 0f);
-					float value = Math.Min(100f, Effective(data, i, now) + amount);
+					float previous = Effective(data, i, now);
+					float value = Math.Min(100f, previous + amount);
 					if (saved != value) data.Set(Values[i], value);
 					if (saved != value || now - data.GetLong(Updated[i], 0L) >= 60L) data.Set(Updated[i], now);
+					if (previous < 100f && value >= 100f) ReachedMaximum?.Invoke(data, player);
 					return true;
 				}
 				if (remembered == 0)
@@ -69,6 +72,7 @@ namespace Kratyr.Companions
 			data.Set(Values[slot], Math.Min(100f, amount));
 			data.Set(Updated[slot], now);
 			data.Set(Players[slot], player);
+			if (amount >= 100f) ReachedMaximum?.Invoke(data, player);
 			return true;
 		}
 

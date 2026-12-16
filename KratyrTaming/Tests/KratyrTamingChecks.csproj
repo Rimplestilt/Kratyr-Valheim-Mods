@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <LangVersion>latest</LangVersion>
+    <NuGetAudit>false</NuGetAudit>
+    <GameDir Condition="'$(GameDir)'==''">C:\Program Files (x86)\Steam\steamapps\common\Valheim</GameDir>
+    <ProfileDir Condition="'$(ProfileDir)'==''">$(APPDATA)\com.kesomannen.gale\valheim\profiles\1.0-modded</ProfileDir>
+    <Managed>$(GameDir)\valheim_Data\Managed</Managed>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(ProfileDir)\BepInEx\plugins\**\Jotunn.dll" Private="false" />
+    <Reference Include="$(ProfileDir)\BepInEx\plugins\**\YamlDotNet.dll" Private="false" />
+    <None Update="Ground_Profiles.csv" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="..\KratyrTaming.csproj" />
+    <Reference Include="$(Managed)\assembly_valheim.dll;$(Managed)\assembly_utils.dll;$(Managed)\UnityEngine.CoreModule.dll;$(Managed)\UnityEngine.dll;$(ProfileDir)\BepInEx\core\Mono.Cecil.dll;$(ProfileDir)\BepInEx\core\0Harmony.dll" Private="false" />
+  </ItemGroup>
+</Project>

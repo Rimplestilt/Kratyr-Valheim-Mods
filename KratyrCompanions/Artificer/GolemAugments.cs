@@ -45,6 +45,7 @@ namespace Kratyr.Companions
             new("hardened", "Hardened", "armor", Affinity.Form, "4,8,16,25,40,60,80"),
             new("resilient", "Resilient", "Form wear reduction", Affinity.Form, "5,10,15,22,30,40,50"),
             new("anchored", "Anchored", "knockback resistance", Affinity.Form, "5,10,20,35,50,65,80"),
+            new("tidewalker", "Tidewalker", "swim speed", Affinity.Form, "10,20,30,40,50,65,80"),
             new("powerful", "Powerful", "physical damage", Affinity.Form, "3,6,12,20,30,45,60"),
             new("surefooted", "Surefooted", "climbable grade and uphill speed recovery", Affinity.Joints, "10,20,30,40,50,60,75"),
             new("regroup", "Regroup", "catch-up speed beyond command range", Affinity.Joints, "5,10,15,20,25,30,35"),
@@ -156,7 +157,7 @@ namespace Kratyr.Companions
             All.Where(d => d.Weight > 0
                 && (d.Id is not ("regroup" or "surefooted") || part == ConstructPart.Joints)
                 && (d.Id != "wellknit" || part == ConstructPart.Core)
-                && (d.Id != "extramodule" && !d.ChangesSize || part == ConstructPart.Chassis)
+                && (d.Id is not ("extramodule" or "tidewalker") && !d.ChangesSize || part == ConstructPart.Chassis)
                 && !rolls.Any(r => r.Def == d || d.ChangesSize && r.Def.ChangesSize)).ToArray();
 
         internal static bool Generate(ConstructPart part, string before, AugmentOperation op, int index, Random rng, out string after, double runeRank = 0)

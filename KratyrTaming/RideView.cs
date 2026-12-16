@@ -1,0 +1,349 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
+using HarmonyLib;
+using UnityEngine;
+using Object=UnityEngine.Object;
+
+namespace Kratyr.Taming
+{
+    internal static class RideView
+    {
+        private static float seatHeight,anchorY;
+        private static int useFrame=-1;
+        private static Sprite icon;
+        private static RenderTexture portrait;
+        private static Material material;
+        private static GUIStyle text;
+        private static readonly Color cream=new Color32(255,240,211,255), gold=new Color32(226,192,121,255),
+            baseColor=new Color32(32,29,25,246), line=new Color32(118,106,84,255),
+            dark=new Color32(20,18,17,255), hp=new Color32(166,56,46,255), energy=new Color32(167,126,46,255);
+
+        internal static void Install(Harmony h)
+        {
+            foreach(var patch in new[]{typeof(Use),typeof(Buttons),typeof(Bow),typeof(Cost),typeof(Aim),typeof(Water),typeof(Anchor),typeof(Horizon),typeof(Panel),typeof(Overhead)})
+                h.PatchAll(patch);
+        }
+
+        internal static void Begin(GroundMount m)
+        {
+            anchorY=m.Body.transform.position.y;
+            var seat=m.Controller.m_attachPoint;
+            seatHeight=(seat ? seat.position.y : Player.m_localPlayer.transform.position.y)-anchorY;
+            var drops=m.Body.GetComponent<CharacterDrop>();
+            if (drops && drops.m_drops!=null)
+                foreach(var drop in drops.m_drops)
+                {
+                    var item=drop.m_prefab ? drop.m_prefab.GetComponent<ItemDrop>() : null;
+                    if (item && item.m_itemData?.m_shared?.m_itemType==ItemDrop.ItemData.ItemType.Trophy)
+                    {
+                        icon=item.m_itemData.GetIcon();
+                        if (icon) break;
+                    }
+                }
+            if (!icon && ObjectDB.instance)
+            {
+                var trophy=ObjectDB.instance.GetItemPrefab("Trophy"+m.Species);
+                if (trophy) icon=trophy.GetComponent<ItemDrop>()?.m_itemData?.GetIcon();
+            }
+        }
+        internal static void Reset()
+        {
+            icon=null;
+            readyUntil=0; combatPose=false;
+            if (portrait) Object.Destroy(portrait);
+            if (material) Object.Destroy(material);
+            portrait=null; material=null;
+        }
+
+        internal static int Shortcut(bool control,bool shift) => control ? 2 : shift ? 1 : 0;
+        // Redirect only Player.Update's keyboard Use checks. UI navigation and gamepad
+        // buttons still receive their normal input. Never block forced cleanup.
+        [HarmonyPatch(typeof(Player),"Update")]
+        private static class Use
+        {
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                var code=new List<CodeInstruction>(instructions);
+                for(int i=1;i<code.Count;i++)
+                {
+                    if (code[i-1].opcode!=OpCodes.Ldstr || !Equals(code[i-1].operand,"Use") ||
+                        !(code[i].operand is MethodInfo f) || f.DeclaringType!=typeof(ZInput) ||
+                        f.GetParameters().Length!=1 || f.ReturnType!=typeof(bool)) continue;
+                    if (f.Name=="GetButtonDown" || f.Name=="GetButton")
+                        code[i].operand=AccessTools.Method(typeof(Use),f.Name=="GetButtonDown" ? nameof(Down) : nameof(Held));
+                }
+                return code;
+            }
+            private static bool Held(string key) => !RideHandling.Mounted && useFrame!=Time.frameCount && ZInput.GetButton(key);
+            private static bool Down(string key)
+            {
+                if (!ZInput.GetButtonDown(key)) return false;
+                if (!RideHandling.Mounted) return true;
+                if (useFrame==Time.frameCount || MountAccess.InputBlocked) return false;
+                useFrame=Time.frameCount;
+                switch(Shortcut(ZInput.GetKey(KeyCode.LeftControl)||ZInput.GetKey(KeyCode.RightControl),
+                    ZInput.GetKey(KeyCode.LeftShift)||ZInput.GetKey(KeyCode.RightShift)))
+                {
+                    case 2: Player.m_localPlayer.StopDoodadControl(); break;
+                    case 1: RideHandling.Toggle(); break;
+                    default: MountAccess.Staff?.Invoke(RideHandling.Current.Body,true); break;
+                }
+                return false;
+            }
+        }
+
+        private static float readyUntil;
+        private static bool combatPose, inputPatched;
+        private const float StaminaFactor=1.25f;
+        private const BindingFlags Methods=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
+
+        internal static bool Permitted(ItemDrop.ItemData.ItemType type, Attack.AttackType action, bool draw, Skills.SkillType skill)
+            => type==ItemDrop.ItemData.ItemType.Bow && skill==Skills.SkillType.Bows && draw && action==Attack.AttackType.Projectile ||
+               type==ItemDrop.ItemData.ItemType.OneHandedWeapon && !draw &&
+               action is Attack.AttackType.Horizontal or Attack.AttackType.Vertical &&
+               skill is Skills.SkillType.Swords or Skills.SkillType.Knives or Skills.SkillType.Axes or Skills.SkillType.Clubs or Skills.SkillType.Spears;
+
+        internal static bool CanStrike(Player p)
+        {
+            if (!inputPatched || !RideHandling.OwnsRide() || MountAccess.InputBlocked || !MountedControls.TakeInput() || p.IsDead() || p.InPlaceMode()) return false;
+            var gear=p.GetCurrentWeapon()?.m_shared;
+            var a=gear?.m_attack;
+            return a!=null && Permitted(gear.m_itemType,a.m_attackType,a.m_bowDraw,gear.m_skillType);
+        }
+
+        // Release only the saddle pose while the weapon is active. Keep position,
+        // collision exclusions and steering under the saddle throughout.
+        [HarmonyPatch(typeof(Player),"UpdateAttach")]
+        private static class Aim
+        {
+            private static void Postfix(Player __instance,ZSyncAnimation ___m_zanim,string ___m_attachAnimation)
+            {
+                if (__instance!=Player.m_localPlayer || !RideHandling.Mounted || !__instance.IsAttached()) return;
+                bool aiming=Time.time<readyUntil || __instance.InAttack();
+                if (aiming!=combatPose)
+                {
+                    combatPose=aiming;
+                    if (!string.IsNullOrEmpty(___m_attachAnimation)) ___m_zanim.SetBool(___m_attachAnimation,!aiming);
+                }
+                if (aiming) __instance.transform.rotation=__instance.GetLookYaw();
+            }
+        }
+
+        [HarmonyPatch(typeof(Attack),"GetAttackStamina")]
+        private static class Cost
+        {
+            private static void Postfix(Humanoid ___m_character,ref float __result)
+            {
+                if (___m_character is Player p && p==Player.m_localPlayer && RideHandling.Mounted) __result*=StaminaFactor;
+            }
+        }
+
+        [HarmonyPatch(typeof(Player),"UpdateAttackBowDraw",typeof(ItemDrop.ItemData),typeof(float))]
+        internal static class Bow
+        {
+            private static bool Attached(Character c) => c.IsAttached() &&
+                !(c is Player p && p==Player.m_localPlayer && RideHandling.Mounted && CanStrike(p));
+            private static float DrawCost(float stamina,Player p) =>
+                p==Player.m_localPlayer && RideHandling.Mounted ? stamina*StaminaFactor : stamina;
+            internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> code)
+            {
+                var drain=typeof(ItemDrop.ItemData).GetMethod("GetDrawStaminaDrain",Methods);
+                var attached=typeof(Character).GetMethod(nameof(Character.IsAttached),Methods);
+                foreach (var op in code)
+                {
+                    if (op.Calls(attached)) { op.opcode=OpCodes.Call; op.operand=typeof(Bow).GetMethod(nameof(Attached),Methods); }
+                    yield return op;
+                    if (op.Calls(drain))
+                    {
+                        yield return new CodeInstruction(OpCodes.Ldarg_0);
+                        yield return new CodeInstruction(OpCodes.Call,typeof(Bow).GetMethod(nameof(DrawCost),Methods));
+                    }
+                }
+            }
+        }
+
+        // Jump ownership is resolved earlier. Suppress native dismount on jump,
+        // attack and dodge without changing how other mods handle those inputs.
+        [HarmonyPatch(typeof(Player),nameof(Player.SetControls),typeof(Vector3),typeof(bool),typeof(bool),typeof(bool),
+            typeof(bool),typeof(bool),typeof(bool),typeof(bool),typeof(bool),typeof(bool),typeof(bool),typeof(bool))]
+        internal static class Buttons
+        {
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(Player __instance,ref bool attack,ref bool attackHold,ref bool secondaryAttack,
+                ref bool secondaryAttackHold,ref bool jump,ref bool dodge,ref bool run)
+            {
+                if (__instance!=Player.m_localPlayer || !RideHandling.Mounted) return;
+                RideMobility.Sprint(__instance,ref run);
+                secondaryAttack=secondaryAttackHold=jump=dodge=false;
+                if (!attack && !attackHold) return;
+                if (!CanStrike(__instance)) attack=attackHold=false;
+                else readyUntil=Time.time+.65f;
+            }
+
+            // Filter just the exit condition after SetDoodadControlls. The rest
+            // of SetControls must still see the original press and held state.
+            private static bool Exit(bool pressed,Player p) => pressed && (p!=Player.m_localPlayer || !RideHandling.Mounted);
+            internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                var code=new List<CodeInstruction>(instructions);
+                var drive=typeof(Player).GetMethod("SetDoodadControlls",Methods);
+                int index=code.FindIndex(op=>op.Calls(drive));
+                inputPatched=index>=0 && index+8<code.Count && code[index+2].opcode==OpCodes.Ldarg_2 &&
+                    code[index+7].opcode==OpCodes.Or && (code[index+8].opcode==OpCodes.Brfalse_S || code[index+8].opcode==OpCodes.Brfalse);
+                if (inputPatched) code.InsertRange(index+8,new[]{new CodeInstruction(OpCodes.Ldarg_0),new CodeInstruction(OpCodes.Call,typeof(Buttons).GetMethod(nameof(Exit),Methods))});
+                else Plugin.Log.LogWarning("Unrecognized saddle input sequence. Rider attacks disabled.");
+                return code;
+            }
+        }
+
+        // While swimming the seat can move between physics and player updates.
+        // Use the live attachment plus the saddle's own range for this check.
+        [HarmonyPatch(typeof(Player),"UpdateDoodadControls",typeof(float))]
+        private static class Water
+        {
+            private static bool Prefix(Player __instance)
+            {
+                if (__instance!=Player.m_localPlayer || !RideHandling.Mounted ||
+                    !__instance.IsAttached() || __instance.IsDead() || __instance.IsTeleporting()) return true;
+                var m=RideHandling.Current;
+                if (!m.Body.IsSwimming() || m.Body.IsDead() || !m.Controller.isActiveAndEnabled ||
+                    !m.Controller.m_attachPoint || !RideHandling.OwnsRide()) return true;
+                return Vector3.Distance(m.Controller.m_attachPoint.position,__instance.transform.position)>m.Controller.m_maxUseRange;
+            }
+        }
+
+        // Remove bone bob before the native camera traces walls and water. Retain
+        // eye offset, mouse look and zoom, smoothing only the root's elevation.
+        [HarmonyPatch(typeof(GameCamera),"GetOffsetedEyePos")]
+        private static class Anchor
+        {
+            private static readonly Action<Player> eye=AccessTools.MethodDelegate<Action<Player>>(
+                AccessTools.DeclaredMethod(typeof(Player),"UpdateEyeRotation"));
+            private static void Prefix()
+            {
+                if (RideHandling.Mounted) eye(Player.m_localPlayer);
+            }
+            private static void Postfix(ref Vector3 __result,Vector3 ___m_currentBaseOffset)
+            {
+                if (!RideHandling.Mounted) return;
+                var root=RideHandling.Current.Body.transform.position;
+                if (Mathf.Abs(root.y-anchorY)>3f) anchorY=root.y;
+                else if (Mathf.Abs(root.y-anchorY)>.018f)
+                    anchorY=Mathf.Lerp(anchorY,root.y,RideHandling.Blend(Time.deltaTime,10));
+                root.y=anchorY+seatHeight;
+                // Native attached offsets include the animated head bone.
+                __result+=root-Player.m_localPlayer.transform.position+Vector3.up*1.42f-___m_currentBaseOffset;
+            }
+        }
+
+        [HarmonyPatch(typeof(GameCamera),"UpdateCameraShake",typeof(float))]
+        private static class Horizon
+        {
+            private static void Prefix(GameCamera __instance,out Quaternion __state)
+            {
+                __state=RideHandling.Mounted ? __instance.transform.rotation : default;
+            }
+            private static void Postfix(GameCamera __instance,Quaternion __state,bool ___m_freeFly)
+            {
+                if (___m_freeFly || !RideHandling.Mounted) return;
+                var forward=__state*Vector3.forward;
+                if (Mathf.Abs(forward.y)<.99999f)
+                    __instance.transform.rotation=Quaternion.LookRotation(forward,Vector3.up);
+            }
+        }
+
+        [HarmonyPatch(typeof(Hud),"UpdateMount",typeof(Player),typeof(float))]
+        private static class Panel
+        {
+            private static bool Prefix(GameObject ___m_mountPanel)
+            {
+                if (!MountedControls.CustomHud) return true;
+                if (___m_mountPanel && ___m_mountPanel.activeSelf) ___m_mountPanel.SetActive(false);
+                return false;
+            }
+        }
+        [HarmonyPatch(typeof(EnemyHud),"UpdateHuds",typeof(Player),typeof(Sadle),typeof(float))]
+        private static class Overhead
+        {
+            private static readonly FieldInfo gui=AccessTools.Field(AccessTools.Inner(typeof(EnemyHud),"HudData"),"m_gui");
+            private static void Postfix(IDictionary ___m_huds)
+            {
+                if (!MountedControls.CustomHud || ___m_huds==null) return;
+                var row=___m_huds[RideHandling.Current.Body];
+                if (row!=null && gui?.GetValue(row) is GameObject g && g && g.activeSelf) g.SetActive(false);
+            }
+        }
+
+        private static void Fill(Rect rect,Color color)
+        {
+            GUI.color=color;
+            GUI.DrawTexture(rect,Texture2D.whiteTexture);
+        }
+        private static void Label(Rect rect,string value,int size,Color color,TextAnchor align=TextAnchor.MiddleLeft)
+        {
+            GUI.color=Color.white;
+            text.fontSize=size;
+            text.normal.textColor=color;
+            text.alignment=align;
+            GUI.Label(rect,value,text);
+        }
+        private static void Bar(float y,string title,float value,float max,Color tint)
+        {
+            Label(new Rect(92,y,76,20),title,12,gold);
+            Fill(new Rect(165,y,319,20),dark);
+            Fill(new Rect(167,y+2,315*Mathf.Clamp01(value/Mathf.Max(1,max)),16),tint);
+            Label(new Rect(165,y,319,20),$"{Mathf.CeilToInt(value)} / {Mathf.CeilToInt(max)}",13,cream,TextAnchor.MiddleCenter);
+        }
+        internal static void Draw(GroundMount m,string actions,float scale)
+        {
+            if (Event.current.type!=EventType.Repaint || !m.Body || !m.Controller || Screen.width<40 || Screen.height<40) return;
+            text ??= new GUIStyle(GUI.skin.label) { fontStyle=FontStyle.Bold,wordWrap=false,clipping=TextClipping.Clip,padding=new RectOffset() };
+            float s=Mathf.Min(scale,(Screen.width-20f)/500f,Screen.height/360f);
+            var matrix=GUI.matrix;
+            var old=GUI.color;
+            try
+            {
+                float extra=string.IsNullOrEmpty(actions) ? 0 : 21;
+                float h=121+extra;
+                GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-500*s)/2,Screen.height-(h+24)*s,0),
+                    Quaternion.identity,new Vector3(s,s,1));
+                Fill(new Rect(0,0,500,h),line);
+                Fill(new Rect(1,1,498,h-2),baseColor);
+                Fill(new Rect(1,1,498,30+extra),dark);
+                bool staff=MountAccess.Staff?.Invoke(m.Body,false)==true;
+                string keys=(staff ? "E  Mark / unmark     " : "")+"Shift+E  Switch mode     Ctrl+E  Dismount";
+                Label(new Rect(6,4,488,22),keys,14,cream,TextAnchor.MiddleCenter);
+                if(extra>0) Label(new Rect(6,25,488,20),actions,13,gold,TextAnchor.MiddleCenter);
+                float y=38+extra;
+                Fill(new Rect(11,y,71,71),line);
+                Fill(new Rect(12,y+1,69,69),dark);
+                GUI.color=Color.white;
+                if (icon)
+                {
+                    if (!portrait || !portrait.IsCreated())
+                    {
+                        if (portrait) Object.Destroy(portrait);
+                        if (material) Object.Destroy(material);
+                        material=new Material(Canvas.GetDefaultCanvasMaterial()){mainTexture=icon.texture};
+                        portrait=new RenderTexture(96,96,0);
+                        RidePortrait.Render(icon,portrait,material);
+                    }
+                    GUI.DrawTexture(new Rect(13,y+2,67,67),portrait);
+                }
+                else Label(new Rect(12,y,69,71),m.Species.Substring(0,1).ToUpperInvariant(),32,gold,TextAnchor.MiddleCenter);
+                string name=Localization.instance.Localize(m.Body.GetHoverName());
+                int stars=Mathf.Max(0,m.Body.GetLevel()-1);
+                Label(new Rect(92,y-2,250,24),name,17,cream);
+                Label(new Rect(342,y-2,55,24),stars+" \u2605",15,gold,TextAnchor.MiddleCenter);
+                Fill(new Rect(399,y,85,21),RideHandling.Automatic ? new Color32(52,92,64,255) : new Color32(58,79,105,255));
+                Label(new Rect(399,y,85,21),RideHandling.Automatic ? "AUTO" : "MANUAL",13,cream,TextAnchor.MiddleCenter);
+                Bar(y+26,"HP",m.Body.GetHealth(),m.Body.GetMaxHealth(),hp);
+                Bar(y+51,"STAMINA",m.Controller.GetStamina(),m.Controller.GetMaxStamina(),energy);
+            }
+            finally { GUI.matrix=matrix; GUI.color=old; }
+        }
+    }
+}

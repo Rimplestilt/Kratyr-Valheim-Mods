@@ -61,7 +61,7 @@ namespace Kratyr.Companions
 				shadow.Console(strength*(.85+.003*(Loyalty.DisplayReliability(data) ?? 50))*(1+.03*(rank-1)));
 				shadow.Flush(data, Time.timeAsDouble);
 				data.Set(LeadershipAbilities.ReassuredUntil,Loyalty.Now+90+5*(rank-1));
-				if(response==CareResponse.Receptive && stage>=EpisodeStage.Developing && stage<=EpisodeStage.Extreme) DynamicEpisodes.Ease(data);
+				if(response==CareResponse.Receptive && stage>=EpisodeStage.Developing && stage<=EpisodeStage.Extreme) DynamicEpisodes.Ease(data,actor);
 			}
 			return response; // An attempted interaction consumes its cooldown even on resistance.
 		}
@@ -146,6 +146,7 @@ namespace Kratyr.Companions
 			leases.Remove(data);
 			leases.Add(data,new Lease { Creature=creature,Epoch=data.OwnerRevision,Handler=handler });
 			data.Set(Effect,packed);
+			Chronicle.WorkerActivity(handler,"care.good_company",1);
 			if (PerformanceTrace.Sampling) PerformanceTrace.ExceptionalGrants++;
 		}
 	}

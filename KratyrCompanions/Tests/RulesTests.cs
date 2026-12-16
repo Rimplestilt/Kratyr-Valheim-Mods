@@ -79,12 +79,12 @@ internal static class Program
 		care.Award(new TrainingAward(24f, 24f, TrainingActivity.Revival), curve, curve, 1, 100);
 		Check(care.Attributes[(int)CreatureAttribute.Recovery].Natural == 1
 			&& Nearly(care.Attributes[(int)CreatureAttribute.Recovery].XP, 5.6f)
-			&& Nearly(care.Attributes[(int)CreatureAttribute.Resilience].XP, 8.4f) && care.Kills == 0 && care.Assists == 0,
-			"revival advances Recovery and Resilience without crediting a combat kill");
+			&& Nearly(care.Attributes[(int)CreatureAttribute.Fortitude].XP, 0f) && care.Kills == 0 && care.Assists == 0,
+			"revival advances Recovery without crediting a combat kill");
 		care.Award(new TrainingAward(8f, 8f, TrainingActivity.Injury), curve, curve, 1, 100);
-		Check(care.Attributes[(int)CreatureAttribute.Resilience].Natural == 1
+		Check(care.Attributes[(int)CreatureAttribute.Fortitude].XP == 6.8f
 			&& Nearly(care.Attributes[(int)CreatureAttribute.Recovery].XP, 5.6f),
-			"taking credible hostile damage trains Resilience independently of healing");
+			"taking credible hostile damage trains Fortitude independently of healing");
 		care.Award(new TrainingAward(5f, 5f, TrainingActivity.Recovery), curve, curve, 1, 100);
 		Check(Nearly(care.Attributes[(int)CreatureAttribute.Recovery].XP, 9.6f),
 			"recovery gives most of its attribute experience to Recovery");
@@ -109,13 +109,19 @@ internal static class Program
 		Check(restored != null && restored.Traits.SequenceEqual(record.Traits) && restored.LastCombatAward == 51L && restored.Revision == record.Revision
 			&& restored.Attributes[(int)CreatureAttribute.Strength].Allocated == 1 && restored.Kills == 1, "persistent training record round trip");
 		Check(CreatureTrainingRecord.Decode("broken") == null && CreatureTrainingRecord.Decode("").Traits == null, "corrupt and missing records are distinct");
-		byte[] legacy = Convert.FromBase64String(record.Encode()).Take(133).ToArray();
+		byte[] legacy = Convert.FromBase64String(record.Encode()).Skip(1).Take(133).ToArray();
 		legacy[0] = 1;
+		BitConverter.GetBytes(17).CopyTo(legacy, 85);
+		BitConverter.GetBytes(4).CopyTo(legacy, 89);
+		BitConverter.GetBytes(3.75f).CopyTo(legacy, 93);
 		BitConverter.GetBytes((1 << (int)CreatureTrait.Hardy) | (1 << (int)CreatureTrait.Devoted)).CopyTo(legacy, 13);
 		var migrated = CreatureTrainingRecord.Decode(Convert.ToBase64String(legacy));
 		Check(migrated?.Traits.SequenceEqual(new[] { CreatureTrait.Hardy, CreatureTrait.Devoted }) == true
 			&& migrated.Revision == record.Revision && migrated.Attributes[(int)CreatureAttribute.Strength].Allocated == 1,
 			"existing v1 records keep traits, attributes, and revisions");
+		var twice = CreatureTrainingRecord.Decode(migrated.Encode());
+		Check(twice.Attributes[3].Natural == 17 && twice.Attributes[3].Allocated == 4 && twice.Attributes[3].XP == 3.75f
+			&& twice.Attributes.Skip(7).All(a => a.Natural == 0 && a.Allocated == 0 && a.XP == 0), "Fortitude migration is idempotent");
 		BitConverter.GetBytes(-1).CopyTo(legacy, 13);
 		Check(CreatureTrainingRecord.Decode(Convert.ToBase64String(legacy))?.Traits == null, "old unrolled offspring can roll at maturity");
 		BitConverter.GetBytes(0).CopyTo(legacy, 13);
@@ -132,6 +138,55 @@ internal static class Program
 			&& !upgrades.BuyStar(1, 50, 102L) && !upgrades.BuyStar(2, 1, 102L)
 			&& upgrades.BuyStar(2, 50, 102L) && upgrades.StarPrice == 15 && upgrades.Points == 20,
 			"star pricing follows paid upgrades and disallows a repeated level, receipt or purchase above the cap");
+		byte[] expanded = Convert.FromBase64String(upgrades.Encode());
+		byte[] twelve = expanded.Skip(1).Take(193).Concat(expanded.Skip(206)).ToArray();
+		twelve[0] = 6;
+		Check(CreatureTrainingRecord.Decode(Convert.ToBase64String(twelve)).Encode() == upgrades.Encode(), "12 attributes preserve trailing receipts");
+		byte[] ranked = twelve.Take(133).Concat(twelve.Skip(193)).ToArray();
+		ranked[0] = 3;
+		upgrades = CreatureTrainingRecord.Decode(Convert.ToBase64String(ranked));
+		Check(upgrades.Encode() == Convert.ToBase64String(expanded), "format 3 to 6 keeps ranked traits, stars, TP and receipts");
+		Check(CreatureTrainingRecord.Decode(Convert.ToBase64String(expanded.Take(expanded.Length-1).ToArray())) == null,
+			"truncated expanded records fail closed");
+		expanded[1] = 12;
+		Check(CreatureTrainingRecord.Decode(Convert.ToBase64String(expanded)) == null, "invalid attribute count");
+		expanded[0] = 12;
+		var ride = new CreatureTrainingRecord();
+		var ridingDraft=new int[CreatureTrainingRecord.AttributeCount];
+		ridingDraft[12]=1;
+		var trainedRide=new CreatureTrainingRecord{Points=3};
+		trainedRide.Attributes[12].Natural=99;
+		Check(!trainedRide.Spend(new int[12],0) && trainedRide.Spend(ridingDraft,0) && !trainedRide.Spend(ridingDraft,1) &&
+			trainedRide.AwardRide(218000,10,20,2,100) && trainedRide.Points==3 &&
+			!trainedRide.AwardRide(218000,10,20,2,100) && trainedRide.Points==3,"Riding discards stale requests and caps with one refund");
+		CreatureTraits.MountTraits=_=>true;
+		for(int n=0;n<128;n++)
+		{
+			var chosen=CreatureTraits.Roll(n,0,3,"Wolf",MountProfiles.For("Wolf"),true);
+			Check(!(chosen.Contains(CreatureTrait.Nimble) && chosen.Contains(CreatureTrait.HeavyFooted)) &&
+				!(chosen.Contains(CreatureTrait.PoorSwimmer) && chosen.Contains(CreatureTrait.StrongSwimmer)), "opposing mount traits");
+		}
+		CreatureTraits.MountTraits=null;
+		Check(ride.AwardRide(100000,10,20,2,100) && ride.Attributes[12].Natural == 4 && ride.Attributes[12].XP == 8 && ride.XP == 0, "one km");
+		ride.Attributes[12] = new CreatureTrainingRecord.Attribute { Natural = 34, XP = 55 };
+		Check(ride.AwardRide(33000,10,20,2,100) && ride.Attributes[12].Natural == 35 && ride.Attributes[12].XP == 0, "rank carry");
+		ride.Attributes[12] = new CreatureTrainingRecord.Attribute { Natural = 98, Allocated = 2 };
+		ride.AwardRide(216000,10,20,2,100);
+		ride = CreatureTrainingRecord.Decode(ride.Encode());
+		Check(ride.Points == 1 && ride.Attributes[12].Natural == 99 && ride.Attributes[12].Allocated == 1, "refund overlap once");
+		Check(CreatureTrainingRecord.Decode(Convert.ToBase64String(expanded)) == null, "unknown training format rejected");
+		float efficiency = CreatureTrainingRecord.SpecialistBonus(CreatureAttribute.Ingenuity, 200f);
+		float focus = CreatureTrainingRecord.SpecialistBonus(CreatureAttribute.Focus, 200f);
+		Check(Nearly(efficiency,.25f) && Nearly(CreatureTrainingRecord.WorkInterval(2f,efficiency),1.6f)
+			&& Nearly(CreatureTrainingRecord.SpecialistBonus(CreatureAttribute.Potency,100f),.25f)
+			&& Nearly(focus,.15f) && CreatureTrainingRecord.RestInterval(120,5,focus)==102
+			&& CreatureTrainingRecord.RestInterval(5,5,focus)==5, "specialist caps, reciprocal work and cooldown floor");
+		var specialist = new CreatureTrainingRecord { Points = 5 };
+		int[] draft = new int[CreatureTrainingRecord.AttributeCount];
+		for (int i = 7; i < 12; ++i) draft[i] = 1;
+		Check(!specialist.Spend(new int[7],0) && specialist.Spend(draft,0) && !specialist.Spend(draft,0)
+			&& CreatureTrainingRecord.Decode(specialist.Encode()).Attributes.Skip(7).Take(5).All(x => x.Allocated == 1),
+			"expanded allocations are atomic, persist and reject old lengths or stale revisions");
 		upgrades = CreatureTrainingRecord.Decode(upgrades.Encode());
 		Check(upgrades?.TrainedLevel == 3 && upgrades.StarPurchases == 2 && upgrades.TraitRank(1) == 3 && upgrades.LastSpecialSpend == 102L,
 			"star upgrades, ranks and special spend receipts survive a save");
@@ -139,6 +194,26 @@ internal static class Program
 			&& upgrades.Traits.Length == 3 && !upgrades.AddTrait(CreatureTrait.Hardy, 1, 104L)
 			&& upgrades.SpecialSpend(CreatureTrainingRecord.ReliabilityPrice, 104L) && upgrades.Points == 16
 			&& !upgrades.SpecialSpend(CreatureTrainingRecord.ReliabilityPrice, 104L), "trait additions cost three points and Reliability spends are idempotent");
+		var respec = new CreatureTrainingRecord { Points = 22, Level = 12, XP = 2.25f, LifetimeXP = 213, StarPurchases = 1, TrainedLevel = 2 };
+		respec.Attributes[3].Natural = 9;
+		respec.Attributes[3].XP = 4.75f;
+		Check(!respec.ResetAllocations(0, 77) && respec.LastSoulSpend == 0, "empty reset cannot consume a receipt");
+		var invested = Enumerable.Repeat(1, CreatureTrainingRecord.AttributeCount).ToArray();
+		Check(respec.Spend(invested, 0) && !respec.ResetAllocations(0, 77) && respec.Points == 9
+			&& respec.ResetAllocations(1, 77), "paid reset requires current revision");
+		respec = CreatureTrainingRecord.Decode(respec.Encode());
+		Check(respec.Points == 22 && respec.RefundablePoints == 0 && respec.Attributes[3].Natural == 9
+			&& respec.Attributes[3].XP == 4.75f && respec.StarPurchases == 1 && respec.TrainedLevel == 2
+			&& respec.Level == 12 && respec.XP == 2.25f && respec.TotalTrainingXP(curve) == 213
+			&& respec.Spend(invested, respec.Revision) && !respec.ResetAllocations(respec.Revision,77),
+			"all 13 allocations refund once, preserve natural progress, stars and training XP, and can be spent again");
+		respec.Points = CreatureTrainingRecord.SafetyLimit;
+		Check(!respec.ResetAllocations(respec.Revision,78) && respec.RefundablePoints == 13, "reset never loses TP to overflow");
+		var resetDonor = new CreatureTrainingRecord { Points = 13 };
+		Check(resetDonor.ApplyEssence(15,1,curve,1) && resetDonor.Spend(invested,resetDonor.Revision)
+			&& resetDonor.ResetAllocations(resetDonor.Revision,2)
+			&& CreatureTrainingRecord.Decode(resetDonor.Encode()).TotalTrainingXP(curve) == 15
+			&& !resetDonor.ApplyEssence(15,1,curve,1), "reset preserves prior XP transfers and rejects stale wallet receipts");
 		var amphibious = CreatureTraits.Find(CreatureTrait.Amphibious);
 		Check(amphibious.Weight("Neck") == CreatureTraits.Find(CreatureTrait.Swift).Weight("Neck")
 			&& amphibious.Weight("Boar") > 0 && amphibious.Weight("Boar") < amphibious.Weight("Neck")
@@ -159,6 +234,22 @@ internal static class Program
 		}
 		var attr = new CreatureTrainingRecord.Attribute { Natural = 100, Allocated = 3 };
 		Check(Nearly(CreatureTrainingRecord.Effective(attr, 100, 2.5f), 107.5f), "allocated overflow has the configured multiplier");
+		float extra=CreatureTrainingRecord.Effective(new CreatureTrainingRecord.Attribute { Natural=100, Allocated=10 },100,2.5f);
+		Check(Nearly(CreatureTrainingRecord.AttributeBonus(extra,.002f,.5f),.25f) &&
+			Nearly(CreatureTrainingRecord.AttributeBonus(extra,.004f,1f),.5f),"Agility and Endurance swim bonuses above 100");
+		foreach (var (rank, expected) in new[] { (0,0f), (50,.4f), (99,.792f), (100,.80f), (101,.81f), (110,.90f), (115,.95f), (130,.95f) })
+		{
+			var endurance = new CreatureTrainingRecord.Attribute { Natural = Math.Min(100,rank), Allocated = Math.Max(0,rank-100) };
+			Check(Nearly(CreatureTrainingRecord.JointWearReduction(endurance,.01f,2f),expected),"joint wear rank "+rank);
+		}
+		var mixed = new CreatureTrainingRecord.Attribute { Natural=93, Allocated=5 };
+		Check(Nearly(CreatureTrainingRecord.JointWearReduction(mixed,.01f,2f,3),.81f)
+			&& Nearly(CreatureTrainingRecord.JointWearReduction(mixed,.01f,.65f,3),.65f),"joint wear preview crosses 100 and honors lower host caps");
+		foreach (var (tp, expected) in new[] { (0,.25f), (1,.25625f), (10,.3125f), (40,.50f), (50,.50f) })
+		{
+			var discipline = new CreatureTrainingRecord.Attribute { Natural=100, Allocated=tp };
+			Check(Nearly(CreatureTrainingRecord.AttributeBonus(CreatureTrainingRecord.Effective(discipline,100,2.5f),.0025f,.5f),expected),"task power TP "+tp);
+		}
 		var testTame = new CreatureTrainingRecord { XP = 6f };
 		var vitality = new int[CreatureTrainingRecord.AttributeCount];
 		vitality[(int)CreatureAttribute.Vitality] = 1;
@@ -246,6 +337,9 @@ internal static class Program
 
 	private static void CheckMountTraits()
 	{
+		Check(Nearly(MountProfile.NativeSwim(2f,.2f,0f),2.4f) && Nearly(MountProfile.NativeSwim(.5f,.25f,0f),.625f)
+			&& Nearly(MountProfile.NativeSwim(0f,.2f,.12f),1.32f) && MountProfile.NativeSwim(0f,.25f,0f)==0f,
+			"Agility scales native swimming and preserves the Amphibious minimum without enabling swimming");
 		var neck = MountProfiles.For("Neck");
 		var boar = MountProfiles.For("Boar");
 		var wolf = MountProfiles.For("Wolf");
@@ -582,6 +676,13 @@ internal static class Program
 
 	private static void Main()
 	{
+		Check(!CreatureTrainingRules.VictoryActive(0,1) && !CreatureTrainingRules.VictoryActive(100,99)
+			&& CreatureTrainingRules.VictoryActive(100,100) && CreatureTrainingRules.VictoryActive(100,579)
+			&& !CreatureTrainingRules.VictoryActive(100,580), "Verified victory has an eight-minute world-clock window.");
+		Check(CreatureTrainingRules.VictoryReady(0,1) && !CreatureTrainingRules.VictoryReady(100,99)
+			&& !CreatureTrainingRules.VictoryReady(100,1899) && CreatureTrainingRules.VictoryReady(100,1900),
+			"Repeated victories and backwards clock movement cannot refresh the thirty-minute cooldown.");
+		ChronicleTests.Run();
 		TemperamentTests.Run();
 		EpisodeTests.Run();
 		CareTests.Run();
@@ -622,6 +723,21 @@ internal static class Program
 		CheckCompanionAllegiance();
 		var legacyTraining = new CreatureTrainingRecord();
 		var essenceCurve = new TrainingCurve(200f, 4f, 1f);
+		var previewTrainee = new CreatureTrainingRecord { Level = 5, XP = 260f, Points = 3 };
+		var originalTraining = previewTrainee.Encode();
+		Check(previewTrainee.PreviewEssence(109, essenceCurve) == (5,369f)
+			&& previewTrainee.PreviewEssence(190, essenceCurve) == (6,0f)
+			&& previewTrainee.PreviewEssence(700, essenceCurve) == (7,10f)
+			&& previewTrainee.Encode() == originalTraining, "XP preview handles partial, exact and multiple levels without spending");
+		previewTrainee.XP = 260.25f;
+		var projectedTraining = previewTrainee.PreviewEssence(700, essenceCurve);
+		Check(previewTrainee.ApplyEssence(700,1,essenceCurve,1)
+			&& projectedTraining == (previewTrainee.Level,previewTrainee.XP) && projectedTraining.XP == 10.25f,
+			"fractional XP preview matches the actual training purchase");
+		previewTrainee.Level = CreatureTrainingRecord.SafetyLimit-1;
+		previewTrainee.XP = 0;
+		Check(previewTrainee.PreviewEssence(1,new TrainingCurve(1f,1f,0f)) == (CreatureTrainingRecord.SafetyLimit,0f),
+			"preview stops at the training cap");
 		int normalEssence = CreatureTrainingRecord.SoulEssenceReward(201f, 0.5f);
 		Check(normalEssence == 100 && CreatureTrainingRecord.BorrowerEssence(normalEssence, 20f) == 10
 			&& CreatureTrainingRecord.BorrowerEssence(normalEssence, 100f) == 50
@@ -656,6 +772,16 @@ internal static class Program
 		mixedTraining.ApplyEssence(600, 1L, essenceCurve, 1);
 		byte[] format5 = Convert.FromBase64String(mixedTraining.Encode());
 		// This donor has no traits. Format 4 ended immediately after its transfer receipt.
+		var format8 = format5.Skip(1).Take(193).Concat(format5.Skip(206)).ToArray();
+		format8[0]=8;
+		Check(CreatureTrainingRecord.Decode(Convert.ToBase64String(format8)).Encode()==mixedTraining.Encode(), "format 8 exact");
+		var format7=format8.Take(format8.Length-sizeof(long)).ToArray();
+		format7[0]=7;
+		Check(CreatureTrainingRecord.Decode(Convert.ToBase64String(format7)).LastSoulSpend==1, "format 7 receipt");
+		format5 = format5.Skip(1).Take(133).Concat(format5.Skip(206)).ToArray();
+		format5[0] = 5;
+		var donor5 = CreatureTrainingRecord.Decode(Convert.ToBase64String(format5));
+		Check(donor5.Encode() == mixedTraining.Encode(), "format 5 keeps exact transfer total and receipt");
 		byte[] format4 = format5.Take(format5.Length - sizeof(long)).ToArray();
 		format4[0] = 4;
 		var oldDonor = CreatureTrainingRecord.Decode(Convert.ToBase64String(format4));
@@ -1163,12 +1289,26 @@ internal static class Program
 			"small creatures retain their care rate and smaller hits build toward a tank's care award");
 		Check(CreatureTrainingRules.CareFraction(-1f, 8000f) == 0f && CreatureTrainingRules.CareFraction(3f, float.NaN) == 0f,
 			"invalid or negative health changes do not earn care XP");
-		var debuffed = new CreatureTrainingRecord();
+		var split = new CreatureTrainingRecord();
 		var careCurve = new TrainingCurve(10f, 10f, 1f);
-		debuffed.Award(new TrainingAward(0f, 1f, TrainingActivity.HostileStatus), careCurve, careCurve, 1, 100);
-		Check(Nearly(debuffed.Attributes[(int)CreatureAttribute.Resilience].XP, 1f)
-			&& debuffed.Attributes[(int)CreatureAttribute.Recovery].XP == 0f && debuffed.XP == 0f,
-			"a hostile status awards Resilience only");
+		var mountPractice = new CreatureTrainingRecord();
+		mountPractice.Award(new TrainingAward(0,.2f,TrainingActivity.MountedJump),careCurve,careCurve,1,100);
+		mountPractice.Award(new TrainingAward(0,1f,TrainingActivity.MountedSwim),careCurve,careCurve,1,100);
+		var exercised = CreatureTrainingRecord.Decode(mountPractice.Encode());
+		Check(Nearly(exercised.Attributes[(int)CreatureAttribute.Agility].XP,.2f) &&
+			Nearly(exercised.Attributes[(int)CreatureAttribute.Endurance].XP,1f) &&
+			exercised.Attributes[(int)CreatureAttribute.Riding].XP == 0 && exercised.XP==0 && exercised.LifetimeXP==0,
+			"mounted practice persists without general or duplicate Riding XP");
+		Check(exercised.AwardRide(20000,20,20,2,100) && exercised.Attributes[12].Natural==0 &&
+			Nearly(exercised.Attributes[12].XP,10) && exercised.AwardRide(20000,20,20,2,100) &&
+			exercised.Attributes[12].Natural==1 && exercised.Attributes[12].XP==0,"first rank after 400 m");
+		split.Award(new TrainingAward(0, 8, TrainingActivity.Injury, secondary: .25f), careCurve, careCurve, 1, 100);
+		split.Award(new TrainingAward(0, 8, TrainingActivity.Combat, secondary: .75f), careCurve, careCurve, 1, 100);
+		split.Award(new TrainingAward(0, 1, TrainingActivity.Rest), careCurve, careCurve, 1, 100);
+		split.Award(new TrainingAward(0, 1, TrainingActivity.Harvest), careCurve, careCurve, 1, 100);
+		var a = CreatureTrainingRecord.Decode(split.Encode()).Attributes;
+		Check(Nearly(a[3].XP,5.1f) && Nearly(a[7].XP,1.7f) && Nearly(a[1].XP,1.2f) && Nearly(a[9].XP,3.6f)
+			&& a[8].XP == 1 && a[10].XP == .5f && a[11].XP == 1, "typed defense, ranged share, Rest and work persist independently");
 		Check(AbilityProgression.BeastUtilityDuration(1) == 30L && AbilityProgression.BeastUtilityDuration(5) == 50L
 			&& AbilityProgression.BeastUtilityCooldown(1) == 180 && AbilityProgression.BeastUtilityCooldown(5) == 160
 			&& AbilityProgression.BeastUtilityCooldown(40) == 0, "Beastmaster utility duration and per-companion cooldown");

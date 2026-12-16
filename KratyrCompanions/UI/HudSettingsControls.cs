@@ -79,6 +79,23 @@ namespace Kratyr.Companions
 			if(secondEntry!=null) ToggleCell(1,second,secondEntry,inverse);
 		}
 
+		private static void DrawMilestoneSettings()
+		{
+			var row=SettingsRow(24);
+			var settings=Plugin.Settings;
+			void Setting(int column,string label,ConfigEntry<bool> entry,string hint,bool enabled)
+			{
+				var cell=GridCell(row,column,2);
+				bool previous=GUI.enabled;
+				GUI.enabled=previous && enabled;
+				bool value=GUI.Toggle(cell,entry.Value,label);
+				GUI.enabled=previous;
+				if(enabled && value!=entry.Value) entry.Value=value;
+				if(cell.Contains(Event.current.mousePosition)) bookHint=hint;
+			}
+			Setting(0,"Milestone notifications",settings.MilestoneNotifications,"Show newly earned milestones on your screen. Progress is always recorded while Chronicle recording is enabled.",true);
+			Setting(1,"Notification sound",settings.MilestoneSound,"Play a local sound with milestone notifications.",settings.MilestoneNotifications.Value);
+		}
 		private static void DrawPreviewHeader()
 		{
 			var row=SettingsRow(25);

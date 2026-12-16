@@ -30,16 +30,18 @@ namespace Kratyr.Companions
 				wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Trilinear};
 			strip.SetPixels32(pixels);strip.Apply(true,true);return strip;
 		}
-		internal static void Draw(Vector2 center,float halfTitle,float leftLimit,float rightLimit)
+		internal static void Draw(Vector2 center,float halfTitle,float leftLimit,float rightLimit,float? tabOpacity=null)
 		{
 			if(Event.current.type!=EventType.Repaint) return;
 			float inner=halfTitle+10;
 			float room=Mathf.Min(center.x-leftLimit,rightLimit-center.x)-inner;
 			int length=0;
-			for(int span=9;span<=15 && length+span<=room;span++) length+=span;
+			for(int span=9;span<=(tabOpacity.HasValue?13:15) && length+span<=room;span++) length+=span;
 			if(length==0) return;
 			var old=GUI.color;
-			GUI.color=CompanionPalette.Highlight;
+			Color ink=CompanionPalette.Highlight;
+			if(tabOpacity.HasValue) ink.a=tabOpacity.Value;
+			GUI.color=ink;
 			float fraction=(float)length/Width,y=center.y-Height*.5f;
 			GUI.DrawTextureWithTexCoords(new Rect(center.x-inner-length,y,length,Height),Strip(),new Rect(fraction,0,-fraction,1));
 			GUI.DrawTextureWithTexCoords(new Rect(center.x+inner,y,length,Height),strip,new Rect(0,0,fraction,1));

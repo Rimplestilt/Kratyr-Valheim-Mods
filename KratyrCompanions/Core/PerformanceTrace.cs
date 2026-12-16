@@ -7,6 +7,31 @@ namespace Kratyr.Companions
 {
 	internal static class PerformanceTrace
 	{
+		private static readonly Dictionary<Action, string> stepNames = new();
+		private static readonly Dictionary<string, (int Calls, long Total, long Peak)> scopes = new();
+
+		internal static Timing MeasureStep(Action step)
+		{
+			if (!stepNames.TryGetValue(step, out var name))
+				stepNames[step] = name = step.Method.DeclaringType.Name + "." + step.Method.Name;
+			return new Timing(name);
+		}
+
+		private static void ReportScopes()
+		{
+			if (scopes.Count == 0) return;
+			var line = new System.Text.StringBuilder("Companion timings (inclusive, calls/total ms/peak ms)");
+			double scale = 1000d / Stopwatch.Frequency;
+			foreach (var pair in scopes)
+			{
+				var value = pair.Value;
+				line.AppendFormat(System.Globalization.CultureInfo.InvariantCulture, " | {0} {1}/{2:F3}/{3:F3}",
+					pair.Key, value.Calls, value.Total * scale, value.Peak * scale);
+			}
+			scopes.Clear();
+			Plugin.Log.LogInfo(line.ToString());
+		}
+
 		private static double lastFrame;
 		private static readonly List<float> frameTimes = new List<float>();
 		private static readonly Dictionary<long, (int Count, long Bytes)> replies = new();
@@ -56,6 +81,7 @@ namespace Kratyr.Companions
 			if (frameGaps>MaxExamplesPerWindow || slowScopes>MaxExamplesPerWindow)
 				Plugin.Log.LogInfo($"Slow diagnostics window totals: {frameGaps} frame gaps, {slowScopes} slow scopes (first {MaxExamplesPerWindow} examples of each logged).");
 			frameGaps=slowScopes=0;
+			ReportScopes();
 			frameTimes.Sort();
 			long binds=FollowerHud.Bindings;
 			Plugin.Log.LogInfo($"Follower presentation row binds {Math.Max(0,binds-previousHudBinds)}, selected-book sample payload {DetailPayloadBytes} bytes this window.");
@@ -89,6 +115,8 @@ namespace Kratyr.Companions
 		internal static void Reset()
 		{
 			Sampling = false;
+			scopes.Clear();
+			stepNames.Clear();
 			frameGaps=slowScopes=0;
 			OriginSamples=OriginMoodWrites=DriveHesitations=0;
 			HabitatObservation.Probes=HabitatObservation.BiomeHits=HabitatObservation.BiomeMisses=HabitatObservation.Skipped=0;
@@ -113,7 +141,10 @@ namespace Kratyr.Companions
 			public void Dispose()
 			{
 				if (task == null) return;
-				double milliseconds = (Stopwatch.GetTimestamp() - start) * 1000d / Stopwatch.Frequency;
+				long ticks = Stopwatch.GetTimestamp() - start;
+				scopes.TryGetValue(task, out var stats);
+				scopes[task] = (stats.Calls + 1, stats.Total + ticks, Math.Max(stats.Peak, ticks));
+				double milliseconds = ticks * 1000d / Stopwatch.Frequency;
 				if (milliseconds >= 20d && ++slowScopes <= MaxExamplesPerWindow)
 					Plugin.Log.LogInfo($"{task} took {milliseconds:0.0} ms at {DateTime.Now:HH:mm:ss.fff}.");
 			}

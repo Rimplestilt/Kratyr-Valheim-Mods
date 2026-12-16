@@ -41,7 +41,7 @@ namespace Kratyr.Companions
 			var player = Player.m_localPlayer;
 			var actor = GameAccess.Data(player);
 			var data = GameAccess.Data(target);
-			long owner = player && !player.IsDead() && !player.IsTeleporting() && NearbyLiving(actor, data) && (CanPause(actor,data) || wants && BiologicalTame(data)) ? data.GetOwner() : 0;
+			long owner = player && !player.IsDead() && !player.IsTeleporting() && (NearbyLiving(actor,data) && CanPause(actor,data) || wants && NearbyLiving(actor,data,MoodRange(actor)) && BiologicalTame(data)) ? data.GetOwner() : 0;
 			var id = owner != 0 ? data.m_uid : ZDOID.None;
 			if (id!=sentTarget || owner!=sentOwner || requested!=wants) { requestToken=requestToken==int.MaxValue ? 1 : requestToken+1; sample=null; }
 			requested=wants;
@@ -55,11 +55,12 @@ namespace Kratyr.Companions
 			sentOwner = owner;
 		}
 
-		private static bool NearbyLiving(ZDO player, ZDO target)
+		internal static int MoodRange(ZDO player) => 10+Mathf.Clamp(Leadership.Level(player),0,40);
+		private static bool NearbyLiving(ZDO player, ZDO target,float range=Range)
 		{
 			long actor = GameAccess.PlayerId(player);
 			return actor != 0 && target != null && !player.GetBool(ZDOVars.s_dead, false) && !target.GetBool(ZDOVars.s_dead, false)
-				&& (player.GetPosition() - target.GetPosition()).sqrMagnitude <= Range * Range;
+				&& (player.GetPosition() - target.GetPosition()).sqrMagnitude <= range * range;
 		}
 
 		private static bool BiologicalTame(ZDO target) => GameAccess.Tamed(target) && !Construct.IsPrefab(target);
@@ -78,11 +79,12 @@ namespace Kratyr.Companions
 			if (target == ZDOID.None) { viewers.Remove(peer); sent.Remove(peer); return; }
 			var actor = ZDOMan.instance?.GetZDO(player);
 			var data = ZDOMan.instance?.GetZDO(target);
-			if (actor == null || actor.GetOwner() != peer || data?.IsOwner() != true || !NearbyLiving(actor, data)) return;
-			bool mayPause = CanPause(actor,data);
+			if (actor == null || actor.GetOwner() != peer || data?.IsOwner() != true || !NearbyLiving(actor, data,token>0 ? MoodRange(actor) : Range)) return;
+			bool accessible=CanPause(actor,data);
+			bool mayPause = accessible && NearbyLiving(actor,data);
 			if (mayPause) viewers[peer] = (target, Time.unscaledTime + 3f);
 			else viewers.Remove(peer);
-			if (token>0 && BiologicalTame(data) && TamedProgression.ShadowEnabled) ReplySample(peer,target,token,data,mayPause);
+			if (token>0 && BiologicalTame(data) && TamedProgression.ShadowEnabled) ReplySample(peer,target,token,data,accessible);
 			else sent.Remove(peer);
 		}
 

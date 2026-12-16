@@ -3,7 +3,7 @@
 param(
     [Parameter(ParameterSetName = 'DryRun')]
     [Parameter(ParameterSetName = 'Publish')]
-    [ValidateSet('All', 'KratyrCompanions', 'KratyrLegendarySkills', 'KratyrTweaks')]
+    [ValidateSet('All', 'KratyrCompanions', 'KratyrLegendarySkills', 'KratyrTweaks', 'KratyrTaming')]
     [string]$Project = 'All',
 
     [Parameter(ParameterSetName = 'DryRun')]
@@ -49,7 +49,7 @@ if ($TestWebhook) {
 if ($Project -eq 'All' -and $Version) { throw 'Use -Version with a single project.' }
 if ($DiscordMessageId -and ($Project -eq 'All' -or -not $Version)) { throw 'Select one project and exact version to link a legacy Discord message.' }
 if ($PromptForHexiumToken -and ($Platform -ne 'Hexium' -or -not $Publish)) { throw 'Use -PromptForHexiumToken with -Publish -Platform Hexium.' }
-$selected = if ($Project -eq 'All') { 'KratyrCompanions', 'KratyrLegendarySkills', 'KratyrTweaks' } else { $Project }
+$selected = if ($Project -eq 'All') { 'KratyrCompanions', 'KratyrLegendarySkills', 'KratyrTweaks', 'KratyrTaming' } else { $Project }
 $releases = foreach ($name in $selected) { Get-KratyrRelease $name $Version }
 function Publish-ThunderstorePackage($Release) {
     $Cli = (Get-Command tcli -CommandType Application -ErrorAction Stop).Source

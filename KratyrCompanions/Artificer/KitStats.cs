@@ -117,7 +117,7 @@ namespace Kratyr.Companions
 			Percent("outgoing stagger",Joint(JointStat.Stagger)+Mod(ModuleKind.Impact));
 			Percent("stagger resistance",Mathf.Min(.95f,Core(CoreStat.StaggerRes)+Joint(JointStat.StaggerResist)));
 			Percent("knockback resistance",Mathf.Min(.95f,A("anchored")+Core(CoreStat.KnockRes)+Joint(JointStat.Knockback)));
-			Percent("swim speed",Joint(JointStat.Swim));
+			Percent("swim speed",Joint(JointStat.Swim)+A("tidewalker"));
 			Percent("bonus fire damage",Core(CoreStat.Fire)+A("burning"));
 			Percent("bonus frost damage",Core(CoreStat.Frost)+A("frozen"));
 			Percent("bonus poison damage",Core(CoreStat.Poison)+A("venomous"));

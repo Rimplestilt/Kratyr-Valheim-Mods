@@ -26,15 +26,22 @@ namespace Kratyr.Companions
 		{
 			internal float Maximum, Attack, Total, LastHit;
 			internal bool Boss, Elite, Fatal;
+			internal CompanionNetwork.ChronicleKill Chronicle;
 			internal int Prefab;
 			internal ZDOID Id, Killer;
-			internal readonly Dictionary<ZDOID, (float Amount, float Last, long Handler, float SpecializationDamage)> Damage
-				= new Dictionary<ZDOID, (float, float, long, float)>();
+			internal readonly Dictionary<ZDOID, (float Amount, float Last, long Handler, float SpecializationDamage, float Ranged)> Damage
+				= new Dictionary<ZDOID, (float, float, long, float, float)>();
 		}
+		// Scope the source to the current ApplyDamage, including nested or reflected hits.
+		[ThreadStatic] private static (Character Body,HitData Data) current;
+		internal static HitData CurrentHit(Character victim) => ReferenceEquals(current.Body,victim) ? current.Data : null;
 		private struct Hit
 		{
+			internal (Character Body,HitData Data) Previous;
+			internal bool Scoped;
 			internal ZDOID Target, Attacker;
-			internal float Before;
+			internal float Before, Physical, Elemental;
+			internal bool Ranged;
 			internal long Handler;
 			internal bool CombatHit;
 			internal HitData Altered;
@@ -67,9 +74,6 @@ namespace Kratyr.Companions
 			{
 				harmony.Patch(heal, prefix: Hook(nameof(BeforeHeal), Priority.Last), postfix: Hook(nameof(AfterHeal), Priority.First));
 			}
-			var incoming = AccessTools.DeclaredMethod(typeof(Character), "RPC_Damage", new[] { typeof(long), typeof(HitData) });
-			if (incoming?.ReturnType == typeof(void))
-				harmony.Patch(incoming, prefix: Hook(nameof(BeforeHostileStatus), Priority.Last), postfix: Hook(nameof(AfterHostileStatus), Priority.Last));
 			try { combatSupported = ProbeSpawnOrigins(harmony); }
 			catch (Exception ex) { Plugin.Log.LogWarning("Combat training paused because spawn provenance could not be verified. " + ex.Message); }
 			if (!combatSupported) Plugin.Log.LogWarning("Combat training paused because the developer spawn contract changed.");
@@ -107,6 +111,9 @@ namespace Kratyr.Companions
 		private static void BeforeDamage(Character __instance, HitData __0, out Hit __state)
 		{
 			__state = default;
+			__state.Previous=current;
+			__state.Scoped=true;
+			current=(__instance,__0);
 			if (!Plugin.Active || __0 == null || __instance.IsDead()) return;
 			var attacker = __0.GetAttacker();
 			var data = GameAccess.Data(__instance);
@@ -143,25 +150,34 @@ namespace Kratyr.Companions
 				if (!attacker || attacker == __instance || attacker.IsPlayer() || attacker.IsTamed()
 					|| !(BaseAI.IsEnemy(attacker, __instance) || BaseAI.IsEnemy(__instance, attacker))) return;
 				if ((combatSupported && CreatureTraining.EarnsExperience(data)
-					|| tracksRest && Specializations.Classify(data) == CompanionKind.Beast) && Rewardable(attacker))
+					|| tracksRest && Specializations.Classify(data) == CompanionKind.Beast) && Rewardable(attacker) && attackData.GetLong(CompanionState.OwnerKey) == 0L)
 				{
 					__state.Injured = data;
 					__state.Before = __instance.GetHealth();
 				}
-				float reduction = CreatureTraining.Resilience(data);
-				if (reduction == 0f) return;
-				if (__state.Altered == null)
+				var defense = CreatureTraining.Defense(data);
+				float physical = 1f - defense.Physical;
+				float elemental = 1f - defense.Elemental;
+				float other = 1f - defense.Other;
+				if (__state.Altered == null) { __state.Altered = __0; __state.Original = __0.m_damage; }
+				ref var d = ref __0.m_damage;
+				d.m_blunt *= physical; d.m_slash *= physical; d.m_pierce *= physical;
+				d.m_fire *= elemental; d.m_frost *= elemental; d.m_lightning *= elemental;
+				d.m_poison *= elemental; d.m_spirit *= elemental;
+				d.m_damage *= other; d.m_chop *= other; d.m_pickaxe *= other; d.m_nonPlayer *= other;
+				float total = d.GetTotalDamage();
+				if (total > 0f && TamedStatRules.Finite(total) && Construct.DirectHit(__0))
 				{
-					__state.Altered = __0;
-					__state.Original = __0.m_damage;
+					__state.Physical = (d.m_blunt + d.m_slash + d.m_pierce) / total;
+					__state.Elemental = (d.m_fire + d.m_frost + d.m_lightning + d.m_poison + d.m_spirit) / total;
 				}
-				__0.m_damage.Modify(1f - reduction);
 				return;
 			}
 			bool trainsCreatures = settings.Combat;
 			if (!combatSupported || !trainsCreatures && !specialization) return;
 			bool eligible = EligibleAttacker(attacker, __instance, trainsCreatures, specialization, out __state.Handler);
 			if (!eligible && !Encounters.ContainsKey(data.m_uid)) return;
+			__state.Ranged = __0.m_ranged && Construct.DirectHit(__0);
 			__state.Target = data.m_uid;
 			__state.Attacker = eligible ? attacker.GetZDOID() : ZDOID.None;
 			__state.Before = __instance.GetHealth();
@@ -169,6 +185,7 @@ namespace Kratyr.Companions
 		}
 		private static void RestoreDamage(Hit __state)
 		{
+			if (__state.Scoped) current=__state.Previous;
 			if (__state.Altered != null) __state.Altered.m_damage = __state.Original;
 		}
 		private static bool EligibleAttacker(Character attacker, Character enemy, bool trainsCreatures, bool specialization, out long handler)
@@ -190,7 +207,7 @@ namespace Kratyr.Companions
 		private static void AfterDamage(Character __instance, Hit __state)
 		{
 			if (__state.Crippler != null && __instance.GetHealth() < __state.BeforeStrike) Beastmaster.ApplyCripple(__state.Crippler, GameAccess.Data(__instance));
-			if (__state.Injured != null) CreatureTraining.RecordHostileInjury(__instance, __state.Injured, __state.Before - __instance.GetHealth());
+			if (__state.Injured != null) CreatureTraining.RecordHostileInjury(__instance, __state.Injured, __state.Before - __instance.GetHealth(), __state.Physical, __state.Elemental);
 			if (__state.Target == ZDOID.None) return;
 			float after = Math.Max(0f, __instance.GetHealth());
 			float lost = __state.Before - after;
@@ -219,9 +236,9 @@ namespace Kratyr.Companions
 			if (__state.Attacker == ZDOID.None || credited <= 0f) return;
 			if (encounter.Damage.TryGetValue(__state.Attacker, out var previous))
 				encounter.Damage[__state.Attacker] = (previous.Amount + credited, encounter.LastHit, __state.Handler,
-					__state.Handler == previous.Handler && __state.Handler != 0L ? previous.SpecializationDamage + credited : credited);
+					__state.Handler == previous.Handler && __state.Handler != 0L ? previous.SpecializationDamage + credited : credited, previous.Ranged + (__state.Ranged ? credited : 0f));
 			else if (encounter.Damage.Count < CreatureTraining.Settings.MaxParticipants)
-				encounter.Damage.Add(__state.Attacker, (credited, encounter.LastHit, __state.Handler, credited));
+				encounter.Damage.Add(__state.Attacker, (credited, encounter.LastHit, __state.Handler, credited, __state.Ranged ? credited : 0f));
 		}
 		internal static bool RewardableData(ZDO data)
 		{
@@ -236,51 +253,17 @@ namespace Kratyr.Companions
 				&& !enemy.GetComponent<CharacterTimedDestruction>() && !enemy.GetComponent<TimedDestruction>();
 		}
 
-		private static void BeforeHostileStatus(Character __instance, HitData __1, out (ZDO Data, int Existing, int Specific) __state)
-		{
-			__state = default;
-			if (!Plugin.Active || !combatSupported || !CreatureTraining.Settings.Natural || __1 == null
-				|| __instance.IsPlayer() || __instance.IsDead() || !CreatureTraining.CanTrainStatus(__instance)) return;
-			var data = GameAccess.Data(__instance);
-			if (!__instance.IsTamed() && !Construct.IsPrefab(data)) return;
-			var attacker = __1.GetAttacker();
-			if (data?.IsOwner() != true || !CreatureTraining.EarnsExperience(data) || CompanionFading.Blocking(data)
-				|| !attacker || attacker == __instance || attacker.IsPlayer() || attacker.IsTamed()
-				|| !(BaseAI.IsEnemy(attacker, __instance) || BaseAI.IsEnemy(__instance, attacker)) || !Rewardable(attacker)) return;
-			var manager = __instance.GetSEMan();
-			if (manager == null) return;
-			int specific = __1.m_statusEffectHash;
-			__state = (data, HostileStatuses(manager), specific != 0 && !manager.HaveStatusEffect(specific) ? specific : 0);
-		}
-
-		private static int HostileStatuses(SEMan manager)
-		{
-			int mask = 0;
-			if (manager.HaveStatusEffect(SEMan.s_statusEffectBurning)) mask |= 1;
-			if (manager.HaveStatusEffect(SEMan.s_statusEffectFrost)) mask |= 2;
-			if (manager.HaveStatusEffect(SEMan.s_statusEffectLightning)) mask |= 4;
-			if (manager.HaveStatusEffect(SEMan.s_statusEffectPoison)) mask |= 8;
-			if (manager.HaveStatusEffect(SEMan.s_statusEffectSpirit)) mask |= 16;
-			return mask;
-		}
-
-		private static void AfterHostileStatus(Character __instance, (ZDO Data, int Existing, int Specific) __state)
-		{
-			if (__state.Data == null || __instance.IsDead() || __instance.GetHealth() <= 0f || CompanionFading.Blocking(__state.Data)) return;
-			var manager = __instance.GetSEMan();
-			if (manager == null) return;
-			bool newlyInflicted = (HostileStatuses(manager) & ~__state.Existing) != 0;
-			if (!newlyInflicted && __state.Specific != 0 && manager.GetStatusEffect(__state.Specific) is SE_Stats effect)
-				newlyInflicted = effect.m_speedModifier < 0f || effect.m_swimSpeedModifier < 0f || effect.m_staminaDrainPerSec > 0f
-					|| effect.m_healthRegenMultiplier > 0f && effect.m_healthRegenMultiplier < 1f;
-			if (newlyInflicted) CreatureTraining.RecordHostileStatus(__instance, __state.Data);
-		}
 		private static void BeforeDeath(Character __instance, out Encounter __state)
 		{
 			__state = null;
 			if (!Plugin.Active || __instance.GetHealth() > 0f || !Encounters.TryGetValue(__instance.GetZDOID(), out var encounter)
 				|| !Rewardable(__instance)) return;
-			if (CompanionNetwork.IsHost) __state = encounter;
+			if (CompanionNetwork.IsHost)
+			{
+				if (Chronicle.Enabled && encounter.Fatal && encounter.Killer != ZDOID.None)
+					encounter.Chronicle = CompanionNetwork.CaptureChronicleKill(encounter.Killer, RecentParticipants(encounter), GameAccess.Data(__instance), __instance.GetLevel() > 1);
+				__state = encounter;
+			}
 			else if (encounter.Fatal && GameAccess.Data(__instance)?.IsOwner() == true)
 				CompanionNetwork.ReportCombatEncounter(encounter.Id, encounter.Killer, encounter.Maximum, encounter.Attack, RecentParticipants(encounter));
 		}
@@ -293,7 +276,7 @@ namespace Kratyr.Companions
 			float pool = EncounterPool(__state.Maximum, __state.Attack, __state.Prefab, __state.Boss, __state.Elite);
 			if (pool <= 0f) return;
 			CompanionNetwork.CreditCombatEncounter(__state.Id, __state.Killer, __state.Maximum, pool, __state.Boss,
-				__state.Boss || __state.Attack > 0f, RecentParticipants(__state));
+				__state.Boss || __state.Attack > 0f, RecentParticipants(__state), __state.Chronicle);
 			rewarded++;
 		}
 		private static List<CompanionNetwork.EncounterParticipant> RecentParticipants(Encounter encounter)
@@ -303,7 +286,7 @@ namespace Kratyr.Companions
 			foreach (var entry in encounter.Damage)
 				if (entry.Value.Last >= oldest)
 					participants.Add(new CompanionNetwork.EncounterParticipant(entry.Key, entry.Value.Handler, entry.Value.Amount,
-						entry.Value.Handler != 0L ? entry.Value.SpecializationDamage : 0f));
+						entry.Value.Handler != 0L ? entry.Value.SpecializationDamage : 0f, entry.Value.Ranged));
 			return participants;
 		}
 		internal static float EncounterPool(float maximum, float attack, int prefab, bool boss, bool elite)

@@ -329,10 +329,9 @@ namespace Kratyr.Companions
 				Leadership(CompanionAbility.Hold, (int)CompanionAbility.Hold, CompanionAbilities.Name(CompanionAbility.Hold), resumeHold,
 					resumeHold ? "Resume following" : "Stay here during portal and dungeon travel", workers: marked);
 				Leadership(CompanionAbility.Enrage, (int)CompanionAbility.Enrage, "Enrage", false, "Rampage for 2 minutes", "May attack allies and players");
-				Leadership(CompanionAbility.Guardian, (int)CompanionAbility.Guardian, "Guardian", false, "Draw enemy attention");
-				Resize(-3, "Set normal size", LeadershipAbilities.SizeMode.Normal);
-				Resize(-20, "Shrink", LeadershipAbilities.SizeMode.Half);
-				Resize(-4, "Restore true size", LeadershipAbilities.SizeMode.True);
+				Leadership(CompanionAbility.Guardian, (int)CompanionAbility.Guardian, "Guardian", false, "Draw attacks away from the marked friendly, or taunt nearby enemies");
+				Resize(-3,LeadershipAbilities.SizeMode.Normal,LeadershipAbilities.ResizeUnlocked);
+				Resize(-20,LeadershipAbilities.SizeMode.Half,LeadershipAbilities.ShrinkUnlocked);
 			}
 			if (Shows(StaffAbilityFilter.Summoner) && staffAvailable.Exists(GameAccess.IsSummon))
 			{
@@ -498,7 +497,7 @@ namespace Kratyr.Companions
 					}
 					if (enemies.Length > 0 && !CompanionNetwork.CanAttackTactically) blocked ??= "Host disabled attack orders";
 					var pack = ability == CompanionAbility.PackHunt ? new List<ZDO>() : null;
-					int ready = 0, foraging = 0;
+					int ready = 0, foraging = 0, breedingPaused = 0;
 					int cooldown = int.MaxValue;
 					foreach (var data in staffAvailable)
 					{
@@ -516,6 +515,7 @@ namespace Kratyr.Companions
 						if (wait > 0) { cooldown = Math.Min(cooldown, wait); continue; }
 						pack?.Add(data);
 						if (ability == CompanionAbility.Forage && CompanionNetwork.Foraging(data)) foraging++;
+						if (ability == CompanionAbility.PreventBreeding && Beastmaster.BreedingPaused(data)) breedingPaused++;
 						ready++;
 					}
 					if (pack?.Count >= 2)
@@ -532,8 +532,15 @@ namespace Kratyr.Companions
 							CompanionAbility.Haul => "Needs a ready Warden with cargo space",
 							_ => "No eligible marked companion ready"
 						};
+					var toggle = ability switch
+					{
+						CompanionAbility.PreventBreeding => AbilitySwitch.FromCounts(breedingPaused, ready),
+						CompanionAbility.Forage => AbilitySwitch.FromCounts(foraging, ready),
+						_ => SwitchState.None
+					};
 					string description = ability switch
 					{
+						CompanionAbility.PreventBreeding => AbilitySwitch.BreedingAction(toggle),
 						CompanionAbility.Rest => "Stop and recover HP", CompanionAbility.Trailblaze => "Improve travel and saddle stamina",
 						CompanionAbility.Forage => ready > 0 && foraging == ready ? "Stop gathering" : "Gather food when safe",
 						CompanionAbility.TreasureHunter => "Search nearby for buried treasure",
@@ -547,7 +554,7 @@ namespace Kratyr.Companions
 					};
 					Add((int)ability, CompanionAbilities.Name(ability), $"{description}\n{CountText(ready)}", CompanionPalette.For(ability),
 						() => CommandStaff.Cast(ability, target, selection), blocked: blocked,
-						toggle: ability == CompanionAbility.Forage ? AbilitySwitch.ForageGroup(foraging, ready) : SwitchState.None);
+						toggle: toggle);
 				}
 			}
 
@@ -572,20 +579,33 @@ namespace Kratyr.Companions
 					if (ready == 0) blocked = reason ?? "No marked companion ready";
 				}
 				Add(key, name, $"{detail}\n{CountText(ready)}", CompanionPalette.Leadership,
-					() => CompanionNetwork.RequestStaffOrder(StaffOrder.Leadership, (int)ability, resume ? 1 : 0, workers ?? selection, ability is CompanionAbility.Enrage or CompanionAbility.FocusFire ? CommandStaff.EnemyMarks() : null), confirm, blocked,
-					ability == CompanionAbility.Hold ? AbilitySwitch.Group(ability, staffAvailable.Where(d => Array.IndexOf(workers, d.m_uid) >= 0 && Available(d)
-						&& LeadershipAbilities.BlockOrder(playerData, d, ability, LeadershipAbilities.Holding(d, actor)) == null)) : SwitchState.None);
+					() => CompanionNetwork.RequestStaffOrder(StaffOrder.Leadership, (int)ability, resume ? 1 : 0, workers ?? selection, CommandStaff.LeadershipMarks(ability)), confirm, blocked,
+					ability is CompanionAbility.Hold or CompanionAbility.Sleep ? AbilitySwitch.Group(ability, staffAvailable.Where(d => Array.IndexOf(workers, d.m_uid) >= 0 && Available(d)
+						&& LeadershipAbilities.BlockOrder(playerData, d, ability, ability == CompanionAbility.Hold ? LeadershipAbilities.Holding(d, actor) : CompanionActivity.SleepRequested(d)) == null)) : SwitchState.None);
 			}
 
-			void Resize(int key, string name, LeadershipAbilities.SizeMode mode)
+			void Resize(int key,LeadershipAbilities.SizeMode mode,bool unlocked)
 			{
-				int ready = staffAvailable.Count(data => LeadershipAbilities.CanResize(data, actor) && LeadershipAbilities.InRange(playerData, data)
-					&& LeadershipAbilities.Size(data) != mode);
-				Add(key, name, CountText(ready), CompanionPalette.Leadership,
-					() => CompanionNetwork.RequestStaffOrder(StaffOrder.Resize, 0, (int)mode, selection, null),
-					blocked: !abilities ? CompanionNetwork.AbilityBlockReason : mode == LeadershipAbilities.SizeMode.Half && !LeadershipAbilities.ShrinkUnlocked ? "Unlock Shrink on the Player tab"
-						: !LeadershipAbilities.ResizeUnlocked && (mode == LeadershipAbilities.SizeMode.Normal || !LeadershipAbilities.ShrinkUnlocked) ? "Unlock Resize on the Player tab"
-						: ready == 0 ? "No marked companion needs this size within 8 m" : null);
+				int enabled=0, count=0;
+				bool ridden=false;
+				foreach (var data in staffAvailable)
+				{
+					if (!LeadershipAbilities.CanResize(data,actor) || !LeadershipAbilities.InRange(playerData,data)) continue;
+					if (data.GetLong(ZDOVars.s_user)!=0 || GameAccess.Instance(data.m_uid)?.GetComponent<Tameable>()?.HaveRider()==true)
+					{ ridden=true; continue; }
+					count++;
+					if (LeadershipAbilities.Size(data)==mode) enabled++;
+				}
+				// A single disabled tile still shows the creature's actual size, as in the book.
+				var size=selection.Length==1
+					? AbilitySwitch.Sizing(mode,LeadershipAbilities.Size(staffAvailable[0])==mode ? 1 : 0,1)
+					: AbilitySwitch.Sizing(mode,enabled,count);
+				string blocked=!abilities ? CompanionNetwork.AbilityBlockReason : !unlocked ? $"Unlock {size.Title} on the Player tab"
+					: count>0 ? null : ridden ? "Dismount first" : "No eligible companion within 8 m";
+				string detail=selection.Length==1 ? size.Action : $"{size.Action}\n{CountText(count)}";
+				Add(key,size.Title,detail,CompanionPalette.Leadership,
+					() => CompanionNetwork.RequestStaffOrder(StaffOrder.Resize,0,(int)size.Target,selection,null),
+					blocked:blocked,toggle:size.State);
 			}
 
 			bool Shows(StaffAbilityFilter filter) => staffFilter == StaffAbilityFilter.All || staffFilter == filter;
@@ -601,7 +621,7 @@ namespace Kratyr.Companions
 			void Add(int key, string label, string detail, CompanionPalette palette, Action execute, string confirm = null, string blocked = null, SwitchState toggle = SwitchState.None, int? orderId = null)
 			{
 				if (staffShowAll || blocked == null || key == (int)CompanionAbility.CallFollower && staffFallen.Count > 0)
-					groupTiles.Add(new CreatureAbilityUi.Tile(key, label, detail, blocked, palette, execute, confirm, toggle: toggle, orderId: orderId ?? (key == -20 ? AbilityMilestones.Shrink : key is -3 or -4 ? AbilityMilestones.Resize : key)));
+					groupTiles.Add(new CreatureAbilityUi.Tile(key, label, detail, blocked, palette, execute, confirm, toggle: toggle, orderId: orderId ?? (key == -20 ? AbilityMilestones.Shrink : key == -3 ? AbilityMilestones.Resize : key)));
 			}
 		}
 

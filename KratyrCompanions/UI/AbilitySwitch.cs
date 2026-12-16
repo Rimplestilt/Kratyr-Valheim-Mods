@@ -19,6 +19,8 @@ namespace Kratyr.Companions
 				case CompanionAbility.SoulAnchor:
 					var timer = data == null ? default : SummonLifetime.View(data.m_uid);
 					return timer.Managed ? State(timer.Anchored) : SwitchState.Unavailable;
+				case CompanionAbility.PreventBreeding:
+					return data == null ? SwitchState.Unavailable : State(Beastmaster.BreedingPaused(data));
 				case CompanionAbility.Forage:
 					return data == null ? SwitchState.Unavailable : State(CompanionNetwork.Foraging(data));
 				case CompanionAbility.Sleep:
@@ -38,7 +40,20 @@ namespace Kratyr.Companions
 			}
 		}
 
-		internal static SwitchState ForageGroup(int enabled, int count)
+		internal static (string Title,string Action,LeadershipAbilities.SizeMode Target,SwitchState State) Sizing(
+			LeadershipAbilities.SizeMode mode,int enabled,int count)
+		{
+			var state=FromCounts(enabled,count);
+			bool half=mode==LeadershipAbilities.SizeMode.Half;
+			bool restore=state==SwitchState.On;
+			return (half ? "Shrink" : "Resize",
+				restore ? "Restore true size" : half ? "Set to half normal size" : "Set to normal size",
+				restore ? LeadershipAbilities.SizeMode.True : mode,state);
+		}
+
+		internal static string BreedingAction(SwitchState state) => state == SwitchState.On ? "Allow breeding" : "Prevent breeding";
+
+		internal static SwitchState FromCounts(int enabled, int count)
 			=> count == 0 ? SwitchState.Unavailable : enabled == 0 ? SwitchState.Off : enabled == count ? SwitchState.On : SwitchState.Mixed;
 
 		internal static SwitchState Group(CompanionAbility ability, IEnumerable<ZDO> targets)
@@ -84,8 +99,8 @@ namespace Kratyr.Companions
 				return;
 			}
 			float x = Mathf.Lerp(track.x + inset, track.xMax - inset - side, position);
-			CompanionPalette.Fill(new Rect(x, track.y + inset, side, side),
-				state == SwitchState.On ? new Color32(213, 255, 217, 255) : new Color32(211, 211, 206, 255));
+			GUI.DrawTexture(new Rect(x, track.y + inset, side, side), Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f,
+				state == SwitchState.On ? new Color32(213, 255, 217, 255) : new Color32(211, 211, 206, 255), 0f, side * .25f);
 		}
 	}
 }

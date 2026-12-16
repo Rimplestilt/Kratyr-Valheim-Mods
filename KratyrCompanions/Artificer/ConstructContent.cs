@@ -233,9 +233,6 @@ namespace Kratyr.Companions
 		private static Sprite LoadCoreIcon()
 		{
 			if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return null;
-			var conversion = Type.GetType("UnityEngine.ImageConversion, UnityEngine.ImageConversionModule");
-			var loadImage = conversion?.GetMethod("LoadImage", new[] { typeof(Texture2D), typeof(byte[]), typeof(bool) });
-			if (loadImage == null) return null;
 			using var stream = typeof(ConstructContent).Assembly.GetManifestResourceStream("Kratyr.Companions.AnimationCore.png");
 			if (stream == null) return null;
 			using var image = new MemoryStream();
@@ -243,7 +240,7 @@ namespace Kratyr.Companions
 			var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "Kratyr Anima Core", filterMode = FilterMode.Point };
 			try
 			{
-				if (loadImage.Invoke(null, new object[] { texture, image.ToArray(), true }) is true)
+				if (EmbeddedPng.Load(texture,image.ToArray()))
 					return Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f));
 			}
 			catch (Exception error) { Plugin.Log.LogDebug("Anima Core image decode: " + (error.InnerException ?? error).Message); }

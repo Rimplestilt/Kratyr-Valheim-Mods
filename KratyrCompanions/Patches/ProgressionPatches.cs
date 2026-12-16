@@ -414,7 +414,7 @@ namespace Kratyr.Companions
 			damage.Modify(levelFactor);
 			if (!Plugin.Active || !TamedStatRules.Finite(levelFactor) || appliedHits.TryGetValue(hit, out _)) return;
 			var actor = AttackActor(attack);
-			var (bonus, blend) = TamedProgression.DamageBonus(actor);
+			var (bonus, blend) = TamedProgression.DamageBonus(actor, CreatureTraining.Projectile(attack));
 			float exceptional = actor && actor.IsTamed() && CompanionCare.Enabled ? CompanionCare.Bonus(GameAccess.Data(actor),ExceptionalState.Emboldened) : 0f;
 			if (bonus == 0f && exceptional == 0f)
 			{

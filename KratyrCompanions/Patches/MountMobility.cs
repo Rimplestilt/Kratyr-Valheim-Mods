@@ -43,7 +43,9 @@ namespace Kratyr.Companions
 		}
 
 		private static HarmonyMethod Patch(string name, int priority = Priority.Normal)
-			=> new HarmonyMethod(typeof(MountMobility), name) { priority = priority, before = new[] { ProviderCompatibility.Zephyrfit } };
+			=> new HarmonyMethod(typeof(MountMobility), name) { priority = priority, before = name == nameof(ControlsPrefix)
+				? new[] { ProviderCompatibility.Zephyrfit, "blacks7ar.MagicPlugin" }
+				: new[] { ProviderCompatibility.Zephyrfit } };
 
 		private static void ControlsPrefix(Player __instance, ref bool jump, ref bool run)
 		{
@@ -51,6 +53,11 @@ namespace Kratyr.Companions
 			if (__instance.GetDoodadController() is not Sadle saddle || !saddle || !saddle.IsValid())
 			{
 				Reset();
+				return;
+			}
+			if (KratyrTamingIntegration.MobilityOwner?.Invoke(saddle.GetCharacter()) == true)
+			{
+				if (sprintSaddle || leap.Mount) Reset();
 				return;
 			}
 			if (sprintSaddle != saddle) { Reset(); sprintSaddle = saddle; }
@@ -69,24 +76,28 @@ namespace Kratyr.Companions
 				|| __instance.IsEncumbered() || !mount.IsOnGround() || mount.IsTeleporting()) return;
 			var profile = CreatureTraining.MountProfileFor(data);
 			if (profile.JumpHeight <= 0f) return;
-			float cost = Mathf.Clamp(saddle.GetMaxStamina() * 0.05f, 2f, 10f);
-			if (saddle.GetStamina() < SpecializationPatches.EffectiveMountCost(saddle, cost)) return;
+			float cost = saddle.GetMaxStamina() * MountProfile.JumpFraction(CreatureTraining.JumpAgility(data));
+			float remaining = saddle.GetStamina();
+			float debit = SpecializationPatches.EffectiveMountCost(saddle, cost);
+			if (!(remaining > 0f && debit > 0f && remaining >= debit)) return;
 			float height = profile.Height(CreatureTraining.MountJump(data), CompanionBond.Value(data, rider), settings.JumpBond);
+			float upward = MountProfile.UpwardSpeed(height, Physics.gravity.y, Time.fixedDeltaTime);
+			if (upward <= 0) return;
+			if (!mount.TryGetComponent<Rigidbody>(out var body)) return;
+			var velocity = body.linearVelocity;
+			var direction = Vector3.ProjectOnPlane(mount.transform.forward, Vector3.up).normalized;
+			var carry = profile.JumpMomentum(velocity.x, velocity.z, direction.x, direction.z, Time.fixedDeltaTime);
 			float original = mount.m_jumpForce;
 			try
 			{
-				mount.m_jumpForce = Mathf.Sqrt(2f * Mathf.Abs(Physics.gravity.y) * height);
+				mount.m_jumpForce = upward;
 				mount.Jump(false);
 			}
 			finally { mount.m_jumpForce = original; }
 			if (mount.IsOnGround()) return;
 			useStamina(saddle, cost);
-			var body = mount.GetComponent<Rigidbody>();
-			if (!body) return;
-			var direction = Vector3.ProjectOnPlane(mount.transform.forward, Vector3.up).normalized;
-			var velocity = direction * profile.ForwardLimit(0f, Time.fixedDeltaTime);
-			velocity.y = body.linearVelocity.y;
-			body.linearVelocity = velocity;
+			CreatureTraining.MountPractice(data,1,0);
+			body.linearVelocity = new Vector3(carry.X, upward, carry.Z);
 			leap = new Leap { Mount = mount, Body = body, Origin = body.position, Direction = direction,
 				Profile = profile, Expires = Time.unscaledTime + 6f };
 		}
@@ -94,7 +105,7 @@ namespace Kratyr.Companions
 		private static void MotionPostfix(Character __instance, float __0)
 		{
 			if (leap.Mount != __instance) return;
-			if (!Plugin.Active || !leap.Body || Time.unscaledTime >= leap.Expires || !__instance.HaveRider()
+			if (!Plugin.Active || KratyrTamingIntegration.MobilityOwner?.Invoke(__instance) == true || !leap.Body || Time.unscaledTime >= leap.Expires || !__instance.HaveRider()
 				|| __instance.IsOnGround() || __instance.IsSwimming() || __instance.IsTeleporting() || __instance.IsDead()
 				|| GameAccess.Data(__instance)?.IsOwner() != true)
 			{
@@ -102,9 +113,10 @@ namespace Kratyr.Companions
 				return;
 			}
 			// Keep native gravity, collisions and lateral steering. Limit only travel along the launch direction.
-			float travelled = Vector3.Dot(leap.Body.position - leap.Origin, leap.Direction);
-			float limit = leap.Profile.ForwardLimit(travelled, __0);
+			var delta = leap.Body.position - leap.Origin;
 			var velocity = leap.Body.linearVelocity;
+			float travelled = Vector3.Dot(delta, leap.Direction);
+			float limit = leap.Profile.ForwardLimit(travelled, __0);
 			float over = Vector3.Dot(velocity, leap.Direction) - limit;
 			if (over > 0f) leap.Body.linearVelocity = velocity - leap.Direction * over;
 		}
@@ -123,7 +135,7 @@ namespace Kratyr.Companions
 
 		private static ZDO SwimmingData(Character creature)
 		{
-			if (!Plugin.Active || creature.IsPlayer() || !creature.IsTamed()) return null;
+			if (!Plugin.Active || creature.IsPlayer() || !creature.IsTamed() || KratyrTamingIntegration.MobilityOwner?.Invoke(creature) == true) return null;
 			var data = GameAccess.Data(creature);
 			return data?.IsOwner() == true ? data : null;
 		}
@@ -146,13 +158,14 @@ namespace Kratyr.Companions
 		private static void SwimmingPrefix(Character __instance, out (bool Changed, float Speed, float Acceleration) __state)
 		{
 			__state = default;
-			if (SwimmingData(__instance) is not ZDO data) return;
-			var profile = CreatureTraining.Settings.MountSwim && __instance.HaveRider() ? CreatureTraining.MountProfileFor(data) : default;
-			float acceleration = CreatureTraining.TraitBonus(data, TraitEffect.SwimAcceleration);
-			if (profile.SwimSpeed <= 0f && acceleration <= 0f) return;
+			// Constructs apply training once when their performance is recalculated.
+			if (SwimmingData(__instance) is not ZDO data || Construct.IsPrefab(data)) return;
+			bool ridden = __instance.HaveRider();
+			var profile = CreatureTraining.Settings.MountSwim && ridden ? CreatureTraining.MountProfileFor(data) : default;
+			var (speed, acceleration) = CreatureTraining.SwimmingBonuses(data, ridden, profile, __instance.m_swimSpeed);
+			if (speed == __instance.m_swimSpeed && acceleration == 0f) return;
 			__state = (true, __instance.m_swimSpeed, __instance.m_swimAcceleration);
-			__instance.m_swimSpeed = profile.SwimSpeed > 0f ? profile.Swimming(CreatureTraining.MountSwim(data))
-				: Math.Max(1f, __instance.m_swimSpeed) * (1f + CreatureTraining.TraitBonus(data, TraitEffect.SwimSpeed));
+			__instance.m_swimSpeed = speed;
 			__instance.m_swimAcceleration *= 1f + acceleration;
 		}
 

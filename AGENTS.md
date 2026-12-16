@@ -1,8 +1,10 @@
 # Kratyr release workflow
 
-Install local Valheim test builds in the `1.0-modded` r2modman profile. The `Artificer-Dev` profile is discontinued.
+For a new Companions chat, start with [the development handoff](docs/codex/README.md) and check current local changes before editing. Refresh local project memory (`docs/codex/MEMORY.md`) after significant changes or releases. Keep secrets and personal data out of these notes.
 
-Use the root [Thunderstore and Hexium workflow](THUNDERSTORE.md) for Companions, Legendary Skills, and Tweaks. Preserve the `LiminalModding` namespace, existing package names, and plugin GUIDs.
+Install local Valheim test builds in the `1.0-modded` Gale profile at `%APPDATA%\com.kesomannen.gale\valheim\profiles\1.0-modded`. Use its `BepInEx\LogOutput.log` for diagnostics. The `Artificer-Dev` profile is discontinued.
+
+Use the root [Thunderstore and Hexium workflow](THUNDERSTORE.md) for Companions, Legendary Skills, Tweaks, and Taming. Preserve the `LiminalModding` namespace, existing package names, and plugin GUIDs.
 
 - Update the plugin version and the matching version section of its `thunderstore/CHANGELOG.md`. Keep the Kratyr Discord invite and documented Valheim versions in each packaged `thunderstore/README.md`.
 - Before packaging an upload, check the last version of that mod uploaded to Thunderstore or Hexium. Fold all changes since that version, including intervening local test builds, into one concise, player-facing section under the new version in `thunderstore/CHANGELOG.md`. Group related changes, describe their final behavior, and preserve earlier uploaded release entries.

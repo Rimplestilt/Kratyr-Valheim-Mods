@@ -15,7 +15,7 @@ namespace Kratyr.Companions
 		private static readonly GUIContent[] Tabs = { new GUIContent("Following"), new GUIContent("Claimed"), new GUIContent("Nearby"), new GUIContent("Summons"), new GUIContent("Player") };
 		private static readonly string[] Groups = { "Followers", "Claimed & summoned", "Unclaimed", "Others" };
 		private static readonly string[] SummonGroups = { "Following", "Lost", "Not following", "Loaned" };
-		private static readonly string[] CreatureTabs = { "Overview", "Stats", "Ability", "Attributes", "Traits/Modifiers", "History", "Repair", "Modification", "Temperament" };
+		private static readonly string[] CreatureTabs = { "Overview", "Stats", "Ability", "Attributes", "Traits/Modifiers", "History", "Repair", "Modification", "Temperament", "Mount" };
 		private static readonly CreatureTab[] ConstructTabs = { CreatureTab.Overview, CreatureTab.Details, CreatureTab.Ability, CreatureTab.Repair,
 			CreatureTab.Attributes, CreatureTab.Traits, CreatureTab.History, CreatureTab.Modifications };
 		private static readonly (string Label, Command Command, CombatMode Mode)[] CombatModes =
@@ -42,8 +42,6 @@ namespace Kratyr.Companions
 		private static bool focusRename;
 		private static int renameClosedFrame = -1;
 		private static readonly GUIContent CloseHeaderLabel = new GUIContent("×", "Close");
-		private static readonly GUILayoutOption AllocationWidth = GUILayout.Width(148), StepWidth = GUILayout.Width(43);
-		private static readonly GUILayoutOption AttributeNameWidth = GUILayout.Width(108f);
 		private static readonly GUILayoutOption Grow = GUILayout.ExpandHeight(true);
 		private static readonly GUILayoutOption SliderWidth = GUILayout.ExpandWidth(true);
 		private static readonly GUILayoutOption DividerWidth = GUILayout.Width(MajorDividerSize);
@@ -76,12 +74,14 @@ namespace Kratyr.Companions
 			internal float HealthFraction, TrainingFraction = -1;
 			internal CreatureBookStats Book;
 			internal string MoodTooltip;
-			internal string Origin, Sex, Training, TrainingStatus, History, Operational;
+			internal string Origin, Sex, Training, TrainingStatus, Operational;
+			internal HistoryPage History;
+			internal bool Victorious;
 			internal float CommandRange;
-			internal readonly string[] Attributes = new string[CreatureTrainingRecord.AttributeCount];
-			internal readonly string[] AttributeEffects = new string[CreatureTrainingRecord.AttributeCount];
+			internal readonly AttributeRow[] Rows = new AttributeRow[CreatureTrainingRecord.AttributeCount];
+			internal bool Allocate;
 			internal readonly int[] Allocated = new int[CreatureTrainingRecord.AttributeCount];
-			internal int TrainingRevision, Points, PreviewPoints;
+			internal int TrainingRevision, Points, PreviewPoints, Refund;
 			internal int EssenceBalance = -1, EssenceToSpend;
 			internal bool EssencePending;
 			internal int StarPrice, CurrentLevel;
@@ -97,7 +97,7 @@ namespace Kratyr.Companions
 		{
 			internal GUIStyle Panel, Button, Selected, Tab, ActiveTab, Band, Title, Caption, Note;
 			internal Color Base, Accent, Tile;
-			internal GUIStyle Condition, Choice, CurrentChoice;
+			internal GUIStyle Condition, Choice, CurrentChoice, InnatePositive, InnateNegative;
 		}
 		private static readonly CreaturePageStyle[] creaturePageStyles = new CreaturePageStyle[SpecializationRules.KindCount];
 		private static GUIStyle overviewLeft, overviewCenter, overviewRight;
@@ -131,7 +131,7 @@ namespace Kratyr.Companions
 		private static ZDOID abandonConfirmation;
 		private static (long Borrower, long Revision) transferConfirmation;
 		private static readonly int[] trainingDraft = new int[CreatureTrainingRecord.AttributeCount];
-		private static int trainingDraftRow = -1, trainingDraftTotal, trainingRequest, nextTrainingRequest, submittedTrainingRevision;
+		private static int trainingDraftTotal, trainingRequest, nextTrainingRequest, submittedTrainingRevision;
 		private static int specialDraft = CreatureTraining.AllocatePoints;
 		private static ZDOID trainingTarget;
 		private static float trainingDeadline;
@@ -167,19 +167,19 @@ namespace Kratyr.Companions
 		internal static bool BlockInput => IsOpen || StaffMenuOpen || Time.frameCount == closedFrame || AbilityUi.BlockInput || ConstructWorkbench.BlocksInput || ComponentStoragePanel.BlocksInput;
 		internal static bool CapturesCursor => IsOpen || StaffMenuOpen || AbilityUi.WheelOpen || ConstructWorkbench.IsOpen || ComponentStoragePanel.Standalone;
 		internal static bool CapturesRenameInput => IsOpen && renameCreature;
-		internal static bool BlocksRenameKeys => CapturesRenameInput || ShowsSettings && (typingProfile || numberEdit!=null) || renameClosedFrame == Time.frameCount;
+		internal static bool BlocksRenameKeys => HallEditing || compendiumOpen || CapturesRenameInput || ShowsSettings && (typingProfile || numberEdit!=null) || renameClosedFrame == Time.frameCount;
 		internal static bool BlocksMovement => EditingHud || BlocksRenameKeys || IsOpen && monument != ZDOID.None || ConstructWorkbench.BlocksMovement;
-		internal static bool BlocksMouseButtons => BlockInput || heldMouseButtons != 0 || AbilityUi.BlockMouse;
+		internal static bool BlocksMouseButtons => !MountInventory && BlockInput || heldMouseButtons != 0 || AbilityUi.BlockMouse;
 		internal static bool EditingHud => ShowsSettings && settingsGroup==0 && Plugin.Settings.Presentation.Enabled.Value;
-		private static bool ShowsSettings => IsOpen && !targeted && !commanding && monument == ZDOID.None && tab == Tab.Settings;
-		internal static bool WantsTemperamentDetail => IsOpen && !commanding && !ShowsSettings && !ShowsPlayer && monument==ZDOID.None && Plugin.Settings.Presentation.Enabled.Value && (creatureTab is CreatureTab.Temperament or CreatureTab.Overview);
+		private static bool ShowsSettings => IsOpen && !compendiumOpen && !targeted && !commanding && monument == ZDOID.None && tab == Tab.Settings;
+		internal static bool WantsTemperamentDetail => IsOpen && !compendiumOpen && !commanding && !ShowsSettings && !ShowsPlayer && monument==ZDOID.None && Plugin.Settings.Presentation.Enabled.Value && (creatureTab is CreatureTab.Temperament or CreatureTab.Overview || creatureTab==CreatureTab.History && historySheet==4);
 		internal static bool ShowsPlayer => IsOpen && !targeted && !commanding && monument == ZDOID.None && tab == Tab.Player;
 		internal static bool ShowsSlots => IsOpen && !targeted && !commanding && (tab == Tab.Following || tab == Tab.Claimed);
 		internal static bool ShowsSummons => IsOpen && !targeted && !commanding && tab == Tab.Summons;
 		internal static CompanionNetwork.RosterView ActiveRosterView => ShowsSummons ? CompanionNetwork.RosterView.Summons
 			: tab == Tab.Claimed ? CompanionNetwork.RosterView.Claimed : CompanionNetwork.RosterView.Following;
 		internal static bool ShowsNearby => IsOpen && !targeted && !commanding && monument == ZDOID.None && tab == Tab.Nearby;
-		internal static ZDOID LifetimeInspection => IsOpen && !ShowsSettings && !commanding && monument == ZDOID.None
+		internal static ZDOID LifetimeInspection => IsOpen && !compendiumOpen && !ShowsSettings && !commanding && monument == ZDOID.None
 			? GameAccess.Data(selected)?.m_uid ?? selectedRosterId : ZDOID.None;
 		internal static bool RequestsRoster => monument == ZDOID.None && (ShowsSlots || ShowsSummons);
 		internal static bool IsOpen { get; private set; }
@@ -254,7 +254,27 @@ namespace Kratyr.Companions
 			var rosterShortcut = Plugin.Settings.OpenMenu.Value;
 			if (IsOpen)
 			{
+				if (UpdateMountPicker()) return;
+				if(bankOpen)
+				{
+					if(!menuEnabled) { Close(); return; }
+					if(UnityInput.Current.GetKeyDown(KeyCode.Escape)) { bankOpen=false; queuedAction=null; }
+					else { var pending=queuedAction; queuedAction=null; pending?.Invoke(); }
+					UnlockCursor(); return;
+				}
+				if(compendiumOpen)
+				{
+					if(!menuEnabled) { Close(); return; }
+					if(UnityInput.Current.GetKeyDown(KeyCode.Escape) || UnityInput.Current.GetKeyDown(KeyCode.Mouse1)) GuideBack();
+					else { var pending=queuedAction;queuedAction=null;pending?.Invoke(); }
+					if(IsOpen) UnlockCursor();
+					return;
+				}
 				CompanionInspection.Inspect(!commanding && monument == ZDOID.None && (targeted || !ShowsPlayer && !ShowsSettings) ? selected : null);
+				if (ShowsPlayer && AbilityUi.ChroniclePage && section==6 && HallKeys()) return;
+				if (ShowsPlayer && AbilityUi.ChroniclePage && section==6 && hallSelection!=null && UnityInput.Current.GetKeyDown(KeyCode.Escape)) { HallBack(); return; }
+				if (ShowsPlayer && AbilityUi.ChroniclePage && chronicleDetail != null && UnityInput.Current.GetKeyDown(KeyCode.Escape)) { CloseChronicleDetail(); return; }
+				if (ShowsPlayer && AbilityUi.ChroniclePage && historyReturn!=ZDOID.None && UnityInput.Current.GetKeyDown(KeyCode.Escape)) { ReturnToHistory(); return; }
 				if (EditingHud && FollowerHud.Moving && UnityInput.Current.GetKeyDown(KeyCode.Escape))
 				{
 					FollowerHud.EndMove(false);
@@ -266,7 +286,7 @@ namespace Kratyr.Companions
 					if (IsOpen) UnlockCursor();
 					return;
 				}
-				if (CapturesRenameInput)
+				if (CapturesRenameInput || HallEditing)
 				{
 					var renameAction = queuedAction;
 					queuedAction = null;
@@ -278,13 +298,23 @@ namespace Kratyr.Companions
 					&& !choosingFollowerColor && queuedAction == null && !editingEssence)
 				{
 					int step = NavigationStep();
+					if (details!=null && !ShowsPlayer && !ShowsSettings && mountVisible)
+					{
+						if (UnityEngine.InputSystem.Gamepad.current?.rightShoulder.wasPressedThisFrame==true) step=1;
+						if (UnityEngine.InputSystem.Gamepad.current?.leftShoulder.wasPressedThisFrame==true) step=-1;
+					}
 					if (step != 0 && !UnityInput.Current.GetKey(KeyCode.Mouse0) && !NativeUiOpen())
 					{
 						bool shift = UnityInput.Current.GetKey(KeyCode.LeftShift) || UnityInput.Current.GetKey(KeyCode.RightShift);
-						if ((!shift || targeted) && !ShowsPlayer && !ShowsSettings && details != null
+						if (!shift && ShowsPlayer && AbilityUi.ChroniclePage && section==5 && chronicleDetail==null)
+						{
+							// DrawChronicle clamps against the current filtered grid before drawing.
+							page=Math.Max(0,page+step);
+						}
+						else if ((!shift || targeted) && !ShowsPlayer && !ShowsSettings && details != null
 							&& !details.State.Lost && !CompanionFading.Inspect(LifetimeInspection).Blocked)
 						{
-							var order = details.Construct ? ConstructTabs : BiologicalTabs;
+							var order = BookOrder(details);
 							ChooseBookPage(MenuCycle.Book(order, creatureTab, step, ShowTemperament(details)));
 							RefreshDetails(player);
 						}
@@ -389,6 +419,11 @@ namespace Kratyr.Companions
 			if (monument == id) recallSelection.Clear();
 		}
 
+		internal static void OpenUnclaimedAbilities(Character creature)
+		{
+			if(CanInspectTarget(creature)) Open(creature,true,initialTab:CreatureTab.Ability);
+		}
+
 		private static void Open(Character creature, bool single, ZDOID recallMonument = default, bool commands = false, CreatureTab? initialTab = null)
 		{
 			previousLock = Cursor.lockState;
@@ -484,8 +519,13 @@ namespace Kratyr.Companions
 		}
 		internal static void Close()
 		{
+			ResetMount();
+			bankOpen=false;
+			HallBack();
+			historyReturn=ZDOID.None;
+			compendiumOpen=false; guideArticle=null;
 			FinishSettingsInputs(); typingProfile=false; binding=null;
-			bookSample=null; ClearPortrait(); binding=null; bindingMessage="";
+			bookSample=null; ClearPortrait(); ClearHallIcons(); binding=null; bindingMessage="";
 			choosingFollowerColor = false;
 			if (!IsOpen) return;
 			CancelClassEdits();
@@ -520,6 +560,7 @@ namespace Kratyr.Companions
 
 		private static void Select(Character creature, ZDOID rosterId = default)
 		{
+			if (selected!=creature) { historySheet=0; ResetMount(); }
 			bookSample=null; overviewOptions=false;
 			ClearRename();
 			ConstructPage.ResetModifications();
@@ -667,6 +708,7 @@ namespace Kratyr.Companions
 			var data = GameAccess.Data(selected);
 			var construct = selected && Construct.Valid(data) ? selected.GetComponent<Construct>() : null;
 			creatureTab = bookNavigation.Page(construct, Plugin.Settings.Presentation.Enabled.Value && GameAccess.Tamed(data));
+			RefreshMount(construct,data);
 			if (construct)
 			{
 				long viewer = player.GetPlayerID();
@@ -705,7 +747,7 @@ namespace Kratyr.Companions
 				};
 				return;
 			}
-			if (WantsTemperamentDetail) RefreshBookSample(selected,data,player);
+			if (WantsTemperamentDetail && creatureTab!=CreatureTab.History) RefreshBookSample(selected,data,player);
 			var tame = selected.GetComponent<Tameable>();
 			long actor = player.GetPlayerID();
 			string nativeFollow = GameAccess.SavedFollow(data);
@@ -763,6 +805,8 @@ namespace Kratyr.Companions
 			detail.Sex = detail.Construct ? null : CreaturePageSex.Read(creature);
 			detail.TrainingAllowed = CreatureTraining.Allowed(data);
 			var record = CreatureTraining.Read(data);
+			if (creatureTab is CreatureTab.History or CreatureTab.Temperament) detail.Victorious=TamedProgression.ShadowEnabled && CreatureHistory.Victorious(data.GetLong(CreatureHistory.VictoryStamp),Loyalty.Now);
+			if (creatureTab==CreatureTab.History) detail.History=ReadHistory(detail,data,creature,record);
 			if (record == null)
 			{
 				if (trainingRequest == 0) ClearTrainingDraft();
@@ -770,7 +814,9 @@ namespace Kratyr.Companions
 				return;
 			}
 			var config = CreatureTraining.Settings;
-			if (!config.Enabled) detail.TrainingStatus = "Individual training is disabled on this host.";
+			detail.AwaitingAdultTraits = creature.GetComponent<Growup>() != null;
+			if (detail.AwaitingAdultTraits) detail.TrainingStatus = "Attribute training unlocks at adulthood.";
+			else if (!config.Enabled) detail.TrainingStatus = "Individual training is disabled on this host.";
 			else if (origin == DomesticOrigin.DevTamed && !config.Tames)
 				detail.TrainingStatus = detail.TrainingAllowed ? "Test training enabled. Add levels and attributes with devcommands."
 					: "Use kratyr_train_level or kratyr_train_attribute to enable test training for this tame.";
@@ -778,19 +824,19 @@ namespace Kratyr.Companions
 				detail.TrainingStatus = !detail.Construct && origin == DomesticOrigin.Unknown && !detail.State.IsSummon ? "This creature’s tame origin is unverified."
 					: "This creature is ineligible under the host’s training settings.";
 			bool hasTraining = record.Level > 0 || record.LifetimeXP > 0f || record.Points > 0;
-			if (trainingDraftTotal > 0 && trainingRequest == 0 && (!detail.TrainingAllowed || detail.Actor != detail.State.Owner
+			if (trainingDraftTotal > 0 && trainingRequest == 0 && (draftRevision!=record.Revision || !detail.TrainingAllowed || detail.Actor != detail.State.Owner
 				|| !record.CanSpend(trainingDraft, record.Revision, out _))) ClearTrainingDraft();
 			detail.PreviewPoints = creatureTab == CreatureTab.Attributes && (trainingRequest == 0 || submittedTrainingRevision == record.Revision)
 				? trainingDraftTotal : 0;
-			int unspent = Math.Max(0, record.Points - detail.PreviewPoints);
-			string balance = detail.PreviewPoints > 0 ? $"{unspent} TP  ·  {detail.PreviewPoints} TP pending" : $"{unspent} TP";
+			string balance = $"{record.Points} TP";
 			if (detail.TrainingAllowed && config.Levels)
 				detail.TrainingFraction = Mathf.Clamp01(record.XP / Mathf.Max(1f, config.LevelCurve.Required(record.Level)));
 			detail.Training = detail.TrainingAllowed
-				? config.Levels ? $"Training lvl {record.Level}  ·  {record.XP:0.#} / {config.LevelCurve.Required(record.Level):0.#} XP  ·  {balance}"
+				? config.Levels ? record.Level >= CreatureTrainingRecord.SafetyLimit ? $"Training Max · {balance}" : $"Training Lv. {record.Level} · {record.XP:0.#}/{config.LevelCurve.Required(record.Level):0.#} XP · {balance}"
 					: $"Training levels disabled  ·  {balance}"
 				: hasTraining ? $"Training lvl {record.Level}  ·  {record.Points} TP" : null;
 			detail.TrainingRevision = record.Revision;
+			detail.Refund = record.RefundablePoints;
 			detail.Points = record.Points;
 			detail.TraitsAllowed = CreatureTraining.TraitsEnabled(data);
 			detail.Traits = record.Traits;
@@ -798,6 +844,7 @@ namespace Kratyr.Companions
 			detail.CurrentLevel = creature.GetLevel();
 			bool canSpend = detail.TrainingAllowed && detail.Actor != 0 && detail.Actor == detail.State.Owner
 				&& !detail.State.Lost && !CompanionFading.Blocking(data) && !creature.GetComponent<Growup>();
+			detail.Allocate = canSpend;
 			if (canSpend)
 			{
 				detail.StarPrice = CreatureTraining.SpecialSpendCost(data, record, CreatureTraining.UpgradeStar, detail.CurrentLevel);
@@ -805,46 +852,51 @@ namespace Kratyr.Companions
 				detail.AddTraitPrice = CreatureTraining.SpecialSpendCost(data, record, CreatureTraining.AddTrait, detail.CurrentLevel);
 				detail.ReliabilityPrice = CreatureTraining.SpecialSpendCost(data, record, CreatureTraining.ImproveReliability, detail.CurrentLevel);
 			}
-			detail.AwaitingAdultTraits = creatureTab == CreatureTab.Traits && origin == DomesticOrigin.Offspring && creature.GetComponent<Growup>();
-			if (creatureTab == CreatureTab.History)
-				detail.History = $"Kills {record.Kills}\nAssists {record.Assists}\nBoss encounters {record.Bosses}\nTotal Training XP {record.TotalTrainingXP(config.LevelCurve):0.#}\nValidated following distance {record.Travel:0} m";
 			if (creatureTab != CreatureTab.Attributes || !detail.TrainingAllowed && !hasTraining) return;
 			if (config.Levels && detail.TrainingAllowed && detail.State.Owner == detail.Actor)
 			{
 				(detail.EssenceBalance, detail.EssencePending) = SoulEssence.LocalWallet(Player.m_localPlayer);
+				if (detail.Construct && detail.EssenceBalance >= 0) detail.EssenceBalance = SoulEssence.Dust;
 				detail.EssenceToSpend = record.EssenceCapacity(config.LevelCurve, detail.EssenceBalance);
 			}
-			for (int i = 0; i < record.Attributes.Length; i++)
+			foreach (var definition in catalog)
 			{
+				int i = (int)definition.Id;
 				var attribute = record.Attributes[i];
+				if (definition.Id==CreatureAttribute.Riding && attribute.Natural+attribute.Allocated==0 && attribute.XP==0 && !CreatureTraining.RidingCandidate(data)) { detail.Rows[i]=null; continue; }
 				detail.Allocated[i] = attribute.Allocated;
 				int draft = detail.PreviewPoints > 0 ? trainingDraft[i] : 0;
-				float effective = CreatureTrainingRecord.Effective(attribute, config.Overflow, config.OverflowFactor);
-				float preview = CreatureTrainingRecord.Effective(attribute, config.Overflow, config.OverflowFactor, draft);
-				string gain = draft > 0 ? $" <color=#a7d88a>+{draft}</color>" : "";
-				string natural = config.NaturalCap > 0 ? $"{attribute.Natural}/{config.NaturalCap}" : attribute.Natural.ToString();
-				int total = attribute.Natural + attribute.Allocated + draft;
-				detail.Attributes[i] = $"Natural {natural}  ·  Allocated {attribute.Allocated}{gain}  ·  Total {total}";
-				if (!detail.TrainingAllowed) continue;
-				if (!config.Natural) detail.Attributes[i] += "  ·  Natural training disabled";
-				else if (attribute.Natural < config.NaturalCap)
-					detail.Attributes[i] += $"  ·  Next level {attribute.XP:0.##}/{config.AttributeCurve.Required(attribute.Natural):0.##} XP";
-				detail.AttributeEffects[i] = DescribeAttribute((CreatureAttribute)i, data, effective, preview);
+				detail.Rows[i] = AttributeSnapshot(definition, data, attribute, draft, detail.TrainingAllowed);
 			}
 		}
 
-		internal static string DescribeAttribute(CreatureAttribute attribute, ZDO data, float effective, float preview)
+		internal static string DescribeAttribute(CreatureAttribute attribute, ZDO data, CreatureTrainingRecord.Attribute ranks, int draft)
 		{
 			var settings = CreatureTraining.Settings;
+			if (attribute == CreatureAttribute.Riding)
+			{
+				float fraction=CreatureTraining.RidingLevel(ranks,draft)/100f;
+				return $"Braking +{fraction*.06f:0.##%}  \u00b7  Sprint cost -{fraction*.10f:0.##%}. Improves speed, acceleration, turn and response on the ground curve.";
+			}
+			if (attribute == CreatureAttribute.Resilience) return Describe(TrainingEffect.Resilience, "Elemental DR");
+			if (attribute == CreatureAttribute.Precision) return Describe(TrainingEffect.Damage, "Ranged damage");
+			if (attribute is CreatureAttribute.Potency or CreatureAttribute.Focus or CreatureAttribute.Ingenuity)
+			{
+				float level = CreatureTrainingRecord.Effective(ranks, settings.Overflow, settings.OverflowFactor, draft);
+				string label = attribute == CreatureAttribute.Potency ? "Rest healing" : attribute == CreatureAttribute.Focus ? "Rest cooldown" : "Work speed";
+				float bonus = CreatureTrainingRecord.SpecialistBonus(attribute,level);
+				string sign = bonus == 0f ? "" : attribute == CreatureAttribute.Focus ? "−" : "+";
+				return $"{label} {sign}{bonus:0.##%}";
+			}
 			if (Construct.IsPrefab(data))
 				return attribute switch
 				{
 					CreatureAttribute.Vitality => Describe(TrainingEffect.Health, "Max HP"),
 					CreatureAttribute.Strength => Describe(TrainingEffect.Damage, "Melee damage"),
-					CreatureAttribute.Agility => Describe(TrainingEffect.Movement, "Move speed") + "  ·  "
+					CreatureAttribute.Agility => Describe(TrainingEffect.Movement, "Move/swim speed") + "  ·  "
 						+ (BondSpeedPatches.AttackAvailable ? Describe(TrainingEffect.AttackSpeed, "Attack speed") : "Attack speed unavailable"),
-					CreatureAttribute.Resilience => CombatTraining.ReductionActive ? Describe(TrainingEffect.Resilience, "Damage reduction") : "Damage reduction unavailable",
-					CreatureAttribute.Endurance => Describe(TrainingEffect.Stamina, "Joint wear reduction"),
+					CreatureAttribute.Fortitude => CombatTraining.ReductionActive ? Describe(TrainingEffect.Resilience, "Physical DR") : "Damage reduction unavailable",
+					CreatureAttribute.Endurance => Describe(TrainingEffect.Stamina, "Joint wear reduction") + "  \u00b7  " + Describe(TrainingEffect.SwimAcceleration, "Swim acceleration"),
 					CreatureAttribute.Discipline => Describe(TrainingEffect.Range, "Command range"),
 					_ => Describe(TrainingEffect.Healing, "Healing rate")
 				};
@@ -854,16 +906,17 @@ namespace Kratyr.Companions
 					return TamedProgression.HealthSupported && ZephyrHealthBridge.Safe && ProgressionPatches.IntegratesEpicHealth(data)
 						? Describe(TrainingEffect.Health, "HP bonus") : "HP effect unavailable";
 				case CreatureAttribute.Strength:
-					return ProgressionPatches.LevelDamageActive ? Describe(TrainingEffect.Damage, "Attack bonus") : "Damage effect unavailable";
+					return ProgressionPatches.LevelDamageActive ? Describe(TrainingEffect.Damage, "Melee damage") : "Damage effect unavailable";
 				case CreatureAttribute.Agility:
-					return (BondSpeedPatches.MovementAvailable ? Describe(TrainingEffect.Movement, "Move speed") : "Move speed unavailable") + "  ·  "
+					return (BondSpeedPatches.MovementAvailable ? Describe(TrainingEffect.Movement, "Move/swim speed") : "Move speed unavailable") + "  ·  "
 						+ (BondSpeedPatches.AttackAvailable ? Describe(TrainingEffect.AttackSpeed, "Attack speed") : "Attack speed unavailable")
 						+ (settings.MountJump && CreatureTraining.MountProfileFor(data).JumpHeight > 0f ? "  ·  " + Describe(TrainingEffect.JumpHeight, "Mount jump") : "");
-				case CreatureAttribute.Resilience:
-					return CombatTraining.ReductionActive ? Describe(TrainingEffect.Resilience, "Damage reduction") : "Damage reduction unavailable";
+				case CreatureAttribute.Fortitude:
+					return CombatTraining.ReductionActive ? Describe(TrainingEffect.Resilience, "Physical DR") : "Damage reduction unavailable";
 				case CreatureAttribute.Endurance:
-					return settings.MountSwim && CreatureTraining.MountProfileFor(data).SwimSpeed > 0f
-						? Describe(TrainingEffect.SwimSpeed, "Mounted swim speed") : "Mount stamina effect unavailable";
+					return Describe(TrainingEffect.SwimAcceleration, "Swim acceleration")
+						+ (settings.MountSwim && CreatureTraining.MountProfileFor(data).SwimSpeed > 0f
+							? "  \u00b7  " + Describe(TrainingEffect.SwimSpeed, "Mounted swim speed") : "");
 				case CreatureAttribute.Discipline:
 					return Describe(TrainingEffect.Range, "Range bonus") + "  ·  " + Describe(TrainingEffect.TaskPower, "Task power");
 				case CreatureAttribute.Recovery: return Describe(TrainingEffect.Healing, "Healing rate");
@@ -873,17 +926,15 @@ namespace Kratyr.Companions
 			{
 				float rate = settings.Rate(effect), cap = settings.Cap(effect);
 				if (rate <= 0f || cap <= 0f) return effectName + " disabled";
-				float current = CreatureTrainingRecord.AttributeBonus(effective, rate, cap);
-				float increase = CreatureTrainingRecord.AttributeBonus(preview, rate, cap) - current;
-				string change = increase > 0f ? $" <color=#a7d88a>+{increase:0.####%}</color>"
-					: preview > effective ? " (cap reached)" : "";
-				return $"{effectName} {current:0.##%}{change}";
+				float projected = settings.Bonus(effect, ranks, draft);
+				return $"{effectName} {projected:0.##%}";
 			}
 		}
 
 		internal static void Draw()
 		{
 			if (!IsOpen || !Player.m_localPlayer) return;
+			if (MountInventory && InventoryGui.IsVisible()) return;
 			if (CapturesRenameInput && Event.current.type == EventType.KeyDown)
 			{
 				if (Event.current.keyCode == KeyCode.Escape) { queuedAction = ClearRename; Event.current.Use(); }
@@ -907,11 +958,13 @@ namespace Kratyr.Companions
 				}
 				GUIUtility.ScaleAroundPivot(new Vector2(menuZoom,menuZoom),Vector2.zero);
 				float previousWidth = window.width;
+				bookItemHint = null;
 				WardenCargoUi.BeginDraw(ref window, CargoPanelTarget(), preferredWindowWidth);
-				var construct = creatureTab == CreatureTab.Modifications && !ShowsPlayer ? details?.Construct : null;
+				var construct = !compendiumOpen && creatureTab == CreatureTab.Modifications && !ShowsPlayer ? details?.Construct : null;
 				var constructButton = creaturePageStyles[(int)CompanionKind.Construct].Button;
 				ConstructPage.DrawInventory(ref window, construct, sectionStyle, closeHeaderStyle, constructButton, labelStyle,
 					action => queuedAction = action);
+				DrawMountInventory(ref window);
 				if (window.width != previousWidth)
 				{
 					windowSize[0] = GUILayout.Width(window.width);
@@ -920,15 +973,17 @@ namespace Kratyr.Companions
 				WardenCargoUi.HandleDragInput(window);
 				WardenCargoUi.DrawPlayerInventory(window, sectionStyle, closeHeaderStyle);
 				window = GUILayout.Window(912637, window, DrawWindow, "", windowStyle, windowSize);
+				if(bankOpen) DrawBankOverlay();
 				WardenCargoUi.DrawDrag(window);
 				if (construct) ConstructPage.DrawDraggedPart();
+				DrawHeldGear();
 			}
 			finally { GUI.matrix=oldMatrix; GUI.color = oldColor; GUI.backgroundColor = oldBackground; GUI.contentColor = oldContent; }
 		}
 
 		private static ZDOID CargoPanelTarget()
 		{
-			if (!WardenCargoUi.HasOpenCargo || ShowsPlayer) return ZDOID.None;
+			if (compendiumOpen || !WardenCargoUi.HasOpenCargo || ShowsPlayer) return ZDOID.None;
 			var id = LifetimeInspection;
 			if (id == ZDOID.None) return id;
 			var fading = CompanionFading.Inspect(id);
@@ -972,6 +1027,10 @@ namespace Kratyr.Companions
 			SetStyle(labelStyle, null, null, null, cream);
 			attributeStyle = new GUIStyle(labelStyle) { richText = true };
 			attributeEffectStyle = new GUIStyle(attributeStyle) { alignment = TextAnchor.MiddleLeft };
+			attributeLabel = new GUIStyle(attributeEffectStyle) { wordWrap = false, fontSize = labelStyle.fontSize + 1 };
+			attributeNumber = new GUIStyle(attributeLabel) { alignment = TextAnchor.MiddleRight };
+			attributeInk = new GUIStyle(attributeLabel);
+			SetStyle(attributeInk,null,null,null,Color.white);
 			loyaltyStyle = new GUIStyle(labelStyle) { alignment = TextAnchor.MiddleRight, wordWrap = false, fixedHeight = 25f };
 			lostLabelStyle = new GUIStyle(loyaltyStyle) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, fixedWidth = 46f };
 			SetStyle(lostLabelStyle, null, null, null, new Color32(255, 127, 121, 255));
@@ -986,14 +1045,18 @@ namespace Kratyr.Companions
 			{
 				fontSize = 14, fixedHeight = 26, border = new RectOffset(), richText = false, clipping = TextClipping.Clip
 			};
-			SetStyle(buttonStyle, buttonTexture, RosterTexture(CompanionPalette.Hover), pressedTexture, cream);
+			SetStyle(buttonStyle, buttonTexture, RosterTexture(menu.HoverSurface), pressedTexture, cream);
 			activeButtonStyle = new GUIStyle(buttonStyle);
-			SetStyle(activeButtonStyle, highlightTexture, highlightTexture, pressedTexture, cream);
+			SetStyle(activeButtonStyle, highlightTexture, highlightTexture, pressedTexture, CompanionPalette.SelectedInk);
 			navigationTab = TabStyle(buttonStyle);
 			activeNavigationTab = TabStyle(activeButtonStyle);
 			closeHeaderStyle = new GUIStyle(activeButtonStyle) { fontSize = 17, padding = new RectOffset(), alignment = TextAnchor.MiddleCenter };
 			rowStyle = new GUIStyle(buttonStyle) { alignment = TextAnchor.MiddleLeft, padding = new RectOffset(9, 6, 0, 0) };
 			activeRowStyle = new GUIStyle(rowStyle);
+			milestoneText=new GUIStyle(labelStyle) { alignment=TextAnchor.UpperLeft, wordWrap=true, clipping=TextClipping.Clip, padding=new RectOffset() };
+			milestoneTitle=new GUIStyle(labelStyle) { fontSize=16, fontStyle=FontStyle.Bold, alignment=TextAnchor.MiddleLeft, wordWrap=false, clipping=TextClipping.Clip, padding=new RectOffset() };
+			guideMarks.Clear(); guideInk.Clear();
+			guideSectionStyle = new GUIStyle(rowStyle) { fontStyle=FontStyle.Bold };
 			rosterNameStyle = new GUIStyle(labelStyle)
 			{
 				alignment = TextAnchor.MiddleLeft, padding = new RectOffset(), wordWrap = false, clipping = TextClipping.Clip
@@ -1016,8 +1079,9 @@ namespace Kratyr.Companions
 			{
 				var palette = CompanionPalette.For((CompanionKind)i);
 				var panel = RosterTexture(palette.Dark);
-				var button = RosterTexture(palette.Medium);
-				var highlight = RosterTexture(Color.Lerp(palette.Dark,palette.Light,.52f));
+				var button = RosterTexture(palette.Normal);
+				var highlight = RosterTexture(palette.Selected);
+				var hover = RosterTexture(palette.HoverSurface);
 				var inactive = RosterTexture(palette.Inactive);
 				var style = new CreaturePageStyle
 				{
@@ -1027,8 +1091,8 @@ namespace Kratyr.Companions
 					Title = new GUIStyle(titleStyle) { wordWrap = false, clipping = TextClipping.Clip, alignment = TextAnchor.MiddleLeft, padding = new RectOffset() }
 				};
 				SetStyle(style.Panel, panel, panel, panel, cream);
-				SetStyle(style.Button, button, highlight, inactive, cream);
-				SetStyle(style.Selected, highlight, highlight, button, cream);
+				SetStyle(style.Button, button, hover, highlight, cream);
+				SetStyle(style.Selected, highlight, highlight, hover, CompanionPalette.SelectedInk);
 				SetStyle(style.Band, button, button, button, cream);
 				style.Tab = TabStyle(style.Button);
 				style.ActiveTab = TabStyle(style.Selected);
@@ -1040,8 +1104,14 @@ namespace Kratyr.Companions
 				style.Accent = Color.Lerp(palette.Light,cream,.58f);
 				style.Caption = new GUIStyle(bookLeft) { fontSize=15, fontStyle=FontStyle.Bold };
 				style.Note = new GUIStyle(bookLeft) { wordWrap=true, padding=new RectOffset(6,6,3,4) };
+				// Keep signed mount values readable even when the row is pinned or hovered.
+				var inset = style.Condition.normal.background;
+				style.InnatePositive = new GUIStyle(style.Note);
+				style.InnateNegative = new GUIStyle(style.Note);
+				SetStyle(style.InnatePositive,inset,inset,inset,CompanionPalette.InnatePositive);
+				SetStyle(style.InnateNegative,inset,inset,inset,CompanionPalette.InnateNegative);
 				style.Title.normal.textColor = Color.Lerp(style.Accent,cream,.65f);
-				SetStyle(style.Tab,inactive,button,highlight,cream);
+				SetStyle(style.Tab,button,hover,highlight,cream);
 				creaturePageStyles[i] = style;
 				rosterStyles[i, 0] = new GUIStyle(style.Button) { alignment = rowStyle.alignment, padding = rowStyle.padding };
 				rosterStyles[i, 1] = new GUIStyle(style.Selected) { alignment = rowStyle.alignment, padding = rowStyle.padding };
@@ -1069,7 +1139,9 @@ namespace Kratyr.Companions
 		}
 		internal static void DisposeStyles()
 		{
-			TitleFrill.Clear();mainTitleWidth=0;
+			foreach (var seal in seals) if (seal) UnityEngine.Object.Destroy(seal);
+			Array.Clear(seals,0,seals.Length);
+			TitleFrill.Clear();ChronicleArt.Clear();mainTitleWidth=0;
 			if (panelTexture) UnityEngine.Object.Destroy(panelTexture);
 			if (buttonTexture) UnityEngine.Object.Destroy(buttonTexture);
 			if (highlightTexture) UnityEngine.Object.Destroy(highlightTexture);
@@ -1149,6 +1221,7 @@ namespace Kratyr.Companions
 		{
 			float pageWidth = window.width - windowStyle.padding.horizontal;
 			AbilityUi.DrawPlayerNavigation(pageWidth, buttonStyle, activeButtonStyle, action => queuedAction = () => { CancelClassEdits(); action(); rosterScroll = Vector2.zero; });
+			if (AbilityUi.ChroniclePage) { DrawChronicle(pageWidth); return; }
 			bool scrollPage = !AbilityUi.ShowingAbilityTiles;
 			if (scrollPage) rosterScroll = GUILayout.BeginScrollView(rosterScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, Grow);
 			if (AbilityUi.ClassesPage) DrawLeadershipHeader(pageWidth - 26f);
@@ -1167,8 +1240,8 @@ namespace Kratyr.Companions
 				GUILayout.Label($"Leadership   ·   Lv. {Leadership.Level(Player.m_localPlayer)}", titleStyle);
 				GUILayout.Label($"{LeadershipAbilities.Points} pts", labelStyle, GUILayout.ExpandWidth(false));
 				GUILayout.FlexibleSpace();
-				GUILayout.Label(SoulEssence.DustText, sectionStyle, GUILayout.ExpandWidth(false));
-				GUILayout.Label(balance < 0 ? "Soul Essence unavailable" : $"Soul Essence  {balance:N0}", sectionStyle, GUILayout.ExpandWidth(false));
+				DrawCurrency(GUILayoutUtility.GetRect(155,26,GUILayout.ExpandWidth(false)),1,SoulEssence.DustText);
+				DrawCurrency(GUILayoutUtility.GetRect(170,26,GUILayout.ExpandWidth(false)),0,balance<0 ? "Soul Essence unavailable" : $"Soul Essence  {balance:N0}");
 				if (AllocationButton(buyingPoints ? "Cancel Soul Essence" : "Use Soul Essence", !AbilityUi.HasSubclassDraft && balance >= 0 && CompanionNetwork.CanUseAbilities, buttonStyle, GUILayout.Width(155f)))
 					queuedAction = () => { if (buyingPoints) CancelClassEdits(); else { converting = false; buyingPoints = true; } };
 				if (AllocationButton(converting ? "Close conversion" : "Convert", !AbilityUi.HasSubclassDraft && balance >= 0 && SoulEssence.Dust >= 0 && ConstructFeature.Enabled, buttonStyle, GUILayout.Width(120f)))
@@ -1177,7 +1250,7 @@ namespace Kratyr.Companions
 			if (converting) ConstructWorkbench.DrawConversion(balance, pending);
 			if (!buyingPoints || balance < 0) return;
 			int price = SoulEssence.PointPrice;
-			GUILayout.Label($"Buy one unspent ability point for {price:N0} Soul Essence. Your skill level stays the same.", labelStyle);
+			CurrencyLine(0,$"Buy one unspent ability point for {price:N0} Soul Essence. Your skill level stays the same.",labelStyle);
 			using (new GUILayout.HorizontalScope())
 			{
 				for (int i = -1; i < SpecializationRules.KindCount; i++)
@@ -1187,9 +1260,11 @@ namespace Kratyr.Companions
 					var palette = i < 0 ? CompanionPalette.Leadership : CompanionPalette.For((CompanionKind)i);
 					var rect = GUILayoutUtility.GetRect((width - 24f) / 5f, 26f);
 					bool selected = essenceBranch == branch;
-					CompanionPalette.Fill(rect, selected ? palette.Light : palette.Medium);
+					CompanionPalette.Fill(rect, selected ? palette.Selected : rect.Contains(Event.current.mousePosition) ? palette.HoverSurface : palette.Normal);
 					CompanionPalette.Outline(rect, selected || rect.Contains(Event.current.mousePosition) ? CompanionPalette.Highlight : palette.Light);
-					GUI.Label(rect, label, essenceCaption ??= new GUIStyle(labelStyle) { alignment = TextAnchor.MiddleCenter });
+					essenceCaption ??= new GUIStyle(labelStyle) { alignment = TextAnchor.MiddleCenter };
+					essenceCaption.normal.textColor=palette.Ink(selected);
+					GUI.Label(rect,label,essenceCaption);
 					if (GUI.Button(rect, GUIContent.none, GUIStyle.none))
 						queuedAction = () => essenceBranch = branch;
 				}
@@ -1217,7 +1292,9 @@ namespace Kratyr.Companions
 			if (purchase && wallet.Balance < quotedPrice) summary += "   Insufficient Soul Essence.";
 			using (new GUILayout.HorizontalScope())
 			{
-				GUILayout.FlexibleSpace(); GUILayout.Label(summary, sectionStyle, GUILayout.ExpandWidth(false)); GUILayout.FlexibleSpace();
+				GUILayout.FlexibleSpace();
+				if (purchase || !buyingPoints && AbilityUi.DraftCost>0) GUILayout.Label(CurrencyIcon(0),GUILayout.Width(22),GUILayout.Height(22));
+				GUILayout.Label(summary, sectionStyle, GUILayout.ExpandWidth(false)); GUILayout.FlexibleSpace();
 			}
 			bool canConfirm = buyingPoints ? purchase && quotedPrice > 0 && CompanionNetwork.CanUseAbilities && !wallet.Pending && wallet.Balance >= quotedPrice
 				&& (essenceBranch <= SoulEssence.LeadershipBranch || SoulEssence.RankShop && CompanionNetwork.SpecializationEnabled && Leadership.Level(player) >= 10 && SubclassProgress.Read(player, (Subclass)(essenceBranch - SoulEssence.LeadershipBranch)) < SubclassRules.MaxRank)
@@ -1244,6 +1321,8 @@ namespace Kratyr.Companions
 
 		private static void SelectRosterPage(Tab choice)
 		{
+			HallBack();
+			historyReturn=ZDOID.None;
 			AbilityUi.StopEditingMenus();
 			CancelClassEdits();
 			FinishSettingsInputs(); binding=null; typingProfile=false;
@@ -1262,21 +1341,50 @@ namespace Kratyr.Companions
 		{
 			float height = buttonStyle.fixedHeight;
 			var header = new Rect(MenuPadding, MenuPadding, width - 2f * MenuPadding, height);
+			float leftRoom=Mathf.Max(85,header.width*.5f-headingStyle.CalcSize(mainMenuTitle).x*.5f-12);
+			float settingsWidth=Mathf.Min(100,leftRoom*.44f);
+			float guideWidth=Mathf.Min(140,leftRoom-settingsWidth-ButtonGap);
 			var colorButton = new Rect(header.xMax - height - ButtonGap - 150f, header.y, 150f, height);
-			if (GUI.Button(colorButton, "Follower colors", choosingFollowerColor ? activeButtonStyle : buttonStyle))
+			if (!compendiumOpen && GUI.Button(colorButton, "Follower colors", choosingFollowerColor ? activeButtonStyle : buttonStyle))
 				queuedAction = () => choosingFollowerColor = !choosingFollowerColor;
 			if(targeted) GUI.Label(header,"Creature Book",headingStyle);
 			else
 			{
 				if(mainTitleWidth==0) mainTitleWidth=headingStyle.CalcSize(mainMenuTitle).x;
-				TitleFrill.Draw(header.center,mainTitleWidth*.5f,header.x+151f+ButtonGap,colorButton.x-ButtonGap);
+				float right=colorButton.x-ButtonGap;
+				float space=right-header.center.x-mainTitleWidth*.5f-8;
+				if(space>=110 && Player.m_localPlayer)
+				{
+					float group=Mathf.Min(space,128), half=group/2;
+					DrawHeaderCurrency(new Rect(right-group,header.y,half,height),1,SoulEssence.Dust);
+					DrawHeaderCurrency(new Rect(right-half,header.y,half,height),0,SoulEssence.LocalWallet(Player.m_localPlayer).Balance);
+					right-=group;
+				}
+				TitleFrill.Draw(header.center,mainTitleWidth*.5f,header.x+settingsWidth+guideWidth+2*ButtonGap,right);
 				GUI.Label(header,mainMenuTitle,headingStyle);
 			}
 			if (GUI.Button(new Rect(header.xMax - height, header.y, height, height), CloseHeaderLabel, closeHeaderStyle)) queuedAction = Close;
 			if (!targeted)
 			{
-				if (GUI.Button(new Rect(header.x,header.y,151f,height),ShowsSettings ? "Back" : "Settings", ShowsSettings ? activeButtonStyle : buttonStyle))
+				if(compendiumOpen)
+				{
+					if(GUI.Button(new Rect(header.x,header.y,settingsWidth,height),"Back",buttonStyle)) queuedAction=GuideBack;
+					DrawDivider(major:true);
+					return;
+				}
+				if (GUI.Button(new Rect(header.x,header.y,settingsWidth,height),ShowsSettings ? "Back" : "Settings", ShowsSettings ? activeButtonStyle : buttonStyle))
 					queuedAction=()=>SelectRosterPage(ShowsSettings ? previousRosterTab : Tab.Settings);
+				if(Plugin.Settings.ShowCompendium.Value)
+				{
+					var guide=new Rect(header.x+settingsWidth+ButtonGap,header.y,guideWidth,height);
+					if(GUI.Button(guide,GUIContent.none,buttonStyle))
+						queuedAction=()=>{compendiumOpen=true;guideArticle=null;choosingFollowerColor=false;};
+					var ink=GUI.color;GUI.color=metals[2];
+					bool fullLabel=guideWidth>=104;
+					GUI.DrawTexture(new Rect(fullLabel?guide.x+8:guide.center.x-9,guide.center.y-9,18,18),TemperamentIcons.Get(TemperamentIcons.Glyph.Book));
+					GUI.color=ink;
+					if(fullLabel) GUI.Label(new Rect(guide.x+30,guide.y+1,guide.width-32,guide.height), "Compendium",labelStyle);
+				}
 				var navigation = GUILayoutUtility.GetRect(0f, height, SliderWidth);
 				for (int i = 0; i < Tabs.Length; i++)
 				{
@@ -1284,6 +1392,7 @@ namespace Kratyr.Companions
 					var rect = GridCell(navigation, i, Tabs.Length);
 					if (GUI.Button(rect, Tabs[i], tab == choice ? activeNavigationTab : navigationTab) && tab != choice)
 						queuedAction = () => SelectRosterPage(choice);
+					if(choice==Tab.Player) UnreadDiamond(rect);
 				}
 			}
 			DrawDivider(major: true);
@@ -1366,8 +1475,9 @@ namespace Kratyr.Companions
 				return;
 			}
 			DrawNavigation(window.width);
+			if(compendiumOpen) { DrawCompendium(window.width); DragHeader(); return; }
 			DrawFollowerColors();
-			if (ShowsSettings) { DrawPresentationSettings(); DragHeader(); return; }
+			if (ShowsSettings) { bookHint=null; DrawPresentationSettings(); DrawBookHint(); DragHeader(); return; }
 			if (ShowsPlayer)
 			{
 				bookHint=null;
@@ -1623,7 +1733,7 @@ namespace Kratyr.Companions
 				return;
 			}
 			GUILayout.Space(ButtonGap);
-			var order = detail.Construct ? ConstructTabs : BiologicalTabs;
+			var order = BookOrder(detail);
 			bool showTemperament = ShowTemperament(detail);
 			DrawCreatureTabs(0, theme, order, showTemperament);
 			GUILayout.Space(ButtonGap);
@@ -1631,10 +1741,16 @@ namespace Kratyr.Companions
 			GUILayout.Space(BookGap);
 			CompanionPalette.Fill(GUILayoutUtility.GetRect(0f,2f,SliderWidth),theme.Base);
 			GUILayout.Space(BookGap);
-			if (creatureTab == CreatureTab.Overview && !detail.Wild) DrawOverviewHeader(detail, theme);
+			if (creatureTab == CreatureTab.Overview && !detail.Wild)
+			{
+				DrawOverviewHeader(detail, theme);
+				if (mountVisible && mountOverview!=null && GUILayout.Button(mountOverview,theme.Button))
+					queuedAction=()=>ChooseBookPage(CreatureTab.Mount);
+			}
+			if (creatureTab==CreatureTab.Mount) DrawMountHeader(theme);
 			if (creatureTab == CreatureTab.Attributes && !detail.Wild) DrawAttributeHeader(detail);
 			detailScroll = GUILayout.BeginScrollView(detailScroll, Grow);
-			if (detail.Wild && creatureTab != CreatureTab.Details)
+			if (detail.Wild && creatureTab != CreatureTab.Details && creatureTab != CreatureTab.Mount)
 			{
 				if (creatureTab != CreatureTab.Ability)
 				{
@@ -1647,6 +1763,9 @@ namespace Kratyr.Companions
 			{
 				case CreatureTab.Overview:
 					DrawOverview(detail, theme);
+					break;
+				case CreatureTab.Mount:
+					DrawMountRows(theme);
 					break;
 				case CreatureTab.Temperament:
 					DrawTemperamentPage(detail,theme);
@@ -1666,9 +1785,7 @@ namespace Kratyr.Companions
 					if (!detail.Construct) DrawModifiers(detail.Modifiers,theme);
 					break;
 				case CreatureTab.History:
-					GUILayout.Label(detail.Sex == null ? detail.Origin : detail.Origin + "  ·  " + detail.Sex, labelStyle);
-					GUILayout.Label(detail.Distance, labelStyle);
-					GUILayout.Label(detail.History ?? "No training history available.", labelStyle);
+					DrawHistory(detail,theme);
 					break;
 				case CreatureTab.Repair:
 					if (detail.Construct) ConstructPage.DrawRepair(detail.Construct, attributeStyle, conditionHeadingStyle, theme.Button, action => queuedAction = action);
@@ -1678,6 +1795,7 @@ namespace Kratyr.Companions
 					break;
 			}
 			GUILayout.EndScrollView();
+			if (creatureTab == CreatureTab.Attributes && !detail.Wild) DrawAttributeFooter(detail);
 			if (creatureTab == CreatureTab.Ability) WardenCargoUi.SetCargoViewport(GUILayoutUtility.GetLastRect());
 			if (creatureTab == CreatureTab.Modifications) ConstructPage.SetModificationsViewport(GUILayoutUtility.GetLastRect());
 			DrawCreatureTimers(id, detail.State.IsSummon, fading);
@@ -1910,6 +2028,7 @@ namespace Kratyr.Companions
 
 		private static void ChooseBookPage(CreatureTab choice)
 		{
+			if (choice!=CreatureTab.Mount) CancelMountAction();
 			CreatureAbilityUi.Reset();
 			ConstructPage.ResetModifications();
 			editingEssence = false;
@@ -1926,21 +2045,9 @@ namespace Kratyr.Companions
 		{
 			var banner = detail.Construct ? creaturePageStyles[(int)detail.Kind].Band : insetStyle;
 			if (detail.TrainingStatus != null) GUILayout.Label(detail.TrainingStatus, banner);
-			if (detail.Training != null) GUILayout.Label(detail.Training, banner);
+			DrawTrainingBar(detail);
 			if (detail.EssenceBalance >= 0)
 			{
-				using (new GUILayout.HorizontalScope())
-				{
-					GUILayout.Label($"Soul Essence {detail.EssenceBalance:N0}", labelStyle);
-					GUILayout.FlexibleSpace();
-					var data = GameAccess.Data(selected);
-					bool canApply = detail.InRange && detail.EssenceToSpend > 0 && !detail.EssencePending && trainingDraftTotal == 0
-						&& trainingRequest == 0 && SoulEssence.CanTrain(data, detail.Actor);
-					var button = GUILayoutUtility.GetRect(170f, buttonStyle.fixedHeight, GUILayout.Width(170f));
-					string text = detail.EssencePending ? "Transferring Essence" : "Give Soul Essence";
-					if (FixedButton(button, text, canApply, buttonStyle, "One Soul Essence gives one Training XP."))
-						queuedAction = () => { editingEssence = !editingEssence; essenceAmount = "1"; };
-				}
 				if (editingEssence)
 				{
 					int limit = detail.EssenceToSpend;
@@ -1954,83 +2061,13 @@ namespace Kratyr.Companions
 						essenceAmount = GUILayout.TextField(essenceAmount, 10, GUILayout.Width(100f));
 						if (GUILayout.Button("All", buttonStyle, CloseWidth)) essenceAmount = limit.ToString();
 					}
-					using (new GUILayout.HorizontalScope())
-					{
-						bool valid = AbilityProgression.TryReadWhole(essenceAmount, out int give) && give > 0 && give <= limit;
-						var data = GameAccess.Data(selected);
-						if (AllocationButton("Give Training XP", valid && !detail.EssencePending && detail.InRange && trainingDraftTotal == 0
-							&& trainingRequest == 0 && SoulEssence.CanTrain(data, detail.Actor), buttonStyle, GUILayout.Width(165f)))
-						{
-							var id = data.m_uid;
-							queuedAction = () => { editingEssence = false; SoulEssence.Use(id, give); nextDetailRefresh = 0; };
-						}
-						if (GUILayout.Button("Cancel", buttonStyle, CloseWidth)) queuedAction = () => editingEssence = false;
-					}
+					DrawTrainingPreview(detail,limit);
 				}
 			}
 			if (detail.TrainingAllowed && detail.Points > 0)
 			{
 				if (detail.Actor != detail.State.Owner) GUILayout.Label("The registered owner can allocate TP.", labelStyle);
 				else if (!detail.InRange) GUILayout.Label("Move closer to allocate TP.", labelStyle);
-			}
-		}
-
-		private static void DrawAttributes(Inspection detail)
-		{
-			if (detail.StarPrice > 0)
-			{
-				using (new GUILayout.HorizontalScope())
-				{
-					GUILayout.Label($"Raise to {detail.CurrentLevel}★", labelStyle, SliderWidth);
-					DrawSpecialSpend(detail, CreatureTraining.UpgradeStar, detail.StarPrice, $"Add star ({detail.StarPrice} TP)");
-				}
-				DrawDivider();
-			}
-			bool showControls = detail.TrainingAllowed && detail.Actor == detail.State.Owner && detail.Points > 0;
-			bool canAdd = trainingRequest == 0 && specialDraft == CreatureTraining.AllocatePoints && detail.InRange && trainingDraftTotal < detail.Points;
-			for (int i = 0; i < AttributeNames.Length; i++)
-			{
-				if (detail.Attributes[i] == null) continue;
-				if (i > 0) DrawDivider();
-				using (new GUILayout.HorizontalScope())
-				{
-					using (new GUILayout.VerticalScope(SliderWidth))
-					{
-						using (new GUILayout.HorizontalScope())
-						{
-							GUILayout.Label(AttributeNames[i], sectionStyle, AttributeNameWidth);
-							GUILayout.Label(detail.AttributeEffects[i], attributeEffectStyle, SliderWidth);
-						}
-						GUILayout.Label(detail.Attributes[i], attributeStyle);
-					}
-					if (showControls) DrawAllocationControls(i, detail, canAdd);
-				}
-			}
-		}
-
-		private static void DrawAllocationControls(int index, Inspection detail, bool canAdd)
-		{
-			var theme = creaturePageStyles[(int)detail.Kind];
-			using (new GUILayout.VerticalScope(AllocationWidth))
-			{
-				using (new GUILayout.HorizontalScope())
-				{
-					GUILayout.FlexibleSpace();
-					if (AllocationButton("−1", trainingRequest == 0 && trainingDraft[index] > 0, detail.Construct ? theme.Button : buttonStyle, StepWidth))
-						queuedAction = () => AdjustTrainingDraft(index, -1);
-					bool hasRoom = detail.Allocated[index] + trainingDraft[index] < CreatureTrainingRecord.SafetyLimit;
-					if (AllocationButton("+1", canAdd && hasRoom, detail.Construct ? theme.Button : buttonStyle, StepWidth))
-						queuedAction = () => AdjustTrainingDraft(index, 1);
-				}
-				if (trainingDraftRow != index || detail.PreviewPoints == 0) return;
-				using (new GUILayout.HorizontalScope())
-				{
-					GUILayout.FlexibleSpace();
-					if (AllocationButton($"Spend {detail.PreviewPoints} TP", trainingRequest == 0 && detail.InRange, detail.Construct ? theme.Selected : activeButtonStyle, CloseWidth))
-						queuedAction = ConfirmTrainingDraft;
-					if (AllocationButton("Cancel", trainingRequest == 0, detail.Construct ? theme.Button : buttonStyle, CloseWidth))
-						queuedAction = () => { ClearTrainingDraft(); nextDetailRefresh = 0; };
-				}
 			}
 		}
 
@@ -2046,18 +2083,18 @@ namespace Kratyr.Companions
 			return pressed;
 		}
 
+		private static int draftRevision;
 		private static void AdjustTrainingDraft(int index, int change)
 		{
+			if (trainingDraftTotal==0) draftRevision=details.TrainingRevision;
 			trainingDraft[index] += change;
 			trainingDraftTotal += change;
-			trainingDraftRow = trainingDraft[index] > 0 ? index : Array.FindLastIndex(trainingDraft, count => count > 0);
 			nextDetailRefresh = 0;
 		}
 
 		private static void ClearTrainingDraft()
 		{
 			Array.Clear(trainingDraft, 0, trainingDraft.Length);
-			trainingDraftRow = -1;
 			trainingDraftTotal = trainingRequest = 0;
 			specialDraft = CreatureTraining.AllocatePoints;
 		}
@@ -2109,8 +2146,8 @@ namespace Kratyr.Companions
 			if (!detail.TraitsAllowed || detail.Traits == null)
 			{
 				GUILayout.Label(aspects ? detail.TraitsAllowed ? "Aspects are being initialized." : "Aspects are disabled."
-					: !detail.TraitsAllowed ? "Personality is inactive for this creature."
-					: detail.AwaitingAdultTraits ? "Personality will be revealed at adulthood." : "Personality is being initialized.", labelStyle);
+					: detail.AwaitingAdultTraits ? "Personality and traits unlock at adulthood."
+					: !detail.TraitsAllowed ? "Personality is inactive for this creature." : "Personality is being initialized.", labelStyle);
 				return;
 			}
 			if (detail.Traits.Length == 0) GUILayout.Label(aspects ? "No aspects." : "No personality traits.", labelStyle);

@@ -52,7 +52,6 @@ namespace KratyrTweaks.Features
 			try
 			{
 				foreach (var method in targets) harmony.Patch(method, transpiler: patch);
-				log.LogInfo("Cartur flooring compatibility installed for nine Balrond Constructions floor tiles.");
 			}
 			catch
 			{

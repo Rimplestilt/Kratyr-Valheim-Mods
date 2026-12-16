@@ -2,7 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 
+#if KRATYR_TAMING
+namespace Kratyr.Taming
+#else
 namespace Kratyr.Companions
+#endif
 {
 	internal readonly struct MountProfile
 	{
@@ -15,7 +19,34 @@ namespace Kratyr.Companions
 
 		internal float Height(float bonus, float bond, float bondCap)
 			=> JumpHeight * Math.Max(0.25f, 1f + bonus + bondCap * Math.Max(0f, Math.Min(100f, bond)) / 100f);
+		// Fraction of the current stamina pool, before rider-side discounts.
+		internal static float JumpFraction(float agility, float jumpEfficiency = 0f, float drain = 0f)
+		{
+			float basis = Math.Max(.02f, .05f - .0002f * Math.Max(0f, agility));
+			return basis * Math.Max(.7f, Math.Min(1.3f, (1f - jumpEfficiency) * (1f + drain)));
+		}
+		// Rise is measured in world metres from the body's takeoff position.
+		// Unity integrates gravity before position. Choose the peak step n where
+		// v(n) >= 0 and v(n+1) <= 0, then solve for the initial upward speed.
+		internal static float UpwardSpeed(float height, float gravityY, float step)
+		{
+			double g = Math.Abs(gravityY);
+			if (!(height > 0 && g > 0 && step > 0)) return 0;
+			double n = Math.Max(1, Math.Ceiling((Math.Sqrt(1 + 8 * height / (g * step * step)) - 1) / 2));
+			return (float)(height / (n * step) + g * step * (n + 1) / 2);
+		}
+		// Amphibious can give a species with no native swim speed the ability to swim.
+		internal static float NativeSwim(float speed, float agility, float amphibious)
+			=> (amphibious>0f ? Math.Max(1f,speed) : speed) * (1f + agility + amphibious);
 		internal float Swimming(float bonus) => SwimSpeed * Math.Max(0.25f, 1f + bonus);
+		// Use the velocity from before Character.Jump. The native jump can
+		// add a forward impulse and tilt the launch along the ground normal.
+		internal (float X, float Z) JumpMomentum(float x, float z, float facingX, float facingZ, float stepSeconds)
+		{
+			float excess = Math.Max(0f, x * facingX + z * facingZ - ForwardLimit(0f, stepSeconds));
+			return (x - facingX * excess, z - facingZ * excess);
+		}
+
 		internal float ForwardLimit(float travelled, float stepSeconds)
 			=> stepSeconds > 0f ? Math.Min(JumpSpeed, Math.Max(0f, JumpReach - travelled) / stepSeconds) : 0f;
 	}
