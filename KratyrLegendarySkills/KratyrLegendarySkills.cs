@@ -14,7 +14,7 @@ namespace Kratyr.LegendarySkills
 	[BepInDependency(BalrondNegative, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class KratyrLegendarySkills : BaseUnityPlugin
 	{
-		public const string GUID = "com.kratyr.legendaryskills", Name = "Kratyr Legendary Skills", Version = "0.7.2";
+		public const string GUID = "com.kratyr.legendaryskills", Name = "Kratyr Legendary Skills", Version = "0.7.3";
 		// Optional, read-only bridge. Never trust a level from a mount or a player packet.
 		private static SkillProgression ridePolicy;
 		private static float rideLevel;

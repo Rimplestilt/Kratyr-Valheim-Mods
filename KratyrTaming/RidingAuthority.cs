@@ -29,12 +29,12 @@ namespace Kratyr.Taming
 			cache=new ConditionalWeakTable<ZDO,Cached>();
 			assigned=requests=0;
 		}
-		internal static void InstallAptitudes() => aptitude=NetworkManager.Instance.AddRPC("KT_RidingSeed1",ServerSeed,ClientSeed);
+		internal static void InstallAptitudes() => aptitude=NetworkManager.Instance.AddRPC("KT_RidingSeed2",ServerSeed,ClientSeed);
 		internal static void MarkGrowth(ZDO young,ZDO adult)
 		{
 			if (adult.GetString(Key).Length!=0) return;
 			string prior=young?.GetString(Key);
-			if (!string.IsNullOrEmpty(prior)) adult.Set(Key,prior);
+			if (!string.IsNullOrEmpty(prior)) StoreSeed(adult,prior,young.GetBool(Generation));
 			else adult.Set(NewAdult,true);
 		}
 
@@ -47,11 +47,16 @@ namespace Kratyr.Taming
 			assigned++;
 			return entry.Issued=Rules.Legacy=="Neutral" && !d.GetBool(NewAdult) ? "neutral" : Seed();
 		}
+		private static bool Modern(ZDO d)
+		{
+			var prefab=ZNetScene.instance?.GetPrefab(d.GetPrefab());
+			return prefab && Rules.Reviewed(MountIdentity.Species(prefab.name,d))!=null;
+		}
 		private static void Issue(ZDO d,bool fresh)
 		{
 			if (!ZNet.instance || Blocked(d)) return;
 			if (fresh) d.Set(NewAdult,true);
-			if (ZNet.instance.IsServer()) { d.Set(Key,Authorize(d)); return; }
+			if (ZNet.instance.IsServer()) { StoreSeed(d,Authorize(d),Modern(d)); return; }
 			if (ZNet.instance.GetServerPeer() is not ZNetPeer peer) return;
 			var entry=Entry(d);
 			if (entry.Requested>Time.unscaledTime) return;
@@ -79,7 +84,7 @@ namespace Kratyr.Taming
 						!Landings.Enabled && !(MountRuntime.Policy.Enabled && MountRuntime.Policy.Species.ContainsKey(MountIdentity.Species(prefab.name,d))) &&
 						!prefab.GetComponent<Tameable>()?.m_saddle) yield break;
 					var reply=new ZPackage();
-					reply.Write(id); reply.Write(Authorize(d));
+					reply.Write(id); reply.Write(Authorize(d)); reply.Write(Modern(d));
 					aptitude.SendPackage(sender,reply);
 					yield break;
 				}
@@ -92,9 +97,10 @@ namespace Kratyr.Taming
 			var d=ZDOMan.instance.GetZDO(packet.ReadZDOID());
 			if (d==null || !d.IsOwner() || !MountIdentity.Domesticated(d) || d.GetString(Key).Length!=0) yield break;
 			string seed=packet.ReadString();
+			bool modern=packet.ReadBool();
 			if (packet.GetPos()==packet.Size() && (seed=="neutral" || Guid.TryParseExact(seed,"N",out _)))
 			{
-				d.Set(Key,seed);
+				StoreSeed(d,seed,modern);
 				ZDOMan.instance.ForceSendZDO(d.m_uid);
 			}
 			yield break;
@@ -102,11 +108,12 @@ namespace Kratyr.Taming
 		internal static string Export(IEnumerable<GroundMount> mounts)
 		{
 			if (!Plugin.Ready || !ZNet.instance || !ZNet.instance.IsServer()) return "Host only.";
-			var csv=new StringBuilder("Species,Family,State,Owner,RawJog,RawRun,Reference,StartJog,EndJog,StartRun,EndRun,Skill,JogScale,RunScale,AccelScale,ResponseScale,Disposition,Posture,Prefab,Controller,ApprovedJog,ApprovedRun,NeutralJump,NeutralJumpPct,NeutralSwim,NeutralSeconds,NeutralDrownPct,NeutralCoverPct,MaxHP,MaxSP,NativeCanSwim,NativeSwim,ControllerRunDrain,ControllerSwimDrain,FedRegen,HungryRegen,DrownTimerThreshold,Revision,Seat,Accessory,EffectiveJog,EffectiveSprint,EffectiveJump,EffectiveJumpPct,EffectiveSwim,EffectiveHPPerTick,EffectiveCoverPct,EffectiveSwimSeconds,Preview,InnateFall,EffectiveFall,InnateCarry,EffectiveCarry,SizeFactor,CargoFactor,Weight,Rating,WeightRevision\n");
+			var csv=new StringBuilder("Species,Family,State,Owner,RawJog,RawRun,Reference,StartJog,EndJog,StartRun,EndRun,Skill,JogScale,RunScale,AccelScale,ResponseScale,Disposition,Posture,Prefab,Controller,ApprovedJog,ApprovedRun,NeutralJump,NeutralJumpPct,NeutralSwim,NeutralSeconds,NeutralDrownPct,NeutralCoverPct,MaxHP,MaxSP,NativeCanSwim,NativeSwim,ControllerRunDrain,ControllerSwimDrain,FedRegen,HungryRegen,DrownTimerThreshold,Revision,Seat,Accessory,EffectiveJog,EffectiveSprint,EffectiveJump,EffectiveJumpPct,EffectiveSwim,EffectiveHPPerTick,EffectiveCoverPct,EffectiveSwimSeconds,Preview,InnateFall,EffectiveFall,InnateCarry,EffectiveCarry,SizeFactor,CargoFactor,Weight,Rating,WeightRevision,ReviewedFamily,BeforeJogPenalties,BeforeSprintPenalties,HorizontalSpeed,JogBreakdown,SprintBreakdown\n");
 			var seen=new HashSet<string>();
 			var player=Player.m_localPlayer;
 			var rider=RiderProfile.Read(player);
 			int count=0;
+			var unmatched=new HashSet<string>();
 			void Line(string name,string posture,GroundMount m)
 			{
 				bool domesticated=m!=null && MountIdentity.Domesticated(m.Data);
@@ -128,9 +135,13 @@ namespace Kratyr.Taming
 				var prefab=d!=null ? ZNetScene.instance.GetPrefab(d.GetPrefab()) : null;
 				string original=prefab ? Clean(prefab.name) : "";
 				string effects="";
+				string detail=",,,,";
+				if (v==null) unmatched.Add(name);
 				if (c)
 				{
-					var value=Resolve(name,posture,d,seat,rider);
+					var value=Resolve(name,posture,d,seat,rider,new List<string>());
+					var velocity=c.GetVelocity(); velocity.y=0;
+					detail=FormattableString.Invariant($"{value.BeforeJog},{value.BeforeSprint},{velocity.magnitude},{Clean(value.Rows[0][4])},{Clean(value.Rows[1][4])}");
 					float load=m.Fit?.Capacity(c) ?? (m.Native ? m.LoadFactor : v?.Family=="Neck" ? RidingV3.NeckLoad(1) : 1);
 					var mass=Impact(original.StartsWith("KC_Construct_",StringComparison.Ordinal)?original:name,d,seat,accessory,load,c.GetBaseAI() && c.GetBaseAI().m_randomFly);
 					load=mass.Speed;
@@ -149,7 +160,7 @@ namespace Kratyr.Taming
 				}
 				else effects=",,,,,,,,,,,,,,,,,";
 				float? Rate(float value) => live ? value : (float?)null;
-				csv.AppendLine(FormattableString.Invariant($"{Clean(name)},{curve.Family},{state},{m?.Data?.IsOwner()},{m?.Body.m_speed},{m?.Body.m_runSpeed},{curve.Reference},{curve.JogStart},{curve.JogEnd},{curve.RunStart},{curve.RunEnd},{Clean(rider.Label)},{rider.Jog},{rider.Run},{rider.Accel},{rider.Response},{reason},{posture},{original},{controller},{approved?.Jog},{approved?.Run},{neutral.Motion.JumpHeight},{100*neutral.JumpBase},{neutral.Motion.SwimSpeed},{v?.SwimSeconds},{v?.Drown*100},{neutral.Protection.Base*100},{c?.GetMaxHealth()},{(live?saddle.GetMaxStamina():(float?)null)},{c?.m_canSwim},{c?.m_swimSpeed},{Rate(saddle?.m_runStaminaDrain??0)},{Rate(saddle?.m_swimStaminaDrain??0)},{Rate(saddle?.m_staminaRegen??0)},{Rate(saddle?.m_staminaRegenHungry??0)},{(live && RideMobility.DrowningReady?"1":"")},{d?.GetLong(GroundMount.EquipmentRevision)},{Clean(seat)},{Clean(accessory)},{effects}"));
+				csv.AppendLine(FormattableString.Invariant($"{Clean(name)},{curve.Family},{state},{m?.Data?.IsOwner()},{m?.Body.m_speed},{m?.Body.m_runSpeed},{curve.Reference},{curve.JogStart},{curve.JogEnd},{curve.RunStart},{curve.RunEnd},{Clean(rider.Label)},{rider.Jog},{rider.Run},{rider.Accel},{rider.Response},{reason},{posture},{original},{controller},{approved?.Jog},{approved?.Run},{neutral.Motion.JumpHeight},{100*neutral.JumpBase},{neutral.Motion.SwimSpeed},{v?.SwimSeconds},{v?.Drown*100},{neutral.Protection.Base*100},{c?.GetMaxHealth()},{(live?saddle.GetMaxStamina():(float?)null)},{c?.m_canSwim},{c?.m_swimSpeed},{Rate(saddle?.m_runStaminaDrain??0)},{Rate(saddle?.m_swimStaminaDrain??0)},{Rate(saddle?.m_staminaRegen??0)},{Rate(saddle?.m_staminaRegenHungry??0)},{(live && RideMobility.DrowningReady?"1":"")},{d?.GetLong(GroundMount.EquipmentRevision)},{Clean(seat)},{Clean(accessory)},{effects},{v?.Family??"fallback"},{detail}"));
 				count++;
 			}
 			foreach(var m in mounts)
@@ -167,7 +178,7 @@ namespace Kratyr.Taming
 				if (!seen.Contains(pair.Key)) Line(pair.Key,pair.Value.Posture,null);
 			string path=Path.Combine(Plugin.DirectoryPath,"RidingProfiles.csv");
 			Plugin.WriteFile(path,csv.ToString());
-			return $"Exported {count} profiles using host preview. Aptitudes {assigned}, requests {requests}. "+path;
+			return $"Exported {count} profiles using host preview. {unmatched.Count} distinct fallback species. Aptitudes {assigned}, requests {requests}. "+path;
 		}
 	}
 }

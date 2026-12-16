@@ -12,6 +12,52 @@ internal static class ComfortChecks
 	}
 	private static void Main()
 	{
+		Check(BindingRules.Chord("F + LeftShift")==BindingRules.Chord("LeftShift + f"),"modifier order");
+		Check(BindingRules.Chord("F + LeftShift")!=BindingRules.Chord("F"),"distinct shortcuts");
+		Check(BindingRules.Chord("Not set")=="" && BindingRules.Normalize("None")=="","ignore unbound keys");
+		Check(BindingRules.Normalize("<Mouse>/leftButton")==BindingRules.Chord("Mouse0"),"mouse alias");
+		Check(BindingRules.Normalize("<Keyboard>/leftCtrl")==BindingRules.Chord("LeftControl"),"ctrl alias");
+		Check(BindingRules.Normalize("<Keyboard>/1")==BindingRules.Chord("Alpha1"),"number alias");
+		Check(BindingRules.Normalize("<Keyboard>/numpad1")==BindingRules.Chord("Keypad1"),"keypad alias");
+		Check(BindingRules.Matches("Kratyr Companions / ClaimCreature N + LeftShift",new[]{"shift","CLAIM"}),"search");
+		Check(BindingRules.Columns(1400,18)==3 && BindingRules.Columns(930,18)==2 && BindingRules.Columns(920,26)==1,"responsive columns");
+		Check(BindingRules.Wheel(.01f)==1 && BindingRules.Wheel(-120f)==-1 && BindingRules.Wheel(0)==0,"wheel normalization");
+		Check(BindingRules.Controller("<Gamepad>/buttonSouth") && BindingRules.Controller("JoystickButton9")
+			&& !BindingRules.Controller("Mouse2"),"device filtering");
+		Check(BindingRules.Columns(2300,18,6)==6 && BindingRules.Columns(2300,18,2)==2 &&
+			BindingRules.Columns(880,26,6)==1,"preferred columns fit available width");
+		var slots=new System.Collections.Generic.List<int>();
+		for(int columns=1;columns<=6;columns++)
+		{
+			slots.Clear();
+			for(int i=0;i<101;i++) BindingRules.Append(slots,columns,i,i%7==0);
+			int next=0;
+			for(int j=0;j<slots.Count;j++)
+			{
+				if(slots[j]==BindingRules.Blank)continue;
+				if(slots[j]<0) Check(j%columns==0 && ~slots[j]==next && slots[j+columns]==next,"section on separate row");
+				else Check(slots[j]==next++,"left to right order");
+			}
+			Check(next==101,"all bindings included");
+			slots.Clear();
+			for(int i=0;i<101;i++)BindingRules.Append(slots,columns,i,false);
+			Check(slots.Count==101 && slots[100]==100,"no gaps in compact mode");
+		}
+		Check(!BindingRules.SingleToolbar(1737) && BindingRules.SingleToolbar(1738)
+			&& BindingRules.SingleToolbar(3064),"toolbar wraps only below the full control width");
+		var path=System.IO.Path.Combine(System.IO.Path.GetTempPath(),KeyProfile.FileName(Guid.NewGuid().ToString("N")));
+		try
+		{
+			KeyProfile.Save(path,new(){{"game",""},{"staff","G + LeftAlt"}},false);
+			Check(KeyProfile.Load(path)["staff"]=="G + LeftAlt" && KeyProfile.Load(path)["game"]=="","profile roundtrip");
+			try {KeyProfile.Save(path,new(),false);throw new Exception("overwrote existing profile");} catch(System.IO.IOException){}
+			KeyProfile.Save(path,new(){{"staff","Z"}},true);
+			Check(KeyProfile.Load(path)["staff"]=="Z","confirmed overwrite");
+			try {KeyProfile.FileName("../bad"); throw new Exception("unsafe name");} catch(System.IO.InvalidDataException){}
+			System.IO.File.WriteAllText(path,"invalid");
+			try {KeyProfile.Load(path);throw new Exception("corrupt profile");} catch(System.IO.IOException){}
+		}
+		finally {System.IO.File.Delete(path);}
 		var a=new ComfortRoom();
 		var b=new ComfortRoom();
 		a.Begin(false);
@@ -49,7 +95,7 @@ internal static class ComfortChecks
 			if (!a.Same(b)) { paints++; (a,b)=(b,a); }
 		}
 		Check(queries==6 && paints==1,"one stationary minute");
-		Console.WriteLine($"{passed} comfort checks passed. Stationary simulation {queries} queries, {paints} panel rebuild.");
+		Console.WriteLine($"{passed} Tweaks checks passed. Stationary simulation {queries} queries, {paints} panel rebuild.");
 		var names=new string[128];
 		for(int i=0;i<names.Length;i++) names[i]="Piece"+i;
 		void Sample()

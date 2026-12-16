@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.3
+
+- Updated the Discord invite on the mod page and package website. Gameplay is unchanged.
+
 ## 0.7.2
 
 - Kratyr Taming can now use your signed Riding skill. Negative levels reduce speed, acceleration and response while preserving steering and braking.

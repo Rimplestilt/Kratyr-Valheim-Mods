@@ -19,6 +19,31 @@ try {
                 }
             } finally { $zip.Dispose() }
         }
+        # Exercise the real store copy without building or publishing any binaries.
+        $invite = 'https://discord.gg/EtU3YtV97t'
+        foreach ($project in 'KratyrCompanions','KratyrTaming','KratyrTweaks','KratyrLegendarySkills') {
+            $dir = Join-Path $root "$project/thunderstore"
+            $manifest = [IO.File]::ReadAllText((Join-Path $dir 'manifest.json')) | ConvertFrom-Json
+            $readme = [IO.File]::ReadAllText((Join-Path $dir 'README.md'))
+            Assert ($manifest.website_url -ceq $invite -and $readme.Contains("]($invite)")) "$project Discord links"
+            Assert ($readme.Contains('**Valheim ') -and $manifest.description.Length -le 250) "$project listing metadata"
+            $partner = switch ($project) {
+                'KratyrCompanions' {'Kratyr_Taming'}
+                'KratyrTaming' {'Kratyr_Companions'}
+            }
+            if (!$partner) { continue }
+            $intro = $readme -split '\r?\n\r?\n'
+            $source = "https://thunderstore.io/c/valheim/p/LiminalModding/$partner/"
+            $target = "https://valheim.hexium.gg/mods/LiminalModding/$partner"
+            Assert ($intro[1] -notmatch 'highly recommend' -and $manifest.description -notmatch 'highly recommend' -and
+                $intro[2].Contains($source) -and $intro[2].Contains('highly recommend')) "$project recommendation follows opening"
+            $copy = Join-Path $work "$project-copy.zip"
+            Write-Zip $copy @{'README.md'=[Text.Encoding]::UTF8.GetBytes($readme)}
+            $converted = Set-HexiumRecommendation @{Package=$manifest.name;PackagePath='original'} $copy $work
+            $archive = [IO.Compression.ZipFile]::OpenRead($converted)
+            try { $hex = Read-ReleaseEntry $archive 'README.md' } finally { $archive.Dispose() }
+            Assert ($hex -ceq $readme.Replace($source,$target)) "$project Hexium changes only the partner link"
+        }
         $name = 'Kratyr_Companions'
         $version = '1.2.3'
         $public = @{

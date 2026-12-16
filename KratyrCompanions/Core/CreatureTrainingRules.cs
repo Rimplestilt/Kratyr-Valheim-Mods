@@ -361,7 +361,7 @@ namespace Kratyr.Companions
 			}
 		}
 
-		private void AdvanceRevision() => Revision = Revision == int.MaxValue ? 1 : Revision + 1;
+		internal void AdvanceRevision() => Revision = Revision == int.MaxValue ? 1 : Revision + 1;
 		private static float ValidXP(float value) => TamedStatRules.Finite(value) && value > 0f ? Math.Min(1e9f, value) : 0f;
 		private static void LightlyAdvance(ref int level, ref float xp, float earned, TrainingCurve curve, int cap, out int gained)
 		{

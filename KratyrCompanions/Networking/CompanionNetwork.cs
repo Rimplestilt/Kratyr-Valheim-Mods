@@ -423,6 +423,7 @@ namespace Kratyr.Companions
 			rpc.Register<ZPackage>(StaffGroundApplyRpc, ReceiveStaffGroundApply);
 			rpc.Register<ZPackage>(StaffWorkAcceptedRpc, ReceiveWorkAccepted);
 			AbilityEffects.Register(rpc);
+			KeeperTools.Register(rpc);
 			WardenCargo.Register(rpc);
 			ConstructRepairSupplies.Register(rpc);
 			NearbyBenchCraft.Register(rpc);

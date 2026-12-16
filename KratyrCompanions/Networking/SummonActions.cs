@@ -31,7 +31,8 @@ namespace Kratyr.Companions
 		}
 
 		private static bool Host => CompanionNetwork.IsHost;
-		private static double Now => Time.realtimeSinceStartupAsDouble;
+		// Use the same simulation clock as summon lifetime, including snapshots during a solo pause.
+		private static double Now => Time.timeAsDouble;
 		internal static bool Available => Host ? indexed && CompanionNetwork.TracksSummons : remoteAvailable;
 		internal static bool SoulEnabled => Available && (Host ? Specializations.Config.EnableSoulLink.Value : remoteSoul);
 		internal static SummonActionRules Rules => Host ? Specializations.Config.Settings.SummonActions : remoteRules;

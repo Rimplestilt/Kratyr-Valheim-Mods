@@ -149,8 +149,8 @@ namespace Kratyr.Companions
 		}
 		internal static void Tick()
 		{
-			if (Time.unscaledTime < next) return;
-			next = Time.unscaledTime + .15f;
+			if (Time.time < next) return;
+			next = Time.time + .15f;
 			bonuses.Clear(); seen.Clear(); regen = 0f;
 			var local = Player.m_localPlayer;
 			float totalRegen = 0f, strongestRegen = 0f;

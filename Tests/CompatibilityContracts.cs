@@ -1510,6 +1510,10 @@ internal static class CompatibilityContracts
 		Calls(disassemble, ns + "ConstructModules", "Unpack", 1);
 		Calls(Method(companions, ns + "ConstructModules", "Unpack"), ns + "ConstructPockets", "Create", 1);
 		Calls(Method(companions, ns + "Construct", "RecordDamage"), ns + "ConstructModules", "Wear", 1);
+		// Only the first two cleanup paths should exempt a live staff drag.
+		foreach (string method in new[] { "UpdateContainer", "CloseContainer", "Hide", "UpdateItemDrag" })
+			Calls(Method(game, "InventoryGui", method), "InventoryGui", "SetupDragItem", 1);
+		Calls(Method(companions, ns + "StaffSocket", "ContainerCleanup"), "Inventory", "ContainsItem", 1);
 		Calls(Method(game, "InventoryGui", "OnDropOutside"), "Humanoid", "DropItem", 1);
 		Calls(Method(game, "InventoryGui", "OnSelectedItem"), "Humanoid", "DropItem", 2);
 		Calls(Method(game, "Player", "CreateTombStone"), "Humanoid", "DropItem", 0);

@@ -140,6 +140,8 @@ namespace Kratyr.Taming
 		internal static float SeatAxis(float contact,float seat,float scale) =>
 			scale==1f ? seat : contact+(seat-contact)/scale;
 
+		internal float VisualSize=>seatScale.y;
+
 		internal void SyncSeatScale(bool force=false)
 		{
 			if (!Frame || !Seat) return;
@@ -274,15 +276,56 @@ namespace Kratyr.Taming
 			return !Physics.CheckCapsule(Seat.position + Vector3.up * radius, Seat.position + Vector3.up * (height - radius), radius, solid, QueryTriggerInteraction.Ignore);
 		}
 		private static readonly Collider[] exitHits=new Collider[32];
+		internal Vector3 Cushion=>Frame.TransformPoint(new Vector3(seatContact[0],seatContact[1],seatContact[2]));
+		internal bool Landing(Player rider,out Vector3 point)
+		{
+			point=default;
+			if(!Frame || !Seat || !body || !rider.GetCollider()) return false;
+			var bounds=rider.GetCollider().bounds;
+			float radius=Mathf.Max(.2f,bounds.extents.x,bounds.extents.z);
+			var mount=body.GetComponent<Character>().GetCollider();
+			var origin=Cushion+Vector3.up*.06f;
+			// The underside of a standing capsule cannot overlap the mount
+			// when Valheim restores collision after AttachStop.
+			if(mount && mount.enabled)
+			{
+				var b=mount.bounds;
+				var ray=new Ray(new Vector3(origin.x,b.max.y+.2f,origin.z),Vector3.down);
+				if(mount.Raycast(ray,out var hit,b.size.y+.4f)) origin.y=Mathf.Max(origin.y,hit.point.y+.06f);
+			}
+			if(Physics.Linecast(Cushion,origin,Masks.Solid,QueryTriggerInteraction.Ignore)) return false;
+			return ClearAbove(rider,radius,Mathf.Max(2*radius,bounds.size.y),origin,origin.y+.6f,out point);
+		}
+
 		private bool AboveSeat(Player rider,float radius,float height,out Vector3 point)
 		{
-			point=Seat.position+Vector3.up*.08f;
-			// Find the smallest lift that clears the mount itself, never a ceiling.
+			// Seat is the seated animation origin. Stand over the saddle contact
+			// instead, edging toward the crown if a rounded flank would slide us off.
 			var mount=body.GetComponent<Character>().GetCollider();
-			float limit=mount ? Mathf.Max(point.y,mount.bounds.max.y+.25f) : point.y;
-			for(int i=0;i<32;i++,point.y+=.15f)
+			var contact=Cushion;
+			if(mount && mount.enabled)
 			{
-				if (point.y>limit) break;
+				var bounds=mount.bounds;
+				for(int i=0;i<=4;i++)
+				{
+					var origin=Vector3.Lerp(contact,bounds.center,i*.25f);
+					origin.y=bounds.max.y+.3f;
+					if(!mount.Raycast(new Ray(origin,Vector3.down),out var hit,bounds.size.y+.5f) || hit.normal.y<.96f) continue;
+					// Never move through a wall or overhead beam to reach a standing spot.
+					var start=contact+Vector3.up*radius;
+					var end=hit.point+Vector3.up*(radius+.06f);
+					if(Physics.Linecast(start,end,Masks.Solid,QueryTriggerInteraction.Ignore)) continue;
+					if(ClearAbove(rider,radius,height,hit.point+Vector3.up*.06f,hit.point.y+.36f,out point)) return true;
+				}
+			}
+			return ClearAbove(rider,radius,height,contact+Vector3.up*.08f,
+				mount?Mathf.Max(contact.y+.1f,mount.bounds.max.y+.3f):contact.y+.1f,out point);
+		}
+		private bool ClearAbove(Player rider,float radius,float height,Vector3 origin,float limit,out Vector3 point)
+		{
+			point=origin;
+			for(int i=0;i<32 && point.y<=limit;i++,point.y+=.15f)
+			{
 				int count=Physics.OverlapCapsuleNonAlloc(point+Vector3.up*radius,point+Vector3.up*(height-radius),
 					radius,exitHits,Masks.Obstacles,QueryTriggerInteraction.Ignore);
 				if (count==exitHits.Length) return false;

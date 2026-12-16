@@ -201,7 +201,7 @@ namespace Kratyr.Companions
 			long actor = Handler(data);
 			if (!CanWork(data, actor)) return false;
 			var state = cached.GetOrCreateValue(data);
-			double now = Time.unscaledTimeAsDouble;
+			double now = Time.timeAsDouble;
 			if (now < state.NextSearch) return false;
 			state.NextSearch = now + 2d;
 			if (!HasPotion(data)) return false;
@@ -216,7 +216,7 @@ namespace Kratyr.Companions
 		private static void TakePotion(ZDO data, Plan plan)
 		{
 			var state = cached.GetOrCreateValue(data);
-			double now = Time.unscaledTimeAsDouble;
+			double now = Time.timeAsDouble;
 			if (now < state.NextCharge) return;
 			state.NextCharge = now + 1d;
 			var cargo = WardenCargo.Read(data);
@@ -238,7 +238,7 @@ namespace Kratyr.Companions
 		{
 			if (worker?.IsOwner() != true || !Paid(worker) || ReadOrder(worker) is not Plan plan) return;
 			var state = cached.GetOrCreateValue(worker);
-			double now = Time.unscaledTimeAsDouble;
+			double now = Time.timeAsDouble;
 			if (now < state.NextReport) return;
 			state.NextReport = now + 1.5d;
 			SendHost(PaidRpc, worker.m_uid, plan.Ticket);

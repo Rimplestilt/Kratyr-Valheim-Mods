@@ -17,6 +17,10 @@
 			<HintPath>$(GameDir)\valheim_Data\Managed\UnityEngine.dll</HintPath>
 			<Private>False</Private>
 		</Reference>
+		<Reference Include="UnityEngine.ParticleSystemModule">
+			<HintPath>$(GameDir)\valheim_Data\Managed\UnityEngine.ParticleSystemModule.dll</HintPath>
+			<Private>False</Private>
+		</Reference>
 		<Reference Include="UnityEngine.CoreModule">
 			<HintPath>$(GameDir)\valheim_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
 			<Private>False</Private>
@@ -98,6 +102,7 @@
 		<EmbeddedResource Include="Assets\Attributes\Attribute_*.png" LogicalName="Kratyr.Companions.%(Filename)%(Extension)" />
 		<EmbeddedResource Include="Assets\Currencies\*.png" LogicalName="Kratyr.Companions.%(Filename)%(Extension)" />
 		<EmbeddedResource Include="Assets\Medals\Medal_*.png" LogicalName="Kratyr.Companions.%(Filename)%(Extension)" />
+		<EmbeddedResource Include="Assets\*.staff" LogicalName="Kratyr.Companions.%(Filename)%(Extension)" />
 		<EmbeddedResource Include="CreatureLoyaltyTuning.csv" LogicalName="Kratyr.Companions.CreatureLoyaltyTuning.csv" />
 		<EmbeddedResource Include="TamedCreatureStats.yaml" LogicalName="Kratyr.Companions.TamedCreatureStats.yaml" />
 		<EmbeddedResource Include="..\Kratyr-images\Animation-core2.png" LogicalName="Kratyr.Companions.AnimationCore.png" />

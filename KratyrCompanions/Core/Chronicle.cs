@@ -216,6 +216,7 @@ namespace Kratyr.Companions
 		}
 		internal static void Register(ZRoutedRpc rpc)
 		{
+			Discoveries.Register(rpc);
 			rpc.Register<ZPackage>(HallRpc,ReceiveHall);
 			rpc.Register<long>(HallAck,AcknowledgeHall);
 			rpc.Register<ZPackage>(ReceiptRpc, Receive);

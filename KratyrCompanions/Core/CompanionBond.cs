@@ -39,7 +39,24 @@ namespace Kratyr.Companions
 			return TamedStatRules.BondAfterAbsence(saved, (double)(now - last) / clock.m_dayLengthSec, grace, loss);
 		}
 
-		internal static bool Gain(ZDO data, CompanionState state, long player, float amount, long now)
+		internal static bool SetOwnerBond(ZDO data,int amount)
+        {
+            long owner=data.GetLong(CompanionState.OwnerKey,0L);
+            if(owner==0 || amount<0 || amount>100)return false;
+            int empty=-1;
+            for(int i=0;i<Capacity;i++){
+                long partner=data.GetLong(Players[i],0L);
+                if(partner==0)empty=i;
+                if(partner!=owner)continue;
+                empty=i;
+                break;
+            }
+            if(empty<0)return false;
+            data.Set(Players[empty],owner);data.Set(Values[empty],(float)amount);data.Set(Updated[empty],Loyalty.Now);
+            return true;
+        }
+
+        internal static bool Gain(ZDO data, CompanionState state, long player, float amount, long now)
 		{
 			if (!IsPartner(state, player) || !(amount > 0f)) return false;
 			int slot = -1;

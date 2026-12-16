@@ -61,7 +61,8 @@ namespace Kratyr.Taming
                 AccessTools.FieldRefAccess<Character,GameObject>("m_visual");
             private static Transform model;
             private static Camera camera;
-            private static Vector3 prior;
+            private static Vector3 prior,filtered;
+            private static bool initialized;
             private static bool shifted;
 
             internal static void Start(Player rider)
@@ -82,8 +83,24 @@ namespace Kratyr.Taming
                 if (!model || !RideHandling.Mounted || !rider.IsAttached() || rider.IsDead() || rider.IsTeleporting()) return;
                 var seat=RideHandling.Current.Controller.m_attachPoint;
                 if (!seat) return;
+                var mount=RideHandling.Current;
+                float size=mount.Fit?.VisualSize??1;
                 var delta=seat.position-rider.transform.position;
-                if (!Correctable(delta.sqrMagnitude)) return;
+                float limit=Mathf.Clamp(size,1,3);
+                if (!Correctable(delta.sqrMagnitude/(limit*limit))) { initialized=false; return; }
+                if(size>1.02f)
+                {
+                    // Filter only bone motion in the moving mount frame. No lag
+                    // when travelling, steering, jumping or crossing a slope.
+                    var root=mount.Body.transform;
+                    var offset=Quaternion.Inverse(root.rotation)*(seat.position-root.position);
+                    if(!initialized || (offset-filtered).sqrMagnitude>.64f) filtered=offset;
+                    initialized=true;
+                    filtered=Vector3.Lerp(filtered,offset,RideHandling.Blend(Time.deltaTime,14));
+                    var correction=Vector3.ClampMagnitude(filtered-offset,.12f)*Mathf.Clamp01(1-1/size);
+                    delta+=root.rotation*correction;
+                }
+                else initialized=false;
                 prior=model.localPosition;
                 shifted=true;
                 model.position+=delta;
@@ -102,6 +119,7 @@ namespace Kratyr.Taming
                 Camera.onPreCull-=Align;
                 Camera.onPostRender-=Finish;
                 Restore();
+                initialized=false;
                 model=null;
                 camera=null;
             }
@@ -255,7 +273,7 @@ namespace Kratyr.Taming
                     ZInput.GetKey(KeyCode.LeftShift)||ZInput.GetKey(KeyCode.RightShift),MountedControls.Alt))
                 {
                     case 3: MountedControls.OpenMounted(); break;
-                    case 2: Player.m_localPlayer.StopDoodadControl(); break;
+                    case 2: SaddleLanding.Dismount(Player.m_localPlayer); break;
                     case 1: RideHandling.Toggle(); break;
                     default:
                         // Only return true with a real hover target. Vanilla E on

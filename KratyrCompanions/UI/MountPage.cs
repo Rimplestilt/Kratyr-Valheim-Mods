@@ -24,6 +24,7 @@ namespace Kratyr.Companions
 		private static float ridingFill;
 		private static int mountGroup,requestedSlot,focusedRow=-1;
 		private static List<string[]> mountRows;
+		private static string[] jumpSource,jumpCostRow;
 		private static readonly string[] mountGroups={"Ground","Jump & swim","Stamina & load","Bonuses"};
 		private static readonly Rect[] mountTargets=new Rect[2];
 		private static readonly ItemDrop.ItemData[] equipment=new ItemDrop.ItemData[2];
@@ -76,6 +77,8 @@ namespace Kratyr.Companions
 			CancelMountAction();
 			mountVisible=false;
 			mountRows=null;
+			jumpSource=jumpCostRow=null;
+			mountHighlights.Clear();
 			mountNotice=mountPin=mountOverview=null;
 			mountGroup=0; focusedRow=-1;
 			equipment[0]=equipment[1]=null;
@@ -108,6 +111,20 @@ namespace Kratyr.Companions
 					}
 					if (mountRows?.Count>0)
 					{
+						mountHighlights.Clear();
+						if (creatureTab==CreatureTab.Mount)
+							foreach (var stat in mountRows)
+							{
+								if (stat.Length!=5) continue;
+								if (stat[0]=="Jump stamina" && stat!=jumpSource)
+								{
+									jumpCostRow=MountHighlight.JumpCostRow(stat);
+									jumpSource=stat;
+								}
+								var display=stat==jumpSource ? jumpCostRow : stat;
+								int tier=MountHighlight.Tier(display[0],display[2]);
+								if (tier!=0) mountHighlights[display]=tier;
+							}
 						var h=MountHeader;
 						long rev=long.Parse(h[7]);
 						bool ownDye=showColors && h.Length>14 && h[2]==saddleIconId && h[4]==bagsIconId &&
@@ -161,6 +178,16 @@ namespace Kratyr.Companions
 				if (!construct && creatureTab==CreatureTab.Mount) { creatureTab=CreatureTab.Overview; bookNavigation.Choose(creatureTab); }
 			}
 		}
+
+		private static readonly Color[] mountBorders={
+			Color.clear, new Color32(99,220,122,255), new Color32(63,228,227,255),
+			new Color32(189,128,255,255), new Color32(255,207,71,255), new Color32(220,248,255,255)
+		};
+		private static readonly Color[] mountPenaltyBorders={
+			Color.clear, new Color32(255,171,171,255), new Color32(255,105,97,255),
+			new Color32(237,43,54,255), new Color32(151,9,44,255), Color.black
+		};
+		private static readonly Dictionary<string[],int> mountHighlights=new();
 
 		private static void DrawMountHeader(CreaturePageStyle theme)
 		{
@@ -224,7 +251,8 @@ namespace Kratyr.Companions
 				if (FixedButton(new Rect(preview.xMax-158,preview.y,78,26),"Confirm",edit,theme.Button)) queuedAction=ConfirmGear;
 				if (FixedButton(new Rect(preview.xMax-76,preview.y,76,26),"Cancel",true,theme.Button)) queuedAction=CancelMountAction;
 			}
-			BookText(BookLine(20),mountPending?"Waiting for equipment ownership...":MountInventory?"Opening bags...":mountNotice??("Natural strengths   /   "+h[9]),theme.Note);
+			var notice=mountPending?"Waiting for equipment ownership...":MountInventory?"Opening bags...":mountNotice;
+			if (!string.IsNullOrEmpty(notice)) BookText(BookLine(20),notice,theme.Note);
 			if (ridingProgress!=null)
 			{
 				var progress=BookLine(28);
@@ -278,8 +306,9 @@ namespace Kratyr.Companions
 				if (GUI.Button(GridCell(links,1,2),"Traits / Modifiers",theme.Button)) queuedAction=()=>ChooseBookPage(CreatureTab.Traits);
 			}
 			else Columns(BookLine(23),"Stat","Species","Innate","Effective",theme.Caption,null);
-			foreach(var row in mountRows)
+			foreach(var source in mountRows)
 			{
+				var row=source==jumpSource ? jumpCostRow : source;
 				if (row.Length==1) { group++; continue; }
 				if (group!=mountGroup || row.Length!=5) continue;
 				var rect=BookLine(26);
@@ -288,6 +317,8 @@ namespace Kratyr.Companions
 					queuedAction=()=>mountPin=pin?null:row[0];
 				if (mountGroup==3) BookText(rect,row[0]+"   "+row[3],theme.Note,row[4]);
 				else Columns(rect,row[0],row[1],row[2],row[3],theme.Note,row[4]);
+				if (mountGroup!=3 && Event.current.type==EventType.Repaint && mountHighlights.TryGetValue(row,out int tier))
+					CompanionPalette.Outline(rect,tier<0 ? mountPenaltyBorders[-tier] : mountBorders[tier],2);
 				PlayerHint(rect,row[4]);
 				if (pin)
 				{
@@ -300,9 +331,9 @@ namespace Kratyr.Companions
 			{
 				void Cell(float x,float width,string s,GUIStyle ink=null) =>
 					BookText(new Rect(r.x+r.width*x+4,r.y,r.width*width-6,r.height),s,ink ?? style,tip);
-				GUIStyle signed = innate.Length > 1 ? innate[0] switch {
-					'+' => theme.InnatePositive, '-' or '\u2212' => theme.InnateNegative, _ => null
-				} : null;
+				GUIStyle signed = MountHighlight.Direction(label,innate) switch {
+					1 => theme.InnatePositive, -1 => theme.InnateNegative, _ => null
+				};
 				Cell(0,.34f,label);Cell(.34f,.18f,basis);Cell(.52f,.18f,innate,signed);Cell(.70f,.30f,value);
 			}
 		}

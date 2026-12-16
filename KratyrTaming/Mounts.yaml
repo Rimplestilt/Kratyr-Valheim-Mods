@@ -8,6 +8,8 @@ individualOverrides: true
 riding:
   # 3 selects reviewed family stats. Omit or set 0 for legacy tuning.
   balanceVersion: 3
+  # New generation aptitude multipliers (0 disables, 1 default, 2 maximum).
+  aptitudeScales: {pace: 1, burst: 1, agility: 1, control: 1, climb: 1, water: 1, leap: 1, endurance: 1, jumpEfficiency: 1}
   groundTrial: true
   preserveMomentum: true
   fallDamage: true

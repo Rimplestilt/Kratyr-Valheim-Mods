@@ -1,0 +1,29 @@
+using System;
+using System.Linq;
+namespace Kratyr.Companions
+{
+    internal static class KeeperRules
+    {
+        internal static readonly string[] Axes={"Aggression","Courage","Curiosity","Sociability","Energy","Volatility","Independence","Patience","Sensitivity",
+            "Happiness","Anger","Fear","Stress","Excitement","Fatigue","Boredom","Loneliness","Confidence"};
+        internal static bool Authorized(bool admin,string account,string allowed)=>!string.IsNullOrWhiteSpace(account) &&
+            (admin || (allowed??"").Split(',').Any(s=>s.Trim()==account));
+        internal static bool CanReverse(int owner,int first,int borrower,int second,bool sharedWallet)=>
+            first>=0 && second>=0 && owner>=first && (second==0 || !sharedWallet && borrower>=second);
+        internal static bool ChangeTrait(CreatureTrainingRecord r,TraitDefinition trait,int rank)
+        {
+            if(trait==null || rank<0 || rank>(trait.Ranked?3:1) || r.Traits==null)return false;
+            var others=r.Traits.Where(t=>t!=trait.Id).ToList();
+            if(rank==0 && others.Count==r.Traits.Length)return false;
+            if(rank!=0){
+                if(others.Count>=CreatureTraits.MaxTraits || others.Any(t=>CreatureTraits.Conflict(t,trait.Id) ||
+                    trait.Group!=TraitGroup.None && CreatureTraits.Find(t)?.Group==trait.Group))return false;
+                others.Add(trait.Id);
+            }
+            others.Sort();
+            var ranks=others.Select(t=>t==trait.Id?(byte)rank:(byte)r.TraitRank(Array.IndexOf(r.Traits,t))).ToArray();
+            r.Traits=others.ToArray();r.TraitRanks=ranks;
+            return true;
+        }
+    }
+}

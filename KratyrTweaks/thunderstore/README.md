@@ -1,6 +1,12 @@
 # Kratyr Tweaks
 
-Adjust stamina and Eitr bar visibility, restore equipped gear on tombstone recovery, and enable compatibility fixes for Valheim modpacks.
+Search game and mod controls in one menu, see which pieces improve comfort while building, and restore your equipped gear after recovering a tombstone. Customize the stamina and Eitr bars and choose which modpack fixes to enable.
+
+## All Keybinds
+
+Pause the game and choose **All Keybinds** below Quit. Search by action, key or mod. Filter by keyboard or controller, spot shared keys and rebind supported actions. Some actions intentionally share a key in different contexts.
+
+Save named profiles, restore defaults for one action or a whole mod, and adjust the window width, text size and columns. Some mods need a restart before a changed binding takes effect.
 
 ## Compatibility and installation
 
@@ -67,4 +73,4 @@ The tombstone settings were inspired by [Cartur's UI HUD](https://github.com/jek
 
 Development and documentation used AI assistance. Maintained by **liminalroar**.
 
-Join the [Kratyr Discord](https://discord.gg/YzpbN4sZ) for releases and discussion.
+Join the [Kratyr Discord](https://discord.gg/EtU3YtV97t) for releases and discussion.

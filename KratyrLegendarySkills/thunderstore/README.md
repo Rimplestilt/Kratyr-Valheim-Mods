@@ -80,4 +80,4 @@ Each skill has its own **60-minute grace cooldown**, saved with the character. A
 
 Maintained by LiminalModding. Development and documentation used AI assistance. Thanks to Balrond for the original Negative Skills design.
 
-Join the [Kratyr Discord](https://discord.gg/YzpbN4sZ) for releases and discussion.
+Join the [Kratyr Discord](https://discord.gg/EtU3YtV97t) for releases and discussion.

@@ -7,7 +7,7 @@ namespace Kratyr.Companions
 {
 	internal sealed class CompanionConfig
 	{
-		internal readonly ConfigEntry<bool> ChronicleEnabled, TrustPortableMedals, ShowCompendium, ShowMilestoneFilters, MilestoneNotifications, MilestoneSound;
+		internal readonly ConfigEntry<bool> ChronicleEnabled, TrustPortableMedals, ShowPauseCompendium, ShowCompendium, ShowMilestoneFilters, MilestoneNotifications, MilestoneSound;
 		internal readonly ConfigEntry<bool> Enabled, Claiming, UnclaimedFollow, Hover, Menu, Summons, Combat, IndividualDistance, DebugCreatures;
 		internal readonly ConfigEntry<bool> SummonSlotLimit, LeadershipEnabled, KeepFollowerCollision;
 		internal readonly ConfigEntry<int> MaxClaims, MaxFollowers, NearbyRange;
@@ -42,7 +42,9 @@ namespace Kratyr.Companions
 		internal readonly ConfigEntry<bool> LogSlowFrames;
 		internal readonly ConfigEntry<float> ModulePulseWear, ModuleBarrierCap, ModuleCoreReserve;
 		internal readonly ConfigEntry<bool> AbilitiesEnabled, AbilityToolbar, AbilityToolbarFollowsWheel, KeepAbilityToolbarOpen;
-		internal readonly ConfigEntry<KeyboardShortcut> AbilityWheel;
+		internal readonly ConfigEntry<KeyboardShortcut> AbilityWheel, DrawStaff;
+		internal readonly ConfigEntry<bool> StaffHud;
+		internal readonly ConfigEntry<float> StaffHudX, StaffHudY;
 		internal readonly ConfigEntry<KeyCode> AbilityToolbarKey;
 		internal readonly ConfigEntry<string> AbilityToolbarSlots, AbilityWheelSlots, HaulItemPrefabs, ForagePrefabs;
 		internal readonly RationConfig Rations;
@@ -56,6 +58,7 @@ namespace Kratyr.Companions
 		internal readonly LoyaltyConfig Loyalty;
 		internal CompanionConfig(ConfigFile config)
 		{
+			ShowPauseCompendium = config.Bind("Interface", "Show pause menu Compendium", true, "Local: show Kratyr Compendium below Quit in the pause menu.");
 			ShowCompendium = config.Bind("Interface", "Show Compendium button", true, "Show the searchable companion handbook beside Settings.");
 			ShowMilestoneFilters = config.Bind("Chronicle", "Show milestone filters", false, "Show the filter controls above the milestone cards. Updated by Show filters and Hide filters.");
 			MilestoneNotifications = config.Bind("Chronicle", "Milestone notifications", true, "Show a brief notification when this character earns a milestone.");
@@ -169,6 +172,10 @@ namespace Kratyr.Companions
 			QuickClaim = config.Bind("Keybinds", "ClaimCreature", new KeyboardShortcut(KeyCode.N, KeyCode.LeftShift), "Local: claim the targeted unclaimed tame without changing follow orders.");
 			QuickFollow = config.Bind("Keybinds", "ToggleFollow", new KeyboardShortcut(KeyCode.N), "Local: follow or unfollow without a menu.");
 			OpenCommands = config.Bind("Keybinds", "CommandMenu", new KeyboardShortcut(KeyCode.F9), "Local: open the tactical Command menu.");
+			StaffHud = config.Bind("Command Staff","ShowHUD",true,"Local: show the staff shortcut on the HUD.");
+			StaffHudX = config.Bind("Command Staff","HUDPositionX",-1f,"Local: horizontal position, 0 to 1. Negative restores the default.");
+			StaffHudY = config.Bind("Command Staff","HUDPositionY",-1f,"Local: vertical position from bottom, 0 to 1. Negative restores the default.");
+			DrawStaff = config.Bind("Keybinds","DrawStowCommandStaff",new KeyboardShortcut(KeyCode.Z),"Local: draw or stow the staff in your dedicated slot.");
 			AbilityWheel = config.Bind("Keybinds", "AbilityWheel", new KeyboardShortcut(KeyCode.U), "Local: hold to open the companion ability wheel.");
 			AbilitiesEnabled = config.Bind("Abilities", "Enabled", true, "Host: enable companion abilities.");
 			AbilityToolbar = config.Bind("Abilities", "Toolbar", true, "Local: enable the alternate 1–9 ability bar.");

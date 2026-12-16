@@ -164,9 +164,15 @@ namespace Kratyr.Companions
 		{
 			if (book==null) return;
 			var bar=BookLine(29);
-			CompanionPalette.Fill(bar,new Color32(25,22,21,255));
-			CompanionPalette.Fill(new Rect(bar.x+2,bar.y+2,(bar.width-4)*book.Fraction,bar.height-4),
-				Color.Lerp(new Color32(149,48,40,255),new Color32(51,105,65,255),book.Fraction));
+			CompanionPalette.Fill(bar,theme.Inset);
+			if (book.Fraction>0)
+			{
+				var fill=new Rect(bar.x+2,bar.y+2,(bar.width-4)*book.Fraction,bar.height-4);
+				var health=CompanionPalette.HealthFill(book.Fraction);
+				// Keep the full-strength health color below the cream labels.
+				CompanionPalette.Fill(fill,Color.Lerp(health,Color.black,.47f));
+				CompanionPalette.Fill(new Rect(fill.x,fill.yMax-3,fill.width,3),health);
+			}
 			BookText(bar,"Health",theme.Caption);
 			BookText(bar,book.HealthText,bookStrong);
 			BookRows(book.Summary,theme);

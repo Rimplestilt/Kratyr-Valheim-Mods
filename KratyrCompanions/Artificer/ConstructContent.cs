@@ -51,6 +51,8 @@ namespace Kratyr.Companions
 					Requirements = new[] { new RequirementConfig("Wood", 20), new RequirementConfig("Stone", 10), new RequirementConfig("Resin", 5) }
 				});
 				station.PiecePrefab.GetComponent<CraftingStation>().m_name = "$kc_artificer_station";
+				// Scale the clone around its ground-level placement pivot, including colliders.
+				station.PiecePrefab.transform.localScale *= .8f;
 				ConstructStorage.AddTo(station.PiecePrefab);
 				ConstructAppearance.MakeGrayscale(station.PiecePrefab);
 				var piece = station.PiecePrefab.GetComponent<Piece>();

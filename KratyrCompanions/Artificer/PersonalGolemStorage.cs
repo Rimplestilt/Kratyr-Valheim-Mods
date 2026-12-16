@@ -36,27 +36,27 @@ namespace Kratyr.Companions
 		internal static void Install(Harmony harmony)
 		{
 			var type = typeof(PersonalGolemStorage);
-			harmony.Patch(AccessTools.Method(typeof(Humanoid),"Pickup",new[]{typeof(GameObject),typeof(bool),typeof(bool)}),transpiler:new HarmonyMethod(type,nameof(RoutePickup)));
-			harmony.Patch(AccessTools.Method(typeof(Player),"AutoPickup"),transpiler:new HarmonyMethod(type,nameof(RoutePickupCheck)));
+            harmony.Patch(AccessTools.Method(typeof(Humanoid),"Pickup",new[]{typeof(GameObject),typeof(bool),typeof(bool)}),
+                transpiler:new HarmonyMethod(type,nameof(RoutePickup)));
+            harmony.Patch(AccessTools.Method(typeof(Player),"AutoPickup"),
+                transpiler:new HarmonyMethod(type,nameof(RouteCapacity)));
 			harmony.Patch(AccessTools.Method(typeof(InventoryGui),"OnSelectedItem"),prefix:new HarmonyMethod(type,nameof(SelectNative)));
 		}
 
-		// Redirect only the destination used by vanilla ground pickup. Ownership, pickup permissions,
-		// effects, destruction of the world item and other mods' inventory calls keep their normal paths.
-		private static IEnumerable<CodeInstruction> RoutePickup(IEnumerable<CodeInstruction> code) =>
-			Replace(code,"AddItem",new[]{typeof(Item)},nameof(AddGround));
-		private static IEnumerable<CodeInstruction> RoutePickupCheck(IEnumerable<CodeInstruction> code) =>
-			Replace(code,"CanAddItem",new[]{typeof(Item),typeof(int)},nameof(CanPickUp));
-		private static IEnumerable<CodeInstruction> Replace(IEnumerable<CodeInstruction> code,string method,Type[] args,string replacement)
-		{
-			var native = AccessTools.Method(typeof(Inventory),method,args);
-			var route = AccessTools.Method(typeof(PersonalGolemStorage),replacement);
-			foreach(var instruction in code)
-			{
-				if(instruction.Calls(native)) { instruction.opcode = OpCodes.Call; instruction.operand = route; }
-				yield return instruction;
-			}
-		}
+		private static IEnumerable<CodeInstruction> RoutePickup(IEnumerable<CodeInstruction> codes) =>
+            Redirect(codes,"AddItem",new[]{typeof(Item)},nameof(AddGround));
+        private static IEnumerable<CodeInstruction> RouteCapacity(IEnumerable<CodeInstruction> codes) =>
+            Redirect(codes,"CanAddItem",new[]{typeof(Item),typeof(int)},nameof(CanPickUp));
+        private static IEnumerable<CodeInstruction> Redirect(IEnumerable<CodeInstruction> codes,string method,Type[] args,string replacement)
+        {
+            var original=AccessTools.Method(typeof(Inventory),method,args);
+            var target=AccessTools.Method(typeof(PersonalGolemStorage),replacement);
+            foreach(var code in codes)
+            {
+                if(code.Calls(original)){code.opcode=OpCodes.Call;code.operand=target;}
+                yield return code;
+            }
+        }
 
 		internal static void Reset() { owner = null; Bag = null; Revision++; ComponentStoragePanel.Reset(); }
 		internal static bool Open(Player p)
@@ -94,11 +94,11 @@ namespace Kratyr.Companions
 		private static int Free(Inventory pack, Item item)
 		{
 			var p = Player.m_localPlayer;
-			if (!p || p.GetInventory()!=pack || Capacity==0 || !ConstructStorage.CanDeposit(item) || !Open(p)) return -1;
+			if (!p || p.GetInventory()!=pack || !ConstructContent.Ready || Capacity==0 || !ConstructStorage.CanDeposit(item) || !Open(p)) return -1;
 			for(int i=0;i<Capacity;i++) if (ConstructStorage.At(Bag,i)==null) return i;
 			return -1;
 		}
-		private static bool CanPickUp(Inventory pack,Item item,int count) => Free(pack,item)>=0 || pack.CanAddItem(item,count);
+		internal static bool CanPickUp(Inventory pack,Item item,int count) => Free(pack,item)>=0 || pack.CanAddItem(item,count);
 		internal static bool AddGround(Inventory pack,Item item)
 		{
 			int slot=Free(pack,item);

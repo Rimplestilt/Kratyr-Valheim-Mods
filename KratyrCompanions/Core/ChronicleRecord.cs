@@ -39,6 +39,11 @@ namespace Kratyr.Companions
 
 	internal sealed class ChronicleRecord
 	{
+		internal IEnumerable<int> TamedSpecies()
+		{
+			if(unique.TryGetValue(ChronicleFact.TameForms,out var forms))
+				foreach(var form in forms) yield return unchecked((int)form.Id);
+		}
 		internal const int Classes = 5, LeadershipBranch = 4;
 		private const int Facts = (int)ChronicleFact.MaxTrust + 1;
 		private const string Prefix = "5:";

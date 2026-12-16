@@ -60,7 +60,13 @@ namespace Kratyr.Taming
 		private static CustomRPC rpc;
 		private static readonly HashSet<string> reported = new();
 		internal static void Install() => rpc = NetworkManager.Instance.AddRPC("KratyrTamingLifecycle1", OnServer, OnClient);
-		internal static void Clear() => reported.Clear();
+		private static readonly HashSet<ZDOID> held=new();
+		internal static void Clear() { reported.Clear(); held.Clear(); }
+		internal static bool Held(ZDO d) => held.Contains(d.m_uid);
+		internal static void Hold(ZDO d)
+		{
+			if(held.Add(d.m_uid)) Plugin.Log.LogWarning("Holding unresolved breeding lifecycle "+d.m_uid+" (prefab "+d.GetPrefab()+"). Original data retained.");
+		}
 
 		private static bool Resolve(ZDO source, LifeStage stage, out Lineage child)
 		{
@@ -119,7 +125,13 @@ namespace Kratyr.Taming
 
 		internal static void Request(ZDO source, LifeStage stage)
 		{
-			if (!source.IsOwner() || !Resolve(source, stage, out var r)) return;
+			if (!source.IsOwner()) return;
+			if (!Resolve(source, stage, out var r))
+			{
+				if(source.GetLong(Reproduction.Due)>0 && source.GetLong(Reproduction.Due)<=Reproduction.Now) Hold(source);
+				return;
+			}
+			held.Remove(source.m_uid);
 			if (ZNet.instance.IsServer())
 			{
 				if (Commit(source, stage, r)) Finish(source, stage, r.Token);

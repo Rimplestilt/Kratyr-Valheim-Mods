@@ -189,12 +189,12 @@ namespace Kratyr.Taming
 					if (row[0]=="Jump height")
 					{
 						row[3]=$"{motion.Height(jump.Bonus,jump.Bond,jump.Cap)*mass.Jump(neck):0.00} m";
-						row[4]=$"Vertical rise on clear ground. Size and cargo x{mass.Jump(neck):0.##}. Jump bonuses {jump.Bonus:P2}, Bond {jump.Bond:0.#} (+{jump.Bond*jump.Cap/100:P2})";
+						row[4]+=$" Vertical rise on clear ground. Size and cargo x{mass.Jump(neck):0.##}. Jump bonuses {jump.Bonus:P2}, Bond {jump.Bond:0.#} (+{jump.Bond*jump.Cap/100:P2})";
 					}
 					if (row[0]=="Swim speed")
 					{
 						row[3]=$"{swimming.Speed*mass.Swim(neck):0.00} m/s";
-						row[4]=$"Profiled swimming, KC modifiers {swimming.Speed/motion.SwimSpeed-1:P2}. Controlled swimming trains Endurance.";
+						row[4]+=$" Profiled swimming, KC modifiers {swimming.Speed/motion.SwimSpeed-1:P2}. Controlled swimming trains Endurance.";
 					}
 				}
 				if (motion.JumpHeight<=0) Add("Jump","Disabled","No profiled jump.");
@@ -207,7 +207,7 @@ namespace Kratyr.Taming
 					rows.Insert(jumpRow+1,new[]{"Jump stamina",result.JumpBase.ToString("0.##%"),roll,$"{percent:0.##%}"+amount,
 						$"Cost per jump as a share of maximum stamina. Positive innate efficiency saves stamina. " +
 						(v==null ? $"Agility {result.JumpAgility:0.#} sets the base to {MountProfile.JumpFraction(result.JumpAgility):0.##%}. " :
-							$"Range {v.CostLow:0.##}-{v.CostHigh:0.##}%. Agility saves {Math.Min(.2f,result.JumpAgility*.002f):P1}. Minimum 1.5%. ") +
+							$"Training saves {1-result.JumpTraining:P1} before the 1.5% minimum. Final savings vs base {result.JumpBase-percent:0.##%} of max stamina. ") +
 						$"With efficiency and Tireless {result.JumpFraction:0.##%}, then rider discounts. Successful jumps train Agility."});
 				}
 				if (motion.SwimSpeed<=0) Add("Swim","Native","Uses native swimming if available.");
@@ -262,7 +262,7 @@ namespace Kratyr.Taming
 					Add("Jump cost",$"{max*result.JumpSpend(cost):0.##} ({result.JumpSpend(cost):0.##%})",
 						"See Jump & swim for innate efficiency, Agility and rider discounts.");
 				rows.Add(new[]{"Sprint cost",rates.Run.ToString("0.##"),(-result.EnduranceRoll).ToString("+0.##%;-0.##%;0%"),
-					$"{Rate(rates.Run*result.Run):0.00}/s",$"Lower is better. Endurance roll, Riding and Tireless x{result.Run:0.###}, rider x{riderCost:0.##}, KC handling x{cost:0.##}."});
+					$"{Rate(rates.Run*result.Run):0.00}/s",$"Lower is better. Efficiency, Riding, Endurance, Strength and traits x{result.Run:0.###}, rider x{riderCost:0.##}, KC handling x{cost:0.##}."});
 				Add("Swim cost",swimText,swimTip);
 				Add("Recovery",$"{Recover(rates.Fed)*result.Fed:0.00}/s",$"Hungry {Recover(rates.Hungry):0.00}/s, fed delay {RegenDelay*result.Delay:0.##}s, hungry delay {RegenDelay:0.##}s, Recovery {result.Regen-1:P2}.");
 			}
@@ -279,13 +279,14 @@ namespace Kratyr.Taming
 			if (actual) Add(RideHandling.Automatic?"Auto":"Manual",$"{speed:0.00} m/s",$"Scale {c.transform.lossyScale.y:0.00}. Current speed includes terrain and temporary conditions.");
 			rows.Add(new[]{"Bonuses"});
 			Add("Player Riding",rider.Label,$"Mastery {rider.Mastery:P1}, revision {rider.Revision}. Jog x{rider.Jog:0.####}, sprint x{rider.Run:0.####}, accel x{rider.Accel:0.####}, response x{rider.Response:0.####}");
+			if (result.RawDetails!=null) Add("Aptitudes","Generation 2",result.RawDetails);
 			if (curve.Active)
 			{
 				if (Rules.References.TryGetValue(species,out var reference) || Rules.References.TryGetValue(Standalone.Family(species) ?? species,out reference))
 					if (reference.Jog!=null) Add("Unmounted",$"{reference.Jog:0.##} / {reference.Run:0.##} m/s","Calibrated host jog and run.");
 				Add("Ground curve",curve.Family+" / "+curve.Reference,$"Player 45%, creature 55%. Progress {curve.Progress:P1}");
-				Add("Jog endpoints",$"{curve.JogStart:0.##} - {curve.JogEnd:0.##} m/s",$"Adjusted {curve.Jog:0.###}, cap {curve.JogCap:0.###} before rider scale.");
-				Add("Sprint endpoints",$"{curve.RunStart:0.##} - {curve.RunEnd:0.##} m/s",$"Adjusted {curve.Run:0.###}, cap {curve.RunCap:0.###} before rider scale.");
+				Add("Jog endpoints",$"{curve.JogStart:0.##} - {curve.JogEnd:0.##} m/s",$"Adjusted {curve.Jog:0.###} before equipment. "+(v==null?$"Cap {curve.JogCap:0.###}.":"Soft curve above 150%."));
+				Add("Sprint endpoints",$"{curve.RunStart:0.##} - {curve.RunEnd:0.##} m/s",$"Adjusted {curve.Run:0.###} before equipment. "+(v==null?$"Cap {curve.RunCap:0.###}.":"Soft curve above 150%."));
 			}
 			if (Rules.BalanceVersion==3 && Rules.Effects && RidingGear.Get(equipped) is RidingGear upgraded) Add("Seat",upgraded.Title,upgraded.Description);
 			else if (Rules.BalanceVersion==3 && equipped.Length>0) Add("Seat",equipped.Replace("Kratyr_",""),"No seat handling effects.");
@@ -305,7 +306,7 @@ namespace Kratyr.Taming
 			var d=c.GetComponent<ZNetView>().GetZDO();
 			var velocity=c.GetVelocity(); velocity.y=0;
 			terminal.AddString($"{rows[0][11]} / {rows[0][8]}, gait {(c.IsRunning()?"run":"jog")}, auto sprint {RideMobility.AutoSprint}, raw fields {c.m_speed:0.###}/{c.m_runSpeed:0.###}, horizontal {velocity.magnitude:0.###} m/s");
-			terminal.AddString($"KT profile {MountRuntime.Policy.SchemaVersion}, authority {d.IsOwner()}, gear revision {rows[0][7]}, aptitude v1, samples {RideTraining.Samples}, last {RideTraining.LastAccepted} cm, pending {RideTraining.Pending} cm, {RideTraining.Diagnostic}");
+			terminal.AddString($"KT profile {MountRuntime.Policy.SchemaVersion}, authority {d.IsOwner()}, gear revision {rows[0][7]}, aptitude v{(d.GetBool(Generation)?2:1)}, samples {RideTraining.Samples}, last {RideTraining.LastAccepted} cm, pending {RideTraining.Pending} cm, {RideTraining.Diagnostic}");
 			for (int i=1;i<rows.Count;i++) terminal.AddString(string.Join(" | ",rows[i]));
 		}
 	}

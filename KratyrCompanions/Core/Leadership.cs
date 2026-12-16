@@ -40,9 +40,16 @@ namespace Kratyr.Companions
 		private static void BeforeCreatureDeath(Character __instance, HitData ___m_lastHit)
 		{
 			if (!Plugin.Active || ___m_lastHit == null || ___m_lastHit.m_attacker == ZDOID.None
-				|| __instance.IsPlayer() || !CompanionNetwork.TracksCompanionKills) return;
+				|| __instance.IsPlayer()) return;
 			var companion = ZDOMan.instance?.GetZDO(___m_lastHit.m_attacker);
-			if (!GameAccess.Tamed(companion)) return;
+			if(GameAccess.PlayerId(companion)!=0)
+			{
+				var killed=GameAccess.Data(__instance);
+				if(killed?.IsOwner()==true && __instance.GetHealth()<=0 && !__instance.IsTamed())
+					Discoveries.Notify(killed,companion);
+				return;
+			}
+			if (!CompanionNetwork.TracksCompanionKills || !GameAccess.Tamed(companion)) return;
 			var victim = GameAccess.Data(__instance);
 			if (victim == null || victim == companion || !victim.IsOwner() || __instance.GetHealth() > 0f || GameAccess.Tamed(victim)) return;
 			try { CompanionNetwork.ReportCompanionKill(victim, companion); }

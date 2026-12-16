@@ -27,7 +27,7 @@ namespace KratyrTweaks.Core
 	{
 		public const string PluginGuid = "com.kratyr.tweaks";
 		public const string PluginName = "Kratyr Tweaks";
-		public const string PluginVersion = "0.3.2";
+		public const string PluginVersion = "0.4.0";
 
 		internal static ConfigEntry<bool> AlwaysShowStamina { get; private set; }
 		internal static ConfigEntry<bool> AlwaysShowEitr { get; private set; }
@@ -59,6 +59,8 @@ namespace KratyrTweaks.Core
 			InstallCompatibility(BackpackCompatibility.Install);
 			InstallCompatibility(BossWeaponDrops.Install);
 			InstallCompatibility(ComfortHud.Install);
+			try { AllKeybinds.Install(Config,harmony,Logger); }
+			catch (Exception ex) { Logger.LogWarning("All Keybinds unavailable. " + ex.Message); }
 			try { PortalPins.Configure(Config, harmony); }
 			catch (Exception ex) { Logger.LogWarning("Portal pins unavailable: " + ex.Message); }
 		}
@@ -84,6 +86,7 @@ namespace KratyrTweaks.Core
 			PickupEquip.Reset();
 			PortalPins.Reset();
 			ComfortHud.Reset();
+			AllKeybinds.Reset();
 			CreatureNames.Uninstall();
 			if (harmony != null)
 			{

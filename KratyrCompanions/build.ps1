@@ -39,6 +39,18 @@ if ($Install) {
 		New-Item -ItemType Directory -Path $target -Force | Out-Null
 		$targetDll = Join-Path $target 'KratyrCompanions.dll'
 	}
-	Copy-Item $dll $targetDll -Force
+	# Gale can hard-link a plugin to its download cache and other profiles.
+	# Replace this directory entry without writing through those links.
+	$replacement = Join-Path ([IO.Path]::GetDirectoryName($targetDll)) ([Guid]::NewGuid().ToString('N') + '.tmp')
+	try {
+		[IO.File]::Copy($dll, $replacement)
+		if ([IO.File]::Exists($targetDll)) {
+			[IO.File]::Replace($replacement, $targetDll, [NullString]::Value)
+		} else {
+			[IO.File]::Move($replacement, $targetDll)
+		}
+	} finally {
+		if ([IO.File]::Exists($replacement)) { [IO.File]::Delete($replacement) }
+	}
 	Write-Host "Installed: $targetDll"
 }

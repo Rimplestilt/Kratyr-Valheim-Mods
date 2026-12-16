@@ -151,6 +151,7 @@ namespace Kratyr.Companions
 				{
 					long feeder = TamingExperience.Feeder(data);
 					RecordBeastmaster(data, data, feeder);
+					if(feeder!=0) Discoveries.Notify(data,Specializations.PlayerRecord(feeder));
 					Chronicle.Witness(data, feeder, ChronicleFact.Tamed);
 				}
 			}

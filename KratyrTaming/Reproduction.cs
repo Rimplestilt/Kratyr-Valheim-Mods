@@ -28,13 +28,13 @@ namespace Kratyr.Taming
 			layers = LayerMask.GetMask("character", "character_net", "character_ghost", "item");
 			BirthTransactions.Install();
 			OffspringProviders.Install();
-			foreach (var patch in new[] { typeof(NativeMating), typeof(NativeReady), typeof(Hatch), typeof(Grow), typeof(Pickup), typeof(YoungAttack) })
+			foreach (var patch in new[] { typeof(NativeMating), typeof(NativeReady), typeof(NativeStart), typeof(Hatch), typeof(Grow), typeof(Pickup), typeof(YoungAttack) })
 				h.PatchAll(patch);
 		}
 
 		internal static void Clear()
 		{
-			schedule.Clear(); nextCheck.Clear(); seen.Clear(); Array.Clear(nearby, 0, nearby.Length);
+			schedule.Clear(); nextCheck.Clear(); results.Clear(); inspected=null; seen.Clear(); Array.Clear(nearby, 0, nearby.Length);
 			Array.Clear(crowded, 0, crowded.Length);
 			CrowdedScans = SaturatedScans = 0;
 			nextTick = 0; BirthTransactions.Clear();
@@ -58,13 +58,13 @@ namespace Kratyr.Taming
 			while (budget-- > 0)
 			{
 				var c = schedule.Dequeue();
-				if (!c) { nextCheck.Remove(c); continue; }
+				if (!c) { nextCheck.Remove(c); results.Remove(c); continue; }
 				if (clock < nextCheck[c]) { schedule.Enqueue(c); continue; }
 				nextCheck[c] = clock + 5f;
 				try
 				{
 					if (Check(c)) schedule.Enqueue(c);
-					else nextCheck.Remove(c);
+					else { nextCheck.Remove(c); results.Remove(c); }
 				}
 				catch (Exception ex)
 				{
@@ -82,14 +82,17 @@ namespace Kratyr.Taming
 			if (!d.IsOwner()) return true;
 			if (d.GetInt(Stage) != 0) OffspringProviders.Observe(c, d);
 			if (!SpeciesRegistry.Biology.TryGetValue(d.GetPrefab(), out var p) || !p.Custom)
+				{
+				if(d.GetString(Pregnancy).Length!=0) BirthTransactions.Hold(d);
 				return d.GetInt(Stage) != 0 && !d.GetBool("KT.Observed.v1");
+			}
 			if (LegacyGuard.Pregnancy(d)) return true;
 			if (d.GetString(Pregnancy).Length != 0)
 			{
 				if (d.GetLong(Due) <= Now && c.IsTamed() && !OffspringProviders.BreedingPaused(d)) BirthTransactions.Request(d, LifeStage.Birth);
 				return true;
 			}
-			if (BiologyRuntime.Read(c,true) == BiologicalSex.Male) return false;
+			if (SpeciesRegistry.Mating.Denial(d.GetPrefab())!=null || BiologyRuntime.Read(c,true) == BiologicalSex.Male) return false;
 			if (OffspringProviders.Available && Eligible(c, d, p, BiologicalSex.Female)) TryMate(c, d, p);
 			return true;
 		}
@@ -97,7 +100,7 @@ namespace Kratyr.Taming
 		private static bool Eligible(Character c, ZDO d, BiologyProfile p, BiologicalSex sex)
 		{
 			var ai = c.GetBaseAI();
-			return d.IsOwner() && c.IsTamed() && !OffspringProviders.BreedingPaused(d) && !c.IsDead() && !c.GetComponent<Growup>() && BiologyRuntime.Safe(c,d) &&
+			return d.IsOwner() && BreedingPolicy.Veto(c,d)==null &&
 				BiologyRuntime.Read(c,true) == sex && d.GetLong(Cooldown) <= Now && d.GetString(Pregnancy).Length == 0 &&
 				d.GetLong(ZDOVars.s_pregnant) == 0 && !LegacyGuard.Pregnancy(d) && ai && !ai.IsAlerted() && !ai.IsSleeping() &&
 				d.GetLong("KC.Activity.SleepSince") == 0 && d.GetLong("KC.Activity.SleepOrder") == 0 &&
@@ -107,6 +110,7 @@ namespace Kratyr.Taming
 
 		private static void TryMate(Character mother, ZDO source, BiologyProfile p)
 		{
+			results[mother]="Partner missing";
 			var hits = nearby;
 			int n = Physics.OverlapSphereNonAlloc(mother.transform.position, p.Radius, hits, layers, QueryTriggerInteraction.Collide);
 			if (n == 0) return;
@@ -116,7 +120,7 @@ namespace Kratyr.Taming
 				CrowdedScans++;
 				hits = crowded;
 				n = Physics.OverlapSphereNonAlloc(mother.transform.position, p.Radius, hits, layers, QueryTriggerInteraction.Collide);
-				if (n == hits.Length) { SaturatedScans++; return; }
+				if (n == hits.Length) { SaturatedScans++; results[mother]="Crowded"; return; }
 			}
 			int population = 0;
 			seen.Clear();
@@ -124,7 +128,7 @@ namespace Kratyr.Taming
 			ZDO father = null;
 			for (int i = 0; i < n; i++)
 			{
-				if (population + p.Count > p.Cap) return;
+				if (population + p.Count > p.Cap) {results[mother]="Crowded";return;}
 				var view = hits[i].GetComponentInParent<ZNetView>();
 				var d = view ? view.GetZDO() : null;
 				if (d == null || !seen.Add(d.m_uid)) continue;
@@ -143,10 +147,11 @@ namespace Kratyr.Taming
 				}
 				var c = view.GetComponent<Character>();
 				// All potential parents in this group must have one authority for the local cap and reservations.
-				if (c && c.IsTamed() && !d.IsOwner()) return;
-				if (!mate && c && Eligible(c,d,other,BiologicalSex.Male)) { mate = c; father = d; }
+				if (c && c.IsTamed() && !d.IsOwner()) {results[mother]="Waiting for shared ownership";return;}
+				if (d.GetPrefab()==source.GetPrefab() && !mate && c && Eligible(c,d,other,BiologicalSex.Male)) { mate = c; father = d; }
 			}
-			if (!mate || !seen.Contains(source.m_uid) || population + p.Count > p.Cap) return;
+			if(population+p.Count>p.Cap) {results[mother]="Crowded";return;}
+			if (!mate || !seen.Contains(source.m_uid)) return;
 			var lineage = new Lineage { Token = Guid.NewGuid().ToString("N"), World = ZNet.instance.GetWorldUID(),
 				Species = ZNetScene.instance.GetPrefab(source.GetPrefab()).name, Child = p.Offspring, Adult = p.Adult,
 				Mother = source.m_uid, Father = father.m_uid, Count = p.Count, MaleChance = p.MaleChance,
@@ -155,22 +160,86 @@ namespace Kratyr.Taming
 			string encoded = lineage.Encode();
 			long due = p.Mode == BirthMode.DirectOffspring ? Now : After(p.Gestation);
 			long next = Math.Max(due, After(p.Interval));
+			if (!Eligible(mother,source,p,BiologicalSex.Female) || !Eligible(mate,father,p,BiologicalSex.Male)) return;
+			results.Remove(mother);
 			source.Set(Index, 0); source.Set(Due, due); source.Set(Cooldown, next);
 			father.Set(Cooldown, Math.Max(due, After(SpeciesRegistry.Biology[father.GetPrefab()].Interval)));
 			source.Set(Pregnancy, encoded);
 		}
 
-		private static bool Native(Component component)
+		private static readonly Dictionary<Character,string> results=new();
+		private static Character inspected;
+		private static float refresh;
+		private static string summary;
+		internal static string Status(Character c)
 		{
-			var d = component.GetComponent<ZNetView>()?.GetZDO();
-			if (!Plugin.Ready || d == null) return false;
-			if (d.GetString(Pregnancy).Length != 0 || LegacyGuard.Pregnancy(d)) return false;
-			if (!SpeciesRegistry.Biology.TryGetValue(d.GetPrefab(), out var p)) return true;
-			return p.Mode == BirthMode.Native || (p.Custom && d.GetLong(ZDOVars.s_pregnant) != 0);
+			if(!Plugin.Ready || !c) return null;
+			if(inspected!=c || Time.unscaledTime>=refresh)
+			{
+				inspected=c; refresh=Time.unscaledTime+1;
+				summary=Describe(c,c.GetComponent<ZNetView>()?.GetZDO(),true);
+			}
+			return summary;
+		}
+		internal static string Describe(Character c,ZDO d,bool counts=false)
+		{
+			if(d==null) return "Unavailable";
+			if(LegacyGuard.Pregnancy(d)) return "Legacy hold";
+			if(BirthTransactions.Held(d)) return "Lifecycle on hold (unresolved route)";
+			if(d.GetString(Pregnancy).Length!=0 || d.GetLong(ZDOVars.s_pregnant)!=0)
+				return OffspringProviders.BreedingPaused(d)?"Pregnant (paused)":"Pregnant";
+			string reason=BreedingPolicy.Veto(c,d);
+			if(reason!=null) return reason;
+			if(!c.TryGetComponent<Tameable>(out var tame)) return BreedingPolicy.Missing;
+			if(tame.IsHungry()) return "Hungry";
+			var ai=c.GetBaseAI();
+			if(!ai || ai.IsSleeping() || ai.IsAlerted() || d.GetLong("KC.Activity.SleepOrder")!=0) return "Resting or alerted";
+			if(SpeciesRegistry.Biology.TryGetValue(d.GetPrefab(),out var p) && p.Custom)
+			{
+				if(!OffspringProviders.Available) return "Provider unavailable";
+				if(d.GetLong(Cooldown)>Now) return "Recovering";
+				if(ai.GetTimeSinceSpawned().TotalSeconds<p.Maturity) return "Immature";
+				if(c.GetHealthPercentage()<p.Health) return "Low health";
+				return results.TryGetValue(c,out var result)?result:"Eligible (pair check pending)";
+			}
+			if(!c.TryGetComponent<Procreation>(out var native)) return BreedingPolicy.Missing;
+			if(counts)
+			{
+				var prefab=ZNetScene.instance.GetPrefab(d.GetPrefab());
+				var pos=c.transform.position;
+				int Count(GameObject obj,float radius,bool ready) => SpawnSystem.GetNrOfInstances(obj,pos,radius,false,ready);
+				if(Count(prefab,native.m_totalCheckRange,false)+Count(native.m_offspring,native.m_totalCheckRange,false)>=native.m_maxCreatures) return "Crowded";
+				if(Count(prefab,native.m_partnerCheckRange,true)<2) return "Partner missing";
+			}
+			return "Eligible (native checks)";
 		}
 
+		private static bool Native(Procreation component,bool delivery=false,bool commit=false)
+		{
+			var d=component.GetComponent<ZNetView>()?.GetZDO();
+			if(!Plugin.Ready || d==null || LegacyGuard.Pregnancy(d) || d.GetString(Pregnancy).Length!=0) return false;
+			if(d.GetLong(ZDOVars.s_pregnant)!=0)
+				{
+				if(delivery && !component.m_offspring && d.IsOwner()) BirthTransactions.Hold(d);
+				return delivery && component.m_offspring && !OffspringProviders.BreedingPaused(d);
+			}
+			if(commit && (!d.IsOwner() || !component.TryGetComponent<Tameable>(out var tame) || tame.IsHungry())) return false;
+			if(SpeciesRegistry.Biology.TryGetValue(d.GetPrefab(),out var p) && p.Mode!=BirthMode.Native) return false;
+			if(BreedingPolicy.Veto(component.GetComponent<Character>(),d)!=null) return false;
+			var prefab=ZNetScene.instance.GetPrefab(d.GetPrefab());
+			if(!prefab || !prefab.TryGetComponent<Procreation>(out var original)) return false;
+			if(commit && !original.m_noPartnerOffspring &&
+				SpawnSystem.GetNrOfInstances(prefab,component.transform.position,original.m_partnerCheckRange,false,true)<2) return false;
+			return
+				component.m_offspring && component.m_offspring==original.m_offspring &&
+				component.m_seperatePartner==original.m_seperatePartner && component.m_noPartnerOffspring==original.m_noPartnerOffspring;
+		}
+
+		[HarmonyPatch(typeof(Procreation),"MakePregnant")]
+		private static class NativeStart { [HarmonyPriority(Priority.First)] private static bool Prefix(Procreation __instance) => Native(__instance,commit:true); }
+
 		[HarmonyPatch(typeof(Procreation), "Procreate")]
-		private static class NativeMating { [HarmonyPriority(Priority.First)] private static bool Prefix(Procreation __instance) => Native(__instance); }
+		private static class NativeMating { [HarmonyPriority(Priority.First)] private static bool Prefix(Procreation __instance) => Native(__instance,delivery:true); }
 		[HarmonyPatch(typeof(Procreation), "ReadyForProcreation")]
 		private static class NativeReady { private static bool Prefix(Procreation __instance, ref bool __result) { if (Native(__instance)) return true; __result = false; return false; } }
 

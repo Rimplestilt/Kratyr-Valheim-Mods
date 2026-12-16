@@ -769,6 +769,26 @@ internal static class Program
 
 	private static void Main()
 	{
+		foreach (var (value,tier) in new[]{(4.99m,0),(5m,1),(8m,2),(10m,3),(15m,4),(20m,4),(20.01m,5)})
+		{
+			Check(MountHighlight.Tier("Sprint","+"+value+"%")==tier,"Mount bonus threshold "+value);
+			int penalty=value>=20 ? -5 : -tier;
+			Check(MountHighlight.Tier("Sprint","-"+value+"%")==penalty &&
+				MountHighlight.Tier("Sprint cost","+"+value+"%")==penalty,"Mount penalty threshold "+value);
+		}
+		Check(MountHighlight.Tier("Sprint cost","-8%")==2 && MountHighlight.Tier("Jump stamina","\u22128%")==2 &&
+			MountHighlight.Tier("Jump stamina","+10%")==-3 && MountHighlight.Tier("Protection","35%")==0 &&
+			MountHighlight.Tier("Max slope","+6 deg")==0 && MountHighlight.Tier("Turn","-15%")==-4,"Signed innate percentages only");
+		foreach (var (efficiency,cost,expected) in new[]{("+10%","-10%",3),("-8%","+8%",-2),("0%","0%",0)})
+		{
+			string[] raw={"Jump stamina","5%",efficiency,"4.5%","Positive innate efficiency saves stamina."};
+			var display=MountHighlight.JumpCostRow(raw);
+			Check(raw[2]==efficiency && display[2]==cost && display[3]==raw[3] &&
+				MountHighlight.Tier(display[0],display[2])==expected &&
+				MountHighlight.Direction(display[0],display[2])==Math.Sign(expected),"Jump cost sign and border");
+		}
+		Check(MountHighlight.Direction("Sprint cost","-2%")==1 && MountHighlight.Direction("Swim stamina","-")==0 &&
+			MountHighlight.Direction("Sprint","+2%")==1,"Small bonuses and unrolled swim cost");
 		Check(!CreatureTrainingRules.VictoryActive(0,1) && !CreatureTrainingRules.VictoryActive(100,99)
 			&& CreatureTrainingRules.VictoryActive(100,100) && CreatureTrainingRules.VictoryActive(100,579)
 			&& !CreatureTrainingRules.VictoryActive(100,580), "Verified victory has an eight-minute world-clock window.");
@@ -1933,7 +1953,34 @@ internal static class Program
 			&& !MoodRules.CanTargetPiece(DestructiveTargets.CraftingStations, true, false)
 			&& MoodRules.CanTargetPiece(DestructiveTargets.CraftingStations, true, true)
 			&& MoodRules.CanTargetPiece(DestructiveTargets.PlayerStructures, true, false), "player-piece targeting is opt-in");
-		Console.WriteLine("All companion rule checks passed.");
+		Check(!KeeperRules.Authorized(false,"123","1234") && KeeperRules.Authorized(false,"123","11, 123") && !KeeperRules.Authorized(false,"","") && KeeperRules.Authorized(true,"234",""),"host access");
+        Check(KeeperRules.CanReverse(20,20,5,5,false) && !KeeperRules.CanReverse(20,20,4,5,false) && !KeeperRules.CanReverse(19,20,5,5,false) && !KeeperRules.CanReverse(20,20,5,5,true),"split revival debit");
+        var edited=new CreatureTrainingRecord{Traits=new[]{CreatureTrait.PackBred},TraitRanks=new byte[]{3}};
+        Check(!KeeperRules.ChangeTrait(edited,CreatureTraits.Find(CreatureTrait.HeavyHauler),1) && KeeperRules.ChangeTrait(edited,CreatureTraits.Find(CreatureTrait.Hardy),1) && CreatureTrainingRecord.Decode(edited.Encode()).TraitRank(1)==3 && KeeperRules.ChangeTrait(edited,CreatureTraits.Find(CreatureTrait.Hardy),0) && edited.TraitRank(0)==3,"editor trait checks");
+        {
+            var browser=new GuideHistory<string>();
+            browser.Visit("home");
+            browser.Visit("traits:scroll=80");
+            if(browser.Move("swift",false)!="traits:scroll=80" || browser.Move("traits",true)!="swift")
+                throw new Exception("Article history did not restore the previous visit.");
+            browser.Move("swift",false);
+            browser.Visit("traits");
+            if(browser.CanForward) throw new Exception("New links must discard the forward branch.");
+            browser.Visit("admin.edit");
+            browser.RemoveWhere(page=>page.StartsWith("admin."));
+            if(browser.Move("bookmarks",false)!="traits") throw new Exception("A hidden article remained in history.");
+            browser.Clear();
+            if(browser.CanForward || browser.CanBack) throw new Exception("History survived a new session.");
+        }
+        {
+            var journal=new ChronicleRecord(DateTime.UtcNow.Ticks);
+            journal.Observe(1,2,3,-77,ChronicleFact.Tamed);
+            journal.Observe(1,2,4,-77,ChronicleFact.Tamed);
+            journal.Observe(1,2,5,99,ChronicleFact.Owned);
+            if(!ChronicleRecord.Decode(journal.Encode()).TamedSpecies().SequenceEqual(new[]{-77}))
+                throw new Exception("Creature discovery must preserve signed hashes and exclude ownership alone.");
+        }
+        Console.WriteLine("All companion rule checks passed.");
 	}
 
 	private static void CheckRations()
@@ -2069,6 +2116,12 @@ internal static class Program
 		Check(anchorClock.At(19d) == 48d, "rate transitions bank elapsed time at the previous rate");
 		anchorClock.Change(19d, true, .25f);
 		Check(anchorClock.At(23d) == 47d, "two Soul Anchors quarter the Fading drain");
+		// During a solo pause frames continue but simulation time stays at 23 seconds.
+		for (int frame=0;frame<600;frame++)
+			Check(anchorClock.At(23d)==47d && anchorClock.Snapshot(23d)==47000L,"paused Fading display and save agree");
+		var pausedReload=SummonClock.FromSnapshot(anchorClock.Snapshot(23d));
+		pausedReload.Change(500d,true,.25f);
+		Check(pausedReload.At(504d)==46d,"only resumed time counts at the anchor rate");
 		anchorClock.Change(23d, false);
 		Check(anchorClock.Snapshot(90d) == 47000L, "offline and saved anchored timers preserve remaining time");
 		var clock = new SummonClock { Remaining = 600d };

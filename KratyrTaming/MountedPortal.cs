@@ -43,6 +43,14 @@ namespace Kratyr.Taming
 		private static void Enter(out int __state) { __state=scope; scope=1; }
 		private static void Leave(int __state) => scope=__state;
 		internal static void Clear() => pending=null;
+        internal static void KeeperTravel(Player player,Vector3 point)
+        {
+            if(!Plugin.Ready || !MountRuntime.Policy.Enabled || pending!=null || player!=Player.m_localPlayer || MountRuntime.Riding(player)==null)
+            { MountRuntime.Message("Mount a Kratyr creature first.");return; }
+            int previous=scope;
+            try { scope=1; if(!player.TeleportTo(point,player.transform.rotation,true))MountRuntime.Message("Travel refused."); }
+            finally { scope=previous; }
+        }
 		private static bool Refuse(string reason) { MountRuntime.Message(reason); return false; }
 
 		internal static bool Begin(Player p,Vector3 destination,out Trip trip)

@@ -4,7 +4,7 @@
 		<LangVersion>latest</LangVersion>
 		<AssemblyName>KratyrTweaks</AssemblyName>
 		<RootNamespace>KratyrTweaks</RootNamespace>
-		<Version>0.3.1</Version>
+		<Version>0.4.0</Version>
 		<Deterministic>true</Deterministic>
 		<GameManaged>$(GameDir)\valheim_Data\Managed</GameManaged>
 		<BepInExCore>$(ProfileDir)\BepInEx\core</BepInExCore>
@@ -23,6 +23,8 @@
 		<Reference Include="UnityEngine.AnimationModule" HintPath="$(GameManaged)\UnityEngine.AnimationModule.dll" Private="false" />
 		<Reference Include="UnityEngine.AssetBundleModule" HintPath="$(GameManaged)\UnityEngine.AssetBundleModule.dll" Private="false" />
 		<Reference Include="Unity.TextMeshPro" HintPath="$(GameManaged)\Unity.TextMeshPro.dll" Private="false" />
+		<Reference Include="UnityEngine.InputLegacyModule" HintPath="$(GameManaged)\UnityEngine.InputLegacyModule.dll" Private="false" />
+		<Reference Include="Unity.InputSystem" HintPath="$(GameManaged)\Unity.InputSystem.dll" Private="false" />
 		<Reference Include="UnityEngine.UI" HintPath="$(GameManaged)\UnityEngine.UI.dll" Private="false" />
 	</ItemGroup>
 	<Target Name="CheckGameReferences" BeforeTargets="ResolveAssemblyReferences">

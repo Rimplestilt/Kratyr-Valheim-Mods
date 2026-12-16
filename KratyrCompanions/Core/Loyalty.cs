@@ -6,12 +6,12 @@ namespace Kratyr.Companions
 {
 	internal static class Loyalty
 	{
-		private const string ValueKey = "KratyrCompanions.Loyalty";
+		internal const string ValueKey = "KratyrCompanions.Loyalty";
 		private const string CareKey = "KratyrCompanions.LastCare";
 		private const string UpdateKey = "KratyrCompanions.LoyaltyUpdated";
 		private const string PetKey = "KratyrCompanions.LastPet";
 		internal const string FollowSecondsKey = "KratyrCompanions.ActiveMoodSeconds";
-		private const string ReliabilityKey = "KratyrCompanions.LoyaltyEffectiveness";
+		internal const string ReliabilityKey = "KratyrCompanions.LoyaltyEffectiveness";
 		internal const int ReliabilityGain = 10;
 		internal static bool CanImproveReliability(ZDO data) => data.GetFloat(ReliabilityKey, -1f) is >= 0f and < 100f;
 		internal static void ImproveReliability(ZDO data) => data.Set(ReliabilityKey, Math.Min(100f, data.GetFloat(ReliabilityKey, 0f) + ReliabilityGain));

@@ -12,7 +12,7 @@ namespace Kratyr.Taming
 	public sealed class LabSession
 	{
 		public string Version {get;set;}=Plugin.Version;
-		internal static bool Compatible(string version)=>version==Plugin.Version || version is "0.7.34" or "0.7.33" or "0.7.32" or "0.7.31" or "0.7.30" or "0.7.29" or "0.7.28" or "0.7.27" or "0.7.26" or "0.7.25" or "0.7.24" or "0.7.23" or "0.7.22" or "0.7.21" or "0.7.19" or "0.7.20";
+		internal static bool Compatible(string version)=>version==Plugin.Version || version is "0.8.0" or "0.7.34" or "0.7.33" or "0.7.32" or "0.7.31" or "0.7.30" or "0.7.29" or "0.7.28" or "0.7.27" or "0.7.26" or "0.7.25" or "0.7.24" or "0.7.23" or "0.7.22" or "0.7.21" or "0.7.19" or "0.7.20";
 		internal static bool CanSave(string status)=>status is "Horizontal" or "Vertical" or "Custom" or "missing profile" or "native saddle" or "mounts disabled";
 		public string Stamp {get;set;}
 		public long World {get;set;}

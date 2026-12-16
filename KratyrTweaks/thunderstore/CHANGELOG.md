@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Open **All Keybinds** from the pause menu to search Valheim and mod controls, filter by device, find shared keys and edit supported bindings.
+- Save and load named profiles. Restore defaults for one control, a section or all editable bindings.
+- Customize the window, text size, columns and grouping. The menu remembers your layout and reuses visible rows for faster scrolling and filtering.
+
 ## 0.3.2
 
 - See which pieces contribute to room comfort while building, compare upgrades and search for comfort pieces in the hammer menu. The HUD steps aside when ComfortMe is enabled.

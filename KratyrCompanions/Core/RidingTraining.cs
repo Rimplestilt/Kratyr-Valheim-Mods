@@ -53,6 +53,7 @@ namespace Kratyr.Companions
 		internal static Func<HitData,bool> IsImpact;
 		public static void RegisterImpactV1(Func<HitData,bool> check) => IsImpact=check;
 		public static void GetImpactEffectsV1(ZDO data,float[] effects) => CreatureTraining.ImpactEffects(data,effects);
+		public static void GetRidingEffectsV2(ZDO data,float[] output,List<string> details) => CreatureTraining.RidingEffects(data,output,details);
 		public static void GetRidingEffectsV1(ZDO data,float[] output,List<string> details) => CreatureTraining.RidingEffects(data,output,details);
 		public static void ReportMountPracticeV1(ZDO data,int jumps,int swimCm)
 		{
@@ -176,6 +177,11 @@ namespace Kratyr.Companions
 						TraitEffect.Steps=>9, TraitEffect.Reach=>10, TraitEffect.Drain=>11, _=>-1 };
 					if (index>=0)
 					{
+						if (index==5 && e.Length>=17)
+						{
+							if (def.Id==CreatureTrait.FleetFooted) e[15]=.08f;
+							if (def.Id==CreatureTrait.HeavyHauler) e[16]=-.04f;
+						}
 						bool factor=(body&TraitBody.Expansion)!=0 && index is 5 or 6 or 9;
 						e[index]=factor?(1+e[index])*(1+effect.Fraction)-1:e[index]+effect.Fraction;
 					}

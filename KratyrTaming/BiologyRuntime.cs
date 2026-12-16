@@ -68,14 +68,14 @@ namespace Kratyr.Taming
 			}
 		}
 
-		internal static bool Safe(Character c, ZDO d)
+		internal static bool Safe(Character c, ZDO d, bool allowStartsTamed=false)
 		{
 			if (!c || c is Player || c.m_boss || !string.IsNullOrEmpty(c.m_bossEvent) || d == null ||
 				d.GetInt(ZDOVars.s_maxInstances) > 0 || d.GetBool(ZDOVars.s_eventCreature) || d.GetBool(ZDOVars.s_autoDespawn) ||
 				d.GetInt(CreatureState.StaffLimit) > 0 || d.GetLong(CreatureState.Summon) == 1 ||
 				!string.IsNullOrEmpty(d.GetString(CreatureState.SlsSummoned))) return false;
 			var tame = c.GetComponent<Tameable>();
-			return !tame || !(tame.m_startsTamed || tame.m_unsummonDistance > 0 || tame.m_unsummonOnOwnerLogoutSeconds > 0);
+			return !tame || !((tame.m_startsTamed && !allowStartsTamed) || tame.m_unsummonDistance > 0 || tame.m_unsummonOnOwnerLogoutSeconds > 0);
 		}
 
 		internal static bool SavedSex(int kt, int legacy, bool readLegacy, out BiologicalSex sex)

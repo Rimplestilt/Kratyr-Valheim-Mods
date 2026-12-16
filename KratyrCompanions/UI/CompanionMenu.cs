@@ -96,7 +96,7 @@ namespace Kratyr.Companions
 		private sealed class CreaturePageStyle
 		{
 			internal GUIStyle Panel, Button, Selected, Tab, ActiveTab, Band, Title, Caption, Note;
-			internal Color Base, Accent, Tile;
+			internal Color Base, Accent, Tile, Inset;
 			internal GUIStyle Condition, Choice, CurrentChoice, InnatePositive, InnateNegative;
 		}
 		private static readonly CreaturePageStyle[] creaturePageStyles = new CreaturePageStyle[SpecializationRules.KindCount];
@@ -167,7 +167,8 @@ namespace Kratyr.Companions
 		internal static bool BlockInput => IsOpen || StaffMenuOpen || Time.frameCount == closedFrame || AbilityUi.BlockInput || ConstructWorkbench.BlocksInput || ComponentStoragePanel.BlocksInput;
 		internal static bool CapturesCursor => IsOpen || StaffMenuOpen || AbilityUi.WheelOpen || ConstructWorkbench.IsOpen || ComponentStoragePanel.Standalone;
 		internal static bool CapturesRenameInput => IsOpen && renameCreature;
-		internal static bool BlocksRenameKeys => HallEditing || compendiumOpen || CapturesRenameInput || ShowsSettings && (typingProfile || numberEdit!=null) || renameClosedFrame == Time.frameCount;
+		internal static bool BlocksRenameKeys => compendiumOpen ? guideTyping : HallEditing || CapturesRenameInput || ShowsSettings && (typingProfile || numberEdit!=null) || renameClosedFrame == Time.frameCount;
+		internal static bool GuideOpen => compendiumOpen;
 		internal static bool BlocksMovement => EditingHud || BlocksRenameKeys || IsOpen && monument != ZDOID.None || ConstructWorkbench.BlocksMovement;
 		internal static bool BlocksMouseButtons => !MountInventory && BlockInput || heldMouseButtons != 0 || AbilityUi.BlockMouse;
 		internal static bool EditingHud => ShowsSettings && settingsGroup==0 && Plugin.Settings.Presentation.Enabled.Value;
@@ -272,6 +273,20 @@ namespace Kratyr.Companions
 			var rosterShortcut = Plugin.Settings.OpenMenu.Value;
 			if (IsOpen)
 			{
+				if(compendiumOpen)
+				{
+					if(!menuEnabled) { Close(); return; }
+					if(UnityInput.Current.GetKeyDown(KeyCode.Escape)) ExitGuide();
+					else if(UnityInput.Current.GetKeyDown(KeyCode.Mouse1)) GuideBack();
+					else if(queuedAction!=null) { var pending=queuedAction;queuedAction=null;pending(); }
+					else if(!guideTyping && (guideFromPause || !NativeUiOpen()))
+					{
+						int step=NavigationStep();
+						if(step!=0) MoveGuide(step>0);
+					}
+					if(IsOpen) UnlockCursor();
+					return;
+				}
 				if (UpdateMountPicker()) return;
 				if(bankOpen)
 				{
@@ -279,14 +294,6 @@ namespace Kratyr.Companions
 					if(UnityInput.Current.GetKeyDown(KeyCode.Escape)) { bankOpen=false; queuedAction=null; }
 					else { var pending=queuedAction; queuedAction=null; pending?.Invoke(); }
 					UnlockCursor(); return;
-				}
-				if(compendiumOpen)
-				{
-					if(!menuEnabled) { Close(); return; }
-					if(UnityInput.Current.GetKeyDown(KeyCode.Escape) || UnityInput.Current.GetKeyDown(KeyCode.Mouse1)) GuideBack();
-					else { var pending=queuedAction;queuedAction=null;pending?.Invoke(); }
-					if(IsOpen) UnlockCursor();
-					return;
 				}
 				CompanionInspection.Inspect(!commanding && monument == ZDOID.None && (targeted || !ShowsPlayer && !ShowsSettings) ? selected : null);
 				if (ShowsPlayer && AbilityUi.ChroniclePage && section==6 && HallKeys()) return;
@@ -457,12 +464,17 @@ namespace Kratyr.Companions
 			if(CanInspectTarget(creature)) Open(creature,true,initialTab:CreatureTab.Ability);
 		}
 
-		private static void Open(Character creature, bool single, ZDOID recallMonument = default, bool commands = false, CreatureTab? initialTab = null)
+		private static void BeginMenu()
 		{
 			previousLock = Cursor.lockState;
 			previousVisible = Cursor.visible;
 			previousRequested = ZCursor.IsRequested;
 			IsOpen = true;
+		}
+
+		private static void Open(Character creature, bool single, ZDOID recallMonument = default, bool commands = false, CreatureTab? initialTab = null)
+		{
+			BeginMenu();
 			if (!commands && recallMonument == ZDOID.None) AbilityUi.CaptureAim(Player.m_localPlayer);
 			if (Plugin.Settings.Presentation.Enabled.Value && (initialTab == CreatureTab.Overview || !initialTab.HasValue)) bookNavigation.Choose(PreferredBookPage());
 			else if (initialTab.HasValue) bookNavigation.Choose(initialTab.Value);
@@ -556,7 +568,7 @@ namespace Kratyr.Companions
 			bankOpen=false;
 			HallBack();
 			historyReturn=ZDOID.None;
-			compendiumOpen=false; guideArticle=null;
+			CloseGuide();
 			FinishSettingsInputs(); typingProfile=false; binding=null;
 			bookSample=null; ClearPortrait(); ClearHallIcons(); binding=null; bindingMessage="";
 			choosingFollowerColor = false;
@@ -1005,6 +1017,13 @@ namespace Kratyr.Companions
 				}
 				WardenCargoUi.HandleDragInput(window);
 				WardenCargoUi.DrawPlayerInventory(window, sectionStyle, closeHeaderStyle);
+				// Catch clicks outside the window too. The search field can reclaim
+				// focus on this same mouse event if the player clicked inside it.
+				if(compendiumOpen && guideTyping && Event.current.type==EventType.MouseDown)
+				{
+					guideTyping=false;
+					clearGuideFocus=true;
+				}
 				window = GUILayout.Window(912637, window, DrawWindow, "", windowStyle, windowSize);
 				if(bankOpen) DrawBankOverlay();
 				WardenCargoUi.DrawDrag(window);
@@ -1131,6 +1150,7 @@ namespace Kratyr.Companions
 				style.ActiveTab = TabStyle(style.Selected);
 				style.Base = palette.Medium;
 				style.Tile = Color.Lerp(palette.Dark,palette.Medium,.42f);
+				style.Inset = Color.Lerp(style.Tile,Color.black,.53f);
 				style.Condition = new GUIStyle { normal = { background = RosterTexture(style.Tile) } };
 				style.Choice = new GUIStyle(style.Button) { fixedHeight = 23, padding = new RectOffset(2,2,0,0) };
 				style.CurrentChoice = new GUIStyle(style.Selected) { fixedHeight = 23, padding = style.Choice.padding };
@@ -1400,21 +1420,23 @@ namespace Kratyr.Companions
 				GUI.Label(header,mainMenuTitle,headingStyle);
 			}
 			if (GUI.Button(new Rect(header.xMax - height, header.y, height, height), CloseHeaderLabel, closeHeaderStyle)) queuedAction = Close;
+			if(compendiumOpen)
+			{
+				if(GUI.Button(new Rect(header.x,header.y,settingsWidth,height),"Back",buttonStyle)) queuedAction=GuideBack;
+				DrawGuideNavigation(header,settingsWidth);
+				GUILayout.Space(6);
+				DrawDivider(major:true);
+				return;
+			}
 			if (!targeted)
 			{
-				if(compendiumOpen)
-				{
-					if(GUI.Button(new Rect(header.x,header.y,settingsWidth,height),"Back",buttonStyle)) queuedAction=GuideBack;
-					DrawDivider(major:true);
-					return;
-				}
 				if (GUI.Button(new Rect(header.x,header.y,settingsWidth,height),ShowsSettings ? "Back" : "Settings", ShowsSettings ? activeButtonStyle : buttonStyle))
 					queuedAction=()=>SelectRosterPage(ShowsSettings ? previousRosterTab : Tab.Settings);
 				if(Plugin.Settings.ShowCompendium.Value)
 				{
 					var guide=new Rect(header.x+settingsWidth+ButtonGap,header.y,guideWidth,height);
 					if(GUI.Button(guide,GUIContent.none,buttonStyle))
-						queuedAction=()=>{compendiumOpen=true;guideArticle=null;choosingFollowerColor=false;};
+						queuedAction=()=>OpenGuide(null);
 					var ink=GUI.color;GUI.color=metals[2];
 					bool fullLabel=guideWidth>=104;
 					GUI.DrawTexture(new Rect(fullLabel?guide.x+8:guide.center.x-9,guide.center.y-9,18,18),TemperamentIcons.Get(TemperamentIcons.Glyph.Book));
@@ -1510,8 +1532,28 @@ namespace Kratyr.Companions
 				DrawCommands();
 				return;
 			}
+			if(compendiumOpen && clearGuideFocus)
+			{
+				GUI.FocusControl(null);
+				clearGuideFocus=false;
+			}
 			DrawNavigation(window.width);
-			if(compendiumOpen) { DrawCompendium(window.width); DragHeader(); return; }
+			if(compendiumOpen)
+			{
+				var enabled=GUI.enabled;
+				if(showBookmarks)
+				{
+					var e=Event.current;
+					if(e.type==EventType.MouseDown && !BookmarkPanel.Contains(e.mousePosition) && e.mousePosition.y>MenuPadding+buttonStyle.fixedHeight)
+					{ queuedAction=()=>showBookmarks=false; e.Use(); }
+					GUI.enabled=false;
+				}
+				DrawCompendium(window.width);
+				GUI.enabled=enabled;
+				if(showBookmarks) DrawBookmarks();
+				DragHeader();
+				return;
+			}
 			DrawFollowerColors();
 			if (ShowsSettings) { bookHint=null; DrawPresentationSettings(); DrawBookHint(); DragHeader(); return; }
 			if (ShowsPlayer)
@@ -1732,6 +1774,7 @@ namespace Kratyr.Companions
 			GUILayout.BeginVertical(theme?.Panel ?? GUIStyle.none, SliderWidth, Grow);
 			ZDOID id = LifetimeInspection;
 			var fading = CompanionFading.Inspect(id);
+			if (KeeperTools.Editor && CanInspectTarget(selected) && DrawKeeperEditor(selected)) { GUILayout.EndVertical(); return; }
 			if (detail == null)
 			{
 				if (row.Id != ZDOID.None)
@@ -1857,6 +1900,21 @@ namespace Kratyr.Companions
 			bool rename = !fading && detail.CanRename;
 			var data = GameAccess.Data(selected);
 			float right = rename ? row.xMax - RenameWidth - ModifierWidth - 2f * gap : row.xMax;
+			if (Plugin.Settings.ShowCompendium.Value)
+			{
+				right -= row.height + gap;
+				GuideShortcut(new Rect(right+gap,row.y,row.height,row.height),creatureTab switch {
+					CreatureTab.Traits => detail.Construct ? "aspects.index" : "traits.index",
+					CreatureTab.Mount => "ride.gear",
+					CreatureTab.Attributes => "attr.index",
+					CreatureTab.Details => "stats.health",
+					CreatureTab.Temperament => "care.moods",
+					CreatureTab.Ability => "start.staff",
+					CreatureTab.History => "chronicle.records",
+					CreatureTab.Repair or CreatureTab.Modifications => "stats.parts",
+					_ => "creature.overview"
+				});
+			}
 			var title = fading ? fadingTitleStyle : theme.Title;
 			var nameArea = new Rect(row.x, row.y, Mathf.Max(1f, right - row.x), row.height);
 			DrawPortrait(selected,ref nameArea);
@@ -2270,6 +2328,8 @@ namespace Kratyr.Companions
 			bool expandedUi = Plugin.Settings.Presentation.Enabled.Value && !detail.Construct;
 			if (expandedUi) DrawTemperamentSummary(theme);
 			if(detail.Operational!=null) GUILayout.Label(detail.Operational,theme.Note);
+			if(selected && KratyrTamingIntegration.BreedingStatus?.Invoke(selected) is string breeding)
+				GUILayout.Label("Breeding  "+breeding,theme.Note);
 			var movement = BookLine(22);
 			CompanionPalette.Fill(movement, theme.Base);
 			BookText(GridCell(movement, 0, 2), detail.Movement, theme.Caption);

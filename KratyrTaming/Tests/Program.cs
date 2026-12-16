@@ -559,10 +559,23 @@ internal static class Program
 		CheckTroughArt();
 		CheckTack();
 		CheckLab();
+		Check(TamingTick.StarTime(900,1)==900 && TamingTick.StarTime(900,5)==1080,"star duration is additive");
+		foreach(string name in new[]{"Boar","Wolf","Lox","Asksvin","Hen","Neck"})
+			Check(BreedingPolicy.Reviewed(name),"reviewed "+name);
+		foreach(string name in new[]{"Skeleton","Wolf_cub","Wolf_TW","Troll","Draugr","KC_Construct_Neck","Fenring","Seeker","Deer"})
+			Check(!BreedingPolicy.Reviewed(name),"excluded "+name);
+		Check(!BreedingPolicy.CustomAllowed("Neck","Troll"),"foreign adult");
+		SpeciesDocument.Parse("schemaVersion: 1\nspecies:\n  Neck: {taming: {policy: inherit}}",out var oldNeck);
+		Check(oldNeck["Neck"].Mode==BirthMode.EggLaying,"old Neck route");
+		SpeciesDocument.Parse("schemaVersion: 1\nspecies:\n  Neck: {breeding: {mode: Disabled}}",out var disabledNeck);
+		Check(disabledNeck["Neck"].Mode==BirthMode.Disabled,"explicit override");
 		CheckJumpRise();
 		Check(FeedingTrough.Columns==4 && FeedingTrough.Rows==2 && FeedingTrough.Wood==12,"trough capacity and cost");
         Check(Calls("Container","OnDestroyed").Contains("Container.DropAllItems") &&
             Calls("Tameable","OnConsumedItem").Contains("Tameable.ResetFeedingTimer"),"trough destruction and feeding callbacks");
+        Check(RideHandling.StrideFactor(.5f)==1 && RideHandling.StrideFactor(1)==1 &&
+            RideHandling.StrideFactor(2)<1 && RideHandling.StrideFactor(4)>.55f &&
+            RideHandling.StrideFactor(float.NaN)==1,"visual stride compensation only for oversized mounts");
         Check(RideView.Correctable(.01f) && !RideView.Correctable(0) && !RideView.Correctable(float.NaN) &&
             !RideView.Correctable(1f),"rider compensation ignores tiny movements and discontinuities");
         Check(RideView.Permitted(ItemDrop.ItemData.ItemType.Bow,Attack.AttackType.Projectile,true,Skills.SkillType.Bows) &&
@@ -738,7 +751,7 @@ internal static class Program
 		Check(CloseTo(MountProfile.JumpFraction(100,.08f,-.08f),.03f*.92f*.92f),"jump efficiency and Tireless each applied once");
 		Check(CloseTo(plain.Ground.Sprint,9.241648f) && CloseTo(plain.Ground.Response,17.512512f) &&
 			CloseTo(plain.Ground.Brake,35.387472f) && CloseTo(upgradedSaddle.Ground.Response,18.21301248f) &&
-			CloseTo(upgradedSaddle.Ground.Brake,36.427872f) && upgradedSaddle.Ground.Climb==57,"Wolf steering, braking, pace and slope");
+			CloseTo(upgradedSaddle.Ground.Brake,36.427872f) && CloseTo(upgradedSaddle.Ground.Climb,57.68f),"Wolf steering, braking, pace and slope");
 		Check(CloseTo(upgradedSaddle.Motion.Height(0,50,.08f),1.44768f) && CloseTo(upgradedSaddle.Motion.Swimming(.1f),2.01465f),"legacy stages applied once");
 		e[0]=.35f;
 		Check(CloseTo(Sample(MountEquipment.Carrier).Ground.Sprint,9.25652f),"TP change before rounding");
@@ -791,6 +804,82 @@ internal static class Program
 				GroundMount.EquipmentSlot(MountEquipment.Bags,MountEquipment.Carrier,item.Id)==null,"exclusive accessory "+item.Title);
 			else Check(MountEquipment.Fits(item.Id,"Horizontal")!=MountEquipment.Fits(item.Id,"Vertical"),"one seat geometry "+item.Title);
 		}
+		var comparisons=File.ReadAllLines(Path.Combine(AppContext.BaseDirectory,"Kratyr_Speed_Comparison.csv"));
+		Check(comparisons.Length==40,"comparison coverage");
+		foreach (var line in comparisons.Skip(1))
+		{
+			var f=line.Split(',');
+			string id=f[0];
+			var profile=RidingV3.Find(id);
+			var values=new float[17];
+			var rolls=new float[12];
+			RidingResult Sim(float mastery=0,string seat=null,float penalty=1) =>
+				new(profile.Stats(),default,next.Riding,rolls,values,seat,true,id,new RiderProfile(1,mastery,penalty,penalty,1,1,"test"));
+			void Verify(int col,float? actual)
+			{
+				float expected=float.Parse(f[col],System.Globalization.CultureInfo.InvariantCulture);
+				Check(actual.HasValue && Math.Abs(actual.Value-expected)<.005f,$"{id} col {col}: {actual} vs {expected}");
+			}
+			var fresh=Sim();
+			if (id=="Wolf")
+			{
+				values[2]=1; Check(Sim().Ground.Climb==54,"strength slope");
+				values[2]=0; values[0]=1; Check(Sim().Ground.Climb==54,"riding slope");
+				values[2]=1; Check(Sim().Ground.Climb==56,"combined slope");
+				values[8]=2; rolls[4]=.1f;
+				Check(Sim().Ground.Climb==60,"terrain cap");
+				values[0]=values[2]=values[8]=rolls[4]=0;
+			}
+			Verify(5,fresh.Ground.Jog); Verify(7,fresh.Ground.Sprint);
+			Verify(9,Sim(0,MountEquipment.Makeshift).Ground.Sprint);
+			Verify(12,Sim(1).Ground.Sprint);
+			Verify(18,profile.RunSeconds/fresh.Run); Verify(20,100*fresh.JumpSpend(1));
+			if (id=="Wolf") Check(CloseTo(Sim(0,MountEquipment.Makeshift,.92f).Ground.Sprint,7.01592f),"signed rider");
+			values[0]=1;
+			Verify(10,Sim().Ground.Sprint);
+			Verify(11,100*(Sim().Ground.Sprint/profile.Sprint-1));
+			Verify(6,Sim(1).Ground.Jog); Verify(8,Sim(1).Ground.Sprint);
+			values[1]=values[2]=values[3]=1;
+			var trained=Sim(1);
+			Verify(13,trained.Ground.Sprint);
+			Verify(19,profile.RunSeconds/trained.Run); Verify(21,100*trained.JumpSpend(1));
+			const string seat="Kratyr_MasterworkSaddle";
+			Verify(14,Sim(1,seat).Ground.Sprint);
+			values[15]=.08f;
+			rolls[0]=.1f; Verify(15,Sim(1,seat).Ground.Sprint);
+			rolls[0]=.2f; Verify(16,Sim(1,seat).Ground.Sprint);
+			rolls[0]=.25f; Verify(17,Sim(1,seat).Ground.Sprint);
+			values[16]=-.04f;
+			var penalized=Sim(1,seat,.92f);
+			Check(CloseTo(penalized.Ground.Sprint,penalized.BeforeSprint*.96f*.92f),"post curve penalties");
+			rolls[7]=.25f;
+			Check(CloseTo(Sim().Run,.585f) && CloseTo(Sim().Swim,trained.Swim),"independent endurance");
+		}
+		Check(CloseTo(RidingResult.Soften(10,15),15) && CloseTo(RidingResult.Soften(10,20),18.465736f),"soft limit");
+		var deer=RidingV3.Find("Deer");
+		var low=new float[12]; low[9]=.28f;
+		var full=new float[17]; full[0]=full[1]=full[2]=full[3]=1;
+		var efficient=new RidingResult(deer.Stats(),default,next.Riding,low,full,null,false,"Deer",RiderProfile.Neutral);
+		Check(CloseTo(efficient.JumpSpend(.8f),.015f),"deer minimum cost");
+		next.Riding.AptitudeScales["pace"]=0;
+		Check(MountDocument.Parse(MountDocument.Encode(next)).Riding.Scale(0)==0,"disable axis over sync");
+		next.Riding.AptitudeScales["pace"]=1;
+		int rare=0,positive=0;
+		for (int i=0;i<5000;i++)
+		{
+			string seed=i.ToString("x32");
+			var v1Rolls=RidingPolicy.Roll(seed);
+			var modern=RidingPolicy.RollV2(seed,v1Rolls);
+			Check(v1Rolls.Length==11 && modern[8]==v1Rolls[8] && modern[10]==v1Rolls[10],"unrelated axes preserved");
+			if (i<10) Check(modern.SequenceEqual(RidingPolicy.RollV2(seed.ToUpperInvariant(),v1Rolls)),"stable generation");
+			for(int j=0;j<10;j++) if(j!=8)
+			{
+				Check(Math.Abs(modern[j])<.29f,"smooth tails");
+				if(Math.Abs(modern[j])>=.2f) rare++;
+				if(modern[j]>0) positive++;
+			}
+		}
+		Check(rare>5 && rare<60 && positive>21800 && positive<23200,"signed distribution");
 		var baseline=File.ReadAllLines(Path.Combine(AppContext.BaseDirectory,"RidingV3Baseline.csv"));
 		Check(baseline.Length==156 && RidingV3.Count==155,"v3 catalog size");
 		foreach (var line in baseline.Skip(1))
@@ -827,9 +916,9 @@ internal static class Program
 						CloseTo(actual.Ground.Brake,start.Ground.Brake.Value*(1+seat.Brake)) &&
 						CloseTo(actual.Protection.Value,start.Protection.Value),"one seat effect "+seat.Id);
 				}
-				Check(CloseTo(Sim("Kratyr_TrailSaddle").Ground.Sprint,6.8f) && CloseTo(Sim("Kratyr_MasterworkSaddle").Ground.Sprint,7.072f),"seat speeds");
+				Check(CloseTo(Sim("Kratyr_TrailSaddle").Ground.Sprint,8.2f) && CloseTo(Sim("Kratyr_MasterworkSaddle").Ground.Sprint,8.528f),"seat speeds");
 				rolls[0]=1; values[5]=.3f;
-				Check(CloseTo(Sim("Kratyr_MasterworkSaddle").Ground.Sprint,6.8f*1.15f),"sprint cap before penalties");
+				Check(CloseTo(Sim("Kratyr_MasterworkSaddle").Ground.Sprint,8.2f*1.06f*1.30f*1.04f),"seat stacks before soft threshold");
 				rolls[0]=values[5]=0;
 				var rates=start.V3.Rates(100,0,0);
 				Check(CloseTo(rates.Hungry,rates.Fed*.5f) && CloseTo(rates.Run,4),"base bar and hungry rate");
@@ -844,17 +933,17 @@ internal static class Program
 				Check(CloseTo(WithGuard("Carapace").Protection.Value,.865f),"max stone cover");
 				rolls[10]=0;
 			}
-			if (id=="Wolf") Check(CloseTo(WithGuard("Iron").Ground.Sprint,6.664f) && CloseTo(WithGuard("Iron").Run,1.04f) &&
+			if (id=="Wolf") Check(CloseTo(WithGuard("Iron").Ground.Sprint,8.036f) && CloseTo(WithGuard("Iron").Run,1.04f) &&
 				CloseTo(WithGuard("Iron").JumpFraction,start.JumpFraction) && CloseTo(WithGuard("Iron").Tick(100),start.Tick(100)),"guard drag without extra jump or drowning cost");
-			if (id=="Wolf") Check(CloseTo(Sim(MountEquipment.Makeshift).Ground.Sprint,6.324f),"makeshift speed");
-			if (id=="Neck") Check(CloseTo(start.Tick(50),.25f) && CloseTo(start.Ground.Sprint*RidingV3.NeckLoad(1),3.348f) &&
+			if (id=="Wolf") Check(CloseTo(Sim(MountEquipment.Makeshift).Ground.Sprint,7.626f),"makeshift speed");
+			if (id=="Neck") Check(CloseTo(start.Tick(50),.25f) && CloseTo(start.Ground.Sprint*RidingV3.NeckLoad(1),6.35f*.72f) &&
 				CloseTo(RidingV3.NeckLoad(1.35f),1) && CloseTo(start.V3.Rates(130,10,4).Swim,2),"river scout");
-			values[14]=100; values[0]=1; values[12]=100;
+			values[14]=100; values[0]=1; values[1]=1; values[12]=100;
 			var trained=Sim(null,1);
-			Check(CloseTo(trained.Ground.Sprint,Number(4)) && CloseTo(trained.Tick(200),Number(9)*1.4f) &&
+			Check(CloseTo(trained.Ground.Sprint,Number(4)*1.03f) && CloseTo(trained.Tick(200),Number(9)*1.4f) &&
 				CloseTo(trained.JumpSpend(.01f),.015f),"trained v3 "+id);
 			rolls[6]=rolls[9]=1;
-			Check(CloseTo(Sim().Motion.JumpHeight,start.V3.HopHigh) && CloseTo(Sim().JumpFraction,start.V3.CostLow*.008f),"persistent roll endpoints "+id);
+			Check(CloseTo(Sim().Motion.JumpHeight,start.V3.HopHigh) && CloseTo(Sim().JumpFraction,start.V3.CostLow*.0086f),"persistent roll endpoints "+id);
 		}
 		foreach(var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory,"Ground_Profiles.csv")).Skip(1))
 		{
@@ -1000,7 +1089,11 @@ internal static class Program
 	{
 		Check(!OffspringProviders.BreedingPaused(null), "custom breeding remains available without the optional Companions adapter");
 		using var plugin = Mono.Cecil.AssemblyDefinition.ReadAssembly(typeof(OffspringProviders).Assembly.Location);
-		foreach (var (type, method) in new[] { ("Reproduction", "Eligible"), ("Reproduction", "Check"), ("BirthTransactions", "Commit") })
+		foreach(string method in new[]{"Eligible","Native","Describe"})
+			Check(plugin.MainModule.GetType("Kratyr.Taming.Reproduction").Methods.Single(m=>m.Name==method).Body.Instructions
+				.Any(i=>i.Operand is Mono.Cecil.MethodReference call && call.DeclaringType.Name=="BreedingPolicy" && call.Name=="Veto"),
+				"shared breeding restrictions in "+method);
+		foreach (var (type, method) in new[] { ("BreedingPolicy", "Veto"), ("Reproduction", "Check"), ("BirthTransactions", "Commit") })
 		{
 			var entry = plugin.MainModule.GetType("Kratyr.Taming." + type).Methods.Single(m => m.Name == method);
 			Check(entry.Body.Instructions.Any(i => i.Operand is Mono.Cecil.MethodReference call && call.DeclaringType.Name == "OffspringProviders"

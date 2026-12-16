@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.33.0
+
+- Open the searchable **Kratyr Compendium** from the pause menu or the gold book icons. Bookmark guides, compare traits and discover creature families by killing or taming them.
+- Existing command staffs become Shepherd's staffs. Craft an Oathmark for a different look, customize colors and Shift-click a staff into the dedicated slot to keep it on death. Press **Z** to draw or stow it.
+- The Creature Book shows breeding status, clearer health bars and color-coded mount bonuses and penalties. Fleet-footed helps mounted jogging and sprinting with updated Taming.
+- Hosts and authorized players can inspect and edit companions, travel with mounts and restore eligible losses. Restoration reverses the original payouts. Dropped gear stays in the world. See **Host tools** for permissions and commands.
+- Solo pause now stops fading, revival and summon dismissal timers. Reduced repeated checks during fading and shrank the golem workbench by 20%.
+
 ## 0.32.0
 
 - Press Shift+N to claim an eligible companion without changing its orders. Rebind the shortcut in Settings.

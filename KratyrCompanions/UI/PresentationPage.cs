@@ -11,11 +11,26 @@ namespace Kratyr.Companions
 		private static string bindingMessage="";
 		private static int bindingFrame=-1;
 		private static int settingsGroup,previewCount=5;
-		private static ConfigEntry<KeyboardShortcut>[] Shortcuts(CompanionConfig cfg) => new[]{cfg.OpenMenu,cfg.Inspect,cfg.OpenCommands,cfg.QuickFollow,cfg.QuickClaim,cfg.AbilityWheel};
+		private static ConfigEntry<KeyboardShortcut>[] Shortcuts(CompanionConfig cfg) => new[]{cfg.OpenMenu,cfg.Inspect,cfg.OpenCommands,cfg.QuickFollow,cfg.QuickClaim,cfg.AbilityWheel,cfg.DrawStaff};
 		private static void CaptureBinding()
 		{
 			var e=Event.current;
-			if(binding==null || e.type!=EventType.KeyDown || e.keyCode==KeyCode.None) return;
+			if(binding==null) return;
+			if(binding==Plugin.Settings.DrawStaff && e.type==EventType.Layout && bindingFrame!=Time.frameCount)
+			{
+				for(int i=0;i<20;i++)
+				{
+					var button=KeyCode.JoystickButton0+i;
+					if(!BepInEx.UnityInput.Current.GetKeyDown(button)) continue;
+					bindingFrame=Time.frameCount;
+					var choice=new KeyboardShortcut(button);
+					if(Shortcuts(Plugin.Settings).Any(other=>other!=binding && other.Value.Equals(choice)))
+						bindingMessage="That shortcut is already assigned.";
+					else {binding.Value=choice;binding=null;bindingMessage="";}
+					return;
+				}
+			}
+			if(e.type!=EventType.KeyDown || e.keyCode==KeyCode.None) return;
 			bindingFrame=Time.frameCount;
 			var key=e.keyCode;
 			if (key==KeyCode.Escape) {binding=null;bindingMessage="";e.Use();return;}
@@ -145,7 +160,7 @@ namespace Kratyr.Companions
 						{
 							GUILayout.BeginHorizontal();GUILayout.Label(entry.Definition.Key,labelStyle);
 							if(GUILayout.Button(binding==entry ? "Press shortcut…" : entry.Value.ToString(),buttonStyle,GUILayout.Width(150)))
-							{binding=entry;bindingMessage="Press a key combination. Escape cancels.";}
+							{binding=entry;bindingMessage=entry==cfg.DrawStaff?"Press keys or a controller button. Escape cancels.":"Press a key combination. Escape cancels.";}
 							GUILayout.EndHorizontal();
 						}
 						if(bindingMessage.Length!=0) GUILayout.Label(bindingMessage,labelStyle);

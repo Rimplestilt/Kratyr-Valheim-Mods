@@ -100,7 +100,7 @@ namespace Kratyr.Companions
 		private static bool InWindow(ZDO data) => DownedToken(data) != 0L && data.GetLong(EndKey, 0L) > Seconds;
 		internal static bool BlockHealthChange(Player player) => !changingHealth && Downed(player);
 		internal static bool Protected(Player player) => Downed(player)
-			|| player == tracked && Plugin.Active && Time.unscaledTime < graceUntil;
+			|| player == tracked && Plugin.Active && Time.time < graceUntil;
 		private static bool PressedUse() => ZInput.GetButtonDown("Use") || ZInput.GetButtonDown("JoyUse");
 		private static bool HoldingUse() => ZInput.GetButton("Use") || ZInput.GetButton("JoyUse");
 		private static bool HoldingRun() => ZInput.GetButton("Run") || ZInput.GetButton("JoyRun");
@@ -181,9 +181,9 @@ namespace Kratyr.Companions
 			if (available)
 			{
 				Restore(player, data, policy);
-				if (Time.unscaledTime >= nextSicknessCheck)
+				if (Time.time >= nextSicknessCheck)
 				{
-					nextSicknessCheck = Time.unscaledTime + 0.5f;
+					nextSicknessCheck = Time.time + 0.5f;
 					SyncSickness(player, data, policy);
 				}
 			}
@@ -201,14 +201,14 @@ namespace Kratyr.Companions
 				return;
 			}
 			player.SetMoveDir(Vector3.zero);
-			if (Time.unscaledTime >= nextPose && !player.InEmote())
+			if (Time.time >= nextPose && !player.InEmote())
 			{
-				nextPose = Time.unscaledTime + 0.5f;
+				nextPose = Time.time + 0.5f;
 				player.StartEmote("sit", false);
 			}
 			if (InputBlocked || !HoldingRun() || !HoldingUse()) releaseStarted = -1f;
-			else if (releaseStarted < 0f) releaseStarted = Time.unscaledTime;
-			else if (Time.unscaledTime - releaseStarted >= 2f)
+			else if (releaseStarted < 0f) releaseStarted = Time.time;
+			else if (Time.time - releaseStarted >= 2f)
 			{
 				GiveUp(player, data);
 				return;
@@ -257,7 +257,7 @@ namespace Kratyr.Companions
 			player.m_customData[WorldKey(CooldownSave)] = ready.ToString(CultureInfo.InvariantCulture);
 			PlayerResurrectionPatches.ClearNativeDeath(player);
 			SetHealth(player, Mathf.Min(player.GetMaxHealth(), Mathf.Max(1f, player.GetMaxHealth() * policy.Health)));
-			graceUntil = Time.unscaledTime + 3f;
+			graceUntil = Time.time + 3f;
 			EndDowned(player, data);
 			Kratyr.EquipmentEffects.Refresh(player);
 			SyncSickness(player, data, policy);
@@ -374,15 +374,15 @@ namespace Kratyr.Companions
 			string text;
 			if (draft != null)
 			{
-				float progress = Mathf.Clamp01((Time.unscaledTime - draftStarted) / Current.AllyHold);
+				float progress = Mathf.Clamp01((Time.time - draftStarted) / Current.AllyHold);
 				text = progress < 1f ? $"Reviving · {progress:P0}" : "Finishing revival…";
 			}
 			else if (pending != null) text = "Finishing revival…";
 			else
 			{
-				if (Time.unscaledTime >= nextAim)
+				if (Time.time >= nextAim)
 				{
-					nextAim = Time.unscaledTime + 0.15f;
+					nextAim = Time.time + 0.15f;
 					aimedPatient = AimedPatient(player);
 				}
 				if (!aimedPatient || !InWindow(GameAccess.Data(aimedPatient))) return;
@@ -399,7 +399,7 @@ namespace Kratyr.Companions
 			long left = PlayerResurrectionRules.Remaining(GameAccess.Data(player).GetLong(EndKey, 0L), Seconds, 1800);
 			var policy = Current;
 			string prompt = policy.Self ? (policy.SelfPotion ? "[$KEY_Use] Revive (1 health mead)" : "[$KEY_Use] Revive") + "\n" : "";
-			string release = releaseStarted >= 0f ? $"Releasing in {Mathf.Max(0f, 2f - (Time.unscaledTime - releaseStarted)):0.0}s"
+			string release = releaseStarted >= 0f ? $"Releasing in {Mathf.Max(0f, 2f - (Time.time - releaseStarted)):0.0}s"
 				: "Hold [$KEY_Run] + [$KEY_Use] to give up";
 			DrawNotice($"<b><color=#ff9b85>Downed · {Duration(left)}</color></b>\n{prompt}{release}", 76f);
 		}

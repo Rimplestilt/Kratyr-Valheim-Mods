@@ -34,6 +34,13 @@ namespace Kratyr.Companions
 		internal static Func<Character, string> SexReader { get; private set; }
 		public static void SetSexReader(Func<Character, string> read) => SexReader = read;
 
+		internal static Func<Character,string> BreedingStatus;
+		public static void SetBreedingStatus(Func<Character,string> status) => BreedingStatus=status;
+		public static float PregnancyRate(ZDO d) => Plugin.Active ? 1f+.1f*Beastmaster.Raised(d) : 1f;
+		public static string BiologyClass(ZDO d) => Plugin.Active ? Specializations.Classify(d).ToString() : "unknown";
+		public static float TamingTrainer(ZDO d) => Plugin.Active ? Beastmaster.Strength(TamingExperience.Feeder(d),Subclass.Trainer) : 0;
+		public static bool CanStartBreeding(ZDO d) => !Plugin.Active || (Specializations.BreedingAllowed(d) &&
+			!GameAccess.IsPlayerSummon(d) && !Construct.IsPrefab(d) && Specializations.Classify(d)==CompanionKind.Beast);
 		public static bool BreedingPaused(ZDO beast) => Plugin.Active && Beastmaster.BreedingPaused(beast);
 
 		public static string CaptureParentTraits(ZDO mother, ZDO father)

@@ -169,6 +169,7 @@ namespace Kratyr.Taming
             }
         }
 
+        internal static float StrideFactor(float size)=>size>1.02f ? (float)(1/Math.Sqrt(Math.Min(size,3f))) : 1f;
         internal static float Blend(float seconds,float response) => (float)(1-Math.Exp(-seconds*response));
         internal static bool CanSprint(float stamina) => stamina>0f;
         internal static bool HasInput(float x,float z,bool auto) => auto || x*x+z*z>.04f;
@@ -224,15 +225,34 @@ namespace Kratyr.Taming
             internal float Jog,Run,Turn,RunTurn,Acceleration;
         }
         [HarmonyPatch(typeof(Character),"UpdateWalking",typeof(float))]
+        // The animator consumes metres per second, but a larger mesh covers
+        // more ground per stride. Leave simulation velocities and turn rates alone.
         private static class Walk
         {
 			private static Character airborne;
+			private static float Stride(float speed,Character c)
+			{
+				if(active==null || !ReferenceEquals(c,active.Body) || active.Fit==null) return speed;
+				return speed*StrideFactor(active.Fit.VisualSize);
+			}
 			private static bool Ground(Character c)=>!ReferenceEquals(c,airborne) && c.IsOnGround();
 			private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
 			{
 				var ground=AccessTools.Method(typeof(Character),nameof(Character.IsOnGround));
+				var forward=AccessTools.Field(typeof(Character),"s_forwardSpeed");
+				var side=AccessTools.Field(typeof(Character),"s_sidewaySpeed");
+				var set=AccessTools.Method(typeof(ZSyncAnimation),"SetFloat",new[]{typeof(int),typeof(float)});
+				bool stride=false;
 				foreach (var op in instructions)
 				{
+					if(op.opcode==System.Reflection.Emit.OpCodes.Ldsfld)
+						stride=Equals(op.operand,forward) || Equals(op.operand,side);
+					if(stride && op.Calls(set))
+					{
+						yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Ldarg_0);
+						yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Call,AccessTools.Method(typeof(Walk),nameof(Stride)));
+						stride=false;
+					}
 					if (op.Calls(ground))
 					{
 						op.opcode=System.Reflection.Emit.OpCodes.Call;

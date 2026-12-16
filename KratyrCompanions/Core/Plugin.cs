@@ -24,7 +24,7 @@ namespace Kratyr.Companions
 	[BepInDependency(FeedingTroughCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.32.0";
+		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.33.0";
 		internal static CompanionConfig Settings;
 		internal static ManualLogSource Log;
 		internal static bool Active;
@@ -44,6 +44,8 @@ namespace Kratyr.Companions
 			{
 				harmony = new Harmony(Guid);
 				CreaturePatches.Install(harmony);
+				try { CompanionMenu.InstallPauseGuide(harmony); }
+				catch(Exception ex) { Logger.LogWarning("Pause menu Compendium unavailable. "+ex.Message); }
 				Chronicle.Install(harmony);
 				CreatureNames.Install(harmony);
 				RosterIndex.Install(harmony);
@@ -100,7 +102,7 @@ namespace Kratyr.Companions
 			{
 				try { GameAccess.InstallInspection(); }
 				catch (Exception ex) { Logger.LogWarning("Creature inspection command unavailable: " + ex.Message); }
-				try { CreatureTraining.InstallTestCommands(); }
+				try { CreatureTraining.InstallTestCommands(); KeeperTools.Install(Config); }
 				catch (Exception ex) { Logger.LogWarning("Training test commands unavailable: " + ex.Message); }
 				try { TamedProgression.InstallOffspringRepair(); }
 				catch (Exception ex) { Logger.LogWarning("Offspring repair command unavailable: " + ex.Message); }
@@ -151,8 +153,9 @@ namespace Kratyr.Companions
 					Run(TamedProgression.Tick);
 				}
 				Run(CompanionFading.Tick);
-				Run(PlayerResurrection.Update);
+				if (Time.timeScale > 0f) Run(PlayerResurrection.Update);
 				Run(Construct.OilInput);
+				Run(StaffSocket.Tick);
 				Run(CommandStaff.Update);
 				Run(ConstructWorkbench.Update);
 				Run(CompanionMenu.Update);
@@ -203,6 +206,7 @@ namespace Kratyr.Companions
 			if (!Active) return;
 			FollowerHud.Draw();
 			CommandStaff.DrawMarks();
+			StaffSocket.Draw();
 			CompanionMenu.Draw();
 			CompanionMenu.DrawMilestoneToast();
 			AbilityUi.Draw();
@@ -210,21 +214,24 @@ namespace Kratyr.Companions
 			PlayerResurrection.Draw();
 			CompanionMenu.DrawStaffMenu();
 		}
-		private void OnDestroy() { Active = false; ResetWorld(); CompanionMenu.DisposeStyles(); TemperamentIcons.Clear(); StaffMarkIcon.Clear(); SoulWardVisual.Dispose(); ConstructFeature.Uninstall(); harmony?.UnpatchSelf(); }
+		private void OnDestroy() { Active = false; ResetWorld(); CompanionMenu.DisposePauseGuide(); CompanionMenu.DisposeStyles(); TemperamentIcons.Clear(); StaffMarkIcon.Clear(); SoulWardVisual.Dispose(); ConstructFeature.Uninstall(); harmony?.UnpatchSelf(); }
 		private void ResetWorld()
 		{
 			inWorld = false;
+			KeeperTools.Reset();
 			Chronicle.Reset();
 			retry.Clear();
 			lastFault.Clear();
 			PerformanceTrace.Reset();
 			nextTick = 0f;
 			CompanionMenu.Close();
+			CompanionMenu.ResetGuideSession();
 			ConstructWorkbench.Close();
 			ConstructWorkbench.StopAssembly();
 			PersonalGolemStorage.Reset();
 			Construct.ClearPendingService();
 			ConstructRepairSupplies.Reset();
+			StaffSocket.Reset();
 			CommandStaff.Reset();
 			AbilityUi.Reset();
 			RemovedCompanions.Reset();

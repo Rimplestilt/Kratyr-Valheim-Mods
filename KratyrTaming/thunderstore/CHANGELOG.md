@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Each star adds 5% of base taming time. New breeding uses supported beast lifecycles, with green Neck eggs enabled by default. Existing deliveries can finish.
+- Rebalanced speed, stamina and training across 39 mount profiles. New mounts can roll exceptional strengths and weaknesses. Existing rolls stay intact. Strength and creature Riding each add up to two degrees of climbing ability.
+- Large mounts have a smoother stride. **Ctrl + E** now dismounts onto the saddle when there is room. Step or jump off to leave it.
+- Added Mount Lab shortcut hints, host biology reports and support for Companions' creature guides and authorized mounted travel.
+
 ## 0.8.0
 
 - Ride more creatures, including Abominations and compatible Skeletons. Added 35 custom fits, shared placements for variants, and better rider alignment as mounts grow. Remove a vanilla Lox saddle before fitting Kratyr gear.

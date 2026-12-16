@@ -147,6 +147,45 @@ namespace Kratyr.Taming
 			catch(Exception e){ notice=error=e.GetBaseException().Message; }
 		}
 		private float uiScale=>Mathf.Min(1.35f,Screen.height/670f,Screen.width/800f);
+		private string[] shortcutRows;
+		private void DrawShortcutCard()
+		{
+			string Key(KeyCode code)=>code.ToString().Replace("Keypad","Num ");
+			shortcutRows??=new[]{
+				Key(panelKey)+"   Show / hide",Key(cameraKey)+"   Lab / player camera",Key(driveKey)+"   Drive / return",
+				Key(overlayKey)+"   Toggle guides",Key(nextKey)+"   Save & Next","Esc   Cancel / return",
+				"Right drag   Orbit","Middle drag   Pan","Wheel   Zoom",
+				"W / S   Forward / back","A / D   Turn","Left Shift   Faster",
+				"Enter   Apply value","Tab   Next axis","Ctrl+A / V   Select / paste",
+				"Backspace   Erase","Delete   Clear field","Esc   Cancel edit"
+			};
+			float w=Screen.width/uiScale,h=Screen.height/uiScale;
+			int columns=w>=1100?3:2;
+			float width=columns*206, height=12+22*(shortcutRows.Length/columns);
+			var box=new Rect(Mathf.Min(180,w-width-8),h-height-18,width,height);
+			if(window.Overlaps(box))
+			{
+				box.x=window.xMax+8;
+				if(box.xMax>w) box.x=window.x-width-8;
+				if(box.x<0)
+				{
+					// Use the wider free side at compact resolutions.
+					float space=Mathf.Max(window.x,w-window.xMax)-8;
+					float scale=space/width;
+					if(scale<.8f)
+					{
+						columns=1;
+						width=206;
+						height=12+22*shortcutRows.Length;
+					}
+					box=new Rect(window.x>w-window.xMax?4:window.xMax+4,h-height-8,Mathf.Min(width,space),height);
+				}
+			}
+			Fill(box,new Color(.10f,.09f,.08f,.94f));
+			float col=box.width/columns;
+			for(int i=0;i<shortcutRows.Length;i++)
+				GUI.Label(new Rect(box.x+6+i%columns*col,box.y+5+i/columns*22,col-9,22),shortcutRows[i],helpLabel);
+		}
 		private void OnGUI()
 		{
 			if (Event.current.type!=EventType.Repaint || !Host || suspended) return;
@@ -169,6 +208,7 @@ namespace Kratyr.Taming
 				helpLabel??=new GUIStyle(GUI.skin.label){wordWrap=true,fontSize=13};
 				hint=null;
 				DrawSkeleton();
+				DrawShortcutCard();
 				GUI.BeginGroup(window);
 				try
 				{

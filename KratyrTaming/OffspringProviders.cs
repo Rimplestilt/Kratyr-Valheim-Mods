@@ -8,7 +8,10 @@ namespace Kratyr.Taming
 	internal static class OffspringProviders
 	{
 		private static Func<ZDO,ZDO,string> capture;
-		private static Func<ZDO,bool> breedingPaused;
+		private static Func<ZDO,bool> breedingPaused,allowed;
+		internal static Func<ZDO,float> Trainer,PregnancyRate;
+		internal static Func<ZDO,string> BiologyClass;
+		internal static bool CanBreed(ZDO d) => allowed?.Invoke(d)!=false;
 		internal static bool BreedingPaused(ZDO beast) => breedingPaused?.Invoke(beast) == true;
 		private static Func<Character,Character,int> level;
 		private static Action<ZDO,ZDO,string,bool> prepare;
@@ -26,6 +29,11 @@ namespace Kratyr.Taming
 				Bind<Action<Type>>(bridge, "SetPassiveAnimalType")?.Invoke(typeof(PassiveBrain));
 				capture = Bind<Func<ZDO,ZDO,string>>(bridge, "CaptureParentTraits");
 				breedingPaused = Bind<Func<ZDO,bool>>(bridge, "BreedingPaused");
+				allowed=Bind<Func<ZDO,bool>>(bridge,"CanStartBreeding");
+				Trainer=Bind<Func<ZDO,float>>(bridge,"TamingTrainer");
+				PregnancyRate=Bind<Func<ZDO,float>>(bridge,"PregnancyRate");
+				BiologyClass=Bind<Func<ZDO,string>>(bridge,"BiologyClass");
+				Bind<Action<Func<Character,string>>>(bridge,"SetBreedingStatus")?.Invoke(Reproduction.Status);
 				level = Bind<Func<Character,Character,int>>(bridge, "OffspringLevel");
 				prepare = Bind<Action<ZDO,ZDO,string,bool>>(bridge, "PrepareOffspring");
 				if (prepare == null) Plugin.Log.LogWarning("KC offspring adapter unavailable. Custom mating will wait for a compatible KC build.");

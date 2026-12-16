@@ -1,8 +1,8 @@
 {
     "name":  "Kratyr_Tweaks",
-    "version_number":  "0.3.2",
-    "website_url":  "https://discord.gg/YzpbN4sZ",
-    "description":  "HUD options, tombstone auto-equip, and optional Valheim modpack compatibility fixes.",
+    "version_number":  "0.4.0",
+    "website_url":  "https://discord.gg/EtU3YtV97t",
+    "description":  "Search and edit game and mod keybinds, save profiles, check comfort while building, customize the HUD and restore gear after tombstone recovery.",
     "dependencies":  [
                          "denikson-BepInExPack_Valheim-5.4.2360"
                      ]

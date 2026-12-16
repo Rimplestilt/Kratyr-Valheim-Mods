@@ -36,7 +36,7 @@ namespace Kratyr.Taming
 	[TamingNetwork]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Id = "com.kratyr.taming", Version = "0.8.0";
+		public const string Id = "com.kratyr.taming", Version = "0.9.0";
 		internal static bool HasLegacy => Chainloader.PluginInfos.ContainsKey("Zephyrfit.Taming")
 			|| Chainloader.PluginInfos.ContainsKey("meldurson.LetMeTameYou");
 		internal static bool HasCompanions => Chainloader.PluginInfos.ContainsKey("com.kratyr.companions");
@@ -45,6 +45,7 @@ namespace Kratyr.Taming
 		internal static string DirectoryPath => Path.Combine(BepInEx.Paths.ConfigPath, "KratyrTaming");
 		private static CustomRPC policyRpc;
 		private static string acceptedYaml;
+		internal static bool Fallback;
 		private static float nextRequest;
 		private static bool awaiting;
 		private static int revision;
@@ -106,6 +107,11 @@ namespace Kratyr.Taming
 			MigrationPreview.Install();
             FeedingTrough.Install();
 			PackReview.Install();
+			new Terminal.ConsoleCommand("kt_biology_export","Host only. Write Biology.tsv for registered species and loaded creatures.",args =>
+			{
+				try {args.Context.AddString(BiologyAudit.Export());}
+				catch(Exception ex) {args.Context.AddString("Biology export failed. "+ex.GetBaseException().Message);}
+			});
 			new Terminal.ConsoleCommand("kt_perf", "Record this peer's loaded creature workload in the console and BepInEx log", args =>
 			{
 				string sample=PerformanceSnapshot();
@@ -160,6 +166,7 @@ namespace Kratyr.Taming
 					yaml = Standalone.ExpandSpecies(yaml, ZNetScene.instance.GetPrefabNames(), Standalone.CanAdd);
 				if (Ready && acceptedYaml == yaml && SpeciesRegistry.FullyResolved) return;
 				Install(yaml, hadPolicy || File.Exists(good));
+				Fallback=false;
 				Log.LogInfo($"Standalone host: expanded diets={Standalone.Taming}, expanded ground profiles={Standalone.Riding}, " +
 					$"resolved species={SpeciesRegistry.Count}, enabled mount profiles={(MountSettings.Current?.Enabled == true ? MountSettings.Current.Species.Count : 0)}.");
 				revision++;
@@ -173,6 +180,7 @@ namespace Kratyr.Taming
 			{
 				Log.LogWarning("Host policy rejected: " + ex.GetBaseException().Message);
 				if (Ready) return;
+				Fallback=true;
 				try
 				{
 					string yaml = File.Exists(good) ? ReadPolicy(good) : "schemaVersion: 1\nspecies: {}";

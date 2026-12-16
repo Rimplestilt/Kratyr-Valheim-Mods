@@ -13,7 +13,8 @@ namespace Kratyr.Taming
 		internal static bool SwimPermission(ZDO d,bool legacy)=>grantsSwim?.Invoke(d)??legacy;
 		private static void BindTraits(Type bridge)
 		{
-			var register=bridge.GetMethod("RegisterTraitsV2");
+			bridge.GetMethod("RegisterKeeperTravel")?.Invoke(null,new object[]{new Action<Player,UnityEngine.Vector3>(MountedPortal.KeeperTravel)});
+            var register=bridge.GetMethod("RegisterTraitsV2");
 			if (register==null) return;
 			readExtra=(Action<ZDO,float[]>)bridge.GetMethod("GetTraitEffectsV2").CreateDelegate(typeof(Action<ZDO,float[]>));
 			grantsSwim=(Func<ZDO,bool>)bridge.GetMethod("GrantsSwimV2").CreateDelegate(typeof(Func<ZDO,bool>));

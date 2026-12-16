@@ -77,14 +77,15 @@ namespace Kratyr.Taming
 			var v=policy.Reviewed(id);
 			if (v!=null)
 			{
+				if (n?.Absolute==true) return;
 				Active=true;
 				Family=v.Family;
 				Reference="Balance v3";
 				JogStart=b.Jog.Value; RunStart=b.Sprint.Value;
-				JogEnd=Math.Min(12,JogStart*v.JogEnd/v.Jog);
-				RunEnd=Math.Min(22,Math.Max(JogEnd,RunStart*v.SprintEnd/v.Sprint));
+				JogEnd=JogStart*v.JogEnd/v.Jog;
+				RunEnd=Math.Max(JogEnd,RunStart*v.SprintEnd/v.Sprint);
 				Jog=Lerp(JogStart,JogEnd,t); Run=Lerp(RunStart,RunEnd,t);
-				JogCap=1.15f*Jog; RunCap=1.15f*Run;
+				JogCap=RunCap=float.PositiveInfinity;
 				Acceleration=b.Acceleration.Value*Lerp(1,v.AccelEnd/v.Accel,.3f*p+.7f*creature);
 				Turn=b.Turn.Value*Lerp(1,v.TurnEnd/v.Turn,.6f*p+.4f*creature);
 				Response=b.Response.Value*Lerp(1,v.ResponseEnd/v.Response,.6f*p+.4f*creature);

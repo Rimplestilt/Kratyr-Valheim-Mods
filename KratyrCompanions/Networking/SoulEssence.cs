@@ -47,6 +47,7 @@ namespace Kratyr.Companions
 		{
 			internal Reward Reward;
 			internal CompanionLoss.Notice Notice;
+			internal string Snapshot;
 			internal HallSnapshot History,BorrowedHistory;
 			internal long Borrower;
 			internal long Peer;
@@ -59,7 +60,7 @@ namespace Kratyr.Companions
 			if (notice.Owner == 0 || CompanionFading.Blocking(data) || CompanionFading.HasTerminalRecord(data) || SummonActions.IsRetiring(data.m_uid)) return null;
 			TryReward(data, out var reward, notice.Owner);
 			var borrowed=Chronicle.BorrowerMemorial(data,notice.Owner,out long borrower);
-			return new Fall { BorrowedHistory=borrowed, Borrower=borrower, History=Chronicle.CaptureHall(data,notice.Owner,HallStatus.Fallen), Notice = notice, Reward = reward, Peer = data.GetOwner(), Until = Time.unscaledTime + 8f };
+			return new Fall { Snapshot=CaptureRecovery(data),BorrowedHistory=borrowed, Borrower=borrower, History=Chronicle.CaptureHall(data,notice.Owner,HallStatus.Fallen), Notice = notice, Reward = reward, Peer = data.GetOwner(), Until = Time.unscaledTime + 8f };
 		}
 		private static void BeforeDestroyed(ZDOID __0)
 		{
@@ -167,6 +168,7 @@ namespace Kratyr.Companions
 			waitingHealActor=waitingHealBits=0;
 			spends.Clear();
 			deaths.Clear();
+			quotes.Clear();
 			removed.Clear();
 			CompanionLoss.Reset();
 			nextQuery.Clear();
@@ -311,7 +313,8 @@ namespace Kratyr.Companions
 		internal static bool FinalizedDeath(ZDO data, long fadingToken = 0L)
 		{
 			if (!Host) return true;
-			if (TryReward(data, out var reward)) return Credit(data.m_uid, reward, fadingToken);
+			if (TryReward(data, out var reward)) return Credit(data.m_uid, reward, fadingToken,snapshot:CaptureRecovery(data));
+            ArchiveDeath(data.m_uid,CaptureRecovery(data),CompanionLoss.Recipient(data),0,0,0,Construct.IsPrefab(data));
 			Plugin.Log.LogInfo($"No death payout for {data.m_uid}. Recipient={CompanionLoss.Recipient(data) != 0}, " +
 				$"training rewards enabled={Enabled}, persistent={data.Persistent}, tamed={GameAccess.Tamed(data)}, " +
 				$"training XP={CreatureTraining.Read(data)?.TotalTrainingXP(CreatureTraining.Settings.LevelCurve):0.##}, already recovered={RecoveredXP(data):0.##}.");
@@ -324,7 +327,8 @@ namespace Kratyr.Companions
 		}
 		private static bool FinishFall(ZDOID id, Fall fall)
 		{
-			if (fall.Reward.Owner != 0 && !Credit(id, fall.Reward)) return false;
+			if (fall.Reward.Owner != 0 && !Credit(id, fall.Reward,snapshot:fall.Snapshot)) return false;
+            if (fall.Reward.Owner==0) ArchiveDeath(id,fall.Snapshot,fall.Notice.Owner,0,0,0,fall.Snapshot?.StartsWith("G")==true);
 			Chronicle.Terminal(fall.Notice.Owner, id, ChronicleFact.Death);
 			Chronicle.PublishHall(fall.Notice.Owner,fall.History);
 			Chronicle.PublishHall(fall.Borrower,fall.BorrowedHistory);
@@ -472,7 +476,7 @@ namespace Kratyr.Companions
 				Plugin.Log.LogWarning($"Unable to credit broken bond for {data.m_uid}.");
 		}
 
-		private static bool Credit(ZDOID id, Reward reward, long fadingToken = 0L, string bondReceipt = null,bool subsume=false)
+		private static bool Credit(ZDOID id, Reward reward, long fadingToken = 0L, string bondReceipt = null,bool subsume=false,string snapshot=null)
 		{
 			string identity = bondReceipt ?? id.ToString();
 			string receipt = fadingToken == 0L ? identity : "f." + fadingToken;
@@ -482,7 +486,8 @@ namespace Kratyr.Companions
 			if (wallet == null || reward.BorrowerAmount > 0 && borrower == null) return false;
 			int ownerCredit = Credit(wallet, receipt, identity, reward.OwnerAmount, reward.Dust);
 			int borrowerCredit = borrower == null ? 0 : Credit(borrower, receipt, identity, reward.BorrowerAmount, reward.Dust);
-			creditedDeaths.Add(receipt);
+			if(snapshot!=null) ArchiveDeath(id,snapshot,reward.Owner,ownerCredit,reward.Borrower,borrowerCredit,reward.Dust);
+            creditedDeaths.Add(receipt);
 			creditedDeaths.Add(identity);
 			string reason = subsume ? "a sacrificed summon" : bondReceipt == null ? "a fallen companion" : "a broken bond";
 			if (ownerCredit > 0) Notify(reward.Owner, $"Recovered {ownerCredit:N0} {(reward.Dust ? "Anima Dust" : "Soul Essence")} from {reason}.");

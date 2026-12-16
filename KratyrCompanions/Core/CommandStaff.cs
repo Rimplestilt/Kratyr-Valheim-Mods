@@ -13,11 +13,13 @@ namespace Kratyr.Companions
 	internal static class CommandStaff
 	{
 		internal const string Prefab = "Kratyr_CommandStaff";
+		internal const string Oath=Prefab+"_Oathmark";
 		private const string Name = "$kratyr_command_staff";
 		private static readonly int PrefabHash = Prefab.GetStableHashCode();
 		private const float VerticalMarkThreshold = 0.9961947f; // cos(5 degrees)
 		private static readonly Color32 SummonMark = new Color32(203, 139, 255, 255), BeastMark = new Color32(126, 249, 136, 255),
-			EnemyTameMark = new Color32(205, 109, 86, 255), ObjectMark = new Color32(113, 235, 212, 255);
+			EnemyTameMark = new Color32(205, 109, 86, 255);
+		internal static readonly Color32 ObjectMark = new Color32(113, 235, 212, 255);
 		private static readonly List<(ZDOID Id, MarkKind Kind, Vector3? Surface)> marks = new List<(ZDOID, MarkKind, Vector3?)>();
 		private static readonly RaycastHit[] hits = new RaycastHit[32];
 		private static readonly int aimMask = LayerMask.GetMask("character", "character_net", "character_noenv", "character_ghost", "item", "Default", "Default_small", "static_solid", "terrain", "piece", "piece_nonsolid", "vehicle", "vegetation", "pickable");
@@ -25,6 +27,7 @@ namespace Kratyr.Companions
 		private enum MarkKind { Companion, Resource, Chest, Drop, Enemy, Friendly }
 		private static Player user;
 		private static bool wasAimingUp;
+		private static float lastHeld;
 		private static bool rightClickPending, rightClickUsedForDodge;
 		// Only for retaining existing marks while a client unloads a distant follower.
 		// Orders always resolve the live target again through ValidMark and the host.
@@ -33,13 +36,53 @@ namespace Kratyr.Companions
 		private static float nextPrune, groundMarkUntil;
 		private static Vector3 groundMark, groundNormal;
 
-		internal static bool Equipped(Player player) => player && player.GetCurrentWeapon()?.m_shared?.m_name == Name;
-		internal static bool Equipped(ZDO player) => player != null && (player.IsOwner() && GameAccess.Data(Player.m_localPlayer) == player
-			? Equipped(Player.m_localPlayer) : player.GetInt(ZDOVars.s_rightItem, 0) == PrefabHash);
+		private static readonly int OathHash=Oath.GetStableHashCode();
+		private const string OathName="$kratyr_staff_oath";
+		private static string StaffId(ItemDrop.ItemData item) => item?.m_shared?.m_name switch
+		{
+			Name=>Prefab, OathName=>Oath, _=>null
+		};
 
+		internal static bool IsCommandStaff(ItemDrop.ItemData item)
+		{
+			if(item==null) return false;
+			if(item.m_dropPrefab) return item.m_dropPrefab.name is Prefab or Oath;
+			return RepairStaff(item);
+		}
+
+		// Older crafted items may have the correct shared data but no prefab.
+		// Preserve the existing ItemData, including its crafter and dye.
+		internal static bool RepairStaff(ItemDrop.ItemData item)
+		{
+			string id=StaffId(item);
+			if(id==null || !ObjectDB.instance) return false;
+			var prefab=ObjectDB.instance.GetItemPrefab(id);
+			if(!prefab || prefab.name!=id || !prefab.TryGetComponent<ItemDrop>(out var drop) ||
+				drop.m_itemData.m_shared.m_name!=item.m_shared.m_name) return false;
+			item.m_dropPrefab=prefab;
+			return true;
+		}
+
+		private static bool BeforeDrop(Humanoid __instance,ItemDrop.ItemData __1,ref bool __result)
+		{
+			if(__1==null || __1.m_dropPrefab || StaffId(__1)==null || RepairStaff(__1)) return true;
+			// Valheim removes the stack before it instantiates the world object.
+			__result=false;
+			if(__instance==Player.m_localPlayer) __instance.Message(MessageHud.MessageType.Center,"Staff unavailable. Kept in inventory.");
+			Plugin.Log.LogWarning("Prevented drop of unresolved command staff "+StaffId(__1));
+			return false;
+		}
+		internal static bool Equipped(Player player) => player && IsCommandStaff(player.GetCurrentWeapon());
+		internal static bool Equipped(ZDO player) => player != null && (player.IsOwner() && GameAccess.Data(Player.m_localPlayer) == player
+			? Equipped(Player.m_localPlayer) : IsStaffHash(player.GetInt(ZDOVars.s_rightItem, 0)));
+
+		private static bool IsStaffHash(int hash)=>hash==PrefabHash || hash==OathHash;
 		internal static void Install(Harmony harmony)
 		{
 			PrefabManager.OnVanillaPrefabsAvailable += Register;
+			StaffSocket.Install(harmony);
+			harmony.Patch(AccessTools.Method(typeof(Humanoid),"DropItem",new[]{typeof(Inventory),typeof(ItemDrop.ItemData),typeof(int)}),
+				prefix:new HarmonyMethod(typeof(CommandStaff),nameof(BeforeDrop)){priority=Priority.First});
 			harmony.Patch(AccessTools.DeclaredMethod(typeof(Player), nameof(Player.SetControls)), prefix: new HarmonyMethod(typeof(CommandStaff), nameof(BlockAttacks)));
 			harmony.Patch(AccessTools.DeclaredMethod(typeof(Humanoid), nameof(Humanoid.StartAttack), new[] { typeof(Character), typeof(bool) }),
 				prefix: new HarmonyMethod(typeof(CommandStaff), nameof(BlockStartAttack)));
@@ -51,15 +94,19 @@ namespace Kratyr.Companions
 			{
 				LocalizationManager.Instance.GetLocalization().AddTranslation("English", new Dictionary<string, string>
 				{
-					["kratyr_command_staff"] = "Command Staff",
+					["kratyr_command_staff"] = "Shepherd\u2019s Command Staff",
+					["kratyr_staff_oath"] = "Oathmark Command Staff",
 					["kratyr_command_staff_description"] = "Left-click to mark a companion or ability target. Middle-click the ground to send marked companions there. Click right mouse to open their orders. Hold right mouse and press Jump to dodge. Look straight up to mark followers in command range. Look straight down and left-click to clear marks."
 				});
-				var item = new CustomItem(Prefab, "StaffGreenRoots", new ItemConfig
+				foreach(bool oath in new[]{false,true})
 				{
-					Name = Name, Description = "$kratyr_command_staff_description", CraftingStation = "piece_workbench", MinStationLevel = 1,
-					Requirements = new[] { new RequirementConfig("Wood", 6), new RequirementConfig("DeerHide", 2),
-						new RequirementConfig("LeatherScraps", 2), new RequirementConfig("GreydwarfEye", 2) }
+				var item = new CustomItem(oath?Oath:Prefab, "StaffGreenRoots", new ItemConfig
+				{
+					Name = oath?OathName:Name, Description = "$kratyr_command_staff_description", CraftingStation = "piece_workbench", MinStationLevel = 1,
+					Requirements = oath ? new[] { new RequirementConfig("Wood",6),new RequirementConfig("TrollHide",2),new RequirementConfig("Bronze",1) } : new[] { new RequirementConfig("Wood",6),new RequirementConfig("LeatherScraps",2) }
 				});
+				// Crafting clones the template ItemData, including the drop reference.
+				item.ItemDrop.m_itemData.m_dropPrefab=item.ItemDrop.gameObject;
 				var shared = item.ItemDrop.m_itemData.m_shared;
 				shared.m_weight = 1f;
 				shared.m_maxQuality = 1;
@@ -71,9 +118,17 @@ namespace Kratyr.Companions
 				shared.m_timedBlockBonus = 1f;
 				shared.m_equipStatusEffect = shared.m_attackStatusEffect = shared.m_setStatusEffect = null;
 				shared.m_projectileToolTip = false;
+				shared.m_equipEffect = new EffectList();
+				shared.m_unequipEffect = new EffectList();
+				shared.m_startEffect = new EffectList();
+				shared.m_holdStartEffect = new EffectList();
+				shared.m_triggerEffect = new EffectList();
+				shared.m_trailStartEffect = new EffectList();
 				shared.m_attack = new Attack();
 				shared.m_secondaryAttack = new Attack();
+				StaffArt.Build(item.ItemDrop,oath);
 				if (!ItemManager.Instance.AddItem(item)) Plugin.Log.LogWarning("Command Staff registration failed.");
+				}
 			}
 			catch (Exception ex) { Plugin.Log.LogError("Command Staff registration: " + ex); }
 			finally { PrefabManager.OnVanillaPrefabsAvailable -= Register; }
@@ -111,9 +166,17 @@ namespace Kratyr.Companions
 			if (!Equipped(player) || player.IsDead() || PlayerResurrection.Downed(player) || player.IsTeleporting()
 				|| !Plugin.Settings.Menu.Value || !CompanionNetwork.IsReady)
 			{
+				// Allow the brief unequipped interval between hotbar staff styles.
+				if(user && user==player && !player.IsDead() && !player.IsTeleporting() && !PlayerResurrection.Downed(player)
+					&& Time.unscaledTime-lastHeld<1f && CompanionNetwork.IsReady)
+				{
+					rightClickPending=rightClickUsedForDodge=false;
+					return;
+				}
 				if (user || CompanionMenu.StaffMenuOpen) Reset();
 				return;
 			}
+			lastHeld=Time.unscaledTime;
 			if (user != player) { Reset(); user = player; }
 			if (Time.unscaledTime >= nextPrune)
 			{
@@ -434,8 +497,8 @@ namespace Kratyr.Companions
 			CompanionKind.Construct => ArtificerPalette.Ice, _ => EnemyTameMark
 		};
 		// Ability cards use a fixed-size target key. Active world and HUD marks use the player's scale.
-		private static readonly Color32 EnemyMarkInk=new(255,88,52,255);
-		private static readonly Color32 FriendlyInk = new(255,222,72,255);
+		internal static readonly Color32 EnemyMarkInk=new(255,88,52,255);
+		internal static readonly Color32 FriendlyInk = new(255,222,72,255);
 		internal static bool DrawAbilityMark(CompanionAbility ability, float x, float y)
 		{
 			if (StaffFriendlies.Supports(ability)) DrawMark(x,y,10f,FriendlyInk,StaffMarkShape.Friendly);

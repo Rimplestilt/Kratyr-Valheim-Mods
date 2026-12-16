@@ -152,6 +152,11 @@ namespace Kratyr.Companions
 				if(i==5) UnreadDiamond(button);
 				railY+=button.height+(i==6?12:4);
 			}
+			if(Plugin.Settings.ShowCompendium.Value)
+			{
+				GuideShortcut(new Rect(area.x,railY,26,26),section==6?"chronicle.hall":section==5?"chronicle.milestones":"chronicle.records");
+				railY+=30;
+			}
 			if(historyReturn!=ZDOID.None && GUI.Button(new Rect(area.x,railY,rail,31),"Back to creature",buttonStyle)) queuedAction=ReturnToHistory;
 			var body=new Rect(area.x+rail+12,area.y,width-rail-14,area.height);
 			if(section==6){ DrawHall(body,player); return; }

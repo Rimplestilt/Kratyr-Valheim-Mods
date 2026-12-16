@@ -120,6 +120,8 @@ namespace Kratyr.Taming
 				var rules = new TamingRules { Policy = "inherit", MaximumStars = -1, MinimumSkill = 0 };
 				biology.TryGetValue(pair.Key, out var bio);
 				bio ??= new BiologyProfile();
+				// Upgrade older Neck taming entries before applying any explicit host choices.
+				if(pair.Key=="Neck") bio.Mode=BirthMode.EggLaying;
 				bio.Apply(doc.Defaults);
 				rules.Apply(doc.Defaults?.Taming);
 				if (pair.Value.DietPreset != null)

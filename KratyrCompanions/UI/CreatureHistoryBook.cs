@@ -170,7 +170,7 @@ namespace Kratyr.Companions
 				{
 					var entry=page.Rows[start+j];
 					var cell=GridCell(row,j,columns);
-					CompanionPalette.Fill(cell,Color.Lerp(theme.Tile,Color.black,.53f));
+					CompanionPalette.Fill(cell,theme.Inset);
 					var label=new Rect(cell.x+6,cell.y,cell.width-12,20);
 					var value=new Rect(label.x,label.yMax,label.width,23);
 					string tip=entry.Label+" · "+entry.Value+(entry.Tip==null?"":"\n"+entry.Tip);

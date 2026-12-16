@@ -107,7 +107,8 @@ namespace Kratyr.Companions
 			}
 		}
 
-		private static double Now => Time.realtimeSinceStartupAsDouble;
+		// Use the same simulation clock as summon lifetime, including snapshots during a solo pause.
+		private static double Now => Time.timeAsDouble;
 		private static bool Host => CompanionNetwork.IsHost;
 		internal static bool Enabled => Host ? indexed && RecallContent.FadingLedgerReady && FadingPatches.Available
 			&& Specializations.Config.EnableFading.Value : remoteEnabled && FadingPatches.Available;
@@ -304,13 +305,14 @@ namespace Kratyr.Companions
 				: actor == null ? 0f : actor.GetVec3(SkillKey, Vector3.zero)[(int)kind];
 			float bond = owner == 0L ? 0f : CompanionBond.Value(data, owner);
 			var parameters = Rules.Resolve(level, bond, kind);
+			long borrower = data.GetLong(CompanionState.BorrowerKey, 0L);
 			var ledger = NewLedger();
 			var entry = new Entry
 			{
 				Id = data.m_uid, Ledger = ledger.m_uid, Token = NewToken(), Stage = FadingStage.Fading, MarkerStarted = DateTime.UtcNow.Ticks, Parameters = parameters,
-				Clock = new SummonClock { Remaining = parameters.Duration, Anchor = Now, Running = parameters.FadeOffline || HandlerOnline(data) },
+				Clock = new SummonClock { Remaining = parameters.Duration, Anchor = Now, Running = parameters.FadeOffline || HandlerOnline(data, owner, borrower) },
 				OwnerLevel = level, OwnerBond = bond, RestoredLife = restoredLife, Owner = owner,
-				Borrower = data.GetLong(CompanionState.BorrowerKey, 0L)
+				Borrower = borrower
 			};
 			entries.Add(entry.Id, entry);
 			Chronicle.StageFading(ledger,data);
@@ -328,13 +330,14 @@ namespace Kratyr.Companions
 		}
 		internal static void Tick()
 		{
-			if (!CompanionNetwork.IsReady || rpc == null || ZDOMan.instance == null) return;
+			if (Time.timeScale == 0f || !CompanionNetwork.IsReady || rpc == null || ZDOMan.instance == null) return;
 			using (PerformanceTrace.Measure("CompanionFading.TickRevival")) TickRevival();
-			if (!Host || Now < nextTick || GameAccess.Objects == null || !ZNetScene.instance) return;
+			if (Now < nextTick || !Host || !ZNetScene.instance || GameAccess.Objects == null) return;
 			nextTick = Now + 0.25d;
 			if (!indexed && RecallContent.FadingLedgerReady) Index();
 			if (!indexed) return;
-			if (Enabled && Now >= nextSkills) SnapshotSkills();
+			if (Now >= nextSkills && Enabled) SnapshotSkills();
+			if (entries.Count == 0 && fatalRequests.Count == 0) return;
 			done.Clear();
 			foreach (var pair in fatalRequests)
 			{
@@ -393,8 +396,8 @@ namespace Kratyr.Companions
 					AcceptCooldownDeath(data, entry.Token);
 					return;
 				}
-				bool running = (entry.Stage == FadingStage.Fading ? entry.Parameters.FadeOffline : entry.Parameters.CooldownOffline) || HandlerOnline(data);
-				float rate = running && entry.Stage == FadingStage.Fading ? SummonLifetime.FadingRateAt(data.GetPosition()) : 1f;
+				bool running = (entry.Stage == FadingStage.Fading ? entry.Parameters.FadeOffline : entry.Parameters.CooldownOffline) || HandlerOnline(data, owner, borrower);
+				float rate = running && entry.Stage == FadingStage.Fading ? SummonLifetime.FadingRateAt(data) : 1f;
 				if (running != entry.Clock.Running || entry.Clock.Rate != rate)
 				{
 					entry.Clock.Change(Now, running, rate);
@@ -414,7 +417,7 @@ namespace Kratyr.Companions
 				Chronicle.HallUpdate(data,entry.Owner,entry.Borrower!=0?HallStatus.Loaned:HallStatus.LastKnown);
 				Chronicle.HostActivity(ZDOMan.instance.GetZDO(entry.Ledger)?.GetLong("KC.Chronicle.Reviver") ?? 0, "lifecycle.revivals");
 				entry.Clock = new SummonClock { Remaining = entry.Parameters.Cooldown, Anchor = Now,
-					Running = entry.Parameters.CooldownOffline || HandlerOnline(data) };
+					Running = entry.Parameters.CooldownOffline || HandlerOnline(data, owner, borrower) };
 				Save(entry);
 				Publish(entry.Id, Describe(entry));
 				NotifyKeepers(data, CompanionNetwork.SummonRosterName(data) + " was revived.");
@@ -435,10 +438,13 @@ namespace Kratyr.Companions
 			}
 		}
 
-		private static bool HandlerOnline(ZDO data)
+		private static bool HandlerOnline(ZDO data, long owner, long borrower)
 		{
-			var state = CompanionState.Read(data, readNames: false);
-			long handler = SummonLifetimeRules.Handler(state, Owner(data));
+			// Owner(data) already supplies the original summoner when there is one.
+			long handler = borrower;
+			if (handler == 0L) handler = data.GetLong(CompanionState.OwnerKey, 0L);
+			if (handler == 0L) handler = owner;
+			if (handler == 0L) handler = data.GetLong(CompanionState.ControllerKey, 0L);
 			return Player.m_localPlayer && Player.m_localPlayer.GetPlayerID() == handler || GameAccess.PlayerOnline(handler, "");
 		}
 		private static void Finalize(Entry entry, ZDO data, bool abandoned = false)
@@ -510,12 +516,13 @@ namespace Kratyr.Companions
 		private static void SnapshotSkills()
 		{
 			nextSkills = Now + 2d;
+			long local = Player.m_localPlayer ? Player.m_localPlayer.GetPlayerID() : 0L;
 			foreach (var player in ZNet.instance.GetPlayerList())
 			{
 				long id = GameAccess.PlayerId(ZDOMan.instance.GetZDO(player.m_characterID));
-				Snapshot(id);
+				if (id != 0L && id != local) Snapshot(id);
 			}
-			if (Player.m_localPlayer) Snapshot(Player.m_localPlayer.GetPlayerID());
+			if (local != 0L) Snapshot(local);
 
 			void Snapshot(long id)
 			{

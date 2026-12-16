@@ -129,7 +129,7 @@ namespace Kratyr.Taming
 			var rules = profile.Rules;
 			if (rules.Policy == "enable")
 			{
-				float configured = data.GetFloat(DurationKey, rules.DurationSeconds ?? state.OriginalDuration);
+				float configured = TamingTick.Duration(data,rules.DurationSeconds ?? state.OriginalDuration,body.GetLevel());
 				if (!state.Configured || data.GetFloat(ZDOVars.s_tameTimeLeft, -1f) < 0f)
 					tame.m_tamingTime = configured;
 				tame.m_fedDuration = rules.FedSeconds ?? state.OriginalFed;
@@ -211,12 +211,39 @@ namespace Kratyr.Taming
 	[HarmonyPatch(typeof(Tameable), "TamingUpdate")]
 	internal static class TamingTick
 	{
+		internal static float StarTime(float seconds,int level) => seconds*(1f+.05f*Math.Max(0,level-1));
+		internal static float Duration(ZDO d,float seconds,int level)
+		{
+			float saved=d.GetFloat(CreatureSetup.DurationKey);
+			if(saved>0) return saved;
+			return d.GetFloat(ZDOVars.s_tameTimeLeft,-1f)>=0 ? seconds : StarTime(seconds,level);
+		}
+		private static readonly ConditionalWeakTable<Tameable,NativeTimer> timers=new();
+		private sealed class NativeTimer
+		{
+			internal readonly float Seconds;
+			internal readonly Character Body;
+			internal readonly ZNetView View;
+			internal NativeTimer(Tameable tame)
+			{
+				Seconds=tame.m_tamingTime;
+				Body=tame.GetComponent<Character>();
+				View=tame.GetComponent<ZNetView>();
+			}
+		}
 		[HarmonyPriority(Priority.First)]
 		private static bool Prefix(Tameable __instance)
 		{
 			if (!Plugin.Ready && ZNet.instance && !ZNet.instance.IsServer()) return false;
 			if (!CreatureSetup.TryGet(__instance, out var state))
 			{
+				if(Plugin.Ready && !__instance.m_startsTamed && !__instance.IsTamed())
+				{
+					var timer=timers.GetValue(__instance,t=>new NativeTimer(t));
+					var d=timer.View?timer.View.GetZDO():null;
+					if(timer.Body && BiologyRuntime.Safe(timer.Body,d))
+						__instance.m_tamingTime=Duration(d,timer.Seconds,timer.Body.GetLevel());
+				}
 				if (SkillProvider.Awards) SkillProvider.Observe(__instance);
 				return true;
 			}
@@ -224,6 +251,8 @@ namespace Kratyr.Taming
 			if (state.Excluded(data)) return !state.Added;
 			if (state.Tamed != state.WasTamed) state.SetDiet(state.Tamed);
 			if (state.BlockReason(data) != null) return false;
+			if(!state.Tamed && state.Profile.Rules.Policy=="enable")
+				__instance.m_tamingTime=Duration(data,state.Profile.Rules.DurationSeconds??state.OriginalDuration,state.Character.GetLevel());
 			if (SkillProvider.Awards) SkillProvider.Observe(__instance);
 			return true;
 		}
@@ -231,6 +260,13 @@ namespace Kratyr.Taming
 		private static void Postfix(Tameable __instance, bool __runOriginal)
 		{
 			if (!__runOriginal) return;
+			if(timers.TryGetValue(__instance,out var timer) && timer.View && timer.View.IsValid() && timer.View.IsOwner())
+			{
+				var d=timer.View.GetZDO();
+				if(!d.GetBool(ZDOVars.s_tamed) && d.GetFloat(CreatureSetup.DurationKey)==0 &&
+					d.GetFloat(ZDOVars.s_tameTimeLeft,__instance.m_tamingTime)<__instance.m_tamingTime)
+					d.Set(CreatureSetup.DurationKey,__instance.m_tamingTime);
+			}
 			if (CreatureSetup.TryGet(__instance, out var s) && s.View.IsValid() && s.View.IsOwner())
 			{
 				var data = s.View.GetZDO();

@@ -9,6 +9,12 @@ namespace Kratyr.Taming
 {
 	internal static partial class RideBridge
 	{
+		private const string Generation="KT.RideAptitude.v2";
+		private static void StoreSeed(ZDO d,string seed,bool modern)
+		{
+			if (modern && seed!="neutral") d.Set(Generation,true);
+			d.Set(Key,seed);
+		}
 		internal const string Key="KT.RideAptitude.v1";
 		internal static RidingPolicy Rules => MountRuntime.Policy?.Riding ?? RidingPolicy.Default;
 		internal static Func<ZDO,int> Revision;
@@ -29,7 +35,9 @@ namespace Kratyr.Taming
 					impact=Read<Action<ZDO,float[]>>("GetImpactEffectsV1");
 				}
 				BindTraits(bridge);
-				effects=Read<Action<ZDO,float[],List<string>>>("GetRidingEffectsV1");
+				bool modern=bridge.GetMethod("GetRidingEffectsV2")!=null;
+				if (!modern) Plugin.Log?.LogWarning("Older Companions riding bridge. Using legacy sprint traits without jog bonuses.");
+				effects=Read<Action<ZDO,float[],List<string>>>(modern?"GetRidingEffectsV2":"GetRidingEffectsV1");
 				Revision=Read<Func<ZDO,int>>("RidingRevisionV1");
 				Distance=Read<Func<ZDO,int,bool,bool>>("ReportRideV1");
 				Practice=bridge.GetMethod("ReportMountPracticeV1")?.CreateDelegate(typeof(Action<ZDO,int,int>)) as Action<ZDO,int,int>;
@@ -48,6 +56,7 @@ namespace Kratyr.Taming
 		private static int Policy(ZDO d,int key)
 		{
 			var r=Rules;
+			if (key==8) return r.BalanceVersion==3 && r.Effects ? 1 : 0;
 			if (key==7)
 			{
 				if (d==null || !Plugin.Ready || !ZNetScene.instance) return 0;
@@ -73,8 +82,8 @@ namespace Kratyr.Taming
 		{
 			if (target.GetString(Key).Length!=0) return;
 			string saved=source.GetString(Key);
-			if (saved.Length>0) target.Set(Key,saved);
-			else if (MountRuntime.Policy?.Enabled==true && MountRuntime.Policy.Species.ContainsKey(id)) target.Set(Key,Seed());
+			if (saved.Length>0) StoreSeed(target,saved,source.GetBool(Generation));
+			else if (MountRuntime.Policy?.Enabled==true && MountRuntime.Policy.Species.ContainsKey(id)) StoreSeed(target,Seed(),Rules.Reviewed(id)!=null);
 		}
 		internal static void Ensure(Character c,bool fresh)
 		{
@@ -95,7 +104,7 @@ namespace Kratyr.Taming
 			internal readonly float[] TraitFactors=new float[13];
 			internal int TraitRevision;
 			internal MountDocument TraitPolicy;
-			internal float[] Rolls;
+			internal float[] Rolls,ModernRolls;
 			internal float Requested;
 			internal ZDOID Id;
 			internal string SeatVariant;
@@ -112,7 +121,7 @@ namespace Kratyr.Taming
 		private static readonly float[] none=new float[RidingPolicy.Axes.Length];
 		internal static RidingResult Resolve(string id,string posture,ZDO d,string gear,RiderProfile rider,List<string> sources=null,string accessory=null)
 		{
-			var values=new float[15];
+			var values=new float[17];
 			values[13]=-1;
 			values[12]=-1;
 			float[] rolls=none;
@@ -120,8 +129,10 @@ namespace Kratyr.Taming
 			{
 				var entry=Entry(d);
 				string seed=d.GetString(Key);
-				if (entry.Seed!=seed) { entry.Seed=seed; entry.Rolls=RidingPolicy.Roll(seed); }
+				if (entry.Seed!=seed) { entry.Seed=seed; entry.Rolls=RidingPolicy.Roll(seed); entry.ModernRolls=null; }
 				rolls=entry.Rolls ?? none;
+				if (d.GetBool(Generation) && Rules.Reviewed(id)!=null)
+					rolls=entry.ModernRolls ??= RidingPolicy.RollV2(seed,rolls);
 				if (Rules.Effects) effects?.Invoke(d,values,sources);
 			}
 			if (values[12]<0) values[12]=values[1]*100f; // earlier Companions bridge

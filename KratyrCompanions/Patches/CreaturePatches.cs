@@ -441,7 +441,8 @@ namespace Kratyr.Companions
 			var activeControl = action.activeControl;
 			if (activeControl != null)
 			{
-				if (activeControl.device is Mouse) __result = false;
+				if (activeControl.device is Mouse || CompanionMenu.GuideOpen && activeControl is UnityEngine.InputSystem.Controls.KeyControl key &&
+					(key.keyCode==Key.Q || key.keyCode==Key.E)) __result = false;
 				return;
 			}
 			var controls = action.controls;
@@ -456,7 +457,7 @@ namespace Kratyr.Companions
 		}
 		private static void MouseKeyPostfix(KeyCode __0, ref bool __result)
 		{
-			if (__result && (CompanionMenu.BlocksRenameKeys || __0 >= KeyCode.Mouse0 && __0 <= KeyCode.Mouse6 && CompanionMenu.BlocksMouseButtons))
+			if (__result && (CompanionMenu.BlocksRenameKeys || CompanionMenu.GuideOpen && (__0==KeyCode.Q || __0==KeyCode.E) || __0 >= KeyCode.Mouse0 && __0 <= KeyCode.Mouse6 && CompanionMenu.BlocksMouseButtons))
 				__result = false;
 		}
 		private static bool CameraCapturePrefix()

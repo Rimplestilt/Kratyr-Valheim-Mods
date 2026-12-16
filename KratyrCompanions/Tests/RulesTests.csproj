@@ -6,6 +6,8 @@
 	</PropertyGroup>
 	<ItemGroup>
 		<Compile Include="..\Core\CompanionAllegiance.cs" Link="CompanionAllegiance.cs" />
+		<Compile Include="..\UI\MountHighlight.cs" Link="MountHighlight.cs" />
+		<Compile Include="..\UI\GuideHistory.cs" Link="GuideHistory.cs" />
 		<Compile Include="..\UI\CreatureBookNavigation.cs" Link="CreatureBookNavigation.cs" />
 		<Compile Include="..\UI\OverviewControls.cs" Link="OverviewControls.cs" />
 		<Compile Include="..\Core\CompanionState.cs" Link="CompanionState.cs" />
@@ -53,6 +55,7 @@
 		<Compile Include="..\Core\TamedStatRules.cs" Link="TamedStatRules.cs" />
 		<Compile Include="..\Core\CreatureTrainingRules.cs" Link="CreatureTrainingRules.cs" />
 		<Compile Include="..\Core\SpeciesPerkRules.cs" Link="SpeciesPerkRules.cs" />
+		<Compile Include="..\Core\KeeperRules.cs" Link="KeeperRules.cs" />
 		<Compile Include="..\Core\CreatureTraits.cs" Link="CreatureTraits.cs" />
 		<Compile Include="..\Core\MountProfiles.cs" Link="MountProfiles.cs" />
 		<Compile Include="..\Core\StatPreviewText.cs" Link="StatPreviewText.cs" />

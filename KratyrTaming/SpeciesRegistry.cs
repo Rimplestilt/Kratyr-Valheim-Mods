@@ -26,6 +26,7 @@ namespace Kratyr.Taming
 		internal static bool FirstUnresolvedSpawn(int hash) => latePrefabs.Remove(hash);
 		internal static IEnumerable<string> CatalogIds => diagnostics.Keys.Concat(profiles.Values.Select(p=>p.Name));
 		internal static int Count => profiles.Count;
+		internal static BreedingPolicy Mating {get; private set;}
 		internal static bool FullyResolved { get; private set; }
 		internal static bool UsesSkillGate { get; private set; }
 		internal static bool TryGet(int hash, out SpeciesProfile profile) => profiles.TryGetValue(hash, out profile);
@@ -65,6 +66,7 @@ namespace Kratyr.Taming
 		{
 			profiles.Clear();
 			Biology.Clear();
+			Mating=null;
 			diagnostics.Clear();
 			latePrefabs.Clear();
 			UsesSkillGate = false;
@@ -116,7 +118,8 @@ namespace Kratyr.Taming
 			}
 			if (strict && issues.Count != 0)
 				throw new FormatException(string.Join(", ", issues.Select(p => p.Key + ": " + p.Value)));
-			string fingerprint = Fingerprint(yaml, next, biology);
+			var mating = new BreedingPolicy(biology);
+			string fingerprint = Fingerprint(yaml+"\n# "+mating.Signature, next, biology);
 			if (expectedIds != null && fingerprint != expectedIds)
 				throw new FormatException("Resolved species differ from the host. Check installed creature and food mods.");
 			if (Plugin.Ready && (profiles.Any(p => !next.TryGetValue(p.Key, out var replacement) ||
@@ -127,6 +130,7 @@ namespace Kratyr.Taming
 				(!biology.TryGetValue(p.Key, out var b) || b.Mode != p.Value.Mode || b.Adult != p.Value.Adult || b.Offspring != p.Value.Offspring)) ||
 				biology.Any(p => p.Value.Mode != BirthMode.Native && (!Biology.TryGetValue(p.Key, out var b) || b.Mode != p.Value.Mode))))
 				throw new FormatException("Reload the world to change reproductive lifecycle ownership.");
+			Mating=mating;
 			Biology = biology;
 			Signature = fingerprint;
 			profiles = next;

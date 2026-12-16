@@ -55,6 +55,8 @@ namespace Kratyr.Companions
 				return (missing&TraitBody.Expansion)!=0?"Inactive. Host uses legacy balance.":
 					"Inactive. Requires "+missing+" support for this body. Saved rank retained.";
 			}
+			if (def.Id==CreatureTrait.FleetFooted && KratyrTamingIntegration.MountPolicy?.Invoke(null,8)==1)
+				return "Reviewed mounts gain +8% sprint and +4% jog before diminishing returns. Other profiles use "+def.Describe(rank)+".";
 			if ((body&TraitBody.Expansion)==0) return def.Describe(rank);
 			string text=CreatureTraits.DescribeEffects(CreatureTraits.Live(def,rank,body).ToArray());
 			return def.Id switch {

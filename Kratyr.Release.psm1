@@ -53,8 +53,9 @@ function Get-KratyrRelease([string]$Project, [string]$Version) {
     if ($manifest.name -cne $package -or $manifest.version_number -cne $Version) {
         throw "The ZIP manifest does not match $Project $Version."
     }
-    if (-not $readme.Contains('https://discord.gg/YzpbN4sZ')) {
-        throw "The packaged $Project README is missing the Kratyr Discord invite. Rebuild the ZIP."
+    $invite = 'https://discord.gg/EtU3YtV97t'
+    if ($manifest.website_url -cne $invite -or -not $readme.Contains("]($invite)")) {
+        throw "The packaged $Project manifest and README must both link to the current Kratyr Discord invite. Rebuild the ZIP."
     }
     $title = [regex]::Match($readme, '(?m)^#[ \t]+([^\r\n]+)').Groups[1].Value.Trim()
     if (-not $title) { $title = $manifest.name.Replace('_', ' ') }

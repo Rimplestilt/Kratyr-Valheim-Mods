@@ -31,6 +31,7 @@ namespace Kratyr.Taming
 		public int Metres { get; set; } = 20;
 		public int Basis { get; set; } = 20;
 		public int Step { get; set; } = 2;
+		public Dictionary<string,float> AptitudeScales { get; set; } = new();
 		public Dictionary<string,float> Ranges { get; set; } = new();
 		public Dictionary<string,GearBonus> Equipment { get; set; } = new();
 		internal const int ProtectionAxis=10;
@@ -47,6 +48,9 @@ namespace Kratyr.Taming
 			if (References==null || References.Count>256) return false;
 			foreach (var pair in References)
 				if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value==null || !pair.Value.Valid()) return false;
+			if (AptitudeScales==null) return false;
+			foreach (var pair in AptitudeScales)
+				if (!ModernAxis(Array.IndexOf(Axes,pair.Key)) || !(pair.Value>=0 && pair.Value<=2)) return false;
 			foreach (var pair in Ranges)
 				if (Array.IndexOf(Axes,pair.Key)<0 || !(pair.Value>=0 && pair.Value<=(pair.Key=="climb"?5:.3f))) return false;
 			foreach (var pair in Equipment)
@@ -58,6 +62,30 @@ namespace Kratyr.Taming
 		internal GearBonus Gear(string id) => !Effects || string.IsNullOrEmpty(id) ? null :
 			Equipment.TryGetValue(id,out var gear) ? gear : id is MountEquipment.Riding or MountEquipment.Carrier ? upgrade : null;
 		internal float Range(int i) => !Innate ? 0 : Ranges.TryGetValue(Axes[i],out float f) ? f : defaults[i];
+
+		internal static bool ModernAxis(int i) => i>=0 && i<=9 && i!=8;
+		internal float Scale(int i) => !Innate ? 0 : AptitudeScales.TryGetValue(Axes[i],out float scale) ? scale : 1;
+
+		// Keep ancillary V1 rolls intact. The extra slot tags signed fractional axes.
+		internal static float[] RollV2(string seed,float[] original)
+		{
+			if (!Guid.TryParseExact(seed,"N",out var guid)) return original;
+			var values=new float[Axes.Length+1];
+			original.CopyTo(values,0);
+			using var hash=SHA256.Create();
+			string prefix="KT.Ride.v2|"+guid.ToString("N")+"|";
+			for (int i=0;i<Axes.Length;i++)
+			{
+				if (!ModernAxis(i)) continue;
+				var b=hash.ComputeHash(Encoding.UTF8.GetBytes(prefix+Axes[i]));
+				double U(int j)=>((uint)(b[j]|b[j+1]<<8|b[j+2]<<16|b[j+3]<<24)+.5)/4294967296d;
+				double choice=U(0), sigma=choice<.92?2.7:choice<.99?5.3:10.5;
+				double x=sigma*Math.Sqrt(-2*Math.Log(U(4)))*Math.Cos(2*Math.PI*U(8));
+				double tail=Math.Max(0,Math.Abs(x)-20);
+				values[i]=(float)(Math.Sign(x)*(Math.Min(20,Math.Abs(x))+9*tail/(9+tail))*.01);
+			}
+			return values;
+		}
 
 		internal static float[] Roll(string seed)
 		{
@@ -77,7 +105,16 @@ namespace Kratyr.Taming
 	internal sealed class RidingResult
 	{
 		internal readonly RidingV3 V3;
-		internal readonly float JumpBase;
+		internal readonly float JumpBase,JumpTraining;
+		internal readonly string RawDetails;
+		internal float BeforeJog,BeforeSprint;
+		internal static float Soften(float basis,float target)
+		{
+			if (!(basis>0) || float.IsInfinity(basis)) throw new ArgumentOutOfRangeException(nameof(basis));
+			if (!(target>0) || float.IsInfinity(target)) return basis;
+			double ratio=(double)target/basis;
+			return ratio<=1.5 ? target : (float)(basis*(1.5+.5*Math.Log(1+2*(ratio-1.5))));
+		}
 		internal float JumpSpend(float discount) => V3==null ? JumpFraction*discount : Math.Max(.015f,JumpFraction*discount);
 		internal float Tick(float maxHp) => (V3==null ? (float)Math.Ceiling(maxHp/20f) : maxHp*V3.Drown)*Drown;
 		internal readonly RideStats Base, Ground;
@@ -106,10 +143,23 @@ namespace Kratyr.Taming
 			// KC V2 deltas follow TraitEffect.Carry. Slots 1-3 belong to the impact/load resolver.
 			float X(int i,float lo=.75f,float hi=1.25f)=>extra==null?1:ImpactRules.Clamp(1+extra[i],lo,hi);
 			Fed=X(10); Delay=X(11);
-			float Axis(int i) => rolls[i]*policy.Range(i);
+			bool modern=V3!=null && rolls.Length>RidingPolicy.Axes.Length;
+			float Axis(int i) => modern && RidingPolicy.ModernAxis(i)
+				? rolls[i]*policy.Scale(i)*(i==4?30:1) : rolls[i]*policy.Range(i);
+			if (inspect && modern)
+			{
+				var text=new StringBuilder("Raw aptitude / applied before limits");
+				for (int i=0;i<RidingPolicy.Axes.Length;i++)
+					if (RidingPolicy.ModernAxis(i))
+						text.Append($"\n{RidingPolicy.Axes[i]} {rolls[i]:+0.##%;-0.##%;0%} / "+
+							(policy.Scale(i)==0?"disabled":i==4?$"{Axis(i):0.##} deg":$"{Axis(i):P2}"));
+				RawDetails=text.ToString();
+			}
 			float pace=Axis(0), agility=Axis(2), leap=Axis(6), water=Axis(5);
-			float heightRoll=V3==null ? leap : V3.Height(policy.Innate ? rolls[6] : 0)/p.JumpHeight-1;
-			float rank=e[0], response=gear?.Response ?? 0, brake=gear?.Brake ?? 0;
+			float heightRoll=V3==null || modern ? leap : V3.Height(policy.Innate ? rolls[6] : 0)/p.JumpHeight-1;
+			float Norm(float x)=>Math.Max(0,Math.Min(1,x));
+			float a=Norm(e[1]), strength=Norm(e[2]), endurance=Norm(e[3]);
+			float rank=Norm(e[0]), response=gear?.Response ?? 0, brake=gear?.Brake ?? 0;
 			Curve=new GroundCurve(id,b,policy,rider,rank);
 			Protection=new RiderProtection(id,Curve.Family,b,policy,rolls[RidingPolicy.ProtectionAxis],guard?.Guard ?? 0);
 			bool trial=Curve.Active;
@@ -128,11 +178,30 @@ namespace Kratyr.Taming
 						case "Response": start=Curve.Response; scale=rider.Response; break;
 					}
 				}
+				if (V3!=null && trial && name is "Jog" or "Sprint")
+				{
+					bool sprint=name=="Sprint";
+					float agilityBonus=a*(sprint?.03f:.015f);
+					float fleet=e.Length>16?e[15]:0;
+					float positive=sprint ? (fleet>0?fleet:Math.Max(0,e[5]))+(policy.PreserveMomentum && e[10]>0?.08f:0) : fleet/2;
+					float negative=sprint ? (e.Length>16 && e[16]<0?e[16]:Math.Min(0,e[5])) : 0;
+					float equipment=seat?.Speed??0;
+					float stacked=start*(1+agilityBonus)*(1+innate)*(1+positive)*(1+Math.Max(0,equipment));
+					float before=Soften(species,stacked);
+					if (sprint) BeforeSprint=before; else BeforeJog=before;
+					float penalties=(1+negative)*(1+Math.Min(0,equipment))*(1-(guard?.Drag??0))*scale;
+					float final=before*penalties;
+					if (!(final>0) || float.IsInfinity(final)) final=species;
+					if (inspect) Rows.Add(new[]{name,species.ToString("0.##"),innate.ToString("+0.##%;-0.##%;0%"),final.ToString("0.00")+unit,
+						$"Base {species:0.##}. Player {rider.Mastery:P0}, creature {rank:P0} -> {start:0.###}. Agility {agilityBonus:P2}, pace {innate:P2}, traits {positive:P2}, seat {equipment:P1}. "+
+						$"Soft reduction {stacked-before:0.###}. Before penalties {before:0.###} m/s. Trait {negative:P1}, guard drag {guard?.Drag??0:P1}, rider x{scale:0.###}. Total x{penalties:0.###} -> {final:0.###} m/s."});
+					return final;
+				}
 				if (name=="Acceleration" || name=="Braking")
 					add=(1+add)*(name=="Acceleration"?X(4):X(5,.75f,1.30f))-1;
 				float raw=flat ? start+innate+add : start*(1+innate)*(1+add);
 				float low=flat ? start-5 : start*(1-Math.Min(bound,.25f));
-				float high=flat ? start+5 : start*(1+bound);
+				float high=flat ? start+5+2*(rank+strength) : start*(1+bound);
 				float result=start<=0 ? start : Math.Min(hi,Math.Max(lo,Math.Min(high,Math.Max(low,raw))));
 				if (trial && (name=="Jog" || name=="Sprint")) result=Math.Max(lo,Math.Min(raw,ceiling));
 				if (V3!=null && name=="Jump height") result=raw;
@@ -167,7 +236,8 @@ namespace Kratyr.Taming
 				Acceleration=Stat("Acceleration"," m/s2",b.Acceleration.Value,Axis(1),e[2]*.1f,1,60,"Strength and acceleration traits"),
 				Brake=Stat("Braking"," m/s2",b.Brake.Value,Axis(3),rank*.06f+brake,1,80,braking),
 				Response=Stat("Response"," /s",b.Response.Value,agility/2,response+e[6],1,60,control),
-				Climb=Stat("Max slope"," deg",b.Climb.Value,Axis(4),e[8],20,60,"Sure-footed",flat:true),
+				Climb=Stat("Max slope"," deg",b.Climb.Value,Axis(4),e[8]+2*(rank+strength),20,60,
+					inspect ? $"Strength +{2*strength:0.##} deg, creature Riding +{2*rank:0.##} deg, Sure-footed +{e[8]:0.##} deg. Total" : null,flat:true),
 				Steps=Stat("Footstep volume"," x",b.Steps.Value,0,e[9],0,1,"Footstep traits",.2f)
 			};
 			if (Ground.Jog>Ground.Sprint) { Ground.Jog=Ground.Sprint; if (inspect) { Rows[0][3]=$"{Ground.Jog:0.00} m/s"; Rows[0][4]="Limited by sprint"; } }
@@ -183,10 +253,11 @@ namespace Kratyr.Taming
 			WaterAcceleration=p.SwimSpeed>0 ? (V3?.WaterAccel ?? 1)*(1+water/2) : 1;
 			EnduranceRoll=Axis(7);
 			JumpBase=V3?.Cost(0) ?? .05f;
-			JumpEfficiency=V3==null ? Axis(9) : 1-V3.Cost(policy.Innate ? rolls[9] : 0)/JumpBase;
+			JumpEfficiency=V3==null || modern ? Axis(9) : 1-V3.Cost(policy.Innate ? rolls[9] : 0)/JumpBase;
 			JumpAgility=e.Length>12 ? e[12] : 100f*e[1];
+			JumpTraining=1-.12f*a-.06f*endurance-.04f*strength-.02f*rank;
 			JumpFraction=V3==null ? MountProfile.JumpFraction(JumpAgility,JumpEfficiency,e[11]) :
-				JumpBase*(1-JumpEfficiency)*(1-Math.Min(.2f,.002f*Math.Max(0,JumpAgility)))*(1+e[11]);
+				JumpBase*(1-JumpEfficiency)*JumpTraining*(1+e[11]);
 			Run=Math.Min(1.3f,Math.Max(.7f,(1-EnduranceRoll)*(1-rank*.1f+e[11])));
 			SwimEndurance=e.Length>=15 && e[13]>=0 ? e[13] : e[3]*100f;
 			SwimRiding=rank*100f;
@@ -194,8 +265,8 @@ namespace Kratyr.Taming
 			if (V3!=null)
 			{
 				float efficiency=(1-EnduranceRoll)*Math.Max(.1f,1+e[11]);
-				Run=(1-.1f*Math.Min(1,rank))*efficiency;
-				Swim*=extra==null?efficiency:1-EnduranceRoll;
+				Run=(1-.10f*rank-.09f*endurance-.03f*strength)*efficiency;
+				Swim*=(modern?1:1-EnduranceRoll)*(extra==null?Math.Max(.1f,1+e[11]):1);
 			}
 			if (extra!=null)
 			{
@@ -210,7 +281,7 @@ namespace Kratyr.Taming
 			int best=-1,second=-1;
 			for (int i=0;i<RidingPolicy.Axes.Length;i++)
 			{
-				if (i==8 || i==RidingPolicy.ProtectionAxis && Protection.Individual<=Protection.Base || rolls[i]<.5f || policy.Range(i)==0 || i==5 && p.SwimSpeed<=0 || (i==6 || i==9) && p.JumpHeight<=0) continue;
+				if (i==8 || i==RidingPolicy.ProtectionAxis && Protection.Individual<=Protection.Base || (modern && RidingPolicy.ModernAxis(i) ? rolls[i]<.06f || policy.Scale(i)==0 : rolls[i]<.5f || policy.Range(i)==0) || i==5 && p.SwimSpeed<=0 || (i==6 || i==9) && p.JumpHeight<=0) continue;
 				if (best<0 || rolls[i]>rolls[best]) { second=best; best=i; }
 				else if (second<0 || rolls[i]>rolls[second]) second=i;
 			}

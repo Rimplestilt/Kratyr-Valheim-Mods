@@ -132,6 +132,7 @@ namespace Kratyr.Companions
 		private static bool Health(Character __instance, ref float __0)
 		{
 			if (!Plugin.Active || committing == __instance) return true;
+			if (KeeperTools.Protected(__instance) && __0 < __instance.GetHealth()) return false;
 			var data = GameAccess.Data(__instance);
 			if (__instance is Player player)
 			{
@@ -210,7 +211,7 @@ namespace Kratyr.Companions
 			var data = GameAccess.Data(__instance);
 			return !CompanionFading.Blocking(data) || CompanionFading.Inspect(data.m_uid).Unsummon;
 		}
-		private static bool Damage(Character __instance, HitData __0) => CharacterAction(__instance)
+		private static bool Damage(Character __instance, HitData __0) => !KeeperTools.Protected(__instance) && CharacterAction(__instance)
 			&& (__0 == null || CharacterAction(__0.GetAttacker())) && !Residual(__instance, __0);
 		private static bool NetworkDamage(Character __instance, HitData __1) => Damage(__instance, __1);
 		private static bool Residual(Character creature, HitData hit) => hit != null && resumed.TryGetValue(creature, out var revived)

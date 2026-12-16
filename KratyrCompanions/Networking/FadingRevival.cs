@@ -128,11 +128,14 @@ namespace Kratyr.Companions
 		private static void TickRevival()
 		{
 			var player = Player.m_localPlayer;
-			if (Enabled && player && localHold == null && lastLocalAttempt != Time.frameCount && !RevivalInputBlocked()
-				&& (ZInput.GetButtonDown("Use") || ZInput.GetButtonDown("JoyUse")) && GameAccess.Target(player) is Character aimed && aimed
+			if (localHold == null && holds.Count == 0 && payments.Count == 0 && Now < nextRecovery
+				&& entries.Count == 0 && remote.Count == 0) return;
+			if (localHold == null && player && lastLocalAttempt != Time.frameCount
+				&& (entries.Count != 0 || remote.Count != 0) && (ZInput.GetButtonDown("Use") || ZInput.GetButtonDown("JoyUse"))
+				&& Enabled && !RevivalInputBlocked() && GameAccess.Target(player) is Character aimed && aimed
 				&& aimed.GetComponent<Tameable>() is Tameable tame && tame)
 				Interact(tame, player, repeat: false);
-			if (player && !player.IsDead() && Now >= nextRecovery)
+			if (Now >= nextRecovery && player && !player.IsDead())
 			{
 				nextRecovery = Now + 2d;
 				if (ReadReceipt(player, out long token, out _)) ToHost(ReconcileRpc, token);
@@ -154,7 +157,7 @@ namespace Kratyr.Companions
 					SendHold(1, attempt);
 				}
 			}
-			if (!Host || !indexed) return;
+			if ((holds.Count == 0 && payments.Count == 0) || !Host || !indexed) return;
 			foreach (var pair in holds)
 			{
 				var playerData = PlayerData(pair.Key);

@@ -231,7 +231,7 @@ namespace Kratyr.Companions
 		internal static MountProfile MountProfileFor(ZDO data)
 			=> MountedSpecies(GameAccess.Prefab(data)?.name);
 		internal static MountProfile MountedSpecies(string species) => MountProfiles.For(species, mountProfiles);
-		private static void Save(ZDO data, CreatureTrainingRecord record)
+		internal static void Save(ZDO data, CreatureTrainingRecord record)
 		{
 			string text = record.Encode();
 			data.Set(RecordKey, text);

@@ -93,8 +93,8 @@ namespace Kratyr.Companions
 		internal static void TryAlly(Player player, Player patient)
 		{
 			if (!CanOfferAlly || !player || !patient || patient == player || InputBlocked || player.IsDead() || player.IsTeleporting()
-				|| Downed(player) || Time.unscaledTime < nextInteract || Server == 0L || !CompanionNetwork.IsReady) return;
-			nextInteract = Time.unscaledTime + 0.45f;
+				|| Downed(player) || Time.time < nextInteract || Server == 0L || !CompanionNetwork.IsReady) return;
+			nextInteract = Time.time + 0.45f;
 			UpdateAllyAttempt(player);
 			if (pending != null || draft != null) return;
 			var target = GameAccess.Data(patient);
@@ -106,7 +106,7 @@ namespace Kratyr.Companions
 			{ Message(player, "You need an eligible health mead to revive this player."); return; }
 			draft = new Attempt { Target = target.m_uid, Patient = patient.GetPlayerID(), Downed = DownedToken(target), Ticket = Ticket(), Potion = "" };
 			draftDamage = CompanionFading.PlayerDamageStamp(GameAccess.Data(player));
-			draftStarted = Time.unscaledTime;
+			draftStarted = Time.time;
 			nextCheck = draftStarted + policy.AllyHold;
 			draftUntil = nextCheck + 6f;
 			syncedCompletion = false;
@@ -131,19 +131,19 @@ namespace Kratyr.Companions
 			{
 				string problem = AllyHoldProblem(player, draft);
 				if (problem != null) CancelAlly(player, problem);
-				else if (Time.unscaledTime >= nextCheck)
+				else if (Time.time >= nextCheck)
 				{
 					if (!syncedCompletion)
 					{
 						syncedCompletion = true;
 						CompanionFading.SyncRevivalPosition(player);
 					}
-					nextCheck = Time.unscaledTime + 0.4f;
+					nextCheck = Time.time + 0.4f;
 					ZRoutedRpc.instance.InvokeRoutedRPC(Server, CheckRpc, draft.Pack());
 				}
 			}
-			if (pending == null || Time.unscaledTime < nextAttempt || Server == 0L || !CompanionNetwork.IsReady) return;
-			nextAttempt = Time.unscaledTime + 1.5f;
+			if (pending == null || Time.time < nextAttempt || Server == 0L || !CompanionNetwork.IsReady) return;
+			nextAttempt = Time.time + 1.5f;
 			ZRoutedRpc.instance.InvokeRoutedRPC(Server, RequestRpc, pending.Pack());
 		}
 
@@ -158,7 +158,7 @@ namespace Kratyr.Companions
 			if (!patient || patient.IsDead() || patient.IsTeleporting() || !InWindow(data) || DownedToken(data) != attempt.Downed)
 				return "That player is no longer available to revive.";
 			if (!InRange(player.transform.position, patient.transform.position, Current.Range)) return "You moved out of revival range.";
-			return Time.unscaledTime >= draftUntil ? "The host did not finish revival in time." : null;
+			return Time.time >= draftUntil ? "The host did not finish revival in time." : null;
 		}
 
 		private static void ReceiveBegin(long sender, ZPackage packet, long damage)
@@ -175,7 +175,7 @@ namespace Kratyr.Companions
 				var policy = HostPolicy();
 				if (!AllowsAlly(player, PatientData(attempt), attempt, policy) || CompanionFading.PlayerDamageStamp(player) > damage)
 				{ SendResult(sender, attempt.Ticket, false); return; }
-				double now = Time.unscaledTimeAsDouble;
+				double now = Time.timeAsDouble;
 				grants[actor] = new Grant { Ticket = attempt.Ticket, Patient = attempt.Patient, Downed = attempt.Downed, Peer = sender,
 					Started = now, Until = now + policy.AllyHold + 8d, Damage = damage };
 			}
@@ -195,7 +195,7 @@ namespace Kratyr.Companions
 					|| grant.Patient != attempt.Patient || grant.Downed != attempt.Downed || grant.Dispatched) return;
 				var target = PatientData(attempt);
 				var policy = HostPolicy();
-				double now = Time.unscaledTimeAsDouble;
+				double now = Time.timeAsDouble;
 				if (now > grant.Until || !AllowsAlly(player, target, attempt, policy) || CompanionFading.PlayerDamageStamp(player) > grant.Damage)
 				{ SendResult(sender, attempt.Ticket, false); return; }
 				if (!PlayerResurrectionRules.CompletedHold(now - grant.Started, policy.AllyHold)) return;
@@ -207,7 +207,7 @@ namespace Kratyr.Companions
 
 		private static void ReceiveCharge(long sender, long ticket)
 		{
-			if (sender == 0L || sender != Server || draft?.Ticket != ticket || Time.unscaledTime >= draftUntil) return;
+			if (sender == 0L || sender != Server || draft?.Ticket != ticket || Time.time >= draftUntil) return;
 			var attempt = draft;
 			var player = Player.m_localPlayer;
 			string problem = AllyHoldProblem(player, attempt);
@@ -278,12 +278,12 @@ namespace Kratyr.Companions
 				bool canApply = AllowsAlly(requesting, target, attempt, policy)
 					&& (policy.AllyPotion ? Array.IndexOf(policy.Potions, attempt.Potion) >= 0 : attempt.Potion.Length == 0);
 				if ((!repeat || !grant.Dispatched) && (!canApply || repeat && (!grant.Authorized || CompanionFading.PlayerDamageStamp(requesting) > grant.Damage)
-					|| reservations.TryGetValue(attempt.Patient, out var other) && other.Until > Time.unscaledTimeAsDouble))
+					|| reservations.TryGetValue(attempt.Patient, out var other) && other.Until > Time.timeAsDouble))
 				{ Finish(actor, sender, attempt.Ticket, false); return; }
 				grant = repeat ? grant : new Grant { Ticket = attempt.Ticket, Patient = attempt.Patient, Downed = attempt.Downed };
 				grant.Peer = sender;
 				grant.TargetOwner = target.GetOwner();
-				grant.Until = Time.unscaledTimeAsDouble + 4d;
+				grant.Until = Time.timeAsDouble + 4d;
 				grant.Dispatched = true;
 				grants[actor] = grant;
 				reservations[attempt.Patient] = grant;
