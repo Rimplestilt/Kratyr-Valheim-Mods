@@ -24,6 +24,7 @@ namespace Kratyr.Taming
 		internal static Dictionary<int, BiologyProfile> Biology { get; private set; } = new();
 		private static HashSet<int> latePrefabs = new();
 		internal static bool FirstUnresolvedSpawn(int hash) => latePrefabs.Remove(hash);
+		internal static IEnumerable<string> CatalogIds => diagnostics.Keys.Concat(profiles.Values.Select(p=>p.Name));
 		internal static int Count => profiles.Count;
 		internal static bool FullyResolved { get; private set; }
 		internal static bool UsesSkillGate { get; private set; }

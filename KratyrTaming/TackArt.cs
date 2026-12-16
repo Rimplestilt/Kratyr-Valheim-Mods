@@ -6,9 +6,9 @@ using Object = UnityEngine.Object;
 
 namespace Kratyr.Taming
 {
-	internal static class TackArt
+	internal static partial class TackArt
 	{
-		private static Mesh pad, bags, carrier;
+		private static Mesh pad, bags, carrier, carrierBags;
 		private static Material hide;
 		private static Texture2D atlas, padTexture, bagTexture, carrierTexture;
 		private static Sprite padIcon, bagIcon, carrierIcon;
@@ -34,6 +34,12 @@ namespace Kratyr.Taming
 				carrierIcon = LoadIcon("KT_BackCarrier", out carrierTexture);
 			}
 			catch (Exception e) { Plugin.Log.LogWarning("KT_BackCarrier art unavailable. " + e.Message); }
+			try
+			{
+				using var reader = new BinaryReader(EmbeddedArt.Resource("CarrierBags.meshes"));
+				carrierBags = EmbeddedArt.ReadMesh(reader, "KT_CarrierBags");
+			}
+			catch (Exception e) { Plugin.Log.LogWarning("Carrier bags unavailable, using standard bags. " + e.Message); }
 			try { padIcon = LoadIcon("KT_MakeshiftSaddle", out padTexture); }
 			catch (Exception e) { Plugin.Log.LogWarning("KT_MakeshiftSaddle icon unavailable. " + e.Message); }
 			try { bagIcon = LoadIcon("KT_Saddlebags", out bagTexture); }
@@ -43,7 +49,7 @@ namespace Kratyr.Taming
 				using var reader = new BinaryReader(EmbeddedArt.Resource("Tack.meshes"));
 				pad = EmbeddedArt.ReadMesh(reader, "KT_MakeshiftSaddle");
 				bags = EmbeddedArt.ReadMesh(reader, "KT_Saddlebags");
-				atlas = EmbeddedArt.Texture("KT_Hide.png", true);
+				atlas = EmbeddedArt.Texture("KT_Hide.png", true, true);
 				// Clone an opaque game material once. Primitive defaults can be pink in Valheim.
 				if (!Usable(saddle))
 				{
@@ -79,6 +85,7 @@ namespace Kratyr.Taming
 				var shader = saddle ? saddle.shader : null;
 				Plugin.Log.LogWarning($"KT_Hide visuals unavailable, shader {shader?.name}, supported {shader && shader.isSupported}. {e.Message}");
 			}
+			LoadGuards();
 		}
 
 		private static bool Usable(Material donor) => donor && donor.shader && donor.shader.isSupported &&
@@ -100,13 +107,27 @@ namespace Kratyr.Taming
 			root.AddComponent<MeshRenderer>().sharedMaterial = hide;
 		}
 
+		internal static GameObject CarrierPair(Transform parent)
+		{
+			if (!carrier || !carrierBags || !hide) return null;
+			var pair = new GameObject(carrierBags.name) { layer = parent.gameObject.layer };
+			// The mesh is authored in the carrier's local space, including both offsets.
+			pair.transform.SetParent(parent, false);
+			pair.AddComponent<MeshFilter>().sharedMesh = carrierBags;
+			pair.AddComponent<MeshRenderer>().sharedMaterial = hide;
+			return pair;
+		}
+
 		internal static void Unload()
 		{
-			foreach (var asset in new Object[] { padIcon, bagIcon, padTexture, bagTexture, pad, bags, carrier, carrierIcon, carrierTexture, hide, atlas })
+			MountEquipment.artLoaded=false;
+			UnloadColors();
+			UnloadGuards();
+			foreach (var asset in new Object[] { padIcon, bagIcon, padTexture, bagTexture, pad, bags, carrier, carrierBags, carrierIcon, carrierTexture, hide, atlas })
 				if (asset) Object.Destroy(asset);
 			padIcon = bagIcon = carrierIcon = null;
 			padTexture = bagTexture = carrierTexture = atlas = null;
-			pad = bags = carrier = null;
+			pad = bags = carrier = carrierBags = null;
 			hide = null;
 		}
 	}

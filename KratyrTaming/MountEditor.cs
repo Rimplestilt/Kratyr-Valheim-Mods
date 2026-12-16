@@ -19,7 +19,7 @@ namespace Kratyr.Taming
 		private string[] paths;
 		private readonly string[] numbers = new string[3];
 		private readonly string[] scalarText = new string[3];
-		private static readonly string[] labels = { "Saddle", "Saddle rotation", "Model scale", "Rider seat", "Rider rotation", "Interaction", "Interaction bounds", "Dismount", "Cargo" };
+		internal static readonly string[] labels = { "Saddle", "Saddle rotation", "Model scale", "Rider seat", "Rider rotation", "Interaction", "Interaction bounds", "Dismount", "Cargo" };
 		private static readonly string[] scalars = { "Exit radius", "Minimum height", "Maximum height" };
 		private int group;
 		private bool species, dirty, invalid, admin, inputLocked;
@@ -29,6 +29,7 @@ namespace Kratyr.Taming
 		private bool priorCursor;
 		internal static void Open(GroundMount m)
 		{
+			if (MountLab.Busy) throw new InvalidOperationException("End the fitting lab first.");
 			if (m == null || !m.Profile(out _) || !m.Allowed(Player.m_localPlayer) || m.Occupied)
 				throw new InvalidOperationException("Look at an eligible, unridden tame within reach.");
 			Close();
@@ -132,7 +133,9 @@ namespace Kratyr.Taming
 				preview?.Dispose();
 				preview = null;
 				preview = new MountFit(mount.Body, draft, true);
-				preview.Show(draft.Posture == "Vertical" ? MountEquipment.Carrier : MountEquipment.Riding, true);
+				string seat=mount.Data.GetString(GroundMount.Gear);
+				preview.Show(MountEquipment.Fits(seat,draft.Posture)?seat:RidingGear.DefaultSeat(draft.Posture),
+					mount.Data.GetString(GroundMount.Bags),RideBridge.ReadItem(mount.Data,GroundMount.Gear)?.m_variant??0);
 				MountEquipment.Block(preview.Seat, Vector3.zero, new Vector3(.14f, .25f, .14f), true);
 				MountEquipment.Block(preview.Interaction, Vector3.zero, new Vector3(.12f, .12f, .12f), true);
 				exitMarker = new GameObject("Exit preview").transform;

@@ -55,7 +55,7 @@ namespace Kratyr.Taming
 				foreach (float v in value)
 					Range(v, Low(i), High(i));
 			}
-			Range(CargoRows, 0, 4);
+			Range(CargoRows, 0, 5);
 			Range(Clearance, .25f, .8f);
 			Range(MinHeight, .3f, 10);
 			Range(MaxHeight, MinHeight + .05f, 12);
@@ -69,6 +69,23 @@ namespace Kratyr.Taming
 	public sealed class MountDocument
 	{
 		public RidingPolicy Riding { get; set; } = new();
+		// Host lists exact approved prefab names. Do not duplicate hundreds of placements on the wire.
+		[YamlMember(DefaultValuesHandling=DefaultValuesHandling.OmitNull)]
+		public string[] InheritedFits {get;set;}
+		internal void ExpandFits(Func<string,MountPlacement,bool> compatible)
+		{
+			if (!Enabled || InheritedFits==null) return;
+			foreach (var id in InheritedFits)
+				{
+				if (Species.ContainsKey(id) || !Species.TryGetValue(Standalone.FitParent(id),out var fit)) continue;
+				if (fit.Posture is "Horizontal" or "Vertical" && compatible(id,fit)) Species.Add(id,fit);
+				else if (id=="Greydwarf_Elite")
+				{
+					var fallback=Parse(Defaults()).Species[id];
+					if (compatible(id,fallback)) Species.Add(id,fallback);
+				}
+			}
+		}
 		public Dictionary<string, RideStats> Handling { get; set; }
 		public Dictionary<string,string> SummonSources { get; set; } = new();
 		public int SchemaVersion
@@ -96,6 +113,9 @@ namespace Kratyr.Taming
 			var d = reader.Deserialize<MountDocument>(yaml);
 			if (d?.SchemaVersion != 1 || d.Species == null || d.Species.Count > 256)
 				throw new FormatException("Invalid mount profile schema.");
+			if (d.InheritedFits!=null && (d.InheritedFits.Length>1024 || d.InheritedFits.Any(id=>
+				string.IsNullOrEmpty(id) || id.Length>100 || Standalone.FitParent(id)==null)))
+				throw new FormatException("Invalid inherited mount list.");
 			if (d.Riding == null || !d.Riding.Valid()) throw new FormatException("Invalid riding policy.");
 			if (d.SummonSources==null || d.SummonSources.Count>256 ||
 				d.SummonSources.Any(pair=>string.IsNullOrWhiteSpace(pair.Key) || pair.Key.Length>100 ||
@@ -125,6 +145,21 @@ namespace Kratyr.Taming
 			return p;
 		}
 		internal static string Encode(object value) => writer.Serialize(value);
+		internal static LabSession ReadLab(string text)
+		{
+			var session=reader.Deserialize<LabSession>(text);
+			foreach(var d in session.Drafts.Values)
+			{
+				d.Addon??="";
+				if (string.IsNullOrEmpty(d.Trim)) d.Trim=null;
+				d.Original=Encode(Decode(d.Original));
+				d.Draft=Encode(Decode(d.Draft));
+				d.Suggested=string.IsNullOrEmpty(d.Suggested)?null:Encode(Decode(d.Suggested));
+				if (!string.IsNullOrEmpty(d.Staged)) d.Staged=Encode(Decode(d.Staged));
+				else d.Staged=null;
+			}
+			return session;
+		}
 		internal static MountPlacement Decode(string text)
 		{
 			if (string.IsNullOrEmpty(text) || text.Length > 4096)

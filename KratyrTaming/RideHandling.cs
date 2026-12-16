@@ -22,13 +22,13 @@ namespace Kratyr.Taming
         internal bool Valid() => Within(Jog,1,12) && Within(Sprint,1,22) && !(Jog>Sprint) &&
             Within(Turn,45,720) && Within(Response,1,60) && Within(Acceleration,1,60) &&
             Within(Brake,1,80) && Within(Climb,20,60) && Within(Steps,0,1) &&
-            ProtectionMin.HasValue==ProtectionMax.HasValue && Within(ProtectionMin,0,.60f) &&
-            Within(ProtectionMax,0,.60f) && !(ProtectionMin>ProtectionMax);
+            ProtectionMin.HasValue==ProtectionMax.HasValue && Within(ProtectionMin,0,1f) &&
+            Within(ProtectionMax,0,1f) && !(ProtectionMin>ProtectionMax);
 
         internal static RideStats Resolve(MountDocument doc,string id,string posture)
         {
             // Base speeds in m/s, angular speed in degrees/s, response in inverse seconds.
-            var s = (Standalone.Family(id) ?? id) switch
+            var s = doc.Riding?.Reviewed(id)?.Stats() ?? ((Standalone.Family(id) ?? id) switch
             {
                 "Wolf" or "Ulv" => Make(5.8f,12,425,24,23,34,53,.42f),
                 "Deer" or "RottingElk_TW" => Make(6,13,320,17,19,26,48,.54f),
@@ -42,7 +42,7 @@ namespace Kratyr.Taming
                 "Greydwarf" or "Goblin" => Make(4.6f,9,340,19,18,27,46,.6f),
                 _ => posture=="Vertical" ? Make(4.5f,9,265,14,15,22,46,.78f)
                     : Make(5,10,285,16,17,25,47,.75f)
-            };
+            });
             if (doc.Handling!=null && doc.Handling.TryGetValue(id,out var p))
             {
                 s.Jog=p.Jog ?? s.Jog;
@@ -53,8 +53,8 @@ namespace Kratyr.Taming
                 s.Brake=p.Brake ?? s.Brake;
                 s.Climb=p.Climb ?? s.Climb;
                 s.Steps=p.Steps ?? s.Steps;
-                s.ProtectionMin=p.ProtectionMin;
-                s.ProtectionMax=p.ProtectionMax;
+                s.ProtectionMin=p.ProtectionMin ?? s.ProtectionMin;
+                s.ProtectionMax=p.ProtectionMax ?? s.ProtectionMax;
             }
             return s;
         }
@@ -79,7 +79,10 @@ namespace Kratyr.Taming
             h.PatchAll(typeof(Input));
             h.PatchAll(typeof(Brain));
             h.PatchAll(typeof(Auto));
-            RideMobility.Install(h);
+            h.PatchAll(typeof(FedDelay));
+			h.PatchAll(typeof(ImpactDamage));
+			h.PatchAll(typeof(Landings));
+			RideMobility.Install(h);
             RideFooting.Install(h);
             RideView.Install(h);
             RiderProfile.Bind();
@@ -215,27 +218,64 @@ namespace Kratyr.Taming
 		}
 		private struct Saved
         {
-            internal bool Applied;
+            internal bool Applied,Air;
+			internal float Control;
+			internal Vector3 Before;
             internal float Jog,Run,Turn,RunTurn,Acceleration;
         }
         [HarmonyPatch(typeof(Character),"UpdateWalking",typeof(float))]
         private static class Walk
         {
+			private static Character airborne;
+			private static bool Ground(Character c)=>!ReferenceEquals(c,airborne) && c.IsOnGround();
+			private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+			{
+				var ground=AccessTools.Method(typeof(Character),nameof(Character.IsOnGround));
+				foreach (var op in instructions)
+				{
+					if (op.Calls(ground))
+					{
+						op.opcode=System.Reflection.Emit.OpCodes.Call;
+						op.operand=AccessTools.Method(typeof(Walk),nameof(Ground));
+					}
+					yield return op;
+				}
+			}
             private static void Prefix(Character __instance,float __0,out Saved __state)
             {
                 __state=default;
-                if (active==null || __instance!=active.Body || !OwnsRide()) return;
                 var c=__instance;
+				if (active==null || c!=active.Body || !OwnsRide())
+				{
+					if (c is Player || MountRuntime.Known(c)==null) return;
+					float bag=Landings.Motion(c,1).Bag;
+					if (bag>=1 || !Landings.Supported(c)) return;
+					__state=new Saved { Applied=true,Jog=c.m_speed,Run=c.m_runSpeed,Turn=c.m_turnSpeed,
+						RunTurn=c.m_runTurnSpeed,Acceleration=c.m_acceleration };
+					c.m_speed*=bag; c.m_runSpeed*=bag;
+					if (c.GetMoveDir().sqrMagnitude>.01f) c.m_acceleration*=Mathf.Sqrt(bag);
+					return;
+				}
+				if (RideBridge.Rules.PreserveMomentum && !RideMobility.External && !Landings.Supported(c))
+				{
+					// Walking otherwise uses the ground grace period and voluntary air control on walk-offs.
+					__state=new Saved{Air=true,Control=c.m_airControl,Before=PhysicsRecord.On?c.GetVelocity():default};
+					airborne=c;
+					c.m_airControl=0;
+					return;
+				}
                 // AI and latched sprint can bypass the saddle input gate.
                 if (!CanSprint(active.Controller.GetStamina())) c.SetRun(false);
                 bool roaming=Automatic && !moving;
-                float load=active.LoadFactor;
+                var mass=Landings.Motion(c,active.LoadFactor);
+				float load=mass.Speed;
                 if (roaming && load>=1f) return;
                 __state=new Saved { Applied=true,Jog=c.m_speed,Run=c.m_runSpeed,Turn=c.m_turnSpeed,
                     RunTurn=c.m_runTurnSpeed,Acceleration=c.m_acceleration };
                 if (roaming)
                 {
-                    c.m_speed*=load;
+                    if (c.GetMoveDir().sqrMagnitude>.01f) c.m_acceleration*=Mathf.Sqrt(mass.Bag);
+					c.m_speed*=load;
                     c.m_runSpeed*=load;
                     return;
                 }
@@ -245,11 +285,17 @@ namespace Kratyr.Taming
                 c.m_turnSpeed=stats.Turn.Value;
                 c.m_runTurnSpeed=c.m_turnSpeed*.85f;
                 // UpdateWalking takes a per-tick speed delta and doubles it for deceleration.
-                c.m_acceleration=(moving ? stats.Acceleration.Value : stats.Brake.Value*.5f)*__0;
+                c.m_acceleration=(moving ? stats.Acceleration.Value*Mathf.Sqrt(mass.Bag) : stats.Brake.Value*.5f)*__0;
             }
             private static void Finalizer(Character __instance,Saved __state)
             {
-                if (!__state.Applied) return;
+                if (__state.Air)
+				{
+					airborne=null;
+					__instance.m_airControl=__state.Control;
+					if (PhysicsRecord.On) PhysicsRecord.Writer("walk-air",__instance,__state.Before);
+				}
+				if (!__state.Applied) return;
 				trialWriter=null;
                 __instance.m_speed=__state.Jog;
                 __instance.m_runSpeed=__state.Run;
@@ -263,7 +309,7 @@ namespace Kratyr.Taming
         {
             private static void Postfix(Character __instance,ref float __result)
             {
-                if (active!=null && __instance==active.Body && OwnsRide()) __result=stats.Climb.Value;
+                if (active!=null && __instance==active.Body && OwnsRide() && (!RideBridge.Rules.PreserveMomentum || Landings.Supported(__instance))) __result=stats.Climb.Value;
             }
         }
         [HarmonyPatch(typeof(FootStep),"SetEffectCreator",typeof(GameObject))]

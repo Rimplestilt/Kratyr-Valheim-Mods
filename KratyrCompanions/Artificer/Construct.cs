@@ -505,9 +505,12 @@ namespace Kratyr.Companions
 			text += "\n[<color=yellow>$KEY_Use</color>] Check condition";
 			if (KratyrTamingIntegration.MountPolicy!=null && Data.GetBool(ZDOVars.s_haveSaddleHash) && CanOrder(player))
 				text += "\n[<color=yellow>Shift + $KEY_Use</color>] Mount";
+			if (KratyrTamingIntegration.MountPolicy!=null && RidingItems.Bags(Data.GetString("KT.Bags.v1")) && CanOrder(player))
+				text += "\n[<color=yellow>Ctrl / Alt + $KEY_Use</color>] Open saddlebags";
 			long oilTime = OilRemaining(Data);
 			if (oilTime > 0) text += $"\nOiled · {oilTime / 60}:{oilTime % 60:D2}";
 			else if (CanOrder(player)) text += "\n[<color=yellow>Shift + Right Click</color>] Oil · 1 resin";
+			if (Plugin.Settings.Hover.Value) text += CompanionMenu.ClaimHint(Body, player, Data, state);
 			if (Plugin.Settings.QuickFollow.Value.MainKey != KeyCode.None
 				&& (following ? state.CanControl(actor) : state.CanFollow(actor, Plugin.Settings.UnclaimedFollow.Value)))
 				text += $"\n[<color=yellow>{Plugin.Settings.QuickFollow.Value}</color>] {(following ? "Unfollow" : "Follow me")}";

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
@@ -32,7 +33,9 @@ namespace Kratyr.Taming
 			var cfg = plugin.Config;
 			primary = cfg.Bind("Riding", "Primary attack", new KeyboardShortcut(KeyCode.Y, KeyCode.LeftAlt), "Use the mount's current native primary attack.");
 			secondary = cfg.Bind("Riding", "Secondary attack", new KeyboardShortcut(KeyCode.U, KeyCode.LeftAlt), "Use its native secondary attack when available.");
-			cargo = cfg.Bind("Riding", "Open saddlebags", new KeyboardShortcut(KeyCode.I, KeyCode.LeftAlt), "Open fitted bags while riding. On foot use kt_cargo.");
+			cargo = cfg.Bind("Riding", "Open saddlebags", new KeyboardShortcut(KeyCode.E, KeyCode.LeftAlt), "Open fitted bags while riding. On foot use Ctrl + E or Alt + E.");
+			if (cargo.Value.Equals(new KeyboardShortcut(KeyCode.I,KeyCode.LeftAlt)))
+				cargo.Value=new KeyboardShortcut(KeyCode.E,KeyCode.LeftAlt);
 			hud = cfg.Bind("Riding", "Show controls", true, "Show a compact control panel while riding.");
 			scale = cfg.Bind("Riding", "Controls scale", 1f, new ConfigDescription("Mounted control panel scale.", new AcceptableValueRange<float>(.65f, 2f)));
 			instance = plugin.gameObject.AddComponent<MountedControls>();
@@ -44,7 +47,7 @@ namespace Kratyr.Taming
 			if (m.Body.GetVelocity().sqrMagnitude<.04f) return;
 			float rate=m.Body.IsSwimming() ? m.Controller.m_swimStaminaDrain :
 				m.Body.IsRunning() ? m.Controller.m_runStaminaDrain : 0f;
-			if (rate>0) spend(m.Controller,rate*Mathf.Lerp(1f,.5f,m.Controller.GetRiderSkill())*dt);
+			if (rate>0) spend(m.Controller,rate*RiderProfile.TravelFactor(m.Controller.GetRiderSkill())*dt);
 		}
 
 		internal static bool TakeInput() => Player.m_localPlayer && takeInput(Player.m_localPlayer);
@@ -135,21 +138,33 @@ namespace Kratyr.Taming
 			return d?.IsOwner() == true && MountRuntime.Riding(p) == mount && mount.LocalRide != null &&
 				GroundMount.MayRelease(p.GetZDOID().UserID, d.GetLong(ZDOVars.s_user), mount.LocalRide, d.GetString(GroundMount.Session));
 		}
+		internal static bool Alt => UnityInput.Current.GetKey(KeyCode.LeftAlt) || UnityInput.Current.GetKey(KeyCode.RightAlt);
+		internal static bool Control => UnityInput.Current.GetKey(KeyCode.LeftControl) || UnityInput.Current.GetKey(KeyCode.RightControl);
+		private static int bagFrame=-1;
+		internal static void OpenMounted()
+		{
+			if (bagFrame==Time.frameCount || !RideHandling.OwnsRide() || MountAccess.InputBlocked || !TakeInput()) return;
+			bagFrame=Time.frameCount;
+			MountCargo.Open(RideHandling.Current);
+		}
 		private static bool Pressed(KeyboardShortcut shortcut)
 		{
-			if (shortcut.MainKey==KeyCode.None || !ZInput.GetKeyDown(shortcut.MainKey)) return false;
-			foreach (var key in shortcut.Modifiers) if (!ZInput.GetKey(key)) return false;
+			if (shortcut.MainKey==KeyCode.None || !UnityInput.Current.GetKeyDown(shortcut.MainKey)) return false;
+			foreach (var key in shortcut.Modifiers) if (!UnityInput.Current.GetKey(key)) return false;
 			return true;
 		}
 		private void Update()
 		{
 			var p = Player.m_localPlayer;
-			if (!p || !mount.Body || !Session(p)) { var old=mount; if (!old.Native) MountRuntime.ForceEnd(old,old.Data?.IsOwner()==false ? "ownership changed" : "rider or session changed"); EndRide(old); return; }
-			if (mount.NeedsFitCheck)
+			if (!p || !mount.Body || !Session(p))
 			{
-				mount.CheckSession();
-				if (mount==null) return;
+				var old=mount;
+				if (p && old.Body && old.RecoverControl(p)) return;
+				if (!old.Native) MountRuntime.ForceEnd(old,old.Data?.IsOwner()==false ? "ownership transfer timed out" : "rider or session changed");
+				EndRide(old);
+				return;
 			}
+			mount.Recovered();
 			bool input = takeInput(p) && !MountAccess.InputBlocked;
 			visible = hud.Value && input;
 			if (Time.unscaledTime >= next)
@@ -159,13 +174,16 @@ namespace Kratyr.Taming
 				Resolve();
 				if (visible)
 				{
-					bool bags=!mount.Native && mount.Data.GetString(GroundMount.Bags)==MountEquipment.Bags;
+					bool bags=!mount.Native && RidingItems.Bags(mount.Data.GetString(GroundMount.Bags));
 					caption=(first ? primary.Value+"  Primary     " : "")+(second ? secondary.Value+"  Secondary     " : "")+
 						(bags ? cargo.Value+"  Bags" : "");
 				}
 			}
 			if (!input) return;
 			bool a = Pressed(primary.Value), b = Pressed(secondary.Value), c = Pressed(cargo.Value);
+			// Alt+Use is dispatched before interaction in RideView. The direct chord
+			// also works if a mod consumes the vanilla Use action.
+			if (!Control && Alt && UnityInput.Current.GetKeyDown(KeyCode.E)) { OpenMounted(); return; }
 			if (!a && !b && !c) return;
 			var key = (a ? primary : b ? secondary : cargo).Value.MainKey;
 			if (ZInput.GetButtonDown("Use") || ZInput.GetButtonDown("Inventory") || ZInput.GetButtonDown("Jump") ||
@@ -174,7 +192,7 @@ namespace Kratyr.Taming
 			if ((a ? 1 : 0) + (b ? 1 : 0) + (c ? 1 : 0) > 1) { MountRuntime.Message("These riding shortcuts overlap."); return; }
 			if (!mount.Data.IsOwner() || !mount.Native && (!mount.Allowed(p) || !mount.Profile(out _))) return;
 			if (c && mount.Native) return;
-			if (c) { MountCargo.Open(mount); return; }
+			if (c) { OpenMounted(); return; }
 			if (!beast || mount.Brain is PassiveBrain) return;
 			Resolve();
 			var target = AimedEnemy(p);

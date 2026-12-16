@@ -36,7 +36,7 @@ try {
         $utf8 = [Text.Encoding]::UTF8
         $files = @{
             'manifest.json' = $utf8.GetBytes('{"name":"Kratyr_Companions","version_number":"1.2.3"}')
-            'BepInEx/plugins/test.dll' = [byte[]](0,255,13,20); 'README.md' = $utf8.GetBytes('README')
+            'BepInEx/plugins/test.dll' = [byte[]](0,255,13,20); 'README.md' = $utf8.GetBytes('[Taming](https://thunderstore.io/c/valheim/p/LiminalModding/Kratyr_Taming/)')
             'CHANGELOG.md' = $utf8.GetBytes('Changes'); 'icon.png' = [byte[]](1,2,3)
         }
         $faq = @{'faq/Topic/page.md' = [byte[]](239,187,191,35,13,10); 'faq/.order.json' = $utf8.GetBytes('["Topic/page.md"]')}
@@ -57,6 +57,15 @@ try {
                 Assert ([Convert]::ToBase64String($actual) -ceq [Convert]::ToBase64String($expected[$key])) "Byte identity of $key"
             }
         } finally { $zip.Dispose() }
+
+        $linked = Set-HexiumRecommendation $release $staged $work
+        $zip = [IO.Compression.ZipFile]::OpenRead($linked)
+        try {
+            Assert ((Read-ReleaseEntry $zip 'README.md') -ceq '[Taming](https://valheim.hexium.gg/mods/LiminalModding/Kratyr_Taming)') 'Store-specific recommendation'
+            Assert ($null -ne $zip.GetEntry('faq/.order.json')) 'FAQ retained with recommendation'
+        } finally { $zip.Dispose() }
+        $zip = [IO.Compression.ZipFile]::OpenRead($build)
+        try { Assert ((Read-ReleaseEntry $zip 'README.md').Contains('thunderstore.io')) 'Original ZIP retained' } finally { $zip.Dispose() }
 
         # Exercise the real chunk request builder with an in-memory client and synthetic responses.
         $calls = [Collections.Generic.List[string]]::new()

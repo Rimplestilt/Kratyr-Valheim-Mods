@@ -139,7 +139,11 @@ namespace Kratyr.Companions
 		}
 		internal static void PinOrigin(ZDO data)
 		{
-			if(!Enabled || data==null || data.m_uid==ZDOID.None || data.GetZDOID(IdentityKey)!=ZDOID.None) return;
+			if (Enabled) PinBodyIdentity(data);
+		}
+		internal static void PinBodyIdentity(ZDO data)
+		{
+			if(data==null || data.m_uid==ZDOID.None || data.GetZDOID(IdentityKey)!=ZDOID.None) return;
 			if(data.IsOwner() || CompanionNetwork.IsHost && data.GetOwner()==0) data.Set(IdentityKey,Unpinned(data));
 		}
 		// A previously wild creature may be claimed after the disk load hook.

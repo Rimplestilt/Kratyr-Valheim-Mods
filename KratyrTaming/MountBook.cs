@@ -36,7 +36,7 @@ namespace Kratyr.Taming
 				text=Localization.instance.Localize(gear.m_itemData.m_shared.m_name);
 				if (MountCargoApi.TryGetSummary(current,p,out int used,out int slots))
 					text+="   ·   Saddlebags "+used+"/"+slots;
-				else if (m.Data.GetString(GroundMount.Bags)==MountEquipment.Bags) text+="   ·   Saddlebags fitted";
+				else if (RidingItems.Bags(m.Data.GetString(GroundMount.Bags))) text+="   ·   Saddlebags fitted";
 				style=(GUIStyle)note.GetValue(__1);
 			}
 			if (text!=null) GUILayout.Label(text,style ?? GUI.skin.label);

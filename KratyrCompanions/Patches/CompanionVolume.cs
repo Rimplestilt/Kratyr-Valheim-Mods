@@ -41,7 +41,9 @@ namespace Kratyr.Companions
 				{
 					var id = packet.ReadZDOID();
 					int percent = packet.ReadInt();
-					if (id != ZDOID.None && percent >= 0 && percent < 100) settings[id] = percent;
+					// Legacy load IDs are reassigned on every world load and can belong
+					// to another animal now. Original creator IDs are still valid.
+					if (id != ZDOID.None && id.UserID!=1 && percent >= 0 && percent < 100) settings[id] = percent;
 				}
 			}
 			catch (Exception ex) { settings.Clear(); Plugin.Log.LogWarning("Could not read companion volume: " + ex.Message); }
@@ -59,9 +61,12 @@ namespace Kratyr.Companions
 
 		internal static int Get(ZDOID id, bool steps)
 			=> (steps ? stepLevels : levels).TryGetValue(id, out int percent) ? percent : 100;
-		internal static void Set(ZDOID id, int percent, bool steps)
+		internal static void Set(ZDO data, int percent, bool steps)
 		{
 			Bind();
+			if (data==null) return;
+			Chronicle.PinBodyIdentity(data);
+			var id=Chronicle.Identity(data);
 			if (!listener || listener != Player.m_localPlayer || id == ZDOID.None) return;
 			var settings = steps ? stepLevels : levels;
 			string storageKey = steps ? key + ".Steps" : key;
@@ -101,9 +106,19 @@ namespace Kratyr.Companions
 		{
 			var actor = origin.GetComponentInParent<Character>();
 			if (actor && !actor.IsPlayer() && GameAccess.Data(actor) is ZDO data)
-				BindSource(sound, data.m_uid, origin is FootStep);
+				BindSource(sound, Chronicle.Identity(data), origin is FootStep);
 		}
 
+		private static ZDOID Origin(ZDOID id)
+		{
+			var data=ZDOMan.instance?.GetZDO(id);
+			return data!=null ? Chronicle.Identity(data) : id;
+		}
+		private static void PlayerLoaded(Player __instance)
+		{
+			// Bind can run before the character's custom data has finished loading.
+			if (listener==__instance) listener=null;
+		}
 		private static void BindSource(ZSFX sound, ZDOID id, bool step)
 		{
 			var source = sources.GetOrCreateValue(sound);
@@ -139,24 +154,25 @@ namespace Kratyr.Companions
 			if (effect == null || effect.Persistent) return false;
 			var id = effect.GetZDOID(OriginKey);
 			if (id == ZDOID.None) return false;
-			BindSource(sound, id, effect.GetBool(FootstepKey, false));
+			BindSource(sound, Origin(id), effect.GetBool(FootstepKey, false));
 			return true;
 		}
 
 		private static void Playing(ZSFX __instance, ZDOID ___m_sfxCreator)
 		{
-			if (___m_sfxCreator != ZDOID.None)
+			// Preserve the emitter's footstep flag when the engine also sets a creator.
+			if (sources.TryGetValue(__instance, out var known))
 			{
-				sources.GetOrCreateValue(__instance).Id = ___m_sfxCreator;
+				if (___m_sfxCreator!=ZDOID.None) known.Id=Origin(___m_sfxCreator);
 				return;
 			}
-			if (sources.TryGetValue(__instance, out _)) return;
 			if (levels.Count != 0 || stepLevels.Count != 0)
 			{
 				var view = __instance.GetComponentInParent<ZNetView>();
 				if (view && view.IsValid() && ReadOrigin(__instance, view.GetZDO())) return;
 			}
-			Remember(__instance, __instance);
+			if (___m_sfxCreator!=ZDOID.None) BindSource(__instance,Origin(___m_sfxCreator),false);
+			else Remember(__instance, __instance);
 		}
 		private static float Scale(float volume, ZSFX sound)
 		{
@@ -203,6 +219,7 @@ namespace Kratyr.Companions
 			// A headless host can spawn sounds for clients but has no local mix.
 			harmony.Patch(AccessTools.DeclaredMethod(typeof(ZNetView), "Awake"), postfix: Hook(nameof(NetworkEffectCreated)));
 			if (Application.isBatchMode) return;
+			harmony.Patch(AccessTools.DeclaredMethod(typeof(Player),nameof(Player.Load),new[]{typeof(ZPackage)}),postfix:Hook(nameof(PlayerLoaded)));
 			harmony.Patch(AccessTools.DeclaredMethod(typeof(ZSFX), "Awake"), postfix: Hook(nameof(Created)));
 			harmony.Patch(AccessTools.DeclaredMethod(typeof(ZSFX), "Play"), prefix: Hook(nameof(Playing)), transpiler: Hook(nameof(Mix)));
 			harmony.Patch(AccessTools.DeclaredMethod(typeof(ZSFX), "CustomUpdate"), transpiler: Hook(nameof(Mix)));

@@ -1,0 +1,43 @@
+posture: Vertical
+bone: Visual/Armature/root/hip/spine1/spine2/spine3/l.clavicle
+pose: native
+saddle:
+- 0
+- -0.06814295
+- -0.004211098
+rotation:
+- 20
+- 56
+- 0
+scale:
+- 1
+- 1
+- 1
+seat:
+- 0.1373633
+- -0.2561505
+- 0.0884416
+seatRotation:
+- 20
+- 56
+- 0
+interaction:
+- 0.45
+- 0.8
+- 0
+bounds:
+- 0.65
+- 0.5
+- 0.75
+exit:
+- 1.4
+- 0
+- 0
+cargo:
+- 0
+- 0.1
+- -0.4
+cargoRows: 2
+clearance: 0.36
+minHeight: 0.55
+maxHeight: 4.5

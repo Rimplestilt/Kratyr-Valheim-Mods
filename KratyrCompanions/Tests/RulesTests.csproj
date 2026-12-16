@@ -52,6 +52,7 @@
 		<Compile Include="..\Core\MoodRules.cs" Link="MoodRules.cs" />
 		<Compile Include="..\Core\TamedStatRules.cs" Link="TamedStatRules.cs" />
 		<Compile Include="..\Core\CreatureTrainingRules.cs" Link="CreatureTrainingRules.cs" />
+		<Compile Include="..\Core\SpeciesPerkRules.cs" Link="SpeciesPerkRules.cs" />
 		<Compile Include="..\Core\CreatureTraits.cs" Link="CreatureTraits.cs" />
 		<Compile Include="..\Core\MountProfiles.cs" Link="MountProfiles.cs" />
 		<Compile Include="..\Core\StatPreviewText.cs" Link="StatPreviewText.cs" />

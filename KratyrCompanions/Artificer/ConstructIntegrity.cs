@@ -193,7 +193,8 @@ namespace Kratyr.Companions
 			{
 				airborne = false;
 				float distance = fallPeak - position.y;
-				if (distance > 3f) Wear(ConstructPart.Chassis, Mathf.Min(20f, (distance - 3f) * 1.25f));
+				if (distance > 3f && ShapeOf(Data).Source is not ("Seeker" or "SeekerBrute") &&
+					!(Body.GetBaseAI() && Body.GetBaseAI().m_randomFly)) Wear(ConstructPart.Chassis, Mathf.Min(20f, (distance - 3f) * 1.25f)*CreatureTraining.WearTrait(Data,TraitEffect.LandingWear));
 				return;
 			}
 			if (Body.IsRunning() && change.x * change.x + change.z * change.z > 0.000001f)
@@ -201,7 +202,7 @@ namespace Kratyr.Companions
 				jointRunSeconds += dt;
 				if (jointRunSeconds >= 10f)
 				{
-					Wear(ConstructPart.Joints, ConstructConditionRules.RunningJointWear(jointRunSeconds) * CreatureTraining.ConstructJointWearMultiplier(Data));
+					Wear(ConstructPart.Joints, ConstructConditionRules.RunningJointWear(jointRunSeconds) * CreatureTraining.ConstructJointWearMultiplier(Data)*CreatureTraining.WearTrait(Data,TraitEffect.RunningWear));
 					CheckDriveAfterRunning(Data);
 					jointRunSeconds = 0f;
 				}

@@ -1,8 +1,8 @@
 {
     "name":  "Kratyr_Companions",
-    "version_number":  "0.31.5",
+    "version_number":  "0.32.0",
     "website_url":  "https://discord.gg/YzpbN4sZ",
-    "description":  "Sustain summons as a Summoner, train beasts as a Beastmaster, lead tamed enemies as a Warden, or build constructs as an Artificer. Manage your companions with a shared roster, group orders, and loans.",
+    "description":  "Highly recommended alongside Kratyr Taming. Train beasts, lead tamed enemies, sustain summons, and build golems. Manage your roster and issue group orders.",
     "dependencies":  [
                          "denikson-BepInExPack_Valheim-5.4.2360"
                      ]

@@ -5,6 +5,13 @@ namespace Kratyr.Companions
 {
 	public static partial class KratyrTamingIntegration
 	{
+		public static Dictionary<string,string> MountChassisV1()
+		{
+			var forms=new Dictionary<string,string>();
+			foreach (var chassis in ConstructChassis.All) forms[chassis.Prefab]=chassis.Source;
+			return forms;
+		}
+
 		// Null means ordinary biology. Empty means a managed body which cannot be ridden.
 		public static string MountSourceV1(ZDO data)
 		{
@@ -43,6 +50,9 @@ namespace Kratyr.Companions
 
 		public static float MountRecoveryV1(Sadle saddle,float rate) => SpecializationPatches.ScaleMountRecovery(rate,saddle);
 		public static int RidingRevisionV1(ZDO data) => unchecked((CreatureTraining.Read(data)?.Revision ?? -1)*397 ^ CreatureTraining.RidingVersion);
+		internal static Func<HitData,bool> IsImpact;
+		public static void RegisterImpactV1(Func<HitData,bool> check) => IsImpact=check;
+		public static void GetImpactEffectsV1(ZDO data,float[] effects) => CreatureTraining.ImpactEffects(data,effects);
 		public static void GetRidingEffectsV1(ZDO data,float[] output,List<string> details) => CreatureTraining.RidingEffects(data,output,details);
 		public static void ReportMountPracticeV1(ZDO data,int jumps,int swimCm)
 		{
@@ -88,6 +98,44 @@ namespace Kratyr.Companions
 				? CreatureTrainingRecord.Effective(record.Attributes[(int)CreatureAttribute.Agility],Settings.Overflow,Settings.OverflowFactor)
 				: 0f;
 
+		internal static void ImpactEffects(ZDO data,float[] a)
+		{
+			a[4]=a[5]=1;
+			a[6]=.05f*Beastmaster.Benefits(data,Subclass.Ranger);
+			if (Read(data) is not CreatureTrainingRecord record) return;
+			if (Allowed(data))
+			{
+				float Rank(CreatureAttribute id)
+				{
+					var row=record.Attributes[(int)id];
+					return Math.Min(100,row.Natural+row.Allocated);
+				}
+				a[0]=Rank(CreatureAttribute.Fortitude);
+				a[1]=Rank(CreatureAttribute.Vitality);
+				a[2]=Rank(CreatureAttribute.Endurance);
+				a[3]=Rank(CreatureAttribute.Strength);
+			}
+			if (!TraitsEnabled(data) || record.Traits==null) return;
+			if (Settings.Expansion && KratyrTamingIntegration.TraitSupport!=null)
+			{
+				a[4]=1+TraitBonus(data,TraitEffect.Landing);
+				a[5]=1+TraitBonus(data,TraitEffect.Carry);
+				return;
+			}
+			int RankOf(CreatureTrait trait)
+			{
+				int highest=0;
+				for (int i=0;i<record.Traits.Length;i++)
+					if (record.Traits[i]==trait) highest=Math.Max(highest,record.TraitRank(i));
+				return highest;
+			}
+			if (RankOf(CreatureTrait.SpringLegged)>0) a[4]*=.90f;
+			if (RankOf(CreatureTrait.Daredevil)>0) a[4]*=.94f;
+			if (RankOf(CreatureTrait.Frail)>0) { a[4]*=1.08f; a[5]*=.90f; }
+			a[4]*=RankOf(CreatureTrait.HeavyFooted) switch { 0=>1,1=>1.06f,2=>1.10f,_=>1.15f };
+			if (RankOf(CreatureTrait.Powerful)>0) a[5]*=1.12f;
+			if (RankOf(CreatureTrait.Hardy)>0) a[5]*=1.06f;
+		}
 		internal static void RidingEffects(ZDO data,float[] e,List<string> details)
 		{
 			if (Read(data) is not CreatureTrainingRecord record) return;
@@ -105,25 +153,35 @@ namespace Kratyr.Companions
 				if (e.Length>12) e[12]=CreatureTrainingRecord.Effective(record.Attributes[(int)CreatureAttribute.Agility],Settings.Overflow,Settings.OverflowFactor);
 				e[2]=Rank(CreatureAttribute.Strength);
 				e[3]=Rank(CreatureAttribute.Endurance);
+				if (e.Length>=15)
+				{
+					e[13]=CreatureTrainingRecord.Effective(record.Attributes[(int)CreatureAttribute.Endurance],Settings.Overflow,Settings.OverflowFactor);
+					e[14]=CreatureTrainingRecord.Effective(record.Attributes[(int)CreatureAttribute.Fortitude],Settings.Overflow,Settings.OverflowFactor);
+				}
 				e[4]=Rank(CreatureAttribute.Recovery);
 			}
 			if (!TraitsEnabled(data) || record.Traits==null) return;
+			var body=BodyTraits(data);
 			for(int i=0;i<record.Traits.Length;i++)
 			{
 				var def=CreatureTraits.Find(record.Traits[i]);
 				if (def==null) continue;
 				int rank=record.TraitRank(i);
-				var (effects,scale)=def.AtRank(rank);
+				var effects=CreatureTraits.Live(def,rank,body);
 				bool relevant=false;
 				foreach (var effect in effects)
 				{
 					int index=effect.Effect switch {
 						TraitEffect.Sprint=>5, TraitEffect.Response=>6, TraitEffect.Turn=>7, TraitEffect.Slope=>8,
 						TraitEffect.Steps=>9, TraitEffect.Reach=>10, TraitEffect.Drain=>11, _=>-1 };
-					if (index>=0) e[index]+=effect.Fraction*scale;
-					relevant |= index>=0 || effect.Effect is TraitEffect.JumpHeight or TraitEffect.SwimSpeed or TraitEffect.SwimAcceleration;
+					if (index>=0)
+					{
+						bool factor=(body&TraitBody.Expansion)!=0 && index is 5 or 6 or 9;
+						e[index]=factor?(1+e[index])*(1+effect.Fraction)-1:e[index]+effect.Fraction;
+					}
+					relevant |= index>=0 || effect.Effect>=TraitEffect.Carry || effect.Effect is TraitEffect.JumpHeight or TraitEffect.SwimSpeed or TraitEffect.SwimAcceleration;
 				}
-				if (relevant && details!=null) details.Add(def.DisplayName(rank)+"  "+def.Describe(rank));
+				if (relevant && details!=null) details.Add(def.DisplayName(rank)+"  "+TraitText(def,rank,body));
 			}
 		}
 	}

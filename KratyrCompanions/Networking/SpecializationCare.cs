@@ -46,7 +46,7 @@ namespace Kratyr.Companions
 			if (actor == 0 || worker.GetLong(CompanionState.ControllerKey) != actor
 				|| !IsTacticalFollower(worker, CompanionState.Read(worker, readNames: false), actor)) return;
 			int rank = CompanionAbilities.Rank(Specializations.PlayerRecord(actor), CompanionAbility.Forage);
-			if (rank <= 0 || !HandlerInRange(actor, worker, ForageReach(actor, rank))) return;
+			if (rank <= 0 || !HandlerInRange(actor, worker, ForageReach(actor, SpeciesPerks.Radius(worker,rank)))) return;
 			var receipt = ReceiptFor(worker);
 			if (stamp <= receipt.LastGather) return;
 			receipt.LastGather = stamp;

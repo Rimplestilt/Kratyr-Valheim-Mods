@@ -46,6 +46,7 @@ namespace Kratyr.Companions
 		private sealed class Creature
 		{
 			internal int SizeLevel;
+			internal bool WasInWater;
 			internal ZDOID TemperamentChecked;
 			internal ShadowTemperament Shadow;
 			internal float NextSizeCheck;
@@ -504,6 +505,18 @@ namespace Kratyr.Companions
 					else entry.NextSizeCheck = Time.unscaledTime + 3f;
 				}
 				CreatureTraining.Sample(entry.Character, data, record);
+				if (CreatureTraining.Settings.SpeciesPerks && SpeciesPerks.Get(data,true)==SpeciesPerk.WaterLover)
+				{
+					bool wet=entry.Character.InWater() && !entry.Character.InLava();
+					if (wet || entry.WasInWater)
+					{
+						long prior=data.GetLong(SpeciesPerks.Until);
+						long expires=SpeciesPerkRules.Refresh(prior,Loyalty.Now,wet,!wet && entry.WasInWater);
+						if (expires!=prior) data.Set(SpeciesPerks.Until,expires);
+					}
+					entry.WasInWater=wet;
+				}
+				else entry.WasInWater=false;
 			}
 			float previous = entry.Character.GetMaxHealth();
 			float native = nativeMaximum ?? NativeMaximum(data, previous);
@@ -811,7 +824,10 @@ namespace Kratyr.Companions
 			bool unmounted = !entry.Tame || !entry.Tame.HaveRider();
 			book.Final.Rate("Applied HP",nativeHp > 0f ? hp / nativeHp : 0f);
 			if (ProgressionPatches.LevelDamageActive) book.Final.Rate("Attack bonus base",stats.Total.Damage);
-			if (unmounted && BondSpeedPatches.MovementAvailable) book.Final.Rate("Movement",stats.Total.Movement);
+			bool energized=SpeciesPerks.Energized(data);
+			if (energized) book.Training.Rate("Water Lover movement",SpeciesPerkRules.Speed);
+			if (unmounted && BondSpeedPatches.MovementAvailable) book.Final.Rate("Movement",
+				energized?(1+stats.Total.Movement)*(1+SpeciesPerkRules.Speed)-1:stats.Total.Movement);
 			if (unmounted && BondSpeedPatches.AttackAvailable) book.Final.Rate("Attack speed",stats.Total.AttackSpeed);
 		}
 

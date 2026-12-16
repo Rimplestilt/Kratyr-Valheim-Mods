@@ -1,0 +1,43 @@
+posture: Horizontal
+bone: Visual/Ulv/Armature/Root/Hips/Spine/Spine1
+pose: native
+saddle:
+- 3.996803E-15
+- 0.3407435
+- 0.24
+rotation:
+- 41
+- 0
+- 0
+scale:
+- 1
+- 1
+- 1
+seat:
+- 3.996803E-15
+- 0.1369253
+- 0.6542253
+seatRotation:
+- 41
+- 0
+- 0
+interaction:
+- 0.45
+- 0.8
+- 0
+bounds:
+- 0.65
+- 0.5
+- 0.75
+exit:
+- 1.4
+- 0
+- 0
+cargo:
+- 0
+- 0.1
+- -0.4
+cargoRows: 2
+clearance: 0.36
+minHeight: 0.55
+maxHeight: 4.5

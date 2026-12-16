@@ -172,6 +172,9 @@ namespace Kratyr.Companions
 					var id=aimed.Kind==MarkKind.Friendly ? aimed.Id : Marked(MarkKind.Friendly).FirstOrDefault();
 					if(id!=ZDOID.None && LeadershipAbilities.UnclaimedCommand(ZDOMan.instance.GetZDO(id),player.GetPlayerID()))
 						CompanionMenu.OpenUnclaimedAbilities(GameAccess.Instance(id)?.GetComponent<Character>());
+					else if (player.GetDoodadController() is Sadle seat && seat.GetCharacter() is Character mount && mount &&
+						ValidMark(player,mount.GetZDOID(),MarkKind.Companion))
+						CompanionMenu.OpenStaffMenu(new[]{mount.GetZDOID()});
 				}
 				return;
 			}

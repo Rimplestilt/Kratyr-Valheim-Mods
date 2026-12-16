@@ -1,4 +1,32 @@
-# Stage only the FAQ from the latest public Hexium archive. Every other entry comes from the reviewed build.
+# Keep the original Thunderstore ZIP intact. Only the recommendation link and FAQ differ.
+function Set-HexiumRecommendation($Release, $PackagePath, $WorkingDirectory) {
+    $other = switch ($Release.Package) {
+        'Kratyr_Taming' { 'Kratyr_Companions' }
+        'Kratyr_Companions' { 'Kratyr_Taming' }
+        default { return $PackagePath }
+    }
+    $source = "(https://thunderstore.io/c/valheim/p/LiminalModding/$other/)"
+    $target = "(https://valheim.hexium.gg/mods/LiminalModding/$other)"
+    $zip = [IO.Compression.ZipFile]::OpenRead($PackagePath)
+    try { $text = Read-ReleaseEntry $zip 'README.md' } finally { $zip.Dispose() }
+    if (-not $text.Contains($source)) { return $PackagePath }
+    if ($PackagePath -eq $Release.PackagePath) {
+        $PackagePath = Join-Path $WorkingDirectory ([IO.Path]::GetFileName($PackagePath))
+        [IO.File]::Copy($Release.PackagePath, $PackagePath)
+    }
+    $zip = [IO.Compression.ZipFile]::Open($PackagePath, 'Update')
+    try {
+        $stream = $zip.GetEntry('README.md').Open()
+        try {
+            $bytes = [Text.UTF8Encoding]::new($false).GetBytes($text.Replace($source, $target))
+            $stream.SetLength(0)
+            $stream.Write($bytes, 0, $bytes.Length)
+        } finally { $stream.Dispose() }
+    } finally { $zip.Dispose() }
+    Write-Host "Hexium recommendation $target"
+    return $PackagePath
+}
+
 function Copy-HexiumFaq($PreviousZip, [string]$Build, [string]$Output) {
     $entries = @($PreviousZip.Entries | Where-Object { $_.FullName -match '^faq[/\\]' -and $_.Name })
     if (-not $entries.Count) { return $Build }
@@ -27,7 +55,7 @@ function Copy-HexiumFaq($PreviousZip, [string]$Build, [string]$Output) {
 function New-HexiumPackage($Release, [string]$WorkingDirectory) {
     $cfg = Get-HexiumConfig $Release
     $latest = Read-RegistryJson "$($cfg.Repository)/api/experimental/package/$($Release.Namespace)/$($Release.Package)/" -AllowMissing
-    if ($null -eq $latest) { return $Release.PackagePath }
+    if ($null -eq $latest) { return Set-HexiumRecommendation $Release $Release.PackagePath $WorkingDirectory }
     if ($latest.owner -cne $Release.Namespace -or $latest.full_name -cne "$($Release.Namespace)-$($Release.Package)" -or
         'valheim' -cnotin $latest.community_listings.community) { throw 'Existing Hexium package owner or community mismatch.' }
     $version = $latest.latest.version_number
@@ -41,8 +69,9 @@ function New-HexiumPackage($Release, [string]$WorkingDirectory) {
         try {
             $manifest = Read-ReleaseEntry $zip 'manifest.json' | ConvertFrom-Json
             if ($manifest.name -cne $Release.Package -or $manifest.version_number -cne $version) { throw 'Invalid previous manifest.' }
-            return Copy-HexiumFaq $zip $Release.PackagePath (Join-Path $WorkingDirectory ([IO.Path]::GetFileName($Release.PackagePath)))
+            $staged = Copy-HexiumFaq $zip $Release.PackagePath (Join-Path $WorkingDirectory ([IO.Path]::GetFileName($Release.PackagePath)))
         } finally { $zip.Dispose() }
+        return Set-HexiumRecommendation $Release $staged $WorkingDirectory
     } catch { throw 'Could not preserve the latest Hexium FAQ. Inspect the current package before publishing.' }
 }
 

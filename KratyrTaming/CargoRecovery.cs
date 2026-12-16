@@ -74,7 +74,7 @@ namespace Kratyr.Taming
 			long owner = 0;
 			foreach (var source in Records(ZDOMan.instance).Values)
 			{
-				if (source.GetString(MountCargo.Token) != token || source.GetString(GroundMount.Bags) != MountEquipment.Bags) continue;
+				if (source.GetString(MountCargo.Token) != token || !RidingItems.Bags(source.GetString(GroundMount.Bags))) continue;
 				owner = source.GetLong("KratyrCompanions.Owner");
 				if (++count > 1) break;
 			}

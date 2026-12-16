@@ -145,37 +145,128 @@ namespace Kratyr.Taming
 	            SpeciesRegistry.ValidateCreature(obj,PassiveCandidate(id)) == null;
 	    }
 
-	    internal static string Posture(string id)
+	    internal static readonly string[] FitBases={"Draugr","Skeleton","Blob","Fenring","Goblin","GoblinShaman","GoblinBrute","Greydwarf","Greydwarf_Shaman","Shark_TW","StoneGolem","Troll"};
+		internal static bool FitBase(string id)=>Array.IndexOf(FitBases,id)>=0;
+		internal static bool Aquatic(string id)=>id is "Serpent" or "Seal" or "SA_Crocodile" or "Shark_TW" || FitParent(id)=="Shark_TW";
+		private static string AddedParent(string id)
+		{
+			int at=id.IndexOf("_Variant_",StringComparison.Ordinal);
+			if (at>0 && Roles.Contains(id.Substring(at+9)))
+			{
+				var root=id.Substring(0,at);
+				if (root is "Goblin" or "GoblinBrute" or "GoblinShaman" or "Greydwarf" or "Greydwarf_Shaman") return root;
+			}
+			return id switch
+			{
+				"GoblinDeepNorth"=>"Goblin",
+				"GoblinMage_TW"=>"GoblinShaman",
+				"Greydwarf_Elite" or "Greydwarf_Frozen" or "ECP_GreydwarfSlinger"=>"Greydwarf",
+				"Greydwarf_Shaman_Frozen" or "GreydwarfMage_TW"=>"Greydwarf_Shaman",
+				"SA_BlueShark" or "SA_HammerHeadShark" or "SA_TigerShark" or "SA_WhiteShark" or "SA_WhaleShark"=>"Shark_TW",
+				"TrollFrost"=>"Troll",
+				"ObsidianGolem_TW"=>"StoneGolem",
+				"SkeletonMage_TW" or "ECP_SkeletonAxeman" or "ECP_SkeletonBonebreaker" or "ECP_SkeletonBowman" or
+				"ECP_SkeletonCrossbowman" or "ECP_SkeletonCutthroat" or "ECP_SkeletonHalberdier" or "ECP_SkeletonSpearman" or "ECP_SkeletonSwordsman"=>"Skeleton",
+				_=>null
+			};
+		}
+		internal static string FitParent(string id)=>AddedParent(id)??PriorParent(id);
+		private static string PriorParent(string id)
+		{
+			if (id is "Fenring_Cultist" or "FenringMage_TW") return "Fenring";
+			var kind=Family(id);
+			if (kind=="Goblin" && (id=="GoblinArcher" || id.StartsWith("GoblinArcher_Variant_",StringComparison.Ordinal))) return "Goblin";
+			if (id is "BlobElite" or "BlobFrost" or "BlobTar" or "BlobMork" or "BlobMorkMini") return "Blob";
+			string family=kind switch {
+				"Draugr" or "Draugr_Elite"=>"Draugr",
+				"Skeleton" or "Skeleton_Poison"=>"Skeleton",
+				_=>null
+			};
+			return family==id?null:family;
+		}
+		internal static string Posture(string id)=>LibraryPosture(FitParent(id)??id)??PriorPosture(id);
+		private static string PriorPosture(string id)
 	    {
+	        if (id is "Fenring_Cultist" or "Barka" or "Elaking" or "ElakingMole") return "Vertical";
+			if (id is "Blob" or "BlobLava" || PriorParent(id)=="Blob") return "Horizontal";
 	        switch (Family(id) ?? id)
 	        {
-	            case "Draugr": case "Draugr_Elite": case "Goblin": case "GoblinShaman": case "GoblinBrute":
+	            case "Skeleton": case "Skeleton_Poison": case "Draugr": case "Draugr_Elite": case "Goblin": case "GoblinShaman": case "GoblinBrute":
 	            case "Greydwarf": case "Fenring": case "FenringMage_TW": case "StoneGolem": case "ObsidianGolem_TW":
 	                return "Vertical";
-	            case "Deer": case "RottingElk_TW": case "Ulv": case "SeekerBrute": return "Horizontal";
+	            case "Deer": case "RottingElk_TW": case "Ulv": case "SeekerBrute": case "Abomination": return "Horizontal";
 	            default: return null;
 	        }
 	    }
 
-	    internal static string ExpandMounts(string source, IEnumerable<string> names, Func<string,string,MountPlacement> fit,
-	        Action<string> warn)
+	    internal static string LibraryPosture(string id)=>id switch
+		{
+			"Abomination" or "Bjorn" or "Blob" or "BlobLava" or "Boar" or "Deer" or "GrizzlyBear_TW" or "Lox" or "Moose" or "SA_Crocodile" or "Seal" or "Seeker" or "SeekerBrute" or "Serpent" or "Shark_TW" or "Tick" or "Ulv" or "Unbjorn" or "Wolf"=> "Horizontal",
+			"Barka" or "Draugr" or "Elaking" or "ElakingMole" or "Fenring" or "Goblin" or "GoblinBrute" or "GoblinShaman" or "Greydwarf" or "Greydwarf_Shaman" or "Greyling" or "Neck" or "Skeleton" or "StoneGolem" or "Surtling" or "Troll"=> "Vertical",
+			_=>null
+		};
+		internal static MountPlacement SavedFit(string id,bool previous=false)
+		{
+			if (LibraryPosture(id)==null) return null;
+			using var input=new System.IO.StreamReader(typeof(Standalone).Assembly.GetManifestResourceStream((previous && id=="Barka"?"KratyrTaming.Legacy.":"KratyrTaming.Fits.")+id+".yaml"));
+			return MountDocument.Decode(input.ReadToEnd());
+		}
+		internal static MountPlacement AbominationFit()=>new MountPlacement {
+			Posture="Horizontal", Bone="@spine1", Pose="native", MaxHeight=6f,
+			Saddle=new[]{0f,.35f,.28f}, Scale=new[]{1.5f,1.5f,1.5f}, Seat=new[]{0f,.52f,.28f}, CargoRows=2
+		};
+
+		internal static string ExpandMounts(string source, IEnumerable<string> names, Func<string,string,MountPlacement> fit,
+	        Action<string> warn,bool legacy=false,bool beforeBlobs=false,bool beforeElaking=false,bool beforeArchers=false,bool beforeLibrary=false)
 	    {
 	        var doc = MountDocument.Parse(source);
 	        if (!doc.Enabled) return source;
-	        int before = doc.Species.Count;
-	        foreach (var id in names.OrderBy(n=>n,StringComparer.Ordinal))
+	        bool prior=legacy || beforeBlobs || beforeElaking || beforeArchers || beforeLibrary;
+			var stock=prior?null:MountDocument.Parse(MountDocument.Defaults());
+			bool changed=false;
+	        var inherited=new List<string>();
+			// Only enumerate registered prefabs. Resolve every base before any of its variants.
+			var candidates=names.Select(id=>(id,parent:prior?PriorParent(id):FitParent(id)))
+				.Where(x=>!doc.Species.ContainsKey(x.id) || !prior && (x.id=="Greydwarf_Elite" || LibraryPosture(x.id)!=null))
+				.Select(x=>(x.id,x.parent,style:prior?PriorPosture(x.id):LibraryPosture(x.parent??x.id)??PriorPosture(x.id)))
+				.Where(x=>x.style!=null).OrderBy(x=>!prior && x.parent!=null).ThenBy(x=>x.id,StringComparer.Ordinal);
+			foreach (var candidate in candidates)
 	        {
-	            string posture = Posture(id);
-	            if (posture == null || doc.Species.ContainsKey(id)) continue;
+				var (id,parent,posture)=candidate;
+				if (legacy || beforeBlobs || beforeElaking || beforeArchers)
+				{
+					if (id=="Fenring_Cultist") continue;
+					if (parent is "Goblin" or "Fenring") parent=null;
+				}
+				if ((legacy || beforeBlobs || beforeElaking) && id is "Elaking" or "ElakingMole") continue;
+				if ((legacy || beforeBlobs) && (parent=="Blob" || id is "Blob" or "BlobLava" or "Barka")) continue;
+				if (legacy && (parent=="Skeleton" || id=="Skeleton")) continue;
+	            if (doc.Species.TryGetValue(id,out var existing) && (prior ||
+					!stock.Species.TryGetValue(id,out var original) || MountDocument.Encode(existing)!=MountDocument.Encode(original))) continue;
 	            try
 				{
+					if (!prior && parent!=null && parent!="Draugr" && parent!="Shark_TW" && !doc.Species.ContainsKey(parent)) continue;
+					if (parent is "Skeleton" or "Blob" or "Goblin" or "Fenring" && !doc.Species.ContainsKey(parent)) continue;
+					if (!legacy && parent!=null && doc.Species.TryGetValue(parent,out var basis))
+					{
+						if (basis.Posture is "Horizontal" or "Vertical")
+						{
+							// Only the untouched old Elite default can reach this branch.
+							if (id=="Greydwarf_Elite") doc.Species.Remove(id);
+							inherited.Add(id);
+						}
+						continue;
+					}
+					if (doc.Species.Count>=256) continue;
 					var profile=fit(id,posture);
 					profile.CargoRows=2;
-					doc.Species.Add(id,profile);
+					doc.Species[id]=profile;
+					changed=true;
 				}
 	            catch (FormatException ex) { warn(id + ": " + ex.Message); }
 	        }
-	        if (before == doc.Species.Count) return source;
+	        if (inherited.Count>0) doc.InheritedFits=inherited.ToArray();
+	        if (!changed && inherited.Count==0) return source;
 	        string effective = MountDocument.Encode(doc);
 	        MountDocument.Parse(effective);
 	        return effective;

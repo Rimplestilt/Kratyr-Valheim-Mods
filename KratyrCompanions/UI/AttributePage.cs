@@ -19,16 +19,16 @@ namespace Kratyr.Companions
 			(CreatureAttribute.Vitality, "F1C6C2", "Maximum health. Train through combat and surviving hostile hits."),
 			(CreatureAttribute.Strength, "F2DABC", "Melee damage. Train through close combat."),
 			(CreatureAttribute.Agility, "BDE4E0", "Combat, travel and successful mounted jumps. Agility reduces jump stamina cost."),
-			(CreatureAttribute.Fortitude, "D8DFEA", "Physical damage reduction. Survive hostile physical hits."),
+			(CreatureAttribute.Fortitude, "D8DFEA", "Reduces physical damage and mounted drowning damage. Survive hostile physical hits."),
 			(CreatureAttribute.Resilience, "E2D2F0", "Elemental damage reduction. Survive hostile elemental hits."),
-			(CreatureAttribute.Endurance, "E2E6C3", "Swim acceleration and golem joint protection. Train through travel and controlled mounted swimming."),
+			(CreatureAttribute.Endurance, "E2E6C3", "Improves swim acceleration, reduces mounted swim stamina cost and protects golem joints. Train through travel and controlled mounted swimming."),
 			(CreatureAttribute.Discipline, "F0E6D0", "Command range. Task power boosts Work Detail damage and Pack Hunt follow-up damage where supported. Train through travel, meals, orders and calming."),
 			(CreatureAttribute.Recovery, "C8E7D0", "Improves healing received, including Rest, Soul Link or golem fuel healing when available. Train by healing injuries and reviving."),
 			(CreatureAttribute.Potency, "EBCDE5", "Rest healing. Recover from hostile injury with Rest."),
 			(CreatureAttribute.Precision, "F0D4B6", "Ordinary projectile attacks in combat."),
 			(CreatureAttribute.Focus, "CFD3EF", "Shorter future Rest cooldowns. Train by healing hostile injuries."),
 			(CreatureAttribute.Ingenuity, "E4DBCD", "Faster Work Detail, assisted harvesting and golem tool strikes. Yield and player cooldowns stay unchanged. Train from verified tree damage."),
-			(CreatureAttribute.Riding, "EDC88F", "Train by steering on land or swimming. Natural gains refund overlapping TP at the cap."),
+			(CreatureAttribute.Riding, "EDC88F", "Lowers swim stamina cost. Train by steering on land or swimming. Natural gains refund overlapping TP at the cap."),
 		};
 
 		private static Texture2D AttributeIcon(int index)

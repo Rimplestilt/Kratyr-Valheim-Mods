@@ -35,6 +35,7 @@ namespace Kratyr.Companions
 			internal int EffectVersion = -1, EffectRevision;
 			internal bool HasAttributes, HasTraits;
 			internal float[] TraitEffects;
+			internal int Capabilities;
 			internal StatBonus Attributes, Traits;
 			internal float Range, Resilience, Physical, Elemental, Precision, Focus, Potency, Ingenuity, Jump, Swim, SwimAcceleration, Healing, TaskPower, Stamina;
 		}
@@ -101,7 +102,7 @@ namespace Kratyr.Companions
 			next.MountProfiles = validMountProfiles;
 			if (settings.Enabled != next.Enabled || settings.Overflow != next.Overflow || settings.OverflowFactor != next.OverflowFactor
 				|| settings.TameTraits != next.TameTraits || settings.SummonTraits != next.SummonTraits
-				|| settings.MobilityTraits != next.MobilityTraits
+				|| settings.MobilityTraits != next.MobilityTraits || settings.Expansion!=next.Expansion || settings.ExpansionIds!=next.ExpansionIds
 				|| settings.Tames != next.Tames || settings.Offspring != next.Offspring || settings.Persistent != next.Persistent || settings.Temporary != next.Temporary
 				|| settings.EffectRates == null || !settings.EffectRates.SequenceEqual(next.EffectRates) || !settings.EffectCaps.SequenceEqual(next.EffectCaps))
 				effectVersion++;
@@ -344,7 +345,7 @@ namespace Kratyr.Companions
 			string prefab = GameAccess.Prefab(data)?.name;
 			float trainer = summon ? 0f : Beastmaster.Raised(data);
 			record.Traits = CreatureTraits.Roll(unchecked(seed * 16777619), summon ? settings.SummonPool : settings.TamePool,
-				count, prefab, MountProfiles.For(prefab, mountProfiles), !summon && settings.MobilityTraits, candidates, settings.Inheritance, settings.Amphibious, trainer);
+				count, prefab, MountProfiles.For(prefab, mountProfiles), !summon && settings.MobilityTraits, candidates, settings.Inheritance, settings.Amphibious, trainer,BodyTraits(data),settings.ExpansionIds);
 			var ranks = new System.Random(unchecked(seed * 486187739));
 			record.TraitRanks = Array.ConvertAll(record.Traits, id => CreatureTraits.RollRank(id, ranks, trainer));
 			Save(data, record);
@@ -387,7 +388,7 @@ namespace Kratyr.Companions
 				var random = new System.Random(unchecked(data.m_uid.GetHashCode() * 16777619 + revision));
 				float trainer = summon ? 0f : Beastmaster.Strength(actor, Subclass.Trainer);
 				var replacement = CreatureTraits.Reroll(summon ? settings.SummonPool : settings.TamePool, prefab,
-					MountProfiles.For(prefab, mountProfiles), !summon && settings.MobilityTraits, settings.Amphibious, record.Traits, option, random, trainer);
+					MountProfiles.For(prefab, mountProfiles), !summon && settings.MobilityTraits, settings.Amphibious, record.Traits, option, random, trainer,BodyTraits(data),settings.ExpansionIds);
 				if (replacement == null) return false;
 				byte rank = CreatureTraits.RollRank(replacement.Id, random, trainer);
 				if (!(option == AddTrait ? record.AddTrait(replacement.Id, rank, receipt) : record.ReplaceTrait(option, replacement.Id, rank, receipt))) return false;
@@ -742,19 +743,21 @@ namespace Kratyr.Companions
 			bool attributes = Allowed(data);
 			bool traits = TraitsEnabled(data);
 			if ((!attributes && !traits) || Read(data) is not CreatureTrainingRecord record || !records.TryGetValue(data, out var cache)) return null;
-			if (cache.EffectVersion == effectVersion && cache.EffectRevision == record.Revision
+			int capabilityVersion=KratyrTamingIntegration.TraitRevision?.Invoke()??0;
+			if (cache.Capabilities==capabilityVersion && cache.EffectVersion == effectVersion && cache.EffectRevision == record.Revision
 				&& cache.HasAttributes == attributes && cache.HasTraits == traits) return cache;
 			var settings = Settings;
 			var traitEffects = cache.TraitEffects ??= new float[(int)TraitEffect.Count];
 			Array.Clear(traitEffects, 0, traitEffects.Length);
+			cache.Capabilities=capabilityVersion;
 			if (traits && record.Traits != null)
 			{
+				var body=BodyTraits(data);
 				for (int i = 0; i < record.Traits.Length; i++)
 				{
 					var trait = CreatureTraits.Find(record.Traits[i]);
 					if (trait == null) continue;
-					var (effects, scale) = trait.AtRank(record.TraitRank(i));
-					foreach (var effect in effects) traitEffects[(int)effect.Effect] += effect.Fraction * scale;
+					CreatureTraits.Accumulate(traitEffects,trait,record.TraitRank(i),body);
 				}
 			}
 			cache.Attributes = new StatBonus(

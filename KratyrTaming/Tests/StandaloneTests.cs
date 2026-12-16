@@ -59,7 +59,7 @@ internal static class StandaloneTests
         check(passive.Count==5 && passive.Values.All(v=>v.PassiveAnimal),"only reviewed adult animal candidates");
         check(passive["Seal"].WildFoods.Single()=="FishRaw" && passive["Hare"].WildFoods.Contains("Carrot"),"passive species diets");
         check(Standalone.Posture("Deer")=="Horizontal" && Standalone.Posture("Hare")==null &&
-            Standalone.Posture("Seal")==null,"no automatic small or aquatic riding");
+            Standalone.Posture("Seal")=="Horizontal" && Standalone.Posture("Seal_Pup")==null,"adult Seal fit only");
         string rule="schemaVersion: 1\ndefaults: {taming: {policy: inherit, minimumSkill: 12}}\nspecies:\n  Mod_Alpaca:\n    passiveAnimal: true\n    dietPreset: Grazers\n    taming: {durationSeconds: 850}\n";
         var alpaca=SpeciesDocument.Parse(rule)["Mod_Alpaca"];
         check(alpaca.Policy=="enable" && alpaca.PassiveAnimal && alpaca.DurationSeconds==850 &&
@@ -77,6 +77,99 @@ internal static class StandaloneTests
         check(Standalone.ExpandMounts(disabled,ids,Stub,null)==disabled,"explicitly disabled mounts");
         doc.Enabled=true;
         doc.Species.Add("Goblin",new MountPlacement{ Bone="@Custom",Posture="Vertical" });
+        var names=new[]{"Skeleton","Skeleton_Meadows_Variant_Archer","Skeleton_Friendly_Variant_Archer","Skeleton_Hildir",
+			"Draugr","Draugr_Elite_Variant_Bruiser","Draugr_Ranged","Draugr_Variant_Unknown","Skeleton_Poison"};
+		var compact=Standalone.ExpandMounts(MountDocument.Encode(doc),names,Stub,null);
+		var families=MountDocument.Parse(compact);
+		check(families.InheritedFits.Length==4,"only known undead variants");
+		families.ExpandFits((id,p)=>id!="Skeleton_Poison");
+		check(ReferenceEquals(families.Species["Skeleton"],families.Species[names[1]]) &&
+			ReferenceEquals(families.Species["Draugr"],families.Species[names[5]]) &&
+			!families.Species.ContainsKey(names[2]) && !families.Species.ContainsKey(names[8]),"shared family placement and rig veto");
+		var unique=Stub(names[1],"Vertical"); unique.Seat[1]=.4f;
+		var exceptions=MountDocument.Parse(MountSettings.WithOverride(compact,names[1],unique));
+		exceptions.ExpandFits((id,p)=>true);
+		check(exceptions.Species[names[1]].Seat[1]==.4f && exceptions.Species["Skeleton"].Seat[1]==0,"unique overrides win");
+		var carrierNames=new[]{"Goblin","GoblinArcher","GoblinArcher_Variant_Archer","Fenring","Fenring_Cultist","FenringMage_TW","Fenring_Cultist_Hildir"};
+		var fixture=MountDocument.Parse(MountDocument.Defaults()); fixture.Enabled=true;
+		var shared=MountDocument.Parse(Standalone.ExpandMounts(MountDocument.Encode(fixture),carrierNames,(id,style)=>Standalone.SavedFit(id),null));
+		shared.ExpandFits((id,p)=>true);
+		check(ReferenceEquals(shared.Species["Goblin"],shared.Species["GoblinArcher"]) &&
+			ReferenceEquals(shared.Species["Goblin"],shared.Species["GoblinArcher_Variant_Archer"]) && shared.Species["Goblin"].Scale[2]==.5f,"Archer inherits Goblin fit");
+		check(ReferenceEquals(shared.Species["Fenring"],shared.Species["Fenring_Cultist"]) &&
+			ReferenceEquals(shared.Species["Fenring"],shared.Species["FenringMage_TW"]) && !shared.Species.ContainsKey("Fenring_Cultist_Hildir"),"Fenring inheritance");
+		var bookmark=new LabSession{Queue=new(){"Goblin:0","Wolf:0"},Picked="Goblin:0",ListFilter="gob",ListStart=18,ListVanilla=true};
+		check(bookmark.ReturnToList,"manual pick returns to list even with remaining lineup");
+		var restored=MountDocument.ReadLab(MountDocument.Encode(bookmark));
+		check(restored.ReturnToList && restored.ListFilter=="gob" && restored.ListStart==18 && restored.ListVanilla,"chooser bookmark persists");
+		fixture.Species["GoblinArcher"]=new MountPlacement{Bone="@Custom",Posture="Vertical"};
+		var archerOverride=MountDocument.Parse(Standalone.ExpandMounts(MountDocument.Encode(fixture),carrierNames,(id,style)=>Standalone.SavedFit(id),null));
+		archerOverride.ExpandFits((id,p)=>true);
+		check(archerOverride.Species["GoblinArcher"].Bone=="@Custom","archer override preserved");
+		bookmark.Index=1;
+		check(!bookmark.ReturnToList,"regular queue advances");
+		var packaged=typeof(Standalone).Assembly.GetManifestResourceNames().Where(n=>n.StartsWith("KratyrTaming.Fits.")).Select(n=>n.Split('.')[2]).ToArray();
+		check(packaged.Length==35 && packaged.All(id=>Standalone.SavedFit(id).Posture==Standalone.Posture(id)),"all bundled placements decode");
+		var contact=new float[3];
+		var surface=new MountPlacement{Saddle=new float[3],Scale=new[]{1f,2f,3f}};
+		LabRider.SeatContact(surface,contact);
+		check(Math.Abs(contact[1]-.24f)<.00001f && contact[2]==0,"saddle surface height");
+		surface.Posture="Vertical";
+		surface.Rotation[0]=90;
+		LabRider.SeatContact(surface,contact);
+		check(Math.Abs(contact[1]+.06f)<.00001f && Math.Abs(contact[2]-.12f)<.00001f,"rotated and scaled carrier cushion");
+		foreach (var id in packaged)
+		{
+			var placement=Standalone.SavedFit(id);
+			LabRider.SeatContact(placement,contact);
+			foreach(float scale in new[]{.5f,1f,1.35f,2f,3f})
+			for(int axis=0;axis<3;axis++)
+			{
+				float anchor=contact[axis], seat=placement.Seat[axis];
+				float applied=MountFit.SeatAxis(anchor,seat,scale);
+				check(Math.Abs((applied-anchor)*scale-(seat-anchor))<.00001f &&
+					(scale!=1f || applied==seat),"fixed rider offset "+id);
+			}
+		}
+		var baseFile=MountDocument.Defaults();
+		var plain=MountDocument.Parse(baseFile);
+		plain.Enabled=true; baseFile=MountDocument.Encode(plain);
+		var missing=Standalone.ExpandMounts(baseFile,new[]{"Unknown","Wolf_cub"},(id,p)=>throw new Exception(id),m=>throw new Exception(m));
+		check(missing==baseFile,"absent mods cause no lookup or warning");
+		var sharks=Standalone.ExpandMounts(baseFile,new[]{"SA_TigerShark"},(id,p)=>id=="SA_TigerShark"?Standalone.SavedFit("Shark_TW"):throw new Exception(id),null);
+		check(MountDocument.Parse(sharks).Species.ContainsKey("SA_TigerShark"),"installed shark does not require source mod");
+		var children=new[]{"Greydwarf_Elite","Goblin_Variant_Warrior","GoblinShaman_Variant_Cleric","Greydwarf_Frozen","GreydwarfMage_TW","ObsidianGolem_TW","TrollFrost","SA_TigerShark","Skeleton_Meadows"};
+		var batch=MountDocument.Parse(Standalone.ExpandMounts(baseFile,packaged.Concat(children),(id,p)=>Standalone.SavedFit(id),m=>throw new Exception(m)));
+		batch.ExpandFits((id,p)=>true);
+		check(children.All(id=>ReferenceEquals(batch.Species[id],batch.Species[Standalone.FitParent(id)])) && batch.Species["Neck"].Posture=="Vertical","family order and vertical Neck");
+		check(MountDocument.Encode(batch.Species["Wolf"])==MountDocument.Encode(Standalone.SavedFit("Wolf")),"stock Wolf upgraded");
+		plain.Species["Wolf"].Seat[1]=.823f;
+		var customized=Standalone.ExpandMounts(MountDocument.Encode(plain),new[]{"Wolf"},(id,p)=>throw new Exception(id),null);
+		check(MountDocument.Parse(customized).Species["Wolf"].Seat[1]==.823f,"explicit host fit remains");
+		var carriers=new[]{"Elaking","ElakingMole","Fenring"};
+		var vertical=MountDocument.Parse(Standalone.ExpandMounts(MountDocument.Encode(doc),carriers,(id,style)=>Standalone.SavedFit(id),null));
+		check(carriers.All(id=>Standalone.Posture(id)=="Vertical" && vertical.Species[id].Posture=="Vertical" && vertical.Species[id].CargoRows==2)
+			&& vertical.Species["Elaking"].SeatRotation[0]==9 && vertical.Species["ElakingMole"].SeatRotation[1]==180
+			&& vertical.Species["Fenring"].Seat[2]==-.5551462f,"Separate vertical carrier and rider fits");
+		var blobs=new[]{"Blob","BlobElite","BlobFrost","BlobTar","BlobMork","BlobMorkMini","BlobLava","BlobAspect","Barka"};
+		string blobPolicy=Standalone.ExpandMounts(MountDocument.Encode(doc),blobs,(id,style)=>Standalone.SavedFit(id),null);
+		var group=MountDocument.Parse(blobPolicy);
+		group.ExpandFits((id,p)=>true);
+		check(blobs.Skip(1).Take(5).All(id=>ReferenceEquals(group.Species["Blob"],group.Species[id])) &&
+			!group.Species.ContainsKey("BlobAspect") && group.Species["BlobLava"].Bone=="@Bone.002" &&
+			group.Species["BlobLava"].SeatRotation[0]==-6 && group.Species["Blob"].Seat[2]==.465f,"Blob family and distinct lava placement");
+		var barka=group.Species["Barka"];
+		check(barka.Posture=="Vertical" && barka.Rotation[1]==56 && barka.SeatRotation[1]==56 && barka.Pose=="native","Barka vertical fit");
+		var edited=MountDocument.Decode(MountDocument.Encode(group.Species["Blob"]));
+		edited.Posture="Vertical";
+		var changed=MountDocument.Parse(MountSettings.MergeLab(blobPolicy,new(){{"Blob",edited}}));
+		changed.ExpandFits((id,p)=>true);
+		check(changed.Species["BlobTar"].Posture=="Vertical" && changed.Species["BlobLava"].Posture=="Horizontal","posture changes propagate without overwriting exceptions");
+		var prior=Standalone.ExpandMounts(MountDocument.Encode(doc),blobs,Stub,null,beforeBlobs:true);
+		check(!MountDocument.Parse(prior).Species.ContainsKey("Blob"),"reconstruct earlier lab stamp");
+        var abom=MountDocument.Parse(Standalone.ExpandMounts(MountDocument.Encode(doc),new[]{"Abomination"},
+			(id,posture)=>Standalone.AbominationFit(),null)).Species["Abomination"];
+		check(abom.Bone=="@spine1" && abom.CargoRows==2 && abom.Scale[0]==1.5f && abom.Seat[1]==.52f && abom.MaxHeight>=5,"Abomination fit");
         int skipped=0;
         string mounts=Standalone.ExpandMounts(MountDocument.Encode(doc),ids,(id,posture)=>
             id=="StoneGolem" ? throw new FormatException("bad rig") : Stub(id,posture),message=>skipped++);
@@ -130,6 +223,9 @@ internal static class StandaloneTests
         string mounts=Standalone.ExpandMounts(MountDocument.Encode(defaults),names,Stub,
             warning=>throw new Exception(warning));
         var fitted=MountDocument.Parse(mounts);
+        int explicitCount=fitted.Species.Count;
+		fitted.ExpandFits((id,p)=>true);
+		System.Console.WriteLine($"Family members {fitted.Species.Count-explicitCount}, explicit {explicitCount}.");
         if (rules.Values.Any(r=>r.WildFoods.Length==0 || r.MaintenanceFoods.Length==0)) throw new Exception("empty diet");
         System.Console.WriteLine($"{names.Length} prefab names, {rules.Count} diet matches, {fitted.Species.Count} mount entries with simulated rigs. YAML lengths {source.Length} and {mounts.Length}.");
     }

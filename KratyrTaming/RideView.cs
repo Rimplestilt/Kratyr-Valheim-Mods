@@ -23,12 +23,93 @@ namespace Kratyr.Taming
 
         internal static void Install(Harmony h)
         {
-            foreach(var patch in new[]{typeof(Use),typeof(Hover),typeof(HoverRay),typeof(Pickup),typeof(Buttons),typeof(Bow),typeof(Cost),typeof(Aim),typeof(Water),typeof(Anchor),typeof(Horizon),typeof(Panel),typeof(Overhead)})
+            foreach(var patch in new[]{typeof(RemoteSeat),typeof(Use),typeof(Hover),typeof(HoverRay),typeof(Pickup),typeof(Buttons),typeof(Bow),typeof(Cost),typeof(Aim),typeof(Water),typeof(Anchor),typeof(Horizon),typeof(Panel),typeof(Overhead)})
                 h.PatchAll(patch);
+        }
+
+        // Send the actual root-relative pose instead of relying on a named joint
+        // that may not yet exist on a peer when its bear streams in.
+        [HarmonyPatch(typeof(Player),"GetRelativePosition",
+            new[] { typeof(ZDOID), typeof(string), typeof(Vector3), typeof(Quaternion), typeof(Vector3) },
+            new[] { ArgumentType.Out, ArgumentType.Out, ArgumentType.Out, ArgumentType.Out, ArgumentType.Out })]
+        private static class RemoteSeat
+        {
+            private static void Postfix(Player __instance, bool __result, ref ZDOID __0,
+                ref string __1, ref Vector3 __2, ref Quaternion __3, ref Vector3 __4)
+            {
+                if (!__result || __instance != Player.m_localPlayer || __1 != "KT Rider") return;
+                var mount = RideHandling.Current;
+                if (mount == null || mount.Native || !mount.Body || mount.Fit == null ||
+                    !mount.Fit.Seat || mount.Body.GetZDOID() != __0) return;
+                var root = mount.Body.transform;
+                var seat = mount.Fit.Seat;
+                __1 = string.Empty;
+                __2 = root.InverseTransformPoint(seat.position);
+                __3 = Quaternion.Inverse(root.rotation) * seat.rotation;
+                __4 = Vector3.zero;
+            }
+        }
+
+        internal static bool StabilizeRider;
+        internal static bool Correctable(float squared) => squared>0.000001f && squared<=0.64f;
+
+        // Player.UpdateAttach samples the seat in FixedUpdate. The animated rig can move
+        // again before rendering. Correct the local visual for the main camera only.
+        private static class RiderVisual
+        {
+            private static readonly AccessTools.FieldRef<Character,GameObject> Visual =
+                AccessTools.FieldRefAccess<Character,GameObject>("m_visual");
+            private static Transform model;
+            private static Camera camera;
+            private static Vector3 prior;
+            private static bool shifted;
+
+            internal static void Start(Player rider)
+            {
+                var visual=Visual(rider);
+                if (!visual || visual==rider.gameObject || !visual.transform.IsChildOf(rider.transform)) return;
+                model=visual.transform;
+                camera=Camera.main;
+                Camera.onPreCull+=Align;
+                Camera.onPostRender+=Finish;
+            }
+            private static void Align(Camera current)
+            {
+                if (!camera) camera=Camera.main;
+                if (current!=camera) return;
+                Restore();
+                var rider=Player.m_localPlayer;
+                if (!model || !RideHandling.Mounted || !rider.IsAttached() || rider.IsDead() || rider.IsTeleporting()) return;
+                var seat=RideHandling.Current.Controller.m_attachPoint;
+                if (!seat) return;
+                var delta=seat.position-rider.transform.position;
+                if (!Correctable(delta.sqrMagnitude)) return;
+                prior=model.localPosition;
+                shifted=true;
+                model.position+=delta;
+            }
+            private static void Finish(Camera current)
+            {
+                if (current==camera) Restore();
+            }
+            private static void Restore()
+            {
+                if (shifted && model) model.localPosition=prior;
+                shifted=false;
+            }
+            internal static void Stop()
+            {
+                Camera.onPreCull-=Align;
+                Camera.onPostRender-=Finish;
+                Restore();
+                model=null;
+                camera=null;
+            }
         }
 
         internal static void Begin(GroundMount m)
         {
+            if (StabilizeRider && Player.m_localPlayer) RiderVisual.Start(Player.m_localPlayer);
             anchorY=m.Body.transform.position.y;
             var seat=m.Controller.m_attachPoint;
             seatHeight=(seat ? seat.position.y : Player.m_localPlayer.transform.position.y)-anchorY;
@@ -51,6 +132,7 @@ namespace Kratyr.Taming
         }
         internal static void Reset()
         {
+            if (StabilizeRider) RiderVisual.Stop();
             icon=null;
             readyUntil=0; combatPose=false;
             if (portrait) Object.Destroy(portrait);
@@ -58,7 +140,7 @@ namespace Kratyr.Taming
             portrait=null; material=null;
         }
 
-        internal static int Shortcut(bool control,bool shift) => control ? 2 : shift ? 1 : 0;
+        internal static int Shortcut(bool control,bool shift,bool alt=false) => control ? 2 : alt ? 3 : shift ? 1 : 0;
         // Vanilla clears hover whenever a doodad controller is present. Reuse its
         // own target selection, including blockers, distance and hover offsets.
         [HarmonyPatch(typeof(Player),"UpdateHover")]
@@ -83,6 +165,17 @@ namespace Kratyr.Taming
             new[]{ArgumentType.Out,ArgumentType.Out})]
         private static class HoverRay
         {
+            // Resolve both hover outputs, preserving the original ray's blockers and range.
+            private static void Postfix(Player __instance,ref GameObject __0,ref Character __1)
+            {
+                if (!__0 || !Plugin.Ready || __instance!=Player.m_localPlayer || MountRuntime.Policy?.Enabled!=true) return;
+                Character body=null;
+                if (__0.TryGetComponent<Sadle>(out var saddle)) body=saddle.GetCharacter();
+                else if (__0.TryGetComponent<CargoCarrier>(out var bag)) body=bag.AttachedBody;
+                if (!body || body==RideHandling.Current?.Body) return;
+                __0=body.gameObject;
+                __1=body;
+            }
             private static int Filter(int count,Player p)
             {
                 if (!RideHandling.Mounted || p!=Player.m_localPlayer) return count;
@@ -158,9 +251,10 @@ namespace Kratyr.Taming
                 if (!RideHandling.Mounted) return true;
                 if (useFrame==Time.frameCount || MountAccess.InputBlocked) return false;
                 useFrame=Time.frameCount;
-                switch(Shortcut(ZInput.GetKey(KeyCode.LeftControl)||ZInput.GetKey(KeyCode.RightControl),
-                    ZInput.GetKey(KeyCode.LeftShift)||ZInput.GetKey(KeyCode.RightShift)))
+                switch(Shortcut(MountedControls.Control,
+                    ZInput.GetKey(KeyCode.LeftShift)||ZInput.GetKey(KeyCode.RightShift),MountedControls.Alt))
                 {
+                    case 3: MountedControls.OpenMounted(); break;
                     case 2: Player.m_localPlayer.StopDoodadControl(); break;
                     case 1: RideHandling.Toggle(); break;
                     default:
@@ -183,7 +277,10 @@ namespace Kratyr.Taming
             => type==ItemDrop.ItemData.ItemType.Bow && skill==Skills.SkillType.Bows && draw && action==Attack.AttackType.Projectile ||
                type is ItemDrop.ItemData.ItemType.OneHandedWeapon or ItemDrop.ItemData.ItemType.TwoHandedWeapon or ItemDrop.ItemData.ItemType.TwoHandedWeaponLeft &&
                !draw && action is Attack.AttackType.Horizontal or Attack.AttackType.Vertical or Attack.AttackType.Area ||
-               skill==Skills.SkillType.Crossbows && action==Attack.AttackType.Projectile;
+               skill==Skills.SkillType.Crossbows && action==Attack.AttackType.Projectile ||
+                skill is Skills.SkillType.ElementalMagic or Skills.SkillType.BloodMagic &&
+                type is ItemDrop.ItemData.ItemType.TwoHandedWeapon or ItemDrop.ItemData.ItemType.TwoHandedWeaponLeft or ItemDrop.ItemData.ItemType.OneHandedWeapon &&
+                action is Attack.AttackType.Projectile or Attack.AttackType.TriggerProjectile or Attack.AttackType.None or Attack.AttackType.Area;
 
         internal static bool CanStrike(Player p)
         {
@@ -198,6 +295,12 @@ namespace Kratyr.Taming
         [HarmonyPatch(typeof(Player),"UpdateAttach")]
         private static class Aim
         {
+            // Refresh before the game samples the seat, including live modifier resizes.
+            private static void Prefix(Player __instance)
+            {
+                if (__instance==Player.m_localPlayer && RideHandling.Mounted)
+                    RideHandling.Current.Fit?.SyncSeatScale();
+            }
             private static void Postfix(Player __instance,ZSyncAnimation ___m_zanim,string ___m_attachAnimation)
             {
                 if (__instance!=Player.m_localPlayer || !RideHandling.Mounted || !__instance.IsAttached()) return;

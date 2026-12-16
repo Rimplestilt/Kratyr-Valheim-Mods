@@ -15,13 +15,13 @@ namespace Kratyr.Taming
 		{
 			occupied = slots = 0;
 			var m = MountRuntime.Known(animal);
-			if (m == null || !m.Allowed(viewer) || m.Data.GetString(GroundMount.Bags) != MountEquipment.Bags) return false;
+			if (m == null || !m.Allowed(viewer) || !RidingItems.Bags(m.Data.GetString(GroundMount.Bags))) return false;
 			string id = m.Data.GetString(MountCargo.Token);
 			// Only unused bags have a known empty inventory before the first open.
 			// Never report a missing or unloaded physical container as empty.
 			if (id.Length == 0 && m.Profile(out var profile) && profile.CargoRows > 0)
 			{
-				slots = MountCargo.Columns * profile.CargoRows;
+				slots = MountCargo.Columns * RidingItems.Rows(m.Data.GetString(GroundMount.Bags));
 				return true;
 			}
 			var bag = MountCargo.Find(id);
@@ -36,6 +36,8 @@ namespace Kratyr.Taming
 	internal static class MountCargo
 	{
 		internal const int Columns = 4;
+		// A token identifies a physical vault. Its original dimensions win forever.
+		internal static int SavedRows(int rows) => Math.Max(1,Math.Min(5,rows));
 		internal const string Prefab = "Kratyr_SaddlebagCargo", Token = "KT.CargoId.v1", Keeper = "KT.CargoKeeper.v1", Rows = "KT.CargoRows.v1";
 		private static readonly Dictionary<string, HashSet<CargoCarrier>> loaded = new();
 		private static readonly Dictionary<string, HashSet<GroundMount>> mounts = new();
@@ -81,6 +83,11 @@ namespace Kratyr.Taming
 		}
 		// The item returns to inventory on removal. Its persistent storage is only
 		// a physical recovery target when there are stranded contents.
+		internal static string ReleaseProblem(bool inUse,bool owner,int items) =>
+			inUse ? "Close the saddlebags before removing them." :
+			!owner ? "Open and close the bags once to take control of their inventory." :
+			items<0 ? "Bag inventory unavailable. Open the bags first." :
+			items>0 ? "Empty the saddlebags first." : null;
 		internal static bool ShowRecovery(bool attached, int itemCount) => !attached && itemCount > 0;
 		internal static bool Valid(string token) => Guid.TryParseExact(token,"N",out var id) && id != Guid.Empty;
 		private static void Index<T>(Dictionary<string,HashSet<T>> table, string id, T entry, bool add)
@@ -115,11 +122,11 @@ namespace Kratyr.Taming
 		internal static void Open(GroundMount m)
 		{
 			var p = Player.m_localPlayer;
-			if (m == null || !m.Allowed(p) || !m.Profile(out var profile) || m.Data.GetString(GroundMount.Bags) != MountEquipment.Bags ||
+			if (m == null || !m.Allowed(p) || !m.Profile(out var profile) || !RidingItems.Bags(m.Data.GetString(GroundMount.Bags)) ||
 				m.Occupied && MountRuntime.Riding(p) != m) { MountRuntime.Message("Target an available tame with fitted saddlebags."); return; }
 			string id = m.Data.GetString(Token);
 			var chest = Find(id);
-			if (chest) { chest.Open(p); return; }
+			if (chest && chest.Allows(p)) { chest.Open(p); return; }
 			if (profile.CargoRows == 0 && id.Length == 0) { MountRuntime.Message("Saddlebags are disabled for this species."); return; }
 			// Issuing a token needs the same ownership handoff as fitting. Existing tokens never rotate on retry.
 			if (id.Length == 0 && !m.Data.IsOwner()) { MountRuntime.RequestCargoOwnership(m); return; }
@@ -154,7 +161,7 @@ namespace Kratyr.Taming
 			if (!m.Body || m.Data == null || Time.unscaledTime > expires || !m.Allowed(Player.m_localPlayer))
 			{ pending = null; MountRuntime.Message("Cargo unavailable here. A detached bag remains at its last world position."); return; }
 			var chest = Find(m.Data.GetString(Token));
-			if (chest) { pending = null; chest.Open(Player.m_localPlayer); }
+			if (chest && chest.Allows(Player.m_localPlayer)) { pending = null; chest.Open(Player.m_localPlayer); }
 			else if (Time.unscaledTime >= retry) Request(m,m.Data.GetString(Token));
 		}
 		private static IEnumerator Server(long sender, ZPackage packet)
@@ -172,6 +179,33 @@ namespace Kratyr.Taming
 			}
 			yield break;
 		}
+		// Only an explicit, already authorized Open bags request can recall an old vault.
+		// Never mint a second inventory or take control from another player.
+		internal static bool Conflicts(bool sameSource,bool sameVault,bool cargo,bool hasBags) =>
+			!sameSource && !sameVault && (cargo || hasBags);
+		internal static bool CanRecall(string gear,string posture,long actor,long owner,long keeper,long writer,long server,bool inUse) =>
+			gear.Length>0 && !MountEquipment.Fits(gear,posture) && !inUse && (writer==0 || writer==server) &&
+			CargoRecovery.Permitted(1,owner,keeper,actor);
+		private static bool Recall(ZDO source,ZDO vault,string id,MountPlacement profile,long actor)
+		{
+			var loadedBag=Find(id);
+			if (!CanRecall(source.GetString(GroundMount.Gear),profile.Posture,actor,source.GetLong("KratyrCompanions.Owner"),
+				vault.GetLong(Keeper),vault.GetOwner(),ZNet.GetUID(),loadedBag && loadedBag.Chest.IsInUse())) return false;
+			if (loadedBag && loadedBag.GetComponent<ZNetView>().GetZDO()?.m_uid!=vault.m_uid) return false;
+			// Rare recovery only. Require a unique world record for both sides of the link.
+			foreach(var row in CargoRecovery.Records(ZDOMan.instance).Values)
+			{
+				if (row.GetString(Token)!=id) continue;
+				if (Conflicts(row.m_uid==source.m_uid,row.m_uid==vault.m_uid,
+					row.GetPrefab()==Prefab.GetStableHashCode(),RidingItems.Bags(row.GetString(GroundMount.Bags)))) return false;
+			}
+			var position=source.GetPosition()+Vector3.up*.4f;
+			if (vault.GetOwner()==0) vault.SetOwner(ZNet.GetUID());
+			vault.SetPosition(position);
+			if (loadedBag) loadedBag.transform.position=position;
+			ZDOMan.instance.ForceSendZDO(vault.m_uid);
+			return true;
+		}
 		private static void Commission(long sender, ZPackage packet)
 		{
 			if (!Plugin.Ready || !MountRuntime.Policy.Enabled || packet.Size() > 96) return;
@@ -181,7 +215,7 @@ namespace Kratyr.Taming
 				string id = packet.ReadString();
 				if (!Valid(id) || packet.GetPos()!=packet.Size() || source == null || source.GetString(Token) != id ||
 					source.GetLong(ZDOVars.s_user) != 0 && source.GetLong(ZDOVars.s_user) != sender ||
-					source.GetString(GroundMount.Bags) != MountEquipment.Bags || !MountIdentity.Domesticated(source) ||
+					!RidingItems.Bags(source.GetString(GroundMount.Bags)) || !MountIdentity.Domesticated(source) ||
 					source.GetFloat(ZDOVars.s_health, 1) <= 0) return;
 				var prefab = ZNetScene.instance.GetPrefab(source.GetPrefab());
 				if (!prefab || !MountRuntime.Policy.Species.TryGetValue(MountIdentity.Species(prefab.name,source),out var profile)) return;
@@ -206,7 +240,8 @@ namespace Kratyr.Taming
 						}
 					}
 					if (existing?.GetPrefab() == Prefab.GetStableHashCode() && existing.GetString(Token) == id &&
-						Vector3.Distance(existing.GetPosition(), source.GetPosition()) < 8) return;
+						(Vector3.Distance(existing.GetPosition(), source.GetPosition()) < 8 ||
+						Recall(source,existing,id,profile,actor))) return;
 					string message = existing?.GetString(Token) == id ? "Retrieve your saddlebags at " + existing.GetPosition().ToString("F0") :
 						"Existing cargo reserved. Visit the original bags or review the world backup.";
 					if (sender == ZNet.GetUID()) { pending = null; MountRuntime.Message(message); }
@@ -225,7 +260,7 @@ namespace Kratyr.Taming
 				try
 				{
 					BirthLedger.Reserve(path,source.m_uid,d.m_uid,id);
-					d.Set(Token,id); d.Set(Rows,profile.CargoRows);
+					d.Set(Token,id); d.Set(Rows,RidingItems.Rows(source.GetString(GroundMount.Bags)));
 					long owner = source.GetLong("KratyrCompanions.Owner");
 					d.Set(Keeper,owner != 0 ? owner : actor);
 					d.SetPrefab(Prefab.GetStableHashCode()); d.Persistent = true;
@@ -262,7 +297,7 @@ namespace Kratyr.Taming
 			static void Prefix(Container __instance)
 			{
 				if (__instance.TryGetComponent<CargoCarrier>(out _))
-					__instance.m_height = Mathf.Clamp(__instance.GetComponent<ZNetView>()?.GetZDO()?.GetInt(Rows,2) ?? 2,1,4);
+					__instance.m_height = SavedRows(__instance.GetComponent<ZNetView>()?.GetZDO()?.GetInt(Rows,2) ?? 2);
 			}
 		}
 		[HarmonyPatch(typeof(Container),"RPC_RequestOpen",typeof(long),typeof(long))]
@@ -286,6 +321,28 @@ namespace Kratyr.Taming
 		internal Container Chest { get; private set; }
 		private static readonly Func<Container,bool> refresh = AccessTools.MethodDelegate<Func<Container,bool>>(AccessTools.DeclaredMethod(typeof(Container),"Load",Type.EmptyTypes));
 		private string token;
+		// The inventory belongs to the creature even if its old saddle cannot be rendered.
+		private bool Attached(GroundMount m,out Vector3 anchor)
+		{
+			anchor=default;
+			if (m==null || !m.Body || m.Body.IsDead() || m.Data?.GetString(MountCargo.Token)!=token ||
+				!RidingItems.Bags(m.Data.GetString(GroundMount.Bags)) || MountCargo.Find(token)!=this) return false;
+			anchor=m.Fit?.HasBone==true ? m.Fit.CargoPosition : m.Body.GetCenterPoint();
+			return (anchor-transform.position).sqrMagnitude<=144f;
+		}
+		internal Character AttachedBody
+		{
+			get
+			{
+				var m=MountCargo.Animal(token);
+				return Attached(m,out _) ? m.Body : null;
+			}
+		}
+		internal string RemovalProblem(Player p)
+		{
+			if (!Allows(p)) return "Open bags beside the creature to reconnect the inventory.";
+			return MountCargo.ReleaseProblem(Chest.IsInUse(),view.IsOwner(),Chest.GetInventory()?.NrOfItems()??-1);
+		}
 		private long expectedOwner;
 		private float openUntil;
 		private bool granted;
@@ -323,8 +380,7 @@ namespace Kratyr.Taming
 			if (!Plugin.Ready || !player || player.IsDead() || player.IsTeleporting() || !view || !view.IsValid() ||
 				MountCargo.Find(token) != this || Vector3.Distance(player.transform.position, transform.position) > 5f) return false;
 			var m = MountCargo.Animal(token);
-			if (m != null && m.Body && m.Data?.GetString(MountCargo.Token) == token && m.Data.GetString(GroundMount.Bags) == MountEquipment.Bags && !m.Body.IsDead() &&
-				(m.Body.transform.position-transform.position).sqrMagnitude <= 144f)
+			if (Attached(m,out _))
 				return m.Allowed(player) && (!m.Occupied || m.Data.GetLong(ZDOVars.s_user) == player.GetZDOID().UserID);
 			return CargoRecovery.Allows(view.GetZDO().m_uid,player.GetPlayerID());
 		}
@@ -346,7 +402,13 @@ namespace Kratyr.Taming
 				InventoryGui.instance.Show(Chest,1);
 			}
 			var m = MountCargo.Animal(token);
-			bool attached = m?.Fit != null && m.Body && !m.Body.IsDead() && m.Data?.GetString(MountCargo.Token) == token && (m.Fit.CargoPosition-transform.position).sqrMagnitude <= 144f;
+			bool attached = Attached(m,out var pos);
+			if (attached && m.Data.IsOwner() && RideBridge.Rules.CarryStrength)
+			{
+				// Container.Load reads the replicated item blob and skips unchanged revisions.
+				if (!d.IsOwner()) refresh(Chest);
+				CargoMass.Publish(m,token,Chest.GetInventory());
+			}
 			bool recovery = MountCargo.ShowRecovery(attached, attached ? 0 : Chest.GetInventory()?.NrOfItems() ?? 0);
 			if (hitbox)
 			{
@@ -355,11 +417,8 @@ namespace Kratyr.Taming
 			}
 			if (model && model.gameObject.activeSelf != recovery) model.gameObject.SetActive(recovery);
 			if (!d.IsOwner()) { transform.position = d.GetPosition(); return; }
-			if (!attached || Chest.IsInUse() || MountCargo.Find(token) != this) return;
-			if (m?.Fit == null || !m.Body || m.Body.IsDead() || m.Data == null || m.Data.GetString(GroundMount.Bags) != MountEquipment.Bags) return;
-			Vector3 pos = m.Fit.CargoPosition;
+			if (!attached || Chest.IsInUse()) return;
 			float gap = (pos - transform.position).sqrMagnitude;
-			if (gap > 144f) return;
 			long owner = m.Data.GetLong("KratyrCompanions.Owner");
 			if (owner != 0 && d.GetLong(MountCargo.Keeper) != owner) d.Set(MountCargo.Keeper,owner);
 			if (gap > .36f) { transform.position = pos; d.SetPosition(pos); }

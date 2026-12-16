@@ -13,6 +13,7 @@ namespace Kratyr.Taming
 			internal Player Player;
 			internal GroundMount Mount;
 			internal long World,Revision;
+			internal int Variant;
 			internal string Slot,Bytes,Id,Ticket,Token,Gear,Bags;
 			internal ItemDrop.ItemData Item;
 			internal Vector2i Position;
@@ -25,8 +26,30 @@ namespace Kratyr.Taming
 			outcome=result;
 			selection=null;
 		}
+		private static bool bookRemoval;
+		internal static bool CanRemoveNative(Character c,Player p)
+		{
+			if (!c || !p || !c.IsTamed() || c.IsDead() || p.IsAttached() || p.GetDoodadController()!=null ||
+				!c.TryGetComponent<Tameable>(out var tame) || !tame.m_saddle || !tame.m_saddle.isActiveAndEnabled ||
+				Controllers.ContainsKey(tame.m_saddle) || tame.HaveRider()) return false;
+			var d=c.GetComponent<ZNetView>()?.GetZDO();
+			return MountAccess.Allows(d,p) && d.GetLong(ZDOVars.s_user)==0 && c.GetCollider() &&
+				(c.GetCollider().bounds.ClosestPoint(p.transform.position)-p.transform.position).sqrMagnitude<=9;
+		}
+		private static string RemoveNative(Character c,Player p)
+		{
+			if (!CanRemoveNative(c,p)) return "Move closer and check permissions.";
+			bookRemoval=true;
+			try
+			{
+				c.GetComponent<Tameable>().m_saddle.Interact(p,false,true);
+				return "Native saddle removal requested.";
+			}
+			finally { bookRemoval=false; }
+		}
 		internal static string BookAction(Character c,string action,ItemDrop.ItemData item,long revision,string ticket)
 		{
+			if (committing) return "Equipment exchange already in progress.";
 			if (action=="cancel")
 			{
 				if (selection!=null && selection.Ticket==ticket)
@@ -43,21 +66,28 @@ namespace Kratyr.Taming
 			if (pending!=null) return "A mount request is pending.";
 			var m=Known(c);
 			var p=Player.m_localPlayer;
-			if (!ReadyForBook(m,p,revision)) return "Move closer, restore normal size and dismount. Check permissions and gear.";
+			if (m==null && action=="removeGear" && Guid.TryParseExact(ticket,"N",out _)) return RemoveNative(c,p);
+			if (!ReadyForBook(m,p,revision)) return "Move closer and dismount. Check permissions and gear.";
 			if (action=="open") { MountCargo.Open(m); return ""; }
 			if (!Guid.TryParseExact(ticket,"N",out _)) return "Invalid equipment session.";
 			var d=m.Data;
-			if (action=="select" || action=="removeGear" || action=="removeBags")
+			int variant=-1;
+			bool dye=action?.StartsWith("color:",StringComparison.Ordinal)==true;
+			if (dye && (item!=null || !TackArt.Dyeable(d.GetString(GroundMount.Gear)) ||
+				!int.TryParse(action.Substring(6),out variant) || !TackArt.ValidVariant(variant)))
+				return "Choose a valid seat color.";
+			if (action=="select" || action=="removeGear" || action=="removeBags" || dye)
 			{
 				bool incoming=action=="select";
 				string id=incoming && item?.m_dropPrefab ? item.m_dropPrefab.name : "";
 				if (incoming && (!MountEquipment.Item(id) || !MountEquipment.Fits(id,Policy.Species[m.Species].Posture)))
 					return "Choose gear compatible with this posture.";
-				string slot=(incoming ? id==MountEquipment.Bags : action=="removeBags") ? GroundMount.Bags : GroundMount.Gear;
+				if (incoming && RidingGear.RequiresV3(id) && Policy.Riding.BalanceVersion!=3) return "Requires riding balance v3 on the host.";
+				string slot=(incoming ? RidingGear.Accessory(id) : action=="removeBags") ? GroundMount.Bags : GroundMount.Gear;
 				if (slot==GroundMount.Bags && d.GetString(GroundMount.Gear).Length==0) return "Fit a saddle or carrier first.";
-				if (incoming && slot==GroundMount.Bags && Policy.Species[m.Species].CargoRows==0) return "Saddlebags disabled for this species.";
+				if (incoming && RidingItems.Bags(id) && Policy.Species[m.Species].CargoRows==0) return "Saddlebags disabled for this species.";
 				selection=new Selection { Player=p,Mount=m,World=ZNet.instance.GetWorldUID(),Revision=revision,
-					Slot=slot,Item=item,Id=id,Ticket=ticket,Token=d.GetString(MountCargo.Token),
+					Variant=variant,Slot=slot,Item=item,Id=id,Ticket=ticket,Token=d.GetString(MountCargo.Token),
 					Gear=d.GetString(GroundMount.Gear),Bags=d.GetString(GroundMount.Bags),
 					Position=item?.m_gridPos ?? default, Bytes=incoming?GroundMount.EncodeEquipment(item):null };
 				if (incoming) return "";
@@ -74,7 +104,15 @@ namespace Kratyr.Taming
 
 		private static readonly Action<Inventory,bool,bool> notifyInventory=AccessTools.MethodDelegate<Action<Inventory,bool,bool>>(
 			AccessTools.DeclaredMethod(typeof(Inventory),"Changed",new[]{typeof(bool),typeof(bool)}));
+		private static bool committing;
 		private static string CommitBook(GroundMount m,Player player)
+		{
+			if (committing) return "Equipment exchange already in progress.";
+			committing=true;
+			try { return CommitOwned(m,player); }
+			finally { committing=false; }
+		}
+		private static string CommitOwned(GroundMount m,Player player)
 		{
 			var s=selection;
 			var d=m.Data;
@@ -82,15 +120,28 @@ namespace Kratyr.Taming
 				!ReadyForBook(m,player,s.Revision) || !d.IsOwner() || s.Revision==long.MaxValue ||
 				s.Token!=d.GetString(MountCargo.Token) || s.Gear!=d.GetString(GroundMount.Gear) || s.Bags!=d.GetString(GroundMount.Bags))
 				return "Equipment changed. Select again.";
+			if (s.Variant>=0)
+			{
+				if (!TackArt.Dyeable(s.Gear) || !TackArt.ValidVariant(s.Variant)) return "Invalid seat color.";
+				var seat=RideBridge.ReadItem(d,GroundMount.Gear);
+				if (seat==null) return "Stored gear needs recovery.";
+				seat.m_variant=s.Variant;
+				string record=GroundMount.EncodeEquipment(seat);
+				if (record.Length>16384) return "Equipment record too large.";
+				d.Set(GroundMount.Gear+".item",record);
+				d.Set(GroundMount.EquipmentRevision,s.Revision+1);
+				m.Refresh();
+				return "Color applied  /  "+TackArt.Names[s.Variant];
+			}
 			bool bags=s.Slot==GroundMount.Bags;
-			if (s.Item==null && !bags && s.Bags.Length!=0) return "Remove saddlebags first.";
+			if (s.Item==null && !bags && s.Bags.Length!=0) return "Remove the accessory first.";
 			if (s.Token.Length!=0)
 			{
 				var vault=MountCargo.Find(s.Token);
-				if (!vault || MountCargo.Animal(s.Token)!=m || !vault.Allows(player) || vault.Chest.IsInUse())
-					return "Close the bags and check cargo access.";
-				if (bags && (!vault.GetComponent<ZNetView>().IsOwner() || vault.Chest.GetInventory().NrOfItems()!=0))
-					return "Open, empty and close the bags first.";
+				if (!vault || MountCargo.Animal(s.Token)!=m || !vault.Allows(player))
+					return "Open bags beside the creature to reconnect the inventory.";
+				if (bags && vault.RemovalProblem(player) is string issue) return issue;
+				if (vault.Chest.IsInUse()) return "Close the bags first.";
 			}
 			string prior=d.GetString(s.Slot);
 			var inventory=player.GetInventory();
@@ -107,13 +158,14 @@ namespace Kratyr.Taming
 			}
 			var pos=s.Position;
 			var profile=Policy.Species[m.Species];
+			if (RidingGear.RequiresV3(s.Id) && Policy.Riding.BalanceVersion!=3) return "Requires riding balance v3 on the host.";
 			if (s.Bytes.Length==0 || !MountEquipment.Item(s.Id)) return "Invalid item.";
 			if (input.m_stack!=1 || input.m_equipped || input.m_dropPrefab!=MountEquipment.Item(s.Id)?.gameObject ||
 				!MountEquipment.Fits(s.Id,profile.Posture) || inventory.GetItemAt(pos.x,pos.y)!=input ||
 				s.Bytes.Length>16384 || GroundMount.EncodeEquipment(input)!=s.Bytes)
 				return "Selected item changed. Select it again.";
 			string token="";
-			if (bags)
+			if (RidingItems.Bags(s.Id))
 			{
 				if (profile.CargoRows==0 || s.Gear.Length==0 || !MountEquipment.Fits(s.Gear,profile.Posture)) return "Compatible saddle required.";
 				if (input.m_customData.TryGetValue(MountCargo.Token,out string incoming))
@@ -121,7 +173,7 @@ namespace Kratyr.Taming
 					if (!MountCargo.Valid(incoming) || !input.m_customData.TryGetValue("KT.CargoWorld.v1",out string world) ||
 						world!=s.World.ToString() || MountCargo.Attached(incoming)) return "Invalid, foreign or already attached bags.";
 					var vault=MountCargo.Find(incoming);
-					if (!vault || vault.Chest.IsInUse() || vault.Chest.GetInventory().NrOfItems()!=0)
+					if (!vault || vault.Chest.IsInUse() || !vault.GetComponent<ZNetView>().IsOwner() || vault.Chest.GetInventory().NrOfItems()!=0)
 						return "Move near the original closed, empty bags.";
 					token=incoming;
 				}

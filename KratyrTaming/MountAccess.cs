@@ -11,6 +11,7 @@ namespace Kratyr.Taming
 		private static Func<ZDO,long,bool> canControl;
 		internal static Func<Character,bool,bool> Staff;
 		internal static Func<ZDO,string> ManagedSource;
+		internal static Func<System.Collections.Generic.Dictionary<string,string>> Chassis;
 		private static Func<ZDO,long,bool> managedHandler;
 		private static Func<bool> bookInput;
 		private static Func<ZDO,int> mood;
@@ -40,6 +41,8 @@ namespace Kratyr.Taming
 			if (source!=null && handler!=null)
 			{
 				ManagedSource=(Func<ZDO,string>)source.CreateDelegate(typeof(Func<ZDO,string>));
+				if (bridge.GetMethod("MountChassisV1",Type.EmptyTypes) is MethodInfo forms)
+					Chassis=(Func<System.Collections.Generic.Dictionary<string,string>>)forms.CreateDelegate(typeof(Func<System.Collections.Generic.Dictionary<string,string>>));
 				managedHandler=(Func<ZDO,long,bool>)handler.CreateDelegate(typeof(Func<ZDO,long,bool>));
 				var construct=assembly.GetType("Kratyr.Companions.Construct");
 				var use=construct?.GetMethod("UseItem",new[]{typeof(Humanoid),typeof(ItemDrop.ItemData)});

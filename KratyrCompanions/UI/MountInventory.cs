@@ -6,7 +6,7 @@ namespace Kratyr.Companions
 {
 	internal static partial class CompanionMenu
 	{
-		private static int gearCell,heldSlot=-1;
+		private static int gearCell;
 		private static long heldRevision;
 		private static Vector2i heldPos;
 		private static bool OnMountPage => IsOpen && !ShowsPlayer && !ShowsSettings && !compendiumOpen && !commanding &&
@@ -20,12 +20,30 @@ namespace Kratyr.Companions
 			}
 			catch(Exception e) { Plugin.ReportFault("Riding gear",e); return "Review current equipment."; }
 		}
+		private static void ToggleSeatColors()
+		{
+			if (showColors && mountPending) { showColors=false; return; }
+			bool open=!showColors;
+			CancelMountAction();
+			if (!open || seatColors==null || !OnMountPage) return;
+			showColors=true;
+			colorChoice=equipment[0].m_variant;
+			detailScroll=Vector2.zero;
+			mountPin=null;
+		}
+		private static void ApplySeatColor()
+		{
+			if (!OnMountPage || !showColors || mountPending || seatColors==null || colorChoice==equipment[0].m_variant) return;
+			mountNotice=null;
+			mountTicket=Guid.NewGuid().ToString("N");
+			GearResult(GearAction("color:"+colorChoice));
+		}
 		private static void OpenPack(int slot)
 		{
 			CancelMountAction();
 			requestedSlot=slot;
 			showPack=true; gearCell=0;
-			mountNotice="Shift-click or drag gear to a slot. Click to preview.";
+			mountNotice="Ctrl-click to equip, or click gear and then its slot. Click your inventory to put it back.";
 		}
 		private static void OpenMountBags()
 		{
@@ -57,14 +75,15 @@ namespace Kratyr.Companions
 			if (!OnMountPage || mountPending || mountCandidate==null) return;
 			GearResult(GearAction("confirm",mountCandidate));
 		}
+		private static bool GuardId(string id) => id!=null && id.StartsWith("Kratyr_RiderGuard_",StringComparison.Ordinal);
 		private static bool Compatible(ItemDrop.ItemData item,int slot)
 		{
 			if (item==null || !item.m_dropPrefab || MountHeader==null) return false;
 			string id=item.m_dropPrefab.name;
-			bool bag=id=="Kratyr_Saddlebags";
+			bool bag=RidingItems.Bags(id) || GuardId(id);
 			if (slot>=0 && slot!=(bag?1:0)) return false;
 			return bag ? MountHeader[2].Length>0 : MountHeader[1]=="Vertical" ?
-				id=="Kratyr_BackCarrier" : id is "Kratyr_MakeshiftSaddle" or "Kratyr_RidingSaddle";
+				RidingItems.Vertical(id) : RidingItems.Horizontal(id);
 		}
 		private static void PickGear(ItemDrop.ItemData item,int slot,bool quick)
 		{
@@ -72,7 +91,7 @@ namespace Kratyr.Companions
 			if (mountTicket!=null) { GearAction("cancel"); mountTicket=null; mountCandidate=null; }
 			if (!Compatible(item,slot))
 			{
-				mountNotice=item.m_dropPrefab?.name=="Kratyr_Saddlebags" && MountHeader[2].Length==0 ?
+				mountNotice=(RidingItems.Bags(item.m_dropPrefab?.name) || GuardId(item.m_dropPrefab?.name)) && MountHeader[2].Length==0 ?
 					"Fit a saddle or carrier first." : "Choose compatible "+MountHeader[1].ToLowerInvariant()+" gear for this slot.";
 				return;
 			}
@@ -83,19 +102,21 @@ namespace Kratyr.Companions
 			mountCandidate=item;
 			if (quick) { ConfirmGear(); return; }
 			string id=item.m_dropPrefab.name;
-			bool bag=id=="Kratyr_Saddlebags";
+			bool bag=RidingItems.Bags(id) || GuardId(id);
 			var proposed=KratyrTamingIntegration.MountRows(selected,id);
 			string Value(System.Collections.Generic.List<string[]> list,string key) => list?.Find(row=>row[0]==key)?[3] ?? "-";
 			string Delta(string key) => key+" "+Value(mountRows,key)+" > "+Value(proposed,key);
 			mountNotice="Replace "+MountHeader[bag?5:3]+" with "+Localization.instance.Localize(item.m_shared.m_name)+" Q"+item.m_quality;
-			mountPreview=bag?"New bags keep their own cargo identity.":Delta("Response")+"    "+Delta("Braking");
+			mountPreview=GuardId(id) ? "No cargo. "+Delta("Protection")+"   "+Delta("Sprint") :
+				bag && Value(proposed,"Bag rating")!="-" ? Value(proposed,"Bag rating")+"  "+Delta("Sprint")+"  Empty bags first" :
+				bag ? Value(proposed,"Cargo")+"   "+Delta("Protection") : Delta("Sprint")+"    "+Delta("Response");
 		}
 
 		private static bool UpdateMountPicker()
 		{
 			if (!OnMountPage)
 			{
-				if (showPack || MountInventory || mountTicket!=null) CancelMountAction();
+				if (showColors || showPack || MountInventory || mountTicket!=null) CancelMountAction();
 				return false;
 			}
 			var input=UnityInput.Current;
@@ -112,11 +133,11 @@ namespace Kratyr.Companions
 				return true;
 			}
 			if (mountPending) GearResult(GearAction("poll"));
-			if ((showPack || mountPending) && CompanionFading.Blocking(GameAccess.Data(selected)))
+			if ((showColors || showPack || mountPending) && CompanionFading.Blocking(GameAccess.Data(selected)))
 			{
 				CancelMountAction(); nextDetailRefresh=0; return false;
 			}
-			if (back && (showPack || mountPin!=null || mountPending))
+			if (back && (showColors || showPack || mountPin!=null || mountPending))
 			{
 				CancelMountAction(); mountPin=mountNotice=null; queuedAction=null; return true;
 			}
@@ -136,6 +157,13 @@ namespace Kratyr.Companions
 				if (pad.dpad.up.wasPressedThisFrame) vertical=-1;
 			}
 			bool accept=input.GetKeyDown(KeyCode.Return) || gamepad?.buttonSouth.wasPressedThisFrame==true;
+			if (showColors && seatColors!=null)
+			{
+				colorChoice=Mathf.Clamp(colorChoice+horizontal+vertical*4,0,seatColors.Length-1);
+				if (accept) ApplySeatColor();
+				// Leave ordinary frames to the menu so queued clicks and gear refreshes run.
+				return accept || horizontal!=0 || vertical!=0;
+			}
 			if (showPack)
 			{
 				var inv=Player.m_localPlayer.GetInventory();
@@ -143,6 +171,7 @@ namespace Kratyr.Companions
 				gearCell=Mathf.Clamp(gearCell+horizontal+vertical*w,0,w*inv.GetHeight()-1);
 				if (accept && !mountPending)
 				{
+					if (mountHeld!=null) return true;
 					if (mountCandidate!=null) ConfirmGear();
 					else PickGear(inv.GetItemAt(gearCell%w,gearCell/w),requestedSlot,false);
 				}
@@ -190,13 +219,20 @@ namespace Kratyr.Companions
 			bool click=ev.type==EventType.MouseDown && ev.button==0 && !mountPending;
 			bool release=ev.rawType==EventType.MouseUp && ev.button==0 ||
 				ev.type==EventType.Repaint && mountDragFrame!=Time.frameCount && !UnityInput.Current.GetMouseButton(0);
+			if (click && placeGear && mountHeld!=null && panel.Contains(cursor))
+			{
+				mountHeld=null; placeGear=false;
+				mountNotice="Returned to inventory.";
+				ev.Use();
+				return;
+			}
 			for(int i=0;i<w*h;i++)
 			{
 				var cell=new Rect(panel.x+10+i%w*(side+WardenCargoUi.Gap),panel.y+32+i/w*(side+WardenCargoUi.Gap),side,side);
 				var item=pack.GetItemAt(i%w,i/w);
 				bool valid=Compatible(item,requestedSlot);
 				Color saved=GUI.color;
-				if (!valid && item!=null) GUI.color=saved*new Color(1,1,1,.4f);
+				if (item!=null && (!valid || item==mountHeld)) GUI.color=saved*new Color(1,1,1,.4f);
 				WardenCargoUi.DrawInventoryItem(cell,item,gearStyle,gearCount);
 				GUI.color=saved;
 				if (valid) CompanionPalette.Outline(cell,ConstructWorkbench.Eligible,1);
@@ -206,16 +242,29 @@ namespace Kratyr.Companions
 				if (mountHeld==null) BookItemHint(item);
 				if (!click) continue;
 				gearCell=i;
-				if (ev.shift || UnityInput.Current.GetKey(KeyCode.LeftShift) || UnityInput.Current.GetKey(KeyCode.RightShift))
+				bool ctrl=ev.control || UnityInput.Current.GetKey(KeyCode.LeftControl) || UnityInput.Current.GetKey(KeyCode.RightControl);
+				if (ctrl || ev.shift || UnityInput.Current.GetKey(KeyCode.LeftShift) ||
+					UnityInput.Current.GetKey(KeyCode.RightShift))
 				{
 					mountHeld=null;
-					int quickSlot=requestedSlot;
-					queuedAction=()=>PickGear(item,quickSlot,true);
+					placeGear=false;
+					int slot=ctrl ? -1 : requestedSlot;
+					string id=item.m_dropPrefab?.name;
+					bool quick=ctrl || (valid && !GuardId(id) && !GuardId(MountHeader[4]) && MountHeader[RidingItems.Bags(id)?4:2].Length==0);
+					queuedAction=()=>PickGear(item,slot,quick);
 				}
 				else
 				{
+					if (!valid)
+					{
+						mountNotice="Choose gear that fits this mount.";
+						ev.Use();
+						return;
+					}
+					if (mountTicket!=null) { GearAction("cancel"); mountTicket=mountPreview=null; mountCandidate=null; }
 					mountHeld=item; heldPos=item.m_gridPos; heldRevision=mountRevision;
-					heldSlot=i; mountDragFrame=Time.frameCount; dragOrigin=point; placeGear=false;
+					mountDragFrame=Time.frameCount; dragCell=cell; placeGear=false;
+					mountNotice="Click the highlighted slot to equip, or your inventory to put it back.";
 				}
 				ev.Use();
 				return;
@@ -223,24 +272,23 @@ namespace Kratyr.Companions
 			if (mountHeld==null || !(placeGear?click:release)) return;
 			var held=mountHeld;
 			if (heldRevision!=mountRevision || pack.GetItemAt(heldPos.x,heldPos.y)!=held)
-			{ mountHeld=null; mountNotice="Item or mount changed. Select again."; return; }
+			{ mountHeld=null; placeGear=false; mountNotice="Item or mount changed. Select again."; return; }
 			int target=mountTargets[0].Contains(point)?0:mountTargets[1].Contains(point)?1:-1;
 			if (target>=0)
 			{
-				queuedAction=()=>PickGear(held,target,true);
-				mountHeld=null;
+				if (Compatible(held,target))
+				{
+					queuedAction=()=>PickGear(held,target,true);
+					mountHeld=null; placeGear=false;
+				}
+				else { placeGear=true; mountNotice="Use the highlighted slot."; }
 				if (ev.type!=EventType.Repaint && ev.type!=EventType.Used) ev.Use();
 			}
-			else if (!placeGear && (point-dragOrigin).sqrMagnitude<25 && heldSlot==gearCell)
+			else if (!placeGear && panel.Contains(cursor) && !dragCell.Contains(cursor))
 			{
-				placeGear=true;
-				queuedAction=()=>
-				{
-					PickGear(held,requestedSlot,false);
-					if (mountCandidate!=held) { mountHeld=null; placeGear=false; }
-				};
+				mountHeld=null; mountNotice="Returned to inventory.";
 			}
-			else mountHeld=null;
+			else placeGear=true;
 		}
 
 		private static void DrawHeldGear()

@@ -87,7 +87,11 @@ namespace Kratyr.Companions
 
 		private static void CargoMovement(Character __instance, ref float __result)
 		{
-			if (Plugin.Active && __instance.IsTamed() && WardenCargo.Overweight(GameAccess.Data(__instance))) __result *= .2f;
+			if (!Plugin.Active || !__instance.IsTamed()) return;
+			var data=GameAccess.Data(__instance);
+			if (WardenCargo.Overweight(data)) __result*=.2f;
+			// The shared movement factor runs for walking and swimming, including ridden bodies.
+			if (SpeciesPerks.Energized(data)) __result*=1f+SpeciesPerkRules.Speed;
 		}
 
 		private static void AnimationPrefix(CharacterAnimEvent __instance, Animator ___m_animator)

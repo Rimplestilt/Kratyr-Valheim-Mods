@@ -22,6 +22,8 @@ namespace Kratyr.Taming
 		internal readonly string Label;
 		internal RiderProfile(int revision,float mastery,float jog,float run,float accel,float response,string label)
 		{ Revision=revision; Mastery=mastery; Jog=jog; Run=run; Accel=accel; Response=response; Label=label; }
+		// Mirror the saddle travel multiplier. KLS extends the negative side only.
+		internal static float TravelFactor(float skill) => 1-.5f*Math.Min(1,provider==null ? Math.Max(0,skill) : skill);
 		internal static readonly RiderProfile Neutral=new(0,0,1,1,1,1,"No rider");
 		private static Func<Player,(int Revision,float Mastery,float Jog,float Run,float Accel,float Response,string Label)> provider;
 		private static bool legacy;
@@ -72,6 +74,22 @@ namespace Kratyr.Taming
 			Rider=rider;
 			float p=rider.Mastery;
 			float t=Progress=.45f*p+.55f*creature;
+			var v=policy.Reviewed(id);
+			if (v!=null)
+			{
+				Active=true;
+				Family=v.Family;
+				Reference="Balance v3";
+				JogStart=b.Jog.Value; RunStart=b.Sprint.Value;
+				JogEnd=Math.Min(12,JogStart*v.JogEnd/v.Jog);
+				RunEnd=Math.Min(22,Math.Max(JogEnd,RunStart*v.SprintEnd/v.Sprint));
+				Jog=Lerp(JogStart,JogEnd,t); Run=Lerp(RunStart,RunEnd,t);
+				JogCap=1.15f*Jog; RunCap=1.15f*Run;
+				Acceleration=b.Acceleration.Value*Lerp(1,v.AccelEnd/v.Accel,.3f*p+.7f*creature);
+				Turn=b.Turn.Value*Lerp(1,v.TurnEnd/v.Turn,.6f*p+.4f*creature);
+				Response=b.Response.Value*Lerp(1,v.ResponseEnd/v.Response,.6f*p+.4f*creature);
+				return;
+			}
 			var (low,high,accel,turn,response)=Family switch {
 				"Quick"=>(.72f,.96f,.72f,.80f,.70f),
 				"Runner"=>(.73f,.97f,.76f,.84f,.76f),

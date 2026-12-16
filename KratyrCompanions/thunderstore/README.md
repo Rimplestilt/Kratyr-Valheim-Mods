@@ -1,5 +1,7 @@
 # Kratyr Companions
 
+**For the full experience, we highly recommend installing [Kratyr Taming](https://thunderstore.io/c/valheim/p/LiminalModding/Kratyr_Taming/) alongside this mod.** Tame and breed more creatures, keep them fed with troughs, and outfit eligible mounts with saddles and saddlebags. Kratyr Companions also works on its own.
+
 Kratyr Companions brings four companion classes to Valheim. Sustain magical summons as a **Summoner**, train and ride tamed animals as a **Beastmaster**, put tamed enemies to work as a **Warden**, or build and maintain golems as an **Artificer**. Use the roster to claim and lend companions, issue group orders, and track Trust and Bond. Open a companion’s Creature Page to check its health, train attributes, and review its personality traits.
 
 Join the [Kratyr Discord](https://discord.gg/YzpbN4sZ) for releases and discussion.
@@ -50,6 +52,7 @@ Use one mod to issue follow and claim orders. Disable ImprovedTames and Cartur's
 | **Q / E** | Turn pages in an open Creature Book, cycle roster tabs without an open book, or change filters in the Command Staff menu. |
 | **Shift+Q / Shift+E** | Switch between Following, Claimed, Nearby, Summons and Player while browsing a Creature Book in the roster. |
 | **Shift+C** or **I** | Open the aimed creature's Overview page. |
+| **Shift+N** | Claim the unclaimed companion you are looking at. Follow orders stay unchanged. Release claims in the Creature Book. |
 | **N** | Follow or unfollow the creature you are looking at, or accept an available loan. |
 | **E** | Use the normal pet interaction on supported permanent tames. |
 | **F9** | Open the tactical Command menu. Rebind `CommandMenu` if another mod uses F9. |

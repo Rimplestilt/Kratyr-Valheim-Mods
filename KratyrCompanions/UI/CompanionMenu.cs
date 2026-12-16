@@ -10,14 +10,14 @@ namespace Kratyr.Companions
 	{
 		private enum Tab { Following, Claimed, Nearby, Summons, Player, Settings }
 		private enum Group { Followers, Claimed, Unclaimed, Others }
-		private enum Shortcut { None, Roster, Overview, Inspect, Commands, Follow }
+		private enum Shortcut { None, Roster, Overview, Inspect, Commands, Follow, Claim }
 		private const string RosterTabKey = "Kratyr.LastRosterTab";
 		private static readonly GUIContent[] Tabs = { new GUIContent("Following"), new GUIContent("Claimed"), new GUIContent("Nearby"), new GUIContent("Summons"), new GUIContent("Player") };
 		private static readonly string[] Groups = { "Followers", "Claimed & summoned", "Unclaimed", "Others" };
 		private static readonly string[] SummonGroups = { "Following", "Lost", "Not following", "Loaned" };
-		private static readonly string[] CreatureTabs = { "Overview", "Stats", "Ability", "Attributes", "Traits/Modifiers", "History", "Repair", "Modification", "Temperament", "Mount" };
+		private static readonly string[] CreatureTabs = { "Overview", "Stats", "Ability", "Attributes", "Traits/Modifiers", "History", "Repair/Modify", "Modification", "Temperament", "Mount" };
 		private static readonly CreatureTab[] ConstructTabs = { CreatureTab.Overview, CreatureTab.Details, CreatureTab.Ability, CreatureTab.Repair,
-			CreatureTab.Attributes, CreatureTab.Traits, CreatureTab.History, CreatureTab.Modifications };
+			CreatureTab.Attributes, CreatureTab.Traits, CreatureTab.History, CreatureTab.Mount };
 		private static readonly (string Label, Command Command, CombatMode Mode)[] CombatModes =
 		{
 			("Aggressive", Command.Aggressive, CombatMode.Aggressive),
@@ -189,14 +189,15 @@ namespace Kratyr.Companions
 			Chat.instance && Chat.instance.HasFocus() || global::Console.IsVisible() || InventoryGui.IsVisible()
 			|| Menu.IsVisible() || Minimap.IsOpen() || TextInput.IsVisible() || StoreGui.IsVisible() || Hud.InRadial() || Hud.IsPieceSelectionVisible();
 
-		internal static int ShortcutMatch(KeyboardShortcut shortcut)
+		internal static int ShortcutMatch(KeyboardShortcut shortcut) => ShortcutMatch(shortcut, false);
+		private static int ShortcutMatch(KeyboardShortcut shortcut, bool eitherShift)
 		{
 			var input = UnityInput.Current;
 			if (shortcut.MainKey == KeyCode.None || !input.GetKeyDown(shortcut.MainKey)) return -1;
 			int modifiers = 0;
 			foreach (var key in shortcut.Modifiers)
 			{
-				if (!input.GetKey(key)) return -1;
+				if (!input.GetKey(key) && !(eitherShift && key == KeyCode.LeftShift && input.GetKey(KeyCode.RightShift))) return -1;
 				modifiers++;
 			}
 			return modifiers;
@@ -208,11 +209,12 @@ namespace Kratyr.Companions
 			int inspect = menuEnabled ? ShortcutMatch(Plugin.Settings.Inspect.Value) : -1;
 			int commands = menuEnabled ? ShortcutMatch(Plugin.Settings.OpenCommands.Value) : -1;
 			int follow = ShortcutMatch(Plugin.Settings.QuickFollow.Value);
-			int best = Math.Max(Math.Max(roster, inspect), Math.Max(commands, follow));
+			int claim = ShortcutMatch(Plugin.Settings.QuickClaim.Value, true);
+			int best = Math.Max(claim, Math.Max(Math.Max(roster, inspect), Math.Max(commands, follow)));
 			if (best < 0) return Shortcut.None;
 			if (roster == best && (UnityInput.Current.GetKey(KeyCode.LeftShift) || UnityInput.Current.GetKey(KeyCode.RightShift)))
 				return Shortcut.Overview;
-			return roster == best ? Shortcut.Roster : inspect == best ? Shortcut.Inspect : commands == best ? Shortcut.Commands : Shortcut.Follow;
+			return roster == best ? Shortcut.Roster : inspect == best ? Shortcut.Inspect : commands == best ? Shortcut.Commands : claim == best ? Shortcut.Claim : Shortcut.Follow;
 		}
 
 		internal static bool CanInspectTarget(Character creature) => creature && !creature.IsPlayer() && !creature.IsDead();
@@ -222,6 +224,22 @@ namespace Kratyr.Companions
 			var key = Plugin.Settings.OpenMenu.Value;
 			return !Plugin.Settings.Menu.Value || key.MainKey == KeyCode.None ? ""
 				: $"\n[<color=yellow>{key}</color>] Ability\n[<color=yellow>Shift + {key}</color>] Overview";
+		}
+
+		private static bool CanQuickClaim(Character target, Player player, ZDO data, CompanionState state)
+		{
+			if (!CanInspectTarget(target) || !player || player.IsDead() || data == null ||
+				!OverviewControls.ClaimUnowned(state, player.GetPlayerID(), CompanionNetwork.ClaimingAllowed)) return false;
+			float range = CompanionNetwork.LocalCommandRange(data);
+			return (target.transform.position - player.transform.position).sqrMagnitude <= range * range;
+		}
+
+		internal static string ClaimHint(Character target, Player player, ZDO data, CompanionState state)
+		{
+			var key = Plugin.Settings.QuickClaim.Value;
+			if (key.MainKey == KeyCode.None || !CanQuickClaim(target, player, data, state)) return "";
+			string label = key.Equals(Plugin.Settings.QuickClaim.DefaultValue) ? "Shift + N" : key.ToString();
+			return $"\n[<color=yellow>{label}</color>] Claim";
 		}
 
 		internal static bool HandlesSharedInspectKey(Player player, KeyCode key)
@@ -370,6 +388,14 @@ namespace Kratyr.Companions
 			if (creature && creature.TryGetComponent<Construct>(out var construct) && construct.CanInspect(player))
 			{
 				if (shortcut == Shortcut.Follow) { construct.ToggleFollow(player); return; }
+				if (shortcut == Shortcut.Claim)
+				{
+					var record = GameAccess.Data(creature);
+					if (CanQuickClaim(creature, player, record, Construct.State(record)))
+						CompanionNetwork.RequestConstructCommand(record, Command.Claim);
+					else Plugin.Notify("This golem cannot be claimed.");
+					return;
+				}
 			}
 			if (shortcut == Shortcut.Commands)
 			{
@@ -383,6 +409,13 @@ namespace Kratyr.Companions
 			long actor = player.GetPlayerID();
 			string nativeFollow = GameAccess.SavedFollow(data);
 			var state = GameAccess.ControlState(CompanionState.Read(data), GameAccess.IsSummon(tame, data), nativeFollow, actor, player.GetPlayerName());
+			if (shortcut == Shortcut.Claim)
+			{
+				if (tame && CanQuickClaim(creature, player, data, state) && GameAccess.AllowsCommands(tame, state, nativeFollow, actor))
+					CompanionNetwork.Request(tame, Command.Claim);
+				else Plugin.Notify(state.Owner != 0 ? "Already claimed." : "This creature cannot be claimed.");
+				return;
+			}
 			bool following = state.Controller == actor;
 			if (!GameAccess.AllowsCommands(tame, state, nativeFollow, actor) ||
 				!(following ? state.CanControl(actor) : state.CanFollow(actor, Plugin.Settings.UnclaimedFollow.Value)))
@@ -560,7 +593,7 @@ namespace Kratyr.Companions
 
 		private static void Select(Character creature, ZDOID rosterId = default)
 		{
-			if (selected!=creature) { historySheet=0; ResetMount(); }
+			if (selected!=creature) { historySheet=0; ResetMount(); bookNavigation.ResetService(); }
 			bookSample=null; overviewOptions=false;
 			ClearRename();
 			ConstructPage.ResetModifications();
@@ -1139,6 +1172,9 @@ namespace Kratyr.Companions
 		}
 		internal static void DisposeStyles()
 		{
+			if (carrierBagsPreview) UnityEngine.Object.Destroy(carrierBagsPreview);
+			carrierBagsPreview=null;
+			checkedCarrierBags=false;
 			foreach (var seal in seals) if (seal) UnityEngine.Object.Destroy(seal);
 			Array.Clear(seals,0,seals.Length);
 			TitleFrill.Clear();ChronicleArt.Clear();mainTitleWidth=0;
@@ -1747,6 +1783,15 @@ namespace Kratyr.Companions
 				if (mountVisible && mountOverview!=null && GUILayout.Button(mountOverview,theme.Button))
 					queuedAction=()=>ChooseBookPage(CreatureTab.Mount);
 			}
+			if (detail.Construct && creatureTab is CreatureTab.Repair or CreatureTab.Modifications)
+			{
+				var service=BookLine(27);
+				bool repair=creatureTab==CreatureTab.Repair;
+				if (GUI.Button(GridCell(service,0,2),"Repair",repair ? theme.Selected : theme.Button) && !repair)
+					queuedAction=()=>ChooseBookPage(CreatureTab.Repair);
+				if (GUI.Button(GridCell(service,1,2),"Modify",repair ? theme.Button : theme.Selected) && repair)
+					queuedAction=()=>ChooseBookPage(CreatureTab.Modifications);
+			}
 			if (creatureTab==CreatureTab.Mount) DrawMountHeader(theme);
 			if (creatureTab == CreatureTab.Attributes && !detail.Wild) DrawAttributeHeader(detail);
 			detailScroll = GUILayout.BeginScrollView(detailScroll, Grow);
@@ -1765,7 +1810,10 @@ namespace Kratyr.Companions
 					DrawOverview(detail, theme);
 					break;
 				case CreatureTab.Mount:
-					DrawMountRows(theme);
+					if (detail.Construct && MountHeader==null)
+						GUILayout.Label(KratyrTamingIntegration.MountRows==null ? "Enable Kratyr Taming to manage riding gear." :
+							"No riding profile is available for this golem form.",labelStyle);
+					else DrawMountRows(theme);
 					break;
 				case CreatureTab.Temperament:
 					DrawTemperamentPage(detail,theme);
@@ -2009,14 +2057,14 @@ namespace Kratyr.Companions
 		private static void DrawCreatureTabs(int first, CreaturePageStyle theme, CreatureTab[] order, bool showTemperament)
 		{
 			var row = GUILayoutUtility.GetRect(0f, theme.Tab.fixedHeight, SliderWidth);
-			int columns=first==4 && order==mountedConstructTabs ? 5 : 4;
+			const int columns=4;
 			for (int i = first; i < first + columns && i < order.Length; i++)
 			{
 				var choice = order[i];
 				if (choice == CreatureTab.Temperament && !showTemperament) continue;
 				var rect = GridCell(row, i - first, columns);
-				string label = (order == ConstructTabs || order == mountedConstructTabs) && choice == CreatureTab.Traits ? "Aspects" : CreatureTabs[(int)choice];
-				bool active = creatureTab == choice;
+				string label = order == ConstructTabs && choice == CreatureTab.Traits ? "Aspects" : CreatureTabs[(int)choice];
+				bool active = creatureTab == choice || choice==CreatureTab.Repair && creatureTab==CreatureTab.Modifications;
 				bool clicked = GUI.Button(rect, GUIContent.none, active ? theme.ActiveTab : theme.Tab);
 				var tabStyle = active ? theme.ActiveTab : theme.Tab;
 				BookText(rect,label,tabStyle);
@@ -2151,20 +2199,31 @@ namespace Kratyr.Companions
 					: !detail.TraitsAllowed ? "Personality is inactive for this creature." : "Personality is being initialized.", labelStyle);
 				return;
 			}
+			var traitData=GameAccess.Data(selected);
+			var traitBody=CreatureTraining.BodyTraits(traitData);
+			var perk=SpeciesPerks.Get(traitData);
+			if (perk!=SpeciesPerk.None)
+			{
+				bool nose=perk==SpeciesPerk.StrongNose;
+				GUILayout.Label(nose?"Species trait / Strong Nose":"Species trait / Water Lover",sectionStyle);
+				GUILayout.Label(nose?"Forage searches 5 m farther for food. Uses no trait slot.":
+					"+10 Happiness and +3% movement speed in water and for 5 minutes afterward. Uses no trait slot."+
+					SpeciesPerks.Status(traitData),labelStyle);
+			}
 			if (detail.Traits.Length == 0) GUILayout.Label(aspects ? "No aspects." : "No personality traits.", labelStyle);
 			if (detail.AddTraitPrice > 0) DrawSpecialSpend(detail, CreatureTraining.AddTrait, detail.AddTraitPrice,
 				$"Add {(aspects ? "aspect" : "trait")} ({detail.AddTraitPrice} TP)");
 			for (int i = 0; i < detail.Traits.Length; i++)
 			{
 				var trait = CreatureTraits.Find(detail.Traits[i]);
-				if (trait == null) continue;
+				if (trait == null) { GUILayout.Label($"Saved trait #{(ushort)detail.Traits[i]} (unavailable)",labelStyle); continue; }
 				int rank = detail.TraitRanks?[i] ?? 1;
 				using (new GUILayout.HorizontalScope())
 				{
-					GUILayout.Label(trait.DisplayName(rank), sectionStyle, SliderWidth);
+					GUILayout.Label((aspects?"Aspect / ":"Trait / ")+trait.Name+(trait.Ranked?$"  {rank}/3":""), sectionStyle, SliderWidth);
 					if (detail.CanReroll) DrawSpecialSpend(detail, i, CreatureTrainingRecord.RerollPrice, $"Reroll ({CreatureTrainingRecord.RerollPrice} TP)");
 				}
-				GUILayout.Label(trait.Describe(rank), labelStyle);
+				GUILayout.Label(CreatureTraining.TraitText(trait,rank,traitBody), labelStyle);
 				if (trait.Id == CreatureTrait.Amphibious) GUILayout.Label("Can swim even if the species usually cannot.", labelStyle);
 			}
 		}
@@ -2239,7 +2298,7 @@ namespace Kratyr.Companions
 			if (CompanionVolume.Available && selected && GameAccess.Data(selected) is ZDO audioData)
 			{
 				GUILayout.Space(BookGap);
-				var audioId = audioData.m_uid;
+				var audioId = Chronicle.Identity(audioData);
 				for (int row = 0; row < 2; row++)
 				{
 					bool steps = row == 1;
@@ -2250,7 +2309,7 @@ namespace Kratyr.Companions
 					int value = Mathf.RoundToInt(GUI.HorizontalSlider(
 						new Rect(audioRow.x + 136f, audioRow.y + 6f, audioRow.width - 244f, 15f), volume, 0f, 100f));
 					BookText(new Rect(audioRow.xMax - 104f, audioRow.y, 104f, audioRow.height), "Only you", bookRight);
-					if (value != volume) CompanionVolume.Set(audioId, value, steps);
+					if (value != volume) CompanionVolume.Set(audioData, value, steps);
 				}
 			}
 		}

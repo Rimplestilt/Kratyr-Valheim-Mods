@@ -11,7 +11,7 @@ namespace Kratyr.Taming
             typeof(EmbeddedArt).Assembly.GetManifestResourceStream("KratyrTaming." + name)
                 ?? throw new InvalidDataException(name);
 
-        internal static Texture2D Texture(string file, bool mipmaps)
+        internal static Texture2D Texture(string file, bool mipmaps, bool readable = false)
         {
             using var stream = Resource(file);
             using var reader = new BinaryReader(stream);
@@ -20,7 +20,7 @@ namespace Kratyr.Taming
             // Resolve the game's netstandard 2.1 overload only at registration (plugin targets net48).
             var decoder = Type.GetType("UnityEngine.ImageConversion, UnityEngine.ImageConversionModule")
                 ?.GetMethod("LoadImage", new[] { typeof(Texture2D), typeof(byte[]), typeof(bool) });
-            if (decoder?.Invoke(null, new object[] { texture, reader.ReadBytes((int)stream.Length), true }) is not true)
+            if (decoder?.Invoke(null, new object[] { texture, reader.ReadBytes((int)stream.Length), !readable }) is not true)
                 throw new InvalidDataException(file);
             return texture;
         }

@@ -1,8 +1,8 @@
 {
     "name":  "Kratyr_Taming",
-    "version_number":  "0.7.11",
+    "version_number":  "0.8.0",
     "website_url":  "https://discord.gg/YzpbN4sZ",
-    "description":  "Tame wild creatures, breed animals, build feeding troughs and ride beasts into battle. Equip saddles and saddlebags, tune species diets and add ground mounts from other mods.",
+    "description":  "Highly recommended alongside Kratyr Companions. Tame wild creatures, breed animals, build feeding troughs, and ride beasts from Valheim and compatible mods.",
     "dependencies":  [
                          "denikson-BepInExPack_Valheim-5.4.2360",
                          "ValheimModding-Jotunn-2.30.3",

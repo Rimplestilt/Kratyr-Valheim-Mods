@@ -1,0 +1,43 @@
+posture: Horizontal
+bone: Visual/offset/Moose Rig 2/DEF-char_root/DEF-spine.001/DEF-spine.002/DEF-spine.003/DEF-spine.004
+pose: native
+saddle:
+- -0.0006971061
+- 0.5837174
+- 0.04911955
+rotation:
+- -10
+- 0
+- 0
+scale:
+- 1.4
+- 1
+- 1.2
+seat:
+- -0.0006971061
+- 0.7906406
+- 0.4452047
+seatRotation:
+- -10
+- 0
+- 0
+interaction:
+- 0.45
+- 0.8
+- 0
+bounds:
+- 0.65
+- 0.5
+- 0.75
+exit:
+- 1.4
+- 0
+- 0
+cargo:
+- 0
+- 0.1
+- -0.4
+cargoRows: 2
+clearance: 0.36
+minHeight: 0.55
+maxHeight: 4.5

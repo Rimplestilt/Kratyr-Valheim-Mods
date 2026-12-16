@@ -6,7 +6,16 @@ individualOverrides: true
 # summonSources: {MyMod_BearSummon: Bjorn}
 # Omitted fields use these defaults. Changes rescale permanent rolls without rerolling.
 riding:
+  # 3 selects reviewed family stats. Omit or set 0 for legacy tuning.
+  balanceVersion: 3
   groundTrial: true
+  preserveMomentum: true
+  fallDamage: true
+  mountedFallsOnly: false
+  fallReferenceHP: 100
+  carryStrength: true
+  # Per prefab [minimum fall, maximum fall, minimum carry, maximum carry].
+  # impactRanges: {SeekerBrute: [0, 0, 170, 230]}
   # references: {Wolf: {jog: 5, run: 10, family: Quick}}  # example only
   innate: true
   legacy: GenerateOnce
@@ -17,6 +26,7 @@ riding:
   basis: 20
   step: 2
   ranges: {pace: 0.06, burst: 0.10, agility: 0.08, control: 0.08, climb: 3, water: 0.12, leap: 0.08, endurance: 0.08, jumpEfficiency: 0.10}
+  # Legacy seat modifiers only. Version 3 uses fixed seat grades instead.
   equipment:
     Kratyr_MakeshiftSaddle: {response: 0, brake: 0}
     Kratyr_RidingSaddle: {response: 0.04, brake: 0.03}
@@ -24,9 +34,9 @@ riding:
 # Optional species overrides. Unspecified values use the built-in handling profile.
 # handling:
 #   Wolf: {jog: 5.8, sprint: 12, turn: 425, response: 24, acceleration: 23, brake: 34, climb: 53, steps: 0.42}
-# Optional paired protectionMin and protectionMax are fractions from 0 to 0.60.
+# Optional paired protectionMin and protectionMax are fractions from 0 to 1.
 #   Lox: {protectionMin: 0.30, protectionMax: 0.60}
-# Each species may specify cargoRows (0 disables new bags, 1-4 rows of four slots).
+# Each species may specify cargoRows (0 disables new bags, 1-5 allows tier-based capacity. Existing vaults keep their dimensions).
 # Existing cargo keeps the size recorded when it was first opened.
 species:
   Wolf:

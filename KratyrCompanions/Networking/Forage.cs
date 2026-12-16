@@ -130,9 +130,9 @@ namespace Kratyr.Companions
 				trip.CapacityCheck = now + 2f;
 				trip.Handler = GameAccess.FindPlayer(actor);
 				int rank = CompanionAbilities.Rank(GameAccess.Data(trip.Handler), CompanionAbility.Forage);
-				trip.Radius = AbilityProgression.ForageRadius(rank);
+				trip.Radius = SpeciesPerks.Radius(data,rank);
 				trip.Limit = Math.Min(AbilityProgression.ForageSlots(rank), OwnerCapacity(data));
-				trip.Range = CompanionNetwork.ForageReach(actor, rank);
+				trip.Range = CompanionNetwork.ForageReach(actor, trip.Radius);
 				if (trip.Limit <= 0 || !trip.Handler || !CompanionNetwork.AbilityFollower(data, actor,
 					trip.Handler.GetPlayerName(), CompanionAbility.Forage, trip.Handler.transform.position, continuing: true, customRange: trip.Radius + 4f))
 					trip.Limit = 0;

@@ -22,7 +22,8 @@ namespace Kratyr.Companions
 		private readonly ConfigEntry<bool> mountJump, mountSwim, mountTraits;
 		private readonly ConfigEntry<bool> amphibious, traitRerolls;
 		private readonly ConfigEntry<float> jumpBond, inheritance;
-		private readonly ConfigEntry<string> mountProfiles;
+		private readonly ConfigEntry<string> mountProfiles, expansionIds;
+		private readonly ConfigEntry<bool> expansion,speciesPerks;
 		internal readonly ConfigEntry<KeyboardShortcut> MountSprint;
 		private readonly ConfigEntry<int>[] traitWeights;
 		private readonly ConfigEntry<float>[] effectRates, effectCaps;
@@ -77,6 +78,9 @@ namespace Kratyr.Companions
 			prefabRates = config.Bind(main, "PrefabXPRates", "", "Host: comma-separated prefab=multiplier overrides. A listed prefab replaces its origin XP rate.");
 			tameTraits = Toggle(traits, "NaturalTameTraits", true, "Reveal personality for natural tames, offspring, and eligible dev-command tames.");
 			summonTraits = Toggle(traits, "SummonTraits", true, "Reveal personality for managed summons.");
+			speciesPerks=Toggle(traits,"SpeciesPerks",false,"Host: allow adult Boars and Necks to have a bonus species trait outside the normal slots.");
+			expansion=Toggle(traits,"ExpandedTraits",false,"Use the first trait and construct Aspect expansion. Off restores legacy balance without rerolling.");
+			expansionIds=config.Bind(traits,"ExpandedTraitIdsV1",CreatureTraits.DefaultIds,"Host: comma-separated new IDs eligible for new rolls and TP choices. Retained rolls are preserved.");
 			tamePool = Integer(traits, "NaturalTraitMask", 1023, 0, 1023, "Allowed legacy trait bits in the order listed in the playtest notes.");
 			summonPool = Integer(traits, "SummonTraitMask", 255, 0, 1023, "Allowed trait bits in the order listed in the playtest notes.");
 			mountTraits = Toggle(traits, "MobilityTraits", true, "Include jump and swim traits in eligible tame and offspring pools.");
@@ -142,6 +146,7 @@ namespace Kratyr.Companions
 			TameTraits = tameTraits.Value, SummonTraits = summonTraits.Value, TamePool = tamePool.Value, SummonPool = summonPool.Value,
 			MountJump = mountJump.Value, MountSwim = mountSwim.Value, MobilityTraits = mountTraits.Value, JumpBond = jumpBond.Value,
 			Inheritance = inheritance.Value, MountProfiles = mountProfiles.Value,
+			SpeciesPerks=speciesPerks.Value, Expansion=expansion.Value, ExpansionIds=CreatureTraits.ParseIds(expansionIds.Value),
 			Amphibious = amphibious.Value, TraitRerolls = traitRerolls.Value, MaxTrainedStars = maxTrainedStars.Value,
 			Combat = combat.Value, Weighted = weighted.Value, Diagnostics = diagnostics.Value, KillBase = killBase.Value,
 			HealthReference = healthReference.Value, AttackReference = attackReference.Value, HealthWeight = healthWeight.Value, AttackWeight = attackWeight.Value,
@@ -159,7 +164,8 @@ namespace Kratyr.Companions
 		internal int NaturalCap, Points, Overflow, TamePool, SummonPool, MaxEncounters, MaxParticipants, EncounterExpiry;
 		internal float OverflowFactor, TameRate, OffspringRate, SummonRate, KillBase, HealthReference, AttackReference, HealthWeight, AttackWeight;
 		internal float Shared, MinReward, MaxReward, BossFactor, EliteFactor, MinimumContribution, MinimumAttack;
-		internal bool MountJump, MountSwim, MobilityTraits;
+		internal bool MountJump, MountSwim, MobilityTraits, Expansion, SpeciesPerks;
+		internal ulong ExpansionIds;
 		internal bool Amphibious, TraitRerolls;
 		internal int MaxTrainedStars;
 		internal float JumpBond, Inheritance;
@@ -186,6 +192,7 @@ namespace Kratyr.Companions
 			packet.Write(Inheritance); packet.Write(MountProfiles ?? "");
 			for (int i = 0; i < 4; i++) packet.Write(TraitWeights?[i] ?? 0);
 			for (int i = 0; i < CreatureTrainingConfig.EffectNames.Length; i++) { packet.Write(Rate((TrainingEffect)i)); packet.Write(Cap((TrainingEffect)i)); }
+			packet.Write(SpeciesPerks); packet.Write(Expansion); packet.Write((long)ExpansionIds);
 			packet.Write(Amphibious); packet.Write(TraitRerolls); packet.Write(MaxTrainedStars);
 		}
 		internal static TrainingSettings Read(ZPackage packet)
@@ -204,6 +211,7 @@ namespace Kratyr.Companions
 			};
 			for (int i = 0; i < result.TraitWeights.Length; i++) result.TraitWeights[i] = packet.ReadInt();
 			for (int i = 0; i < result.EffectRates.Length; i++) { result.EffectRates[i] = packet.ReadSingle(); result.EffectCaps[i] = packet.ReadSingle(); }
+			result.SpeciesPerks=packet.ReadBool(); result.Expansion=packet.ReadBool(); result.ExpansionIds=(ulong)packet.ReadLong();
 			result.Amphibious = packet.ReadBool(); result.TraitRerolls = packet.ReadBool();
 			result.MaxTrainedStars = Math.Max(0, Math.Min(100, packet.ReadInt()));
 			return result;

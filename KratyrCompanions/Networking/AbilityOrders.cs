@@ -126,8 +126,8 @@ namespace Kratyr.Companions
 		private static readonly int ForageActor = "KC.Forage.Actor".GetStableHashCode();
 		private static readonly int ForageSession = "KC.Forage.Session".GetStableHashCode();
 		internal static bool Foraging(ZDO data) => data != null && data.GetLong(ForageActor) != 0;
-		internal static float ForageReach(long actor, int rank)
-			=> OrderRange(CompanionAbility.Forage, actor, AbilityProgression.ForageRadius(rank) + 4f);
+		internal static float ForageReach(long actor, int radius)
+			=> OrderRange(CompanionAbility.Forage, actor, radius + 4f);
 
 		// Forage is a preference. It never occupies a tactical order slot or owns a combat target.
 		internal static bool CanGather(ZDO data, long actor) =>
@@ -147,10 +147,11 @@ namespace Kratyr.Companions
 			int rank = CompanionAbilities.Rank(handler, CompanionAbility.Forage);
 			if (rank <= 0 || !WardenCargo.CanCollect(worker)) return false;
 			var pos = player ? player.transform.position : handler.GetPosition();
-			float range = ForageReach(actor, rank);
+			int radius=SpeciesPerks.Radius(worker,rank);
+			float range = ForageReach(actor, radius);
 			return (plant - pos).sqrMagnitude <= range * range
 				&& AbilityFollower(worker, actor, GameAccess.PlayerName(actor, ""), CompanionAbility.Forage, pos, continuing: true,
-					customRange: AbilityProgression.ForageRadius(rank) + 4f);
+					customRange: radius + 4f);
 		}
 
 		internal static bool TryForage(MonsterAI ai, ZDO data, float dt)

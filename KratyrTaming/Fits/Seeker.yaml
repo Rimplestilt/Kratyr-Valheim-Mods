@@ -1,0 +1,43 @@
+posture: Horizontal
+bone: '@thorax1'
+pose: native
+saddle:
+- 3.091366E-17
+- 0.286
+- 0.125
+rotation:
+- 6
+- 0
+- 0
+scale:
+- 1
+- 0.8
+- 1
+seat:
+- 3.091366E-17
+- 0.3510744
+- 0.5390704
+seatRotation:
+- 6
+- 0
+- 0
+interaction:
+- 0.45
+- 0.8
+- 0
+bounds:
+- 0.65
+- 0.5
+- 0.75
+exit:
+- 1.4
+- 0
+- 0
+cargo:
+- 0
+- 0.1
+- -0.4
+cargoRows: 2
+clearance: 0.36
+minHeight: 0.55
+maxHeight: 4.5

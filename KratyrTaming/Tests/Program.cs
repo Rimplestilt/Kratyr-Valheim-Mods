@@ -23,9 +23,142 @@ internal static class Program
 		throw new Exception("Accepted invalid input: " + name);
 	}
 
+	private static void CheckLab()
+	{
+		var yaml=MountDocument.Defaults().Replace("\r","").Replace("pose: native","pose: native  # keep this");
+		var doc=MountDocument.Parse(yaml);
+		var wolf=doc.Species["Wolf"];
+		var d=new LabDraft { Original=MountDocument.Encode(wolf),Draft=MountDocument.Encode(wolf) };
+		LabDraft.Set(wolf,0,2,.05f,true);
+		Check(wolf.Seat[2]==.05f && wolf.Saddle[2]==.05f,"linked seat");
+		LabDraft.Set(wolf,0,2,.15f,false);
+		Check(wolf.Seat[2]==.05f,"independent seat");
+		d.Edit(MountDocument.Encode(wolf)); d.Staged=d.Draft;
+		d.Edit(d.Original);
+		Check(d.State=="stale","stale after edit");
+		d.Undo(false); Check(!d.Dirty,"undo stage"); d.Undo(true); Check(d.Dirty,"redo stage");
+		Check(!LabDraft.Arguments("confirm",2,"junk") && !LabDraft.Arguments("apply",1,""),"confirmation arity");
+		Check(LabDraft.Arguments("addon",3,"guard") && !LabDraft.Arguments("addon",2,"guard"),"guard arity");
+		Check(LabDraft.Arguments("move",4,"saddle") && !LabDraft.Arguments("move",3,"rider"),"axis arity");
+		Check(LabView.NearerJoint(9,4,100,1) && !LabView.NearerJoint(101,1,100,5) &&
+			LabView.NearerJoint(9,1,9,4) && !LabView.NearerJoint(9,4,9,1) && !LabView.NearerJoint(0,-1,100,1),
+			"bone picking radius, depth ties and behind-camera rejection");
+		var aligned=new MountPlacement { Bone="@Spine1",CargoRows=0 };
+		LabDraft.Align(aligned,true);
+		Check(Math.Abs(aligned.Seat[1]-.385f)<.0001f && Math.Abs(aligned.Seat[2]-.515f)<.0001f && aligned.CargoRows==0,"horizontal preview preset");
+		aligned.Saddle[1]=.31f;
+		LabDraft.Align(aligned,false);
+		Check(Math.Abs(aligned.Seat[1]-.445f)<.0001f && aligned.Saddle[1]==.31f,"align rider independently");
+		var carrier=new MountPlacement { Bone="@Spine2",Posture="Vertical",Saddle=new[]{0f,.2f,-.5f} };
+		LabRider.Align(carrier,null);
+		Check(Math.Abs(carrier.Seat[1]-.08f)<.0001f && Math.Abs(carrier.Seat[2]+.28f)<.0001f,"carrier initial offset");
+		LabDraft.Set(carrier,1,1,90f,true);
+		Check(Math.Abs(carrier.Seat[0]-.22f)<.0001f && Math.Abs(carrier.Seat[2]+.5f)<.0001f,"linked right angle rotation");
+		LabDraft.Set(carrier,2,2,2f,true);
+		Check(Math.Abs(carrier.Seat[0]-.44f)<.0001f,"linked length scales rider offset");
+		LabDraft.Set(carrier,1,0,-24f,true);
+		LabDraft.Set(carrier,1,2,8f,true);
+		var another=new MountPlacement { Bone="@Chest",Posture="Vertical",Saddle=new[]{0f,.25f,-1f} };
+		LabRider.Align(another,carrier);
+		Check(Math.Abs(another.Seat[2]+.78f)<.0001f && Math.Abs(another.Seat[1]-.13f)<.0001f &&
+			another.Bone=="@Chest" && another.Saddle[2]==-1f,"transfer rider across rotations without copying gear");
+		Check(another.SeatRotation.All(n=>Math.Abs(n)<.001f),"transfer relative seat rotation across three axes");
+		another.SeatRotation=new[]{12f,30f,5f};
+		var fixedSeat=another.Seat.ToArray();
+		LabDraft.Set(another,1,1,60,false,true);
+		Check(fixedSeat.SequenceEqual(another.Seat) && Math.Abs(another.SeatRotation[1]-90)<.001f,"rotation link only");
+		var priorFacing=another.SeatRotation.ToArray();
+		LabDraft.Set(another,1,1,90,true,false);
+		Check(priorFacing.SequenceEqual(another.SeatRotation) && !fixedSeat.SequenceEqual(another.Seat),"position link only");
+		fixedSeat=another.Seat.ToArray();
+		LabDraft.Set(another,2,2,1.5f,false);
+		Check(fixedSeat.SequenceEqual(another.Seat),"unlinked rider remains independent");
+		var suggested=new LabDraft { Original=d.Original,Draft=MountDocument.Encode(another),Suggested=MountDocument.Encode(another) };
+		var savedLab=new LabSession(); savedLab.Drafts.Add("Test",suggested);
+		var loadedLab=MountDocument.ReadLab(MountDocument.Encode(savedLab)).Drafts["Test"];
+		Check(!loadedLab.Dirty && loadedLab.Staged==null && loadedLab.State=="aligned","preview is clean and unstaged after resume");
+		loadedLab.Edit(MountDocument.Encode(carrier));
+		Check(loadedLab.Dirty,"edited preview must be saved");
+		Check(LabSession.CanSave("missing profile") && LabSession.CanSave("Vertical") &&
+			LabSession.CanSave("native saddle") && LabSession.CanSave("mounts disabled") && !LabSession.CanSave("juvenile") &&
+			LabSession.Compatible("0.7.22"),"save generated fits without enabling host mounts");
+		Check(LabSession.Compatible("0.7.19") && LabSession.Compatible("0.7.20") && !LabSession.Compatible("0.7.18"),"compatible lab versions");
+		bool locked=false;
+		for(int frame=0;frame<240;frame++)
+		{
+			bool modal=LabView.TextOpen(locked,locked,false);
+			locked=!modal;
+			Check(locked,"ignore synthetic visibility at "+frame);
+		}
+		Check(LabView.TextOpen(true,true,true) && LabView.TextOpen(false,true,false),"respect external text dialogs");
+		Check(LabView.Distance(3,.18f,1.8f,1) >= 2.75f && LabView.Distance(0,.18f,1.8f,.1f)>=1.8f,"no abrupt zoom into body");
+		var history=new LabDraft { Original="0",Draft="0" };
+		for(int i=1;i<=64;i++) history.Edit(i.ToString());
+		for(int i=0;i<64;i++) history.Undo(false);
+		Check(history.Draft=="0","64-step undo");
+		history.Edit("1"); history.Edit("2",true); history.Undo(false);
+		Check(history.Draft=="0","one undo per drag");
+		var s=new LabSession { Queue=new(){"Wolf:0"},Drafts=new(){{"Wolf",d}} };
+		Check(MountDocument.ReadLab(MountDocument.Encode(s)).Drafts["Wolf"].Draft==d.Draft,"resume round trip");
+		foreach(string input in new[]{"NaN","Infinity","-Infinity","1,2","x"})
+		{
+			bool bad=false;
+			try { LabDraft.Number(input); } catch (FormatException) { bad=true; }
+			Check(bad,"reject "+input);
+		}
+		foreach(var input in new[]{yaml,yaml.Replace("\n","\r\n"),MountDocument.Encode(doc)})
+		{
+			var merged=MountSettings.MergeLab(input,new(){{"Wolf",wolf},{"ExtraWolf",wolf}});
+			var result=MountDocument.Parse(merged);
+			Check(result.Species["Wolf"].Saddle[2]==.15f && result.Species["ExtraWolf"].Seat[2]==.05f,"merged placement");
+			Check(result.Species["Wolf"].CargoRows==wolf.CargoRows,"preserve cargo");
+			Check(!input.Contains("# keep this") || merged.Contains("# keep this"),"preserve inline comments");
+		}
+	}
+
 	private static void CheckTack()
 	{
 		var assembly = typeof(MountEquipment).Assembly;
+		Check(TackArt.Names.Length==20 && TackArt.Names[0]=="Royal Blue" && TackArt.Names.Distinct().Count()==20 &&
+			!TackArt.ValidVariant(-1) && !TackArt.ValidVariant(20),"seat palette defaults and bounds");
+		Check(!TackArt.Dyeable(MountEquipment.Bags) && !TackArt.Dyeable("SaddleLox"),"exclude bags and native gear");
+		foreach (string seat in RidingGear.All.Where(g=>!RidingGear.Accessory(g.Id)).Select(g=>g.Id))
+			for (int i=0;i<20;i++)
+			{
+				string file=TackArt.IconFile(seat,i);
+				using var png=assembly.GetManifestResourceStream("KratyrTaming."+file);
+				using var header=new BinaryReader(png);
+				Check(TackArt.Dyeable(seat) && header.ReadUInt32()==0x474E5089 && header.ReadBytes(12).Length==12 &&
+					header.ReadUInt32()==0x80000000 && header.ReadUInt32()==0x80000000,"128px seat icon "+file);
+			}
+		void GuardImage(string file,int color)
+		{
+			using var png=assembly.GetManifestResourceStream("KratyrTaming."+file+".png");
+			using var header=new BinaryReader(png);
+			Check(header.ReadUInt32()==0x474E5089 && header.ReadBytes(12).Length==12 &&
+				header.ReadUInt32()==65536 && header.ReadUInt32()==65536 &&
+				header.ReadByte()==8 && header.ReadByte()==color,"256px guard art "+file);
+		}
+		GuardImage("KT_Guards",2);
+		foreach (var (tier,triangles,rate) in new[]{("Hide",176,10),("Bronze",272,20),("Iron",188,30),
+			("Silver",200,40),("BlackMetal",200,60),("Carapace",224,75)})
+		{
+			string id="Kratyr_RiderGuard_"+tier;
+			string name=TackArt.GuardName(id);
+			Check(Math.Abs(RidingGear.Get(id).Guard*100-rate)<.0001f && name=="KT_Guard_"+tier,"guard identity "+tier);
+			GuardImage(name+"_Icon",6);
+			foreach (string fit in new[]{"_H","_V"})
+			{
+				using var binary=assembly.GetManifestResourceStream("KratyrTaming."+name+fit+".meshes");
+				using var meshReader=new BinaryReader(binary);
+				CheckMesh(meshReader,(triangles,0,0,0),fit);
+				Check(binary.Position==binary.Length,"one complete guard pair "+name+fit);
+			}
+		}
+		Check(MountFit.UsesCarrierPair("Kratyr_MasterworkBackCarrier","Vertical") &&
+			MountFit.UsesCarrierPair("Kratyr_TrailBackCarrier","Vertical") &&
+			!MountFit.UsesCarrierPair(MountEquipment.Makeshift,"Custom") &&
+			!MountFit.UsesCarrierPair("Kratyr_TrailSaddle","Horizontal"),"guard orientation follows fitted geometry");
 		foreach (var name in new[] { "KT_Hide.png", "KT_MakeshiftSaddle_Icon.png", "KT_Saddlebags_Icon.png" })
 		{
 			using var image = assembly.GetManifestResourceStream("KratyrTaming." + name);
@@ -33,32 +166,60 @@ internal static class Program
 		}
 		using var stream = assembly.GetManifestResourceStream("KratyrTaming.Tack.meshes");
 		using var reader = new BinaryReader(stream);
-		foreach (var spec in new[] { (1464,.695,.585,.770), (1192,1.024,.396,.382) })
-		{
-			int vertices = reader.ReadUInt16(), indices = reader.ReadUInt16();
-			Check(vertices > 0 && indices == spec.Item1 * 3, "tack triangle counts");
-			var min = new[] { 1f,1f,1f };
-			var max = new[] { -1f,-1f,-1f };
-			bool valid = true;
-			for (int i=0;i<vertices;i++)
-			{
-				for (int axis=0;axis<3;axis++)
-				{
-					float point = reader.ReadSingle();
-					min[axis] = Math.Min(min[axis],point);
-					max[axis] = Math.Max(max[axis],point);
-				}
-				float x=reader.ReadSingle(), y=reader.ReadSingle(), z=reader.ReadSingle();
-				valid &= Math.Abs(x*x+y*y+z*z-1)<.001;
-				for (int u=0;u<2;u++) valid &= Math.Abs(reader.ReadSingle()-.5f)<.501f;
-			}
-			for (int i=0;i<indices;i++) valid &= reader.ReadUInt16()<vertices;
-			Check(valid, "tack normals, atlas coordinates and indices");
-			Check(Math.Abs(max[0]-min[0]-spec.Item2)<.002 && Math.Abs(max[1]-min[1]-spec.Item3)<.002 &&
-				Math.Abs(max[2]-min[2]-spec.Item4)<.002, "tack metre dimensions");
-			Check(spec.Item1==1464 ? min[1]<-.35 && max[1]>.2 : max[2]<-.13, "stirrups below seat and bags behind saddle");
-		}
+		CheckMesh(reader,(292,.695,.575,.770),"saddle");
+		CheckMesh(reader,(280,.965,.389,.376),"bags");
 		Check(stream.Position==stream.Length,"complete tack mesh library");
+		using var pair=assembly.GetManifestResourceStream("KratyrTaming.CarrierBags.meshes");
+		using var pairReader=new BinaryReader(pair);
+		CheckMesh(pairReader,(248,.969,.305,.346),"carrier bags");
+		using var carrier=assembly.GetManifestResourceStream("KratyrTaming.BackCarrier.meshes");
+		using var carrierReader=new BinaryReader(carrier);
+		CheckMesh(carrierReader,(240,.600,.5655,.5955),"carrier");
+		Check(carrier.Position==carrier.Length,"one complete carrier");
+		Check(pair.Position==pair.Length,"single carrier bag pair");
+		Check(MountFit.UsesCarrierPair(MountEquipment.Carrier,"Vertical") &&
+			!MountFit.UsesCarrierPair(MountEquipment.Carrier,"Horizontal") &&
+			!MountFit.UsesCarrierPair(MountEquipment.Riding,"Vertical") &&
+			!MountFit.UsesCarrierPair(MountEquipment.Makeshift,"Horizontal"),"carrier bags only for upright Back Carriers");
+	}
+
+	private static void CheckMesh(BinaryReader reader,(int,double,double,double) spec,string fit)
+	{
+		int vertices = reader.ReadUInt16(), indices = reader.ReadUInt16();
+		Check(vertices > 0 && indices == spec.Item1 * 3, "tack triangle counts");
+		var min = new[] { 1f,1f,1f };
+		var max = new[] { -1f,-1f,-1f };
+		bool valid = true;
+		for (int i=0;i<vertices;i++)
+		{
+			for (int axis=0;axis<3;axis++)
+			{
+				float point = reader.ReadSingle();
+				min[axis] = Math.Min(min[axis],point);
+				max[axis] = Math.Max(max[axis],point);
+			}
+			float x=reader.ReadSingle(), y=reader.ReadSingle(), z=reader.ReadSingle();
+			valid &= Math.Abs(x*x+y*y+z*z-1)<.001;
+			for (int u=0;u<2;u++) valid &= Math.Abs(reader.ReadSingle()-.5f)<.501f;
+		}
+		for (int i=0;i<indices;i++) valid &= reader.ReadUInt16()<vertices;
+		Check(valid, "tack normals, atlas coordinates and indices");
+		if (fit is "_H" or "_V")
+		{
+			Check(min[0]<-.30f && max[0]>.30f && Math.Abs(min[0]+max[0])<.001f &&
+				(fit=="_H" ? max[2]<.10f && min[2]<-.35f : max[2]>.13f && min[2]>-.28f),"paired guard orientation "+fit);
+			return;
+		}
+		Check(Math.Abs(max[0]-min[0]-spec.Item2)<.002 && Math.Abs(max[1]-min[1]-spec.Item3)<.002 &&
+			Math.Abs(max[2]-min[2]-spec.Item4)<.002, "tack metre dimensions");
+		Check(fit switch
+		{
+			"carrier bags" => min[0]<-.48 && max[0]>.48,
+			"carrier" => min[1]<-.16 && max[1]>.39,
+			"saddle" => min[1]<-.35 && max[1]>.2,
+			"bags" => max[2]<-.13,
+			_ => false
+		}, "mounted orientation "+fit);
 	}
 
 	private static void CheckJumpRise()
@@ -108,7 +269,7 @@ internal static class Program
 		}
 		using var stream = assembly.GetManifestResourceStream("KratyrTaming.Trough.meshes");
 		using var reader = new BinaryReader(stream);
-		foreach (int triangles in new[] { 1068, 120, 240, 240, 240, 180, 120, 140 })
+		foreach (int triangles in new[] { 52, 32, 32, 32, 24, 32, 32, 32 })
 		{
 			int vertices = reader.ReadUInt16(), indices = reader.ReadUInt16();
 			Check(vertices > 0 && indices == triangles * 3, "trough mesh counts and sample order");
@@ -121,7 +282,14 @@ internal static class Program
 				max = Math.Max(max, y);
 				stream.Position += 24;
 			}
-			Check(Math.Abs(min) < .0001 && max > .1f, "trough base and sample height");
+			if (triangles==52) Check(Math.Abs(min)<.0001 && Math.Abs(max-.545f)<.0001,"trough base and rim");
+			else for (int tier=0;tier<4;tier++)
+			{
+				float height=.125f+.08f*tier;
+				float scale=height/(max-min);
+				float pos=TroughFoodDisplay.PileY(min,scale);
+				Check(max>min && Math.Abs(pos+min*scale-.19f)<.0001 && Math.Abs(pos+max*scale-.19f-height)<.0001,"scaled pile rests on floor");
+			}
 			bool valid = true;
 			for (int i = 0; i < indices; i++) valid &= reader.ReadUInt16() < vertices;
 			Check(valid, "valid mesh indices");
@@ -132,6 +300,95 @@ internal static class Program
 				(count == 0 ? 0 : 4 + (count - 1) / 25), "trough stack height " + count);
 		Check(TroughFoodDisplay.Category("NeckTail") == TroughFoodDisplay.Kind.Meat &&
 			TroughFoodDisplay.Category("CustomFood") == TroughFoodDisplay.Kind.Mixed, "visual food categories");
+	}
+
+	private static void ImpactChecks()
+	{
+		var rules=new RidingPolicy();
+		var encoded=MountDocument.Encode(new MountDocument());
+		var prior=MountSettings.PriorImpactSchema(encoded);
+		Check(!prior.Contains("preserveMomentum") && !prior.Contains("impactRanges") && prior.Contains("balanceVersion"),"old lab default signature");
+		foreach(var (animal,speed,reach) in new[]{("Wolf",6f,5.6f),("Neck",2.6f,1.35f),("Troll",2.2f,1.1f),("Deer",6.4f,6.3f)})
+		{
+			var profile=new MountProfile(1,1,speed,reach);
+			foreach (float step in new[]{.02f,.016f})
+			{
+				float distance=0,legacy=0,oldSpeed=speed;
+				for (int tick=0;tick<150;tick++)
+				{
+					float force=RideMobility.Brake(profile,speed,distance,step,rules.PreserveMomentum);
+					Check(force==0,"no reach impulse");
+					distance+=speed*step;
+					oldSpeed-=RideMobility.Brake(profile,oldSpeed,legacy,step,false);
+					legacy+=oldSpeed*step;
+				}
+				Check(Math.Abs(legacy-reach)<.001 && distance>legacy && oldSpeed<.001,"legacy brake isolated");
+				System.Console.WriteLine($"Synthetic {animal}, dt {step}: former stop {legacy:F2} m, new velocity {speed:F2} m/s after {150*step:F2} s");
+			}
+		}
+		var example=new System.Collections.Generic.SortedDictionary<string,MountPlacement>(StringComparer.Ordinal) {
+			["Wolf"]=new MountPlacement{Bone="Spine"},["Neck"]=new MountPlacement{Bone="Chest"} };
+		string export=MountDocument.Encode(example);
+		Check(export.Contains("Neck:") && export.Contains("Wolf:") && !export.Contains("!!"),"saved fits library YAML");
+		var allocated=(Func<long>)typeof(GC).GetMethod("GetAllocatedBytesForCurrentThread",Type.EmptyTypes).CreateDelegate(typeof(Func<long>));
+		var motion=new Trajectory();
+		allocated();
+		long before=allocated();
+		float sum=0;
+		for(int tick=0;tick<100000;tick++)
+		{
+			motion.Sample(true,12,0,true);
+			motion.Sample(false,9,-6,true);
+			sum+=motion.Sample(true,0,0,true)+ImpactRules.Drag(tick%1000,200,50);
+		}
+		long bytes=allocated()-before;
+		System.Console.WriteLine($"100k synthetic contact sequences with load math: {bytes} allocated bytes, checksum {sum}.");
+		var owned=new HitData(); var other=new HitData();
+		Landings.Active=owned;
+		Check(ImpactDamage.Scalar(.8f,owned)==1 && ImpactDamage.Scalar(.8f,other)==.8f &&
+			ImpactDamage.Threshold(.1f,owned)==0 && ImpactDamage.Threshold(.1f,other)==.1f,"isolated fall hit");
+		Landings.Active=null;
+		Check(ImpactRules.Range("SeekerBrute",rules)[1]==0 && ImpactRules.Range("SeekerBrood",rules)[0]>0,"exact immunity");
+		Check(ImpactRules.Range("KC_Construct_Neck",rules)[2]==40 && ImpactRules.Range("Wolf",rules)[3]==88,"catalog");
+		Check(ImpactRules.Loss(4,1,100)==0 && ImpactRules.Loss(12,.5f,100)==.25f &&
+			ImpactRules.Loss(12,.5f,200)==.125f && ImpactRules.Loss(20,1.06f,100)==1,"reference fall curve");
+		var path=new Trajectory();
+		path.Sample(false,200,-10,false);
+		Check(path.Sample(true,12,0,true)==0,"spawn");
+		path.Sample(false,11,-5,false);
+		Check(path.Mounted && path.Sample(true,0,0,false)==12 && path.Sample(true,0,0,false)==0,"one dismounted landing");
+		path.Free=2; path.Sample(false,6,0,true); path.Sample(false,3,-5,true);
+		Check(path.Sample(true,0,0,true)==4,"high hop allowance");
+		Check(ImpactRules.Size(0,600)==0 && ImpactRules.Size(.72f,50)==.72f,"raw size gate");
+		var stats=new ImpactStats{Carry=50,Fall=.5f};
+		stats.Resolve(new float[]{100,100,100,100,1,1,0},null,null);
+		Check(Math.Abs(stats.Strength-95)<.00002f && Math.Abs(stats.Effective-.25f)<.00001f,"attribute factors");
+		stats.Resolve(null,"Kratyr_RidingSaddle","Kratyr_RiderGuard_Hide");
+		Check(Math.Abs(stats.Effective-.5f*.96f*.97f)<.00001f,"cushioning");
+		int[] weights={0,50,100,200,400,800};
+		float[,] table={{100,97.8f,95,89.3f,46,10.3f},{100,97.8f,95,89.3f,78.4f,39.5f},{100,97.8f,95,89.3f,78.4f,61.2f}};
+		for(int i=0;i<3;i++)
+		{
+			int rating=200<<i;
+			for(int j=0;j<weights.Length;j++)
+				Check(Math.Abs(ImpactRules.Drag(weights[j],rating,50)*100-table[i,j])<.1,"cargo parity");
+			for(int w=0;w<=1200;w++)
+			{
+				float b=ImpactRules.Drag(w,rating,50);
+				Check(b>=ImpactRules.Drag(w+1,rating,50) && b<=ImpactRules.Drag(w,rating,100) &&
+					b<=ImpactRules.Drag(w,rating*2,50) && b>=.08f && b<=1,"cargo monotonic");
+			}
+		}
+		double x=0,y=0,xy=0;
+		for(int i=1;i<=10000;i++)
+		{
+			string seed=i.ToString("x32");
+			double f=ImpactRules.Roll(seed,"fallDamage"),c=ImpactRules.Roll(seed,"carryStrength");
+			if(i==1) Check(Math.Abs(f*.025+.15-.14428195718808848)<1e-10 && Math.Abs(c*5+50-53.03914512546172)<1e-9,"SHA parity");
+			Check(Math.Abs(f)<2 && Math.Abs(c)<2 && f==ImpactRules.Roll(seed.ToUpperInvariant(),"fallDamage"),"canonical extra axes");
+			x+=f;y+=c;xy+=f*c;
+		}
+		Check(Math.Abs(x)<300 && Math.Abs(y)<300 && Math.Abs(xy)<300,"centered and independent");
 	}
 
 	private static void Main(string[] args)
@@ -152,13 +409,35 @@ internal static class Program
 			string plugin = Directory.EnumerateFiles(Path.Combine(be, "plugins"), file, SearchOption.AllDirectories).FirstOrDefault();
 			return plugin == null ? null : Assembly.LoadFrom(plugin);
 		};
+		if (args.Length==5 && args[2]=="--lab-session")
+		{
+			var saved=MountDocument.ReadLab(File.ReadAllText(args[3]));
+			Check(LabSession.Compatible(saved.Version),"compatible session");
+			var draft=saved.Drafts[args[4]];
+			Check(draft.Addon!=null && draft.Trim!="","normalized optional fields");
+			var placement=MountDocument.Encode(MountDocument.Decode(draft.Draft));
+			Check(placement==draft.Draft,"stable placement");
+			System.Console.Write(placement);
+			return;
+		}
+		if (args.Length==3 && args[2]=="--lab-check")
+		{
+			string text=File.ReadAllText(Path.Combine(be,"config","KratyrTaming","Mounts.yaml"));
+			var doc=MountDocument.Parse(text);
+			var p=doc.Species["Wolf"];
+			p.Saddle[2]+=.01f;
+			var result=MountSettings.MergeLab(text,new(){{"Wolf",p},{"LabCheckWolf",p}});
+			Check(MountDocument.Parse(result).Species.Count==doc.Species.Count+1,"profile simulation");
+			System.Console.WriteLine("Profile placement merge passed in memory.");
+			return;
+		}
 		if (args.Length==3 && args[2]=="--ride-policy")
 		{
 			string dir=Path.Combine(be,"config","KratyrTaming");
 			var mounts=MountDocument.Parse(File.ReadAllText(Path.Combine(dir,"Mounts.yaml")));
 			SpeciesDocument.Parse(File.ReadAllText(Path.Combine(dir,"Species.yaml")));
-			Check(mounts.Enabled && mounts.Riding.GroundTrial,"active v2 policy");
-			System.Console.WriteLine($"Verified host settings. Authored profiles {mounts.Species.Count}, trial {mounts.Riding.GroundTrial}.");
+			Check(mounts.Enabled && mounts.Riding.GroundTrial,"active riding policy");
+			System.Console.WriteLine($"Verified host settings. Authored profiles {mounts.Species.Count}, trial {mounts.Riding.GroundTrial}, balance {mounts.Riding.BalanceVersion}.");
 			return;
 		}
 		if (args.Length == 4 && args[2] == "--coverage") { CoverageDraft.Export(be, args[3]); return; }
@@ -279,15 +558,19 @@ internal static class Program
 			Calls("Sadle","UpdateRiding").Contains("Sadle.UseStamina"),"separate vanilla speed and stamina skill paths");
 		CheckTroughArt();
 		CheckTack();
+		CheckLab();
 		CheckJumpRise();
 		Check(FeedingTrough.Columns==4 && FeedingTrough.Rows==2 && FeedingTrough.Wood==12,"trough capacity and cost");
         Check(Calls("Container","OnDestroyed").Contains("Container.DropAllItems") &&
             Calls("Tameable","OnConsumedItem").Contains("Tameable.ResetFeedingTimer"),"trough destruction and feeding callbacks");
+        Check(RideView.Correctable(.01f) && !RideView.Correctable(0) && !RideView.Correctable(float.NaN) &&
+            !RideView.Correctable(1f),"rider compensation ignores tiny movements and discontinuities");
         Check(RideView.Permitted(ItemDrop.ItemData.ItemType.Bow,Attack.AttackType.Projectile,true,Skills.SkillType.Bows) &&
             RideView.Permitted(ItemDrop.ItemData.ItemType.OneHandedWeapon,Attack.AttackType.Horizontal,false,Skills.SkillType.Swords),"rider bows and swings");
         Check(RideView.Permitted(ItemDrop.ItemData.ItemType.TwoHandedWeapon,Attack.AttackType.Horizontal,false,Skills.SkillType.Axes) &&
             !RideView.Permitted(ItemDrop.ItemData.ItemType.OneHandedWeapon,Attack.AttackType.Projectile,false,Skills.SkillType.Spears) &&
             RideView.Permitted(ItemDrop.ItemData.ItemType.TwoHandedWeapon,Attack.AttackType.Area,false,Skills.SkillType.Clubs),"allow heavy primary attacks but exclude thrown attacks");
+        Check(Calls("Sadle","UpdateDrown").Count(x=>x=="Mathf.Ceil")==1 && Calls("Sadle","UpdateDrown").Contains("Character.Damage"),"single native saddle drowning calculation");
         Check(Calls("Sadle","UpdateStamina").Contains("Tameable.IsHungry") &&
             Calls("Sadle","FixedUpdate").Contains("Character.IsTamed") && Calls("Sadle","UpdateRiding").Contains("Character.IsTamed"),
             "construct saddle adapts hunger and riding without adding tame biology");
@@ -426,14 +709,25 @@ internal static class Program
         Check(CloseTo(Guard("Deer",-1).Value,.05f) && CloseTo(Guard("Fox_TW",1).Value,.1f),"light mounts");
         Check(CloseTo(Guard("Bjorn",1).Value,.4f) && CloseTo(Guard("Lox",1,new RidingPolicy{Innate=false}).Value,.45f),"heavy and neutral protection");
         Check(!new RideStats{ProtectionMin=.1f}.Valid() && !new RideStats{ProtectionMin=.2f,ProtectionMax=.1f}.Valid() &&
-            !new RideStats{ProtectionMin=.1f,ProtectionMax=.61f}.Valid(),"reject incomplete, reversed and excessive ranges");
+            !new RideStats{ProtectionMin=.1f,ProtectionMax=1.01f}.Valid(),"reject incomplete, reversed and excessive ranges");
+        var covered=new RideStats{ProtectionMin=.8f,ProtectionMax=.8f};
+        Check(covered.Valid() && CloseTo(new RiderProtection("ModWolf","Quick",covered,new RidingPolicy(),0,.75f).Value,.95f),
+            "species and combined protection can exceed sixty percent");
         var custom=new RideStats{ProtectionMin=.04f,ProtectionMax=.08f};
         Check(custom.Valid() && CloseTo(Guard("ModWolf",1,null,custom).Value,.08f),"custom species protection");
         Check(RiderDamage.Eligible(HitData.HitType.EnemyHit) && !RiderDamage.Eligible(HitData.HitType.Self) &&
-            !RiderDamage.Eligible(HitData.HitType.EdgeOfWorld),"rider protection hit types");
+            !RiderDamage.Eligible(HitData.HitType.Drowning) && !RiderDamage.Eligible(HitData.HitType.EdgeOfWorld),"rider protection hit types");
         var damage=new HitData.DamageTypes { m_blunt=50,m_fire=30,m_damage=20 };
         damage.Modify(1-Guard("Lox",1).Value);
         Check(CloseTo(damage.GetTotalDamage(),40),"60 percent reduction on mixed damage");
+        Check(CloseTo(RidingResult.SwimFactor(0,0),1) && CloseTo(RidingResult.SwimFactor(100,0),.8f) &&
+            CloseTo(RidingResult.SwimFactor(0,100),.9f) && CloseTo(RidingResult.SwimFactor(100,100),.7f),"swim training reductions");
+        Check(CloseTo(RidingResult.SwimFactor(125,100),.65f) && CloseTo(RidingResult.SwimFactor(400,100),.5f),"swim overflow and cap");
+        Check(DrowningDisplay.Tick(50,1000)=="50 HP (5%)" &&
+            DrowningDisplay.Tick(50*RidingResult.DrownFactor(100),1000)=="35 HP (3.5%)","drowning tick before and after Fortitude");
+        Check(DrowningDisplay.Tick(39,773)=="39 HP (5.05%)" && DrowningDisplay.Tick(0,0)=="-","rounded drowning tick and absent health");
+        Check(CloseTo(RidingResult.DrownFactor(0),1) && CloseTo(RidingResult.DrownFactor(100),.7f) &&
+            CloseTo(RidingResult.DrownFactor(125),.625f) && CloseTo(RidingResult.DrownFactor(300),.4f),"fortitude drowning and cap");
         Check(CloseTo(plain.JumpEfficiency,.1f) && CloseTo(plain.JumpFraction,.045f),"individual efficient jump");
 		axes[9]=-1f;
 		Check(CloseTo(Sample(null).JumpFraction,.055f),"individual costly jump");
@@ -457,6 +751,20 @@ internal static class Program
 			var sample=new RidingResult(wolfBase,wolfMovement,policy,new float[RidingPolicy.Axes.Length],values,null,false,"Wolf",rider);
 			Check(CloseTo(sample.Ground.Jog,v.Item5) && CloseTo(sample.Ground.Sprint,v.Item6),"signed skill Wolf calibration");
 		}
+		{
+			var values=new float[15]; var zeros=new float[RidingPolicy.Axes.Length];
+			var rider=new RiderProfile(1,0,1,1,1,1,"test");
+			RidingResult Resolve(float[] x)=>new RidingResult(wolfBase,wolfMovement,policy,zeros,values,null,false,"Wolf",rider,null,x);
+			var x=new float[13]; x[0]=1;
+			var start=Resolve(x);
+			values[11]=-.08f;
+			Check(CloseTo(start.Swim,Resolve(x).Swim),"Tireless excludes swimming");
+			x[8]=-.12f; x[9]=-.20f; x[4]=.14f; x[10]=.12f; x[11]=-.10f;
+			var modified=Resolve(x);
+			Check(CloseTo(modified.Swim,start.Swim*.88f) && CloseTo(modified.Drown,start.Drown*.80f) &&
+				CloseTo(modified.Fed,1.12f) && CloseTo(modified.Delay,.9f),"Deep Lungs and fed effects");
+			Check(Math.Abs(ImpactRules.Drag(400,200,50,.60f)-.551f)<.002,"Heavy Hauler excess only");
+		}
 		Check(RideTraining.ValidSample(true,true,true,.25f,250,10) &&
 			!RideTraining.ValidSample(false,true,true,.25f,250,10) && !RideTraining.ValidSample(true,false,true,.25f,250,10) &&
 			!RideTraining.ValidSample(true,true,false,.25f,250,10) && !RideTraining.ValidSample(true,true,true,2f,250,10) &&
@@ -464,6 +772,90 @@ internal static class Program
 			"validate movement windows, standing, input, mode, pauses and teleport skips");
 		SeedDistribution();
 		var trial=new RidingPolicy { GroundTrial=true };
+		var next=MountDocument.Parse(MountDocument.Defaults());
+		next.Riding.BalanceVersion=3;
+		next=MountDocument.Parse(MountDocument.Encode(next));
+		Check(next.Riding.BalanceVersion==3 && !new RidingPolicy { BalanceVersion=4 }.Valid(),"host v3 round trip");
+		float carry=0;
+		Check(RideMobility.Accumulate(.1f,ref carry)==0 && CloseTo(RideMobility.Accumulate(.1f,ref carry),.2f) && carry==0,"tiny ticks survive damage threshold");
+		Check(RidingV3.Find("Kratyr_NeckYoung")==null && RidingV3.Find("KC_Construct_Neck")!=RidingV3.Find("Neck"),"Neck family boundaries");
+		Check(MountIdentity.Counterpart("KC_Construct_Neck","Neck",new MountDocument { Species=new() { ["Neck"]=new(),["KC_Construct_Neck"]=new() } })=="KC_Construct_Neck","explicit chassis wins");
+		Check(RidingGear.All.Count(g=>!g.Legacy)==15 && RidingGear.All.Count(g=>g.Guard>0)==6 &&
+			RidingGear.All.Count(g=>g.Legacy)==4,"15 recipes and four saved seat aliases");
+		Check(RidingGear.All.Where(g=>!g.Legacy).Select(g=>g.Id.GetStableHashCode()).Distinct().Count()==15,"unique craftable IDs");
+		foreach (var item in RidingGear.All)
+		{
+			Check(item.Legacy ? item.Materials.Length==0 : item.Materials.Length>=3 && item.Materials.All(m=>m.Count>0) && item.Level>0,"valid recipe "+item.Title);
+			if (RidingGear.Accessory(item.Id)) Check(GroundMount.EquipmentSlot(item.Id,MountEquipment.Riding,"")==GroundMount.Bags &&
+				GroundMount.EquipmentSlot(item.Id,MountEquipment.Riding,MountEquipment.Bags)==null &&
+				GroundMount.EquipmentSlot(MountEquipment.Bags,MountEquipment.Carrier,item.Id)==null,"exclusive accessory "+item.Title);
+			else Check(MountEquipment.Fits(item.Id,"Horizontal")!=MountEquipment.Fits(item.Id,"Vertical"),"one seat geometry "+item.Title);
+		}
+		var baseline=File.ReadAllLines(Path.Combine(AppContext.BaseDirectory,"RidingV3Baseline.csv"));
+		Check(baseline.Length==156 && RidingV3.Count==155,"v3 catalog size");
+		foreach (var line in baseline.Skip(1))
+		{
+			var f=line.Split(',');
+			float Number(int index)=>float.Parse(f[index],System.Globalization.CultureInfo.InvariantCulture);
+			string id=f[0];
+			var stats=RideStats.Resolve(next,id,"Horizontal");
+			var values=new float[15];
+			var rolls=new float[11];
+			RidingResult Sim(string gear=null, float skill=0,float penalty=1) => new(stats,default,next.Riding,rolls,values,gear,true,id,new RiderProfile(1,skill,penalty,penalty,penalty,penalty,"test"));
+			var start=Sim();
+			if (id!="Neck")
+			{
+				var prior=new GroundCurve(id,RideStats.Resolve(new MountDocument(),id,f[12]),trial,RiderProfile.Neutral,0);
+				Check(CloseTo(prior.RunStart,Number(1)) && CloseTo(prior.RunEnd,Number(2)),"v2 regression "+id);
+			}
+			Check(CloseTo(start.Ground.Sprint,Number(3)) && CloseTo(start.Motion.JumpHeight,Number(5)) &&
+				CloseTo(start.JumpSpend(1),Number(6)/100) && CloseTo(start.Motion.SwimSpeed,Number(7)) &&
+				CloseTo(start.V3.SwimSeconds,Number(8)) && CloseTo(start.Tick(100),Number(9)) &&
+				CloseTo(start.Protection.Minimum,Number(10)/100) && CloseTo(start.Protection.Maximum,Number(11)/100),"v3 midpoint "+id);
+			Check(CloseTo(Sim(null,0,.96f).Ground.Sprint,Number(3)*.96f),"v3 signed rider "+id);
+			RidingResult WithGuard(string material)=>new(stats,default,next.Riding,rolls,values,null,false,id,RiderProfile.Neutral,"Kratyr_RiderGuard_"+material);
+			if (id=="Wolf")
+			{
+				foreach (var seat in RidingGear.All.Where(g=>!RidingGear.Accessory(g.Id)))
+				{
+					var actual=Sim(seat.Id);
+					Check(CloseTo(actual.Ground.Sprint,start.Ground.Sprint.Value*(1+seat.Speed)) &&
+						CloseTo(actual.Ground.Jog,start.Ground.Jog.Value*(1+seat.Speed)) &&
+						CloseTo(actual.Ground.Acceleration,start.Ground.Acceleration.Value*(1+seat.Accel)) &&
+						CloseTo(actual.Ground.Turn,start.Ground.Turn.Value*(1+seat.Turn)) &&
+						CloseTo(actual.Ground.Response,start.Ground.Response.Value*(1+seat.Response)) &&
+						CloseTo(actual.Ground.Brake,start.Ground.Brake.Value*(1+seat.Brake)) &&
+						CloseTo(actual.Protection.Value,start.Protection.Value),"one seat effect "+seat.Id);
+				}
+				Check(CloseTo(Sim("Kratyr_TrailSaddle").Ground.Sprint,6.8f) && CloseTo(Sim("Kratyr_MasterworkSaddle").Ground.Sprint,7.072f),"seat speeds");
+				rolls[0]=1; values[5]=.3f;
+				Check(CloseTo(Sim("Kratyr_MasterworkSaddle").Ground.Sprint,6.8f*1.15f),"sprint cap before penalties");
+				rolls[0]=values[5]=0;
+				var rates=start.V3.Rates(100,0,0);
+				Check(CloseTo(rates.Hungry,rates.Fed*.5f) && CloseTo(rates.Run,4),"base bar and hungry rate");
+				rolls[6]=rolls[9]=1; next.Riding.Innate=false;
+				Check(CloseTo(Sim().Motion.JumpHeight,1.45f) && CloseTo(Sim().JumpSpend(1),.05f),"midpoints without innate effects");
+				next.Riding.Innate=true; rolls[6]=rolls[9]=0;
+			}
+			if (id=="Greydwarf_Elite") Check(CloseTo(WithGuard("Iron").Protection.Value,.468f),"Brute iron residual");
+			if (id=="StoneGolem")
+			{
+				rolls[10]=1;
+				Check(CloseTo(WithGuard("Carapace").Protection.Value,.865f),"max stone cover");
+				rolls[10]=0;
+			}
+			if (id=="Wolf") Check(CloseTo(WithGuard("Iron").Ground.Sprint,6.664f) && CloseTo(WithGuard("Iron").Run,1.04f) &&
+				CloseTo(WithGuard("Iron").JumpFraction,start.JumpFraction) && CloseTo(WithGuard("Iron").Tick(100),start.Tick(100)),"guard drag without extra jump or drowning cost");
+			if (id=="Wolf") Check(CloseTo(Sim(MountEquipment.Makeshift).Ground.Sprint,6.324f),"makeshift speed");
+			if (id=="Neck") Check(CloseTo(start.Tick(50),.25f) && CloseTo(start.Ground.Sprint*RidingV3.NeckLoad(1),3.348f) &&
+				CloseTo(RidingV3.NeckLoad(1.35f),1) && CloseTo(start.V3.Rates(130,10,4).Swim,2),"river scout");
+			values[14]=100; values[0]=1; values[12]=100;
+			var trained=Sim(null,1);
+			Check(CloseTo(trained.Ground.Sprint,Number(4)) && CloseTo(trained.Tick(200),Number(9)*1.4f) &&
+				CloseTo(trained.JumpSpend(.01f),.015f),"trained v3 "+id);
+			rolls[6]=rolls[9]=1;
+			Check(CloseTo(Sim().Motion.JumpHeight,start.V3.HopHigh) && CloseTo(Sim().JumpFraction,start.V3.CostLow*.008f),"persistent roll endpoints "+id);
+		}
 		foreach(var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory,"Ground_Profiles.csv")).Skip(1))
 		{
 			var fields=line.Split(',');
@@ -484,6 +876,14 @@ internal static class Program
 				}
 			}
 		}
+		ImpactChecks();
+		bool select=true;
+		Check(LabInput.Edit("0.23","-0.4",ref select,true,14)=="-0.4","replace coordinate");
+		Check(LabInput.Edit("-0.4","\b",ref select,true,14)=="-0.","delete coordinate");
+		Check(LabInput.Edit("","-",ref select,true,14)=="-","temporary minus");
+		Check(LabInput.Edit("","0,25",ref select,true,14)=="0.25","decimal input");
+		Check(LabInput.Slide(.25f,0,.01f,0)==.25f && LabInput.Slide(.25f,2,.01f,0)==.26f,"relative slider no drift");
+		Check(LabInput.Slide(1,-1000,.01f,2)==.05f && LabInput.Slide(0,5000,1,1)==180,"slider bounds");
 		Check(wolfMovement.JumpHeight==1.45f && wolfMovement.JumpSpeed==5.5f && wolfMovement.JumpReach==5.6f &&
 			RideMobility.Swim(wolfMovement,1f,default).Speed==1.65f,"standalone wolf defaults");
 		Check(MountProfiles.For("Deer").JumpHeight==2.05f && MountProfiles.For("Greydwarf_Elite").JumpHeight==0f &&
@@ -499,6 +899,9 @@ internal static class Program
 		var defaults=MountDocument.Parse(MountDocument.Defaults());
         Check(RideHandling.Mode(false,false)==1 && RideHandling.Mode(false,true)==2 &&
             RideHandling.Mode(true,true)==2 && RideHandling.Mode(true,false)==0,"manual parks, auto resumes, steering wins");
+        Check(RideView.Shortcut(false,false,true)==3 && RideView.Shortcut(true,false,true)==2,"mounted Alt bags and Ctrl dismount priority");
+        Check(RideView.Permitted(ItemDrop.ItemData.ItemType.TwoHandedWeaponLeft,Attack.AttackType.Projectile,false,Skills.SkillType.ElementalMagic) &&
+            RideView.Permitted(ItemDrop.ItemData.ItemType.TwoHandedWeapon,Attack.AttackType.None,false,Skills.SkillType.BloodMagic),"mounted staff casts");
         Check(RideView.Shortcut(false,false)==0 && RideView.Shortcut(false,true)==1 &&
             RideView.Shortcut(true,false)==2 && RideView.Shortcut(true,true)==2,"staff mark, mode toggle and dismount priority");
         Check(RideStats.Resolve(defaults,"Lox","Horizontal").Valid() &&
@@ -514,7 +917,10 @@ internal static class Program
         Check(Math.Abs(settle*settle-(1-RideHandling.Blend(.04f,fast.Response.Value)))<.0001,"frame independent response");
         var customRide=MountDocument.Parse("schemaVersion: 1\nspecies: {}\nhandling:\n  Wolf: {sprint: 14, steps: 0.25}\n");
         var editedRide=RideStats.Resolve(MountDocument.Parse(MountDocument.Encode(customRide)),"Wolf","Horizontal");
-        Check(editedRide.Sprint==14 && editedRide.Steps==.25f && editedRide.Jog==fast.Jog,"partial handling override sync");
+        Check(editedRide.Sprint==14 && editedRide.Steps==.25f && editedRide.Jog==5.8f && customRide.Riding.BalanceVersion==0,"legacy partial handling override sync");
+		customRide.Riding.BalanceVersion=3;
+		var editedV3=RideStats.Resolve(MountDocument.Parse(MountDocument.Encode(customRide)),"Wolf","Horizontal");
+		Check(editedV3.Jog==fast.Jog && editedV3.Sprint==14 && editedV3.Steps==.25f,"v3 partial handling override sync");
         Check(!new RideStats {Jog=7,Sprint=6}.Valid() && !new RideStats{Turn=float.NaN}.Valid() &&
             !new RideStats{Climb=88}.Valid() && !new RideStats{Steps=2}.Valid(),"handling safety bounds");
 		Check(defaults.Enabled && defaults.Riding.GroundTrial && defaults.IndividualOverrides && defaults.Species.Count==6,"mount test defaults");
@@ -571,6 +977,14 @@ internal static class Program
 		}
 		var gear=new ItemDrop.ItemData {m_stack=1,m_quality=2,m_crafterID=42,m_crafterName="Crafter"};
 		gear.m_customData["fit-note"]="one item";
+		for(int variant=0;variant<20;variant++)
+		{
+			gear.m_variant=variant;
+			gear.m_gridPos=new Vector2i(3,4);
+			var seatCopy=new ItemDrop.ItemData();
+			GroundMount.DecodeEquipment(GroundMount.EncodeEquipment(gear),seatCopy);
+			Check(seatCopy.m_variant==variant && seatCopy.m_gridPos.x==3 && seatCopy.m_gridPos.y==4,"native variant and slot 20 round trip");
+		}
 		string gearBytes=GroundMount.EncodeEquipment(gear);
 		var restoredGear=new ItemDrop.ItemData();
 		GroundMount.DecodeEquipment(gearBytes,restoredGear);
@@ -732,11 +1146,30 @@ internal static class Program
 			Check(starts.Count(method => method?.DeclaringType == body && method.Name == "Start" &&
 				method.GetParameters().Length == 0) == 1, "restore saved gear at " + body.Name + " startup");
 		var mountId = new ZDOID(135L, 47U);
+        var tripPacket=MountedPortal.ArrivalPacket(new MountedPortal.Trip { Mount=mountId, Cargo=ZDOID.None, Stamp=37, Epoch=2, Gear=3 },new UnityEngine.Vector3(15,2,17));
+        foreach (var sent in new[]{tripPacket,new ZPackage(tripPacket.GetArray())})
+        {
+            Check(sent.Size()==72 && sent.ReadZDOID()==mountId && sent.ReadZDOID()==ZDOID.None && sent.ReadLong()==37 &&
+                sent.ReadLong()==2 && sent.ReadLong()==3,"mounted travel identity packet for host and client");
+            sent.ReadVector3();
+            Check(sent.GetPos()==60 && sent.ReadVector3().z==17,"mounted travel landing packet");
+        }
 		string bagToken = Guid.NewGuid().ToString("N");
 		var openBag = MountCargo.RequestPacket(mountId,bagToken);
 		foreach (var input in new[] {openBag, new ZPackage(openBag.GetArray())})
 			Check(input.GetPos()==0 && input.ReadZDOID()==mountId && input.ReadString()==bagToken &&
 				input.GetPos()==input.Size(), "direct host and network cargo readers receive the same full request");
+		Check(MountCargo.CanRecall(MountEquipment.Makeshift,"Vertical",5,5,3,0,7,false) &&
+			MountCargo.CanRecall(MountEquipment.Carrier,"Horizontal",5,0,5,7,7,false),"legacy seat may reconnect owner cargo");
+		Check(!MountCargo.CanRecall(MountEquipment.Makeshift,"Horizontal",5,5,5,0,7,false) &&
+			!MountCargo.CanRecall(MountEquipment.Makeshift,"Vertical",5,6,5,0,7,false) &&
+			!MountCargo.CanRecall(MountEquipment.Makeshift,"Vertical",5,5,5,6,7,false) &&
+			!MountCargo.CanRecall(MountEquipment.Makeshift,"Vertical",5,5,5,7,7,true),"no relocation of matching, foreign or open cargo");
+		Check(MountCargo.Conflicts(false,false,true,false) && MountCargo.Conflicts(false,false,false,true) &&
+			!MountCargo.Conflicts(true,false,false,true) && !MountCargo.Conflicts(false,true,true,false),"reject duplicate vault or source");
+		Check(MountCargo.ReleaseProblem(false,true,0)==null && MountCargo.ReleaseProblem(true,true,0)!=null &&
+			MountCargo.ReleaseProblem(false,true,-1)!=null && MountCargo.ReleaseProblem(false,true,1)!=null &&
+			MountCargo.ReleaseProblem(false,false,0)!=null,"only closed verified empty owned bags can be removed");
 		Check(!MountCargo.ShowRecovery(false,0), "removed empty bags leave no visible or solid recovery container");
 		Check(MountCargo.ShowRecovery(false,1), "stranded cargo remains recoverable");
 		Check(!MountCargo.ShowRecovery(true,1) && !MountCargo.ShowRecovery(true,0), "fitted bags use the mount model only");
@@ -749,11 +1182,25 @@ internal static class Program
         Check(MountIdentity.Counterpart("KC_Construct_Wolf","Wolf",aliases)=="Wolf" &&
             MountIdentity.Counterpart("CustomBear",null,aliases)=="CustomBear" &&
             MountIdentity.Counterpart("CustomBear","",aliases)=="","chassis source, unmanaged and invalid forms");
-        Check(!GroundMount.PersistentIssue(0,12) && !GroundMount.PersistentIssue(12,11.9f) && GroundMount.PersistentIssue(12,12),"retry moving seat before dismount");
+        aliases.Species["KC_Construct_Neck"]=new MountPlacement();
+        Check(MountIdentity.Counterpart("KC_Construct_Neck","Neck",aliases)=="KC_Construct_Neck" &&
+            MountIdentity.Counterpart("Neck",null,aliases)=="Neck","construct-only fallback stays separate");
+        Check(MountSettings.ChassisPosture("Neck")=="Horizontal" && MountSettings.ChassisPosture("Greyling")=="Vertical" &&
+            MountSettings.ChassisPosture("Lox")==null,"golem seat and native handling");
+        Check(MountedPortal.Arrived(64,1) && !MountedPortal.Arrived(0,0) && !MountedPortal.Arrived(64,300),"portal arrival, cancellation and wrong destination");
+        Check(MountedPortal.Current(7,7,0,4,4,0,2,2) && !MountedPortal.Current(7,0,0,4,4,0,2,2),"one use portal stamp");
+        Check(!MountedPortal.Current(7,7,0,4,3,0,2,2) && !MountedPortal.Current(7,7,0,4,4,9,2,2) && !MountedPortal.Current(7,7,0,4,4,0,2,3),"portal rider and remount checks");
+        Check(!MountedPortal.Current(7,7,TimeSpan.TicksPerMinute+1,4,4,0,2,2),"stale portal trip");
+        string rideId = System.Guid.NewGuid().ToString("N");
+        Check(MountOwnership.ProtectSession(42,42,true,rideId) &&
+            !MountOwnership.ProtectSession(0,0,true,rideId) && !MountOwnership.ProtectSession(42,13,true,rideId) &&
+            !MountOwnership.ProtectSession(42,42,false,rideId) && !MountOwnership.ProtectSession(42,42,true,""),
+            "only rider-owned equipped Kratyr sessions are exempt from redistribution");
+        Check(GroundMount.Recoverable(0,10,true) && GroundMount.Recoverable(12,11.9f,true) &&
+            !GroundMount.Recoverable(12,12,true) && !GroundMount.Recoverable(12,10,false),"only an unchanged ride may wait for an ownership handoff");
         Check(TackArt.Supports(MountEquipment.Carrier) && !TackArt.Supports(MountEquipment.Riding),"carrier uses tack art");
-        using (var mesh=typeof(TackArt).Assembly.GetManifestResourceStream("KratyrTaming.BackCarrier.meshes"))
         using (var icon=typeof(TackArt).Assembly.GetManifestResourceStream("KratyrTaming.KT_BackCarrier_Icon.png"))
-            Check(mesh?.Length==136140 && icon?.Length>0,"carrier resources shipped");
+            Check(icon?.Length>0,"carrier icon shipped");
         Check(MountFit.CarryFactor(.54f,.55f)==0 && MountFit.CarryFactor(.55f,.55f)==.35f,"minimum ride height");
         Check(MountFit.CarryFactor(.7f,.55f)>.35f && MountFit.CarryFactor(.7f,.55f)<1,"small mount slowdown");
         Check(MountFit.CarryFactor(1,.55f)==1 && MountFit.CarryFactor(24,.55f)==1,"no upper height cutoff");
@@ -768,7 +1215,14 @@ internal static class Program
 			"direct host recovery reads the physical bag identity");
 		var capacity = MountDocument.Parse(MountDocument.Defaults()).Species["Wolf"];
 		Check(MountCargo.Columns * capacity.CargoRows == 8,"existing profiles default to eight cargo slots");
-		capacity.CargoRows = 5;
+		for(int i=1;i<=5;i++)
+		{
+			capacity.CargoRows=i;
+			Check(MountDocument.Decode(MountDocument.Encode(capacity)).CargoRows==i && MountCargo.SavedRows(i)==i,"saved bag dimensions "+i);
+		}
+		Check(RidingItems.Rows(RidingItems.MistBag)*MountCargo.Columns==20 && RidingItems.Rows(RidingItems.WayBag)*MountCargo.Columns==12 &&
+			RidingItems.Rows(RidingItems.BasicBag)*MountCargo.Columns==8,"tier capacity");
+		capacity.CargoRows = 6;
 		bool invalidCapacity = false;
 		try { capacity.Validate(); } catch (FormatException) { invalidCapacity=true; }
 		Check(invalidCapacity,"invalid cargo capacity rejected");
@@ -798,6 +1252,19 @@ internal static class Program
 			"migration report digest");
 		var emptyInventory = new ZPackage(); emptyInventory.Write(110); emptyInventory.Write((ushort)0);
 		Check(MigrationPreview.InventoryItems(emptyInventory.GetArray(),out var entries) && entries.Count==0,"read-only native inventory decoding");
+		for(int rows=1;rows<=5;rows++)
+		{
+			var savedSlots=new ZPackage(); savedSlots.Write(110); savedSlots.Write((ushort)(rows*4));
+			for(int i=0;i<rows*4;i++)
+			{
+				savedSlots.Write(4125); savedSlots.Write((byte)(i%4)); savedSlots.Write((byte)(i/4)); savedSlots.Write((byte)0);
+				savedSlots.Write((byte)(4|8|64)); savedSlots.Write((ushort)3); savedSlots.Write((ushort)(i+1));
+				savedSlots.Write("WolfFang".GetStableHashCode()); savedSlots.Write((byte)0);
+			}
+			Check(MigrationPreview.InventoryItems(savedSlots.GetArray(),out var contents) && contents.Count==rows*4 &&
+				contents.Last().item.m_stack==rows*4 && contents.Last().item.m_gridPos.x==3 &&
+				contents.Last().item.m_gridPos.y==MountCargo.SavedRows(rows)-1,"native cargo coordinates "+rows);
+		}
 		var native = new ZPackage(); native.Write(110); native.Write((ushort)1);
 		native.Write(4125); native.Write((byte)0); native.Write((byte)0); native.Write((byte)0);
 		native.Write((byte)(4|8|64)); native.Write((ushort)3); native.Write((ushort)7); native.Write("WolfFang".GetStableHashCode()); native.Write((byte)0);

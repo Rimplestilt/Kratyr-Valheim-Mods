@@ -1,6 +1,8 @@
 # Kratyr Taming
 
-Tame a wolf, raise a herd or take a saddled boar exploring. Kratyr adds diets, breeding, feeding troughs and ground riding for eligible Valheim creatures and compatible creatures from other mods. It works on its own or alongside **Kratyr Companions**.
+**For the full experience, we highly recommend installing [Kratyr Companions](https://thunderstore.io/c/valheim/p/LiminalModding/Kratyr_Companions/) alongside this mod.** Train your mounts, see how their attributes affect riding, and use the Command Staff to direct your companions. Kratyr Taming also works on its own.
+
+Tame a wolf, raise a herd or take a saddled boar exploring. Kratyr adds diets, breeding, feeding troughs and ground riding for eligible Valheim creatures and compatible creatures from other mods.
 
 Join the [Kratyr Discord](https://discord.gg/YzpbN4sZ) for help and releases.
 
@@ -22,27 +24,41 @@ Eligible animals have persistent male and female markers. Feed compatible adults
 
 ## Your first ride
 
-Craft a **Makeshift Saddle** at a workbench with six Leather Scraps and two Wood. Put it on the hotbar, aim at a tamed adult Boar or Wolf and use the item. Larger or upright creatures may need other equipment. Native saddles still work on their own mounts.
+Craft a **Makeshift Saddle** at a level 2 workbench with four Deer Hide, six Leather Scraps, four Wood and one Copper bar. Put it on the hotbar, aim at a tamed adult Boar or Wolf and use the item. Larger or upright creatures may need other equipment. Lox use Kratyr saddles. If your Lox already wears a vanilla saddle, remove it through Creature Book > Mount or use `kt_unfit` without Companions. Asksvin keep their native saddles.
+
+**Mount placements** are included for 35 creatures and compatible variants. Optional creatures only load when installed. Custom host placements take priority over bundled defaults.
+
+**Mount Lab** is an optional fitting editor for local hosts. Set `MountFitLab = true` under `[Development]`, restart Valheim and use `ktf help` in a locally hosted world. Save fit stores a local preset. Review staged edits before applying them to the host.
 
 | Default control | Action |
 | --- | --- |
 | Shift + E on a saddled creature | Mount from the body |
 | Shift + E while mounted | Switch Manual and Auto |
 | Ctrl + E while mounted | Dismount |
-| Ctrl + E on foot | Remove bags first, then the saddle |
+| Ctrl + E or Alt + E on foot | Open the targeted creature’s saddlebags |
 | Space | Jump if the mount has enough stamina |
 | R | Toggle auto-sprint |
-| Left Alt + I | Open fitted saddlebags |
+| Alt + E while mounted | Open fitted saddlebags |
 | Left Alt + Y or U | Ask a compatible mount for its primary or secondary attack |
 | E while mounted | Interact with the targeted object. With no usable target, the Command Staff marks or unmarks your mount. |
 
-With Companions 0.31.5, eligible managed summons and golems use their original creature's riding profile and independent rolls. Fit normal gear, then use Shift + E. Dismissing or reclaiming the creature drops its gear at its position. Use Ctrl + E to dismount above the seat when clear. A ground exit is used if necessary.
+With Companions 0.32.0, eligible managed summons and golems use their original creature's riding profile and independent rolls. Fit normal gear, then use Shift + E. Dismissing or reclaiming the creature drops its gear at its position. Use Ctrl + E to dismount above the seat when clear. A ground exit is used if necessary.
 
-**Protection** reduces the damage you take while mounted after armor and blocking. Check Mount > Stamina & load in the Creature Book. Deer give 5-10%, wolves 10-20%, bears 20-40% and lox 30-60%. The roll stays with each creature. The mount takes no transferred damage.
+### Riding balance v3
+
+New hosts start with v3. On existing worlds, add `balanceVersion: 3` under `riding` in `KratyrTaming/Mounts.yaml` on the host. Set it to 0 for the previous curves. Keep all peers on the same Taming release. A creature keeps its individual rolls when the host changes balance.
+
+Player and creature Riding improve ground movement together. Jump height and stamina cost vary independently. Agility reduces jump cost, Endurance and Riding help with swimming, and Fortitude reduces drowning damage. Adult Necks specialize in river travel when their skeleton supports a safe saddle fit. The safe distance shown in the Creature Book reserves a quarter of a full bar in still water.
+
+**Seats** affect ground handling. Makeshift saddles and carriers reduce speed by 7%. Wayfarer is neutral and Mistbound adds 4%. Craft the three grades at Workbench 2, Forge 2 and Black Forge 1 respectively. All seats have 20 cloth colors. New matching bags hold 8, 12 or 20 slots. Existing containers keep their saved size. Native saddles keep their equipment rules.
+
+**Protection** reduces damage to the rider after armor and blocking. Deer give 3-7%, wolves 10-18%, bears 20-32% and lox 30-45% in v3. A Kratyr seat accepts one accessory. Choose cargo or a Hide, Bronze, Iron, Silver, Black metal or Carapace guard. Guards absorb 10-75% of remaining damage. Combined protection can exceed 60%. Heavier guards slow land travel and increase running and swimming costs. Empty and close bags before swapping, and remove the accessory before the seat.
 
 Manual puts you in control. Auto lets the mount act on its own until you steer. A stationary jump goes straight up. Moving jumps keep your momentum within the species limits. Jumping spends mount stamina and an exhausted mount cannot sprint. Left-click for primary melee or bow attacks and right-click to block with compatible gear. Rider attacks cost extra stamina. Auto-pickup follows your mount when enabled.
 
-Empty your saddlebags before removing them. Aim at a creature and use `kt_unfit` if its gear is out of reach. Permanent death drops the fitted saddle or carrier and the bag item. Fading keeps gear equipped. Cargo stays in its own container. Aim at stranded cargo and use `kt_cargo_recover` as its keeper to retrieve the contents.
+Enter a portal while riding to arrive on foot with the mount nearby. The mount needs clear ground at the destination. Close the bags and remove restricted items before travel.
+
+Use `kt_gear` to check loaded recipes and equipment settings. Empty your saddlebags before removing them. Remove gear in Creature Book > Mount. Without Companions, aim at the creature and run `kt_unfit`. Permanent death drops the fitted saddle or carrier and its accessory. Fading keeps gear equipped. Cargo stays in its own container. Aim at stranded cargo and use `kt_cargo_recover` as its keeper to retrieve the contents.
 
 ## Other Kratyr mods
 

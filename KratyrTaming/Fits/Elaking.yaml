@@ -1,0 +1,43 @@
+posture: Vertical
+bone: '@spine1'
+pose: native
+saddle:
+- 0
+- 0.4180278
+- 0
+rotation:
+- 9
+- 0
+- 0
+scale:
+- 0.7
+- 0.7
+- 0.8
+seat:
+- -0.04
+- 0.3950289
+- 0.4889446
+seatRotation:
+- 9
+- 0
+- 0
+interaction:
+- 0.45
+- 0.8
+- 0
+bounds:
+- 0.65
+- 0.5
+- 0.75
+exit:
+- 1.4
+- 0
+- 0
+cargo:
+- 0
+- 0.1
+- -0.4
+cargoRows: 2
+clearance: 0.36
+minHeight: 0.55
+maxHeight: 4.5

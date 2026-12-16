@@ -24,6 +24,9 @@ namespace Kratyr.Taming
 			_ => Kind.Mixed
 		};
 
+		// Lite piles have different local origins. Place the scaled bottom on the floor.
+		internal static float PileY(float bottom, float scale) => .19f - bottom * scale;
+
 		internal void Show(Inventory inventory)
 		{
 			Array.Clear(cells, 0, cells.Length);
@@ -109,8 +112,9 @@ namespace Kratyr.Taming
 				int tier = code & 3;
 				float width = .55f + .15f * tier;
 				float height = .125f + .08f * tier;
-				Vector3 pos = new Vector3(((i % 4) - 1.5f) * .446f, .19f, (.5f - i / 4) * .344f);
-				Vector3 scale = new Vector3(width, height / sample.bounds.size.y, width);
+				var bounds = sample.bounds;
+				Vector3 scale = new Vector3(width, height / bounds.size.y, width);
+				Vector3 pos = new Vector3(((i % 4) - 1.5f) * .446f, PileY(bounds.min.y,scale.y), (.5f - i / 4) * .344f);
 				parts[used++] = new CombineInstance {
 					mesh = sample, subMeshIndex = 0,
 					transform = Matrix4x4.TRS(pos, Quaternion.identity, scale)

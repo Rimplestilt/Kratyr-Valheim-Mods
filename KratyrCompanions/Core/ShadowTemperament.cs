@@ -14,6 +14,7 @@ namespace Kratyr.Companions
 		private byte[] checkpoint;
 		private EmotionAxes savedAxes;
 		private long victoryStamp;
+		private readonly ZDO neck;
 		private uint revision;
 		private double last, due, flushAt, lastWrite, environmentAt, hungrySince = -1;
 		private bool hungry, interior, sheltered;
@@ -55,6 +56,7 @@ namespace Kratyr.Companions
 		internal ShadowTemperament(ZDO data, double now, Vector3 position)
 		{
 			victoryStamp=data.GetLong(CreatureHistory.VictoryStamp);
+			if (data.GetPrefab()==SpeciesPerks.Neck) neck=data;
 			id = data.m_uid; epoch = data.OwnerRevision; this.position = position;
 			checkpoint = Bytes(data);
 			if (TemperamentRecord.Decode(TemperamentStorage.Read(data), out frozen) != TemperamentDataStatus.Valid) return;
@@ -234,10 +236,15 @@ namespace Kratyr.Companions
 		{
 			var extra=OriginRuntime.Enabled && magical!=SpecificMood.Unknown ? magical : ExperienceArchive.Enabled ? combined : SpecificMood.Unknown;
 			if(!OriginRuntime.Enabled && OriginRules.MagicLabel(projection.Primary)) projection=default;
-			return projection=TemperamentRules.Project(VictoryAxes(axes),now,projection,extra);
+			return projection=TemperamentRules.Project(MoodAxes(axes),now,projection,extra);
 		}
-		private EmotionAxes VictoryAxes(EmotionAxes axes) => CreatureHistory.Victorious(victoryStamp,Loyalty.Now)
-			? new EmotionAxes(axes.Happiness+15,axes.Anger,axes.Fear,axes.Stress,axes.Excitement,axes.Fatigue,axes.Boredom,axes.Loneliness,axes.Confidence) : axes;
+		private EmotionAxes MoodAxes(EmotionAxes axes)
+		{
+			long now=Loyalty.Now;
+			int joy=CreatureHistory.Victorious(victoryStamp,now)?15:0;
+			if (SpeciesPerks.Energized(neck)) joy+=SpeciesPerkRules.Joy;
+			return SpeciesPerkRules.AddJoy(axes,joy);
+		}
 		internal void Meal(long stamp, ZDO data, long feeder)
 		{
 			if (OriginRuntime.Enabled && (frozen.Capabilities & TemperamentCapabilities.Eats)==0) return;
@@ -281,7 +288,7 @@ namespace Kratyr.Companions
 			if (rules == null || updates == 0) return false;
 			axes=rules.Axes; context=rules.LastContext;
 			mood=Project(axes,Time.timeAsDouble);
-			axes=VictoryAxes(axes);
+			axes=MoodAxes(axes);
 			return true;
 		}
 

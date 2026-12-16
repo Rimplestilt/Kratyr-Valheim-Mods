@@ -5,8 +5,8 @@ namespace Kratyr.Taming
 {
     internal readonly struct RiderProtection
     {
-        internal readonly float Minimum, Maximum, Base, Value;
-        internal RiderProtection(string id, string family, RideStats stats, RidingPolicy policy, float roll)
+        internal readonly float Minimum, Maximum, Base, Individual, Value;
+        internal RiderProtection(string id, string family, RideStats stats, RidingPolicy policy, float roll, float guard=0)
         {
             var limits = id switch
             {
@@ -26,12 +26,13 @@ namespace Kratyr.Taming
             float spread=Math.Min((high-low)*.5f,policy.Range(RidingPolicy.ProtectionAxis));
             Minimum=Math.Max(low,Base-spread);
             Maximum=Math.Min(high,Base+spread);
-            Value=Math.Max(Minimum,Math.Min(Maximum,Base+roll*spread));
+            Individual=Math.Max(Minimum,Math.Min(Maximum,Base+roll*spread));
+			Value=guard>0 ? 1-(1-Individual)*(1-guard) : Individual;
         }
 
-        internal string[] Row() => new[]{"Protection",Base.ToString("0.#%"),
-            (Value-Base).ToString("+0.#%;-0.#%;0%"),Value.ToString("0.#%"),
-            $"Rider damage reduction after blocking and armor. Range {Minimum:0.#%} to {Maximum:0.#%}. The mount takes no share. Excludes self damage and the world edge."};
+        internal string[] Row() => new[]{"Protection",$"{Minimum:0.#%} - {Maximum:0.#%}",
+			Individual.ToString("0.##%"),Value.ToString("0.##%"),
+			$"Guard adds {(Value-Individual)*100:0.##} percentage points. A 100 damage hit after blocking and armor deals {(1-Value)*100:0.##} to the rider. Excludes drowning, self damage and the world edge."};
     }
 
     // Apply once on the rider's damage authority, after armor and blocking.
@@ -40,7 +41,7 @@ namespace Kratyr.Taming
     internal static class RiderDamage
     {
         internal static bool Eligible(HitData.HitType type) =>
-            type != HitData.HitType.Self && type != HitData.HitType.EdgeOfWorld;
+            type != HitData.HitType.Drowning && type != HitData.HitType.Self && type != HitData.HitType.EdgeOfWorld;
 
         private static void Prefix(Character __instance,ref HitData __0)
         {

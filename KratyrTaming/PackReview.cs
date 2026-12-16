@@ -180,11 +180,45 @@ namespace Kratyr.Taming
 			return priority.FirstOrDefault(available.Contains);
 		}
 
-		internal static MountPlacement Fit(string id, string posture)
+		internal static MountPlacement Fit(string id, string posture) => FitCore(id,posture,true,true,true);
+		internal static MountPlacement BeforeLibrary(string id,string posture)=>FitCore(id,posture,true,true);
+		internal static MountPlacement PriorFit(string id,string posture) => FitCore(id,posture,id is not ("Fenring" or "Goblin"));
+		internal static MountPlacement BeforeArchers(string id,string posture)=>FitCore(id,posture,id!="Goblin");
+		private static MountPlacement FitCore(string id,string posture,bool authoredFit,bool familyAliases=false,bool library=false)
 		{
 			if (posture != "Horizontal" && posture != "Vertical") throw new FormatException("Use Horizontal or Vertical.");
-			var obj = Check(id, id == "Deer");
-			return FitBody(obj,posture,false);
+			var obj = Check(id, id == "Deer" || library && Standalone.PassiveCandidate(id));
+			if (!library && id is not ("Goblin" or "Fenring" or "Elaking" or "ElakingMole" or "Blob" or "BlobLava" or "Barka")) authoredFit=false;
+			if (authoredFit && Standalone.SavedFit(library && Standalone.FitParent(id)=="Shark_TW"?"Shark_TW":id,!library) is MountPlacement authored)
+			{
+				if (obj.GetComponent<Character>().m_flying || obj.GetComponent<BaseAI>().m_randomFly)
+					throw new FormatException("Flying creature.");
+				if (id!="Lox" && (obj.GetComponent<Tameable>()?.m_saddle || obj.GetComponentInChildren<Sadle>(true)))
+					throw new FormatException("Existing saddle provider.");
+				if (library && Standalone.FitBase(id) && authored.Bone.Contains("/"))
+				{
+					var alias="@"+authored.Bone.Substring(authored.Bone.LastIndexOf('/')+1);
+					if (MountFit.Resolve(obj.transform,alias) && MountFit.Resolve(obj.transform,alias)==MountFit.Resolve(obj.transform,authored.Bone))
+						authored.Bone=alias;
+				}
+				if (familyAliases && id=="Fenring" && MountFit.Resolve(obj.transform,"@Spine1") &&
+					MountFit.Resolve(obj.transform,"@Spine1")==MountFit.Resolve(obj.transform,authored.Bone))
+					authored.Bone="@Spine1";
+				if (id=="Blob" && MountFit.Resolve(obj.transform,"@Bone") &&
+					MountFit.Resolve(obj.transform,"@Bone")==MountFit.Resolve(obj.transform,authored.Bone))
+					authored.Bone="@Bone";
+				MountFit.ValidateReference(obj,authored);
+				return authored;
+			}
+			var fit=FitBody(obj,posture,false);
+			if (id=="Abomination" && posture=="Horizontal")
+			{
+				var saved=Standalone.AbominationFit();
+				saved.Bone=fit.Bone;
+				MountFit.ValidateReference(obj,saved);
+				return saved;
+			}
+			return fit;
 		}
 		internal static MountPlacement FitBody(GameObject obj,string posture,bool nativeSource)
 		{

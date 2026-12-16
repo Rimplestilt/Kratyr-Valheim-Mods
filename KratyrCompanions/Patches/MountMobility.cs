@@ -145,7 +145,7 @@ namespace Kratyr.Companions
 			__state = false;
 			if (__instance.m_canSwim || !__instance.InLiquid() || SwimmingData(__instance) is not ZDO data) return;
 			bool mount = CreatureTraining.Settings.MountSwim && __instance.HaveRider() && CreatureTraining.MountProfileFor(data).SwimSpeed > 0f;
-			if (!mount && CreatureTraining.TraitBonus(data, TraitEffect.SwimAcceleration) <= 0f) return;
+			if (!mount && !CreatureTraining.GrantsSwim(data)) return;
 			__state = true;
 			__instance.m_canSwim = true;
 		}

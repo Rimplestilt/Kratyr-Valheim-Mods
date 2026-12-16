@@ -114,6 +114,8 @@ namespace Kratyr.Companions
 			__state.Previous=current;
 			__state.Scoped=true;
 			current=(__instance,__0);
+			// The owner has already applied Ranger and the other landing modifiers.
+			if (KratyrTamingIntegration.IsImpact?.Invoke(__0)==true) return;
 			if (!Plugin.Active || __0 == null || __instance.IsDead()) return;
 			var attacker = __0.GetAttacker();
 			var data = GameAccess.Data(__instance);

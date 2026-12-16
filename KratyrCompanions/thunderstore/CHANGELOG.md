@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.32.0
+
+- Press Shift+N to claim an eligible companion without changing its orders. Rebind the shortcut in Settings.
+- With Kratyr Taming 0.8.0, compare saddles, carriers, bags and guards in Creature Book > Mount. Ctrl-click to equip or swap, or click an item and then its slot. Colors apply immediately.
+- Preview swimming costs, drowning damage, landing risks and cargo limits. Endurance and Riding reduce swim costs, Fortitude reduces drowning damage, and flying golems avoid landing wear.
+- Golems now have a dedicated Mount tab and a combined Repair/Modify page. Right-click the Command Staff while riding with no selection to access your mount.
+- Hosts can try eight new tame traits and three construct Aspects. Optional species perks give most adult Boars a longer Forage range and Necks extra Happiness and movement speed in water and for five minutes afterward. Existing rolls stay intact.
+- Fixed per-companion audio and footstep settings after reloading. Older preferences may need to be set once more. Use matching versions in multiplayer.
+
 ## 0.31.5
 
 - With Kratyr Taming 0.7.11, supported summons and golems have a Mount tab with individual riding stats, saddles or back carriers, and saddlebags. A permanent death, dismissal or reclaim drops the equipment.

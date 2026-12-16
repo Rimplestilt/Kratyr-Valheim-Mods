@@ -325,6 +325,19 @@ internal static class Program
 				"personality seeds are stable and contradictory traits never roll together");
 		}
 		CheckMountTraits();
+		CheckExpansion();
+		int eligible=0;
+		for(uint id=1;id<=10000;id++) if(SpeciesPerkRules.HasPerk(984321,id)) eligible++;
+		Check(eligible>9400 && eligible<9600,"species perks near 95 percent");
+		Check(SpeciesPerkRules.Radius(0,SpeciesPerk.StrongNose)==0 && SpeciesPerkRules.Radius(1,SpeciesPerk.StrongNose)==19 &&
+			SpeciesPerkRules.Radius(10,SpeciesPerk.StrongNose)==28 && SpeciesPerkRules.Radius(10,SpeciesPerk.None)==23,"Strong Nose respects unlock and adds five metres");
+		long water=SpeciesPerkRules.Refresh(0,100,true,false);
+		Check(water==400 && SpeciesPerkRules.Refresh(water,110,true,false)==water,"water buff is nonstacking");
+		water=SpeciesPerkRules.Refresh(water,130,false,true);
+		Check(water==430 && SpeciesPerkRules.Active(water,429) && !SpeciesPerkRules.Active(water,430)
+			&& SpeciesPerkRules.Refresh(water,410,true,false)==710 && !SpeciesPerkRules.Active(water,99),"five minutes after exit, refresh and clock rollback");
+		var joy=SpeciesPerkRules.AddJoy(new EmotionAxes(96,2,3,4,5,6,7,8,9),SpeciesPerkRules.Joy);
+		Check(joy.Happiness==100 && joy.Anger==2 && joy.Confidence==9 && Nearly(1+SpeciesPerkRules.Speed,1.03f),"Water Lover bounds");
 		Check(Nearly(CreatureTrainingRules.CreditDamage(65f, 100f, 75f), 25f)
 			&& CreatureTrainingRules.CreditDamage(10f, 100f, 100f) == 0f, "healing cannot create another damage budget");
 		float weak = CreatureTrainingRules.EncounterXP(30f, 10f, 1f, 30f, 10f, 0.65f, 0.35f, 1f, 0.05f, 100f);
@@ -333,6 +346,80 @@ internal static class Program
 		float light = CreatureTrainingRules.Share(10f, 10f, 100f, 50f, 2, 0.2f);
 		float heavy = CreatureTrainingRules.Share(10f, 40f, 100f, 50f, 2, 0.2f);
 		Check(Nearly(light + heavy, 5f) && heavy > light, "weighted XP shares one pool and accounts for unrelated damage");
+	}
+
+	private static void CheckExpansion()
+	{
+		var before=CreatureTraits.MountTraits;
+		CreatureTraits.MountTraits=_=>true;
+		var allowed=CreatureTraits.ParseIds(CreatureTraits.DefaultIds);
+		const TraitBody ground=TraitBody.Expansion|TraitBody.Ride|TraitBody.Jump|TraitBody.Momentum|TraitBody.Steps|TraitBody.Cargo;
+		const TraitBody tame=ground|TraitBody.Tame|TraitBody.Fall|TraitBody.Fed|TraitBody.Swim|TraitBody.Drown;
+		var seen=new HashSet<CreatureTrait>();
+		int inherited=0,coincidence=0,trials=0;
+		foreach(string name in new[]{"Neck","Wolf","Deer","Lox","Troll","Seeker","Draugr","Summon","KC_Construct_Neck","KC_Construct_Troll","KC_Construct_Seeker"})
+		{
+			bool summon=name=="Summon", construct=name.StartsWith("KC_");
+			var body=construct?ground|(name.EndsWith("Seeker")?0:TraitBody.Wear)|TraitBody.Construct:
+				summon || name=="Seeker"?TraitBody.Expansion:name=="Lox"?tame&~TraitBody.Cargo:tame;
+			int mask=summon?255:1023;
+			var profile=MountProfiles.For(name);
+			var pool=CreatureTraits.Pool(mask,name,profile,!summon,true,body,allowed);
+			var counts=new int[4]; var ranks=new int[4];
+			int total=0,added=0;
+			var seeds=new Random(72511);
+			for(int draw=0;draw<10000;draw++)
+			{
+				int seed=seeds.Next();
+				int n=new Random(seed).Next(100);
+				int count=summon?(n<50?0:n<90?1:n<99?2:3):(n<30?0:n<80?1:n<98?2:3);
+				int key=unchecked(seed*16777619);
+				var ids=CreatureTraits.Roll(key,mask,count,name,profile,!summon,body:body,allowed:allowed);
+				Check(ids.Length==count,"trait count");
+				counts[count]++;
+				var random=new Random(unchecked(seed*486187739));
+				for(int i=0;i<count;i++)
+				{
+					var def=CreatureTraits.Find(ids[i]);
+					var rank=CreatureTraits.RollRank(ids[i],random,0);
+					if(def.Ranked) ranks[rank]++;
+					total++;
+					if(def.Needs!=0)
+					{
+						added++; seen.Add(def.Id);
+						Check(!summon && CreatureTraits.Live(def,rank,body).Any() && construct==((def.Needs&TraitBody.Construct)!=0),"effective on origin");
+					}
+					for(int j=0;j<i;j++) Check(ids[j]<ids[i] && !CreatureTraits.Conflict(ids[i],ids[j]) &&
+						!CreatureTraits.Conflict(ids[j],ids[i]) && (def.Group==0 || def.Group!=CreatureTraits.Find(ids[j]).Group),"sorted and compatible");
+				}
+				if(name=="Wolf" && count>0)
+				{
+					trials++;
+					var parent=new[]{CreatureTrait.PackBred};
+					var child=CreatureTraits.Roll(key,mask,count,name,profile,true,parent,.15f,body:body,allowed:allowed);
+					if(new Random(key).NextDouble()<.15f) { inherited++; Check(child.Contains(parent[0]),"parent priority"); }
+					else if(child.Contains(parent[0])) coincidence++;
+				}
+			}
+			Console.WriteLine($"P1 {name} counts {string.Join("/",counts)} ranks {string.Join("/",ranks.Skip(1))} new {added}/{total} weights "+
+				string.Join(",",pool.Select(t=>$"{(int)t.Id}={t.Weight(name)}")));
+		}
+		Console.WriteLine($"P1 parent opportunities {inherited}/{trials}, incidental {coincidence}");
+		Check(seen.Count==11 && inherited>.14*trials && inherited<.16*trials,"all new rolls and inheritance");
+		var wolf=MountProfiles.For("Wolf");
+		var old=new[]{CreatureTrait.HeavyFooted};
+		TraitDefinition Pick(int i)=>CreatureTraits.Reroll(0,"Wolf",wolf,false,false,old,i,new Random(4),0,tame,1UL<<23);
+		Check(Pick(0)?.Id==CreatureTrait.PackBred && Pick(-1)==null,"reroll releases only replaced slot");
+		Check(CreatureTraits.Pool(0,"Wolf",wolf,false,false,TraitBody.Expansion|TraitBody.Tame,allowed).Count==0,"missing mechanics");
+		var rec=new CreatureTrainingRecord { Traits=new[]{CreatureTrait.PackBred,CreatureTrait.DampedJoints,(CreatureTrait)700},TraitRanks=new byte[]{3,2,1} };
+		var saved=CreatureTrainingRecord.Decode(rec.Encode());
+		Check(saved.Traits.SequenceEqual(rec.Traits) && saved.TraitRank(0)==3 && saved.TraitRank(1)==2 &&
+			CreatureTraits.DecodeCandidates(CreatureTraits.EncodeCandidates(rec.Traits)).SequenceEqual(rec.Traits),"new ranks and unknown ids");
+		var values=new float[(int)TraitEffect.Count];
+		foreach(var id in new[]{CreatureTrait.PackBred,CreatureTrait.Powerful,CreatureTrait.SoftLanding})
+			CreatureTraits.Accumulate(values,CreatureTraits.Find(id),3,tame);
+		Check(Nearly(values[(int)TraitEffect.Carry],1.30f*1.06f-1) && Nearly(values[(int)TraitEffect.Landing],-.35f),"direct factors once");
+		CreatureTraits.MountTraits=before;
 	}
 
 	private static void CheckMountTraits()
@@ -658,6 +745,12 @@ internal static class Program
 		var other = View(pet,2);
 		Check(!other.CanClaim && !other.CanFollow && !other.Control && !other.Combat, "Another player's Overview");
 		var free = View(default);
+		var follower = new CompanionState { Controller=1 };
+		Check(OverviewControls.ClaimUnowned(default,1,true) && OverviewControls.ClaimUnowned(follower,1,true)
+			&& !OverviewControls.ClaimUnowned(follower,2,true) && !OverviewControls.ClaimUnowned(pet,1,true)
+			&& !OverviewControls.ClaimUnowned(new CompanionState { Summon=1 },1,true)
+			&& !OverviewControls.ClaimUnowned(default,1,false) && !OverviewControls.ClaimUnowned(default,0,true),
+			"Quick claim excludes existing claims, other followers, summons and disabled claims");
 		Check(free.CanClaim && free.CanFollow && !free.Owner && !View(default,follow:false).CanFollow, "Unclaimed Overview");
 		var offer = new CompanionState { Owner=1, Loanable=true };
 		Check(View(offer,2).BorrowOnFollow, "Loan offer");
@@ -699,8 +792,15 @@ internal static class Program
 			bookTabs.Choose(page);
 			if(bookTabs.Page(false,true)!=CreatureTab.Temperament || bookTabs.Page(false,false)!=CreatureTab.Overview) throw new Exception("Missing book fallback");
 			bookTabs.Choose(CreatureTab.Temperament);
-			if(bookTabs.Page(true,false)!=page) throw new Exception("Lost remembered golem page");
+			if(bookTabs.Page(true,false)!=CreatureTab.Repair) throw new Exception("Open golem service on Repair");
 		}
+		bookTabs.Choose(CreatureTab.Modifications);
+		Check(bookTabs.Page(true,false)==CreatureTab.Modifications,"Keep active Modify subpage during refresh");
+		bookTabs.ResetService();
+		Check(bookTabs.Page(true,false)==CreatureTab.Repair,"Default to Repair on another golem");
+		var serviceTabs=new[]{CreatureTab.Ability,CreatureTab.Repair,CreatureTab.Attributes,CreatureTab.Mount};
+		Check(MenuCycle.Book(serviceTabs,CreatureTab.Modifications,1,false)==CreatureTab.Attributes &&
+			MenuCycle.Book(serviceTabs,CreatureTab.Modifications,-1,false)==CreatureTab.Ability,"Modify cycles from Repair/Modify");
 		CheckOverviewControls();
 		Check(AbilityProgression.WorkSectionCost(4, false) < AbilityProgression.WorkSectionCost(1, true)
 			&& AbilityProgression.WorkSectionCost(1, true) < AbilityProgression.WorkSectionCost(36, false)

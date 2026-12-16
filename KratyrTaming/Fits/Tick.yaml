@@ -1,0 +1,43 @@
+posture: Horizontal
+bone: '@Hip'
+pose: native
+saddle:
+- -5.551115E-15
+- 0.62
+- -0.4265248
+rotation:
+- 0
+- 0
+- 0
+scale:
+- 1.45
+- 1
+- 0.7
+seat:
+- -5.551115E-15
+- 0.7449999
+- 0.0469752
+seatRotation:
+- 0
+- 0
+- 0
+interaction:
+- 0.45
+- 0.8
+- 0
+bounds:
+- 0.65
+- 0.5
+- 0.75
+exit:
+- 1.4
+- 0
+- 0
+cargo:
+- 0
+- 0.1
+- -0.4
+cargoRows: 2
+clearance: 0.36
+minHeight: 0.55
+maxHeight: 4.5

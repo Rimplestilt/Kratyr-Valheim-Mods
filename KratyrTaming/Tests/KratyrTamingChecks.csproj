@@ -11,6 +11,7 @@
   <ItemGroup>
     <Reference Include="$(ProfileDir)\BepInEx\plugins\**\Jotunn.dll" Private="false" />
     <Reference Include="$(ProfileDir)\BepInEx\plugins\**\YamlDotNet.dll" Private="false" />
+    <None Update="RidingV3Baseline.csv" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Ground_Profiles.csv" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\KratyrTaming.csproj" />
     <Reference Include="$(Managed)\assembly_valheim.dll;$(Managed)\assembly_utils.dll;$(Managed)\UnityEngine.CoreModule.dll;$(Managed)\UnityEngine.dll;$(ProfileDir)\BepInEx\core\Mono.Cecil.dll;$(ProfileDir)\BepInEx\core\0Harmony.dll" Private="false" />

@@ -26,6 +26,8 @@ namespace Kratyr.Taming
 		internal static void Install(Harmony h)
 		{
 			MountAccess.Bind(h);
+			MountOwnership.Install(h);
+			MountedPortal.Install(h);
 			RideBridge.InstallAptitudes();
 			h.Patch(AccessTools.DeclaredMethod(typeof(ZNet),nameof(ZNet.Save),new[]{typeof(bool),typeof(bool),typeof(bool)}),
 				prefix:new HarmonyMethod(typeof(RideTraining),nameof(RideTraining.Flush)));
@@ -41,6 +43,8 @@ namespace Kratyr.Taming
 				h.Patch(AccessTools.DeclaredMethod(typeof(Sadle), name), prefix: new HarmonyMethod(typeof(MountRuntime), nameof(NativeOnly)));
 			new Terminal.ConsoleCommand("kt_riding_export","Host only. Export loaded ground profiles and calibration candidates",a=>
 				a.Context.AddString(RideBridge.Export(mounts.Values)));
+			new Terminal.ConsoleCommand("kt_gear","Audit loaded riding gear, recipes and host settings without modifying them",
+				a=>MountEquipment.Audit(line=>a.Context.AddString(line)));
 			new Terminal.ConsoleCommand("kt_mount", "Open placement editor for the creature under the crosshair", a =>
 			{
 				try
@@ -66,7 +70,14 @@ namespace Kratyr.Taming
 			});
 			new Terminal.ConsoleCommand("kt_unfit", "Return the targeted creature's bags or saddle to your inventory", a =>
 			{
+				if (Plugin.HasCompanions) { a.Context.AddString("Remove equipment in Creature Book > Mount."); return; }
 				var m = Target();
+				if (m == null && Player.m_localPlayer && Player.m_localPlayer.GetHoverObject() is GameObject target &&
+					target && target.GetComponentInParent<Tameable>()?.m_saddle is Sadle native && native)
+				{
+					a.Context.AddString(RemoveNative(native.GetCharacter(),Player.m_localPlayer));
+					return;
+				}
 				if (m == null)
 					a.Context.AddString("Target a supported tame.");
 				else
@@ -113,9 +124,10 @@ namespace Kratyr.Taming
 				d.GetBool(ZDOVars.s_haveSaddleHash) && d.GetString(GroundMount.Gear).Length == 0)
 				return null;
 			var tame = c.GetComponent<Tameable>();
-			if ((!tame ? !MountIdentity.Managed(d) : tame.m_saddle) || LegacyGuard.Gear(d) || c.GetComponentInChildren<Sadle>(true) || !c.GetComponent<MonsterAI>() || c.GetComponent<Growup>() || !MountIdentity.Safe(c, d))
+			bool lox=prefab.name=="Lox" && tame && tame.m_saddle && (MountSettings.CustomLox || d.GetString(GroundMount.Gear).Length>0);
+			if ((!lox && ((!tame ? !MountIdentity.Managed(d) : tame.m_saddle) || c.GetComponentInChildren<Sadle>(true))) || LegacyGuard.Gear(d) || !c.GetComponent<MonsterAI>() || c.GetComponent<Growup>() || !MountIdentity.Safe(c, d))
 				return null;
-			m = new GroundMount(c, tame, v, species);
+			m = new GroundMount(c, tame, v, species,lox);
 			if (!tame || !tame.enabled) independent.Add(m);
 			mounts.Add(c, m);
 			RideBridge.Ensure(c,false);
@@ -124,6 +136,29 @@ namespace Kratyr.Taming
 			v.Register<string, string>("KT_SetFit1", (sender, prior, raw) => MountSettings.Individual(m, sender, prior, raw));
 			m.Refresh();
 			return m;
+		}
+		internal static bool OccupiedSpecies(string id)
+		{
+			foreach (var m in mounts.Values) if (m.Species==id && m.Occupied) return true;
+			return false;
+		}
+		internal static void CheckGearChange(Dictionary<string,MountPlacement> edits)
+		{
+			foreach (var m in mounts.Values)
+			{
+				if (!edits.TryGetValue(m.Species,out var fit) && (!MountSettings.Inherits(m.Species) ||
+					!edits.TryGetValue(Standalone.FitParent(m.Species),out fit))) continue;
+				if (!m.Profile(out var current) || fit.Posture==current.Posture || m.Data is not ZDO d) continue;
+				if (d.GetString(GroundMount.Gear).Length>0)
+					throw new InvalidOperationException("Remove riding gear from "+m.Species+" before changing its gear style.");
+			}
+		}
+		internal static bool FamilyOccupied(string id)
+		{
+			if (id is not ("Draugr" or "Skeleton" or "Blob")) return false;
+			foreach(var m in mounts.Values)
+				if (m.Occupied && Standalone.FitParent(m.Species)==id && MountSettings.Inherits(m.Species)) return true;
+			return false;
 		}
 		internal static void PolicyChanged(bool discovery, bool global, HashSet<string> species)
 		{
@@ -140,7 +175,9 @@ namespace Kratyr.Taming
 		{
 			MountedControls.ResetRide();
 			RideBridge.ClearSession();
+			MountedPortal.Clear();
 			selection=null; receipt=outcome=null;
+			MountLab.Stop();
 			MountEditor.Close();
 			Cancel();
 			foreach (var m in mounts.Values)
@@ -335,8 +372,12 @@ namespace Kratyr.Taming
 		{
 			private static void Postfix(Tameable __instance)
 			{
-				if (!Plugin.Ready || mounts.Count == 0)
-					return;
+				if (!Plugin.Ready) return;
+				// Keep an existing vanilla Lox saddle until its owner removes it.
+				if (MountSettings.CustomLox && __instance.m_saddle && !Controllers.ContainsKey(__instance.m_saddle) &&
+					!__instance.m_saddle.gameObject.activeSelf && __instance.GetComponent<ZNetView>()?.GetZDO()?.GetPrefab()=="Lox".GetStableHashCode())
+					Bind(__instance.GetComponent<Character>());
+				if (mounts.Count==0) return;
 				var c = __instance.GetComponent<Character>();
 				if (c && mounts.TryGetValue(c, out var m))
 				{
@@ -355,12 +396,22 @@ namespace Kratyr.Taming
 		{
 			private static bool Prefix(Tameable __instance, Humanoid __0, ItemDrop.ItemData __1, ref bool __result)
 			{
-				if (!(__1?.m_dropPrefab) || !MountEquipment.Item(__1.m_dropPrefab.name)) return true;
+				if (!(__1?.m_dropPrefab)) return true;
+				if (__1.m_dropPrefab.name=="SaddleLox" && MountSettings.CustomLox &&
+					__instance.GetComponent<ZNetView>()?.GetZDO()?.GetPrefab()=="Lox".GetStableHashCode())
+				{
+					if (__0==Player.m_localPlayer) Message("Use a Kratyr saddle on this Lox.");
+					__result=false;
+					return false;
+				}
+				if (!MountEquipment.Item(__1.m_dropPrefab.name)) return true;
 				var body = __instance.GetComponent<Character>();
 				var mount = Bind(body);
 				if (mount != null) return Use(mount, __0, __1, ref __result);
 				if (__0 != Player.m_localPlayer || !body) return true;
 				Message(body.GetComponent<Growup>() ? "Wait for this animal to grow up." :
+					__instance.m_saddle && MountSettings.CustomLox && body.GetComponent<ZNetView>()?.GetZDO()?.GetPrefab()=="Lox".GetStableHashCode() ?
+						"Remove the vanilla saddle from the Mount page first." :
 					__instance.m_saddle ? "Use this creature's own saddle." :
 					Policy?.Enabled != true ? "Ground riding is disabled in the host Mounts.yaml." :
 					!body.IsTamed() ? "Tame this creature before fitting gear." :
@@ -381,9 +432,9 @@ namespace Kratyr.Taming
 		{
 			private static bool Prefix(Player __instance, GameObject __0, bool __1)
 			{
-				bool remove = ZInput.GetKey(KeyCode.LeftControl) || ZInput.GetKey(KeyCode.RightControl);
+				bool bags = MountedControls.Control || MountedControls.Alt;
 				if (__1 || !Plugin.Ready || __instance != Player.m_localPlayer ||
-					!(remove || ZInput.GetKey(KeyCode.LeftShift) || ZInput.GetKey(KeyCode.RightShift)) ||
+					!(bags || ZInput.GetKey(KeyCode.LeftShift) || ZInput.GetKey(KeyCode.RightShift)) ||
 					MountAccess.InputBlocked || __instance.InAttack() || __instance.InDodge()) return true;
 				if (RideHandling.Mounted) return false;
 				if (!__0 || __instance.GetDoodadController()!=null) return true;
@@ -391,15 +442,21 @@ namespace Kratyr.Taming
 				if (!body) return true;
 				// A modded character can also replace Start or gain Tameable late.
 				var m = Bind(body);
+				if (bags)
+				{
+					if (m==null || !RidingItems.Bags(m.Data?.GetString(GroundMount.Bags))) return true;
+					MountCargo.Open(m);
+					return false;
+				}
 				if (m == null)
 				{
 					var saddle=body.GetComponent<Tameable>()?.m_saddle;
 					if (!saddle || !saddle.isActiveAndEnabled || Controllers.ContainsKey(saddle)) return true;
-					saddle.Interact(__instance,false,remove);
+					saddle.Interact(__instance,false,false);
 					return false;
 				}
 				if (!m.Controller || !m.Controller.gameObject.activeSelf) return true;
-				Begin(m,remove ? "remove" : "ride",null);
+				Begin(m,"ride",null);
 				return false;
 			}
 		}
@@ -408,10 +465,9 @@ namespace Kratyr.Taming
 		{
 			private static void Postfix(Sadle __instance,ref string __result)
 			{
-				if (ZInput.IsGamepadActive() || string.IsNullOrEmpty(__result) || !__instance.GetCharacter()) return;
-				__result=Localization.instance.Localize(__instance.m_hoverText+
-					(SmallSaddle(__instance) ? "\n"+Small : "\n[<color=yellow>$KEY_Use</color>] Mount")+
-					"\n[<color=yellow>Ctrl + $KEY_Use</color>] Remove gear");
+				if (!Plugin.Ready || Policy?.Enabled!=true) return;
+				var c=__instance.GetCharacter();
+				if (c) __result=c.GetHoverText();
 			}
 		}
 		[HarmonyPatch(typeof(Tameable), nameof(Tameable.GetHoverText))]
@@ -422,7 +478,10 @@ namespace Kratyr.Taming
 			{
 				if (!__instance.m_saddle || !__instance.m_saddle.isActiveAndEnabled || RideHandling.Mounted) return;
 				if (Controllers.TryGetValue(__instance.m_saddle,out var m) && (m.Occupied || !m.Allowed(Player.m_localPlayer))) return;
-				if (__instance.HaveRider() || !__instance.IsTamed() || SmallSaddle(__instance.m_saddle)) return;
+				if (__instance.HaveRider() || !__instance.IsTamed()) return;
+				if (RidingItems.Bags(m?.Data?.GetString(GroundMount.Bags)))
+					__result+=Localization.instance.Localize("\n[<color=yellow>Ctrl / Alt + $KEY_Use</color>] Open saddlebags");
+				if (SmallSaddle(__instance.m_saddle)) return;
 				__result += Localization.instance.Localize("\n[<color=yellow>Shift + $KEY_Use</color>] Mount");
 			}
 		}
@@ -431,6 +490,11 @@ namespace Kratyr.Taming
 		{
 			private static bool Prefix(Sadle __instance, Humanoid __0, bool __1, bool __2, ref bool __result)
 			{
+				if (__2 && !bookRemoval && Plugin.Ready && Policy?.Enabled==true)
+				{
+					__result=true;
+					return false;
+				}
 				if (!__2 && SmallSaddle(__instance))
 				{
 					if (!__1 && __0==Player.m_localPlayer) Message(Small);
@@ -440,7 +504,7 @@ namespace Kratyr.Taming
 				if (!Controllers.TryGetValue(__instance, out var m))
 					return true;
 				if (!__1 && __0 == Player.m_localPlayer)
-					Begin(m, __2 ? "remove" : "ride", null);
+					Begin(m,"ride",null);
 				__result = true;
 				return false;
 			}
@@ -502,13 +566,10 @@ namespace Kratyr.Taming
 		[HarmonyPatch(typeof(Player), nameof(Player.TeleportTo), typeof(Vector3), typeof(Quaternion), typeof(bool))]
 		private static class Portal
 		{
-			private static bool Prefix(Player __instance)
-			{
-				if (Riding(__instance) == null)
-					return true;
-				__instance.StopDoodadControl();
-				return Riding(__instance) == null;
-			}
+			private static bool Prefix(Player __instance,Vector3 __0,out MountedPortal.Trip __state) =>
+				MountedPortal.Begin(__instance,__0,out __state);
+			private static void Postfix(Player __instance,bool __result,MountedPortal.Trip __state) =>
+				MountedPortal.Accepted(__instance,__state,__result);
 		}
 		[HarmonyPatch(typeof(Tameable), "OnDeath")]
 		private static class Death

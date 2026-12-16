@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- Ride more creatures, including Abominations and compatible Skeletons. Added 35 custom fits, shared placements for variants, and better rider alignment as mounts grow. Remove a vanilla Lox saddle before fitting Kratyr gear.
+- Craft Makeshift, Wayfarer and Mistbound saddles or back carriers in 20 colors. Choose bags with 8, 12 or 20 slots or one of six rider guards. Guards reduce remaining damage without a 60% combined cap. Existing bags retain their size and contents.
+- Rebalanced 39 mount families. New hosts start on riding balance v3. Existing hosts can set `balanceVersion: 3` under `riding` in Mounts.yaml. Cargo weight affects movement and jumps. Adult tames can take fall damage, with exemptions for flyers and soft blobs.
+- Travel through portals with eligible mounts and cast magic while riding. Alt+E opens bags. Ctrl+E opens bags on foot or dismounts while riding. Remove gear from the Mount page or use `kt_unfit`.
+- Improved multiplayer stability, remote rider placement and access to bags on older seats. Updated gear and trough models.
+- Enable the optional Mount Lab to preview, save and export custom fits. Update the host and all players together.
+
 ## 0.7.11
 
 - Ride eligible summons and golems with Companions 0.31.5. They share the original species profile, roll their own stats and accept normal gear. Dismissal, expiry and golem reclaim drop equipped gear.

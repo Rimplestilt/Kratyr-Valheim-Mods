@@ -9,10 +9,12 @@ namespace Kratyr.Companions
 	{
 		private static readonly CreatureTab[] ridingTabs={CreatureTab.Overview,CreatureTab.Details,CreatureTab.Ability,
 			CreatureTab.Temperament,CreatureTab.Attributes,CreatureTab.Traits,CreatureTab.History,CreatureTab.Mount};
-		private static readonly CreatureTab[] mountedConstructTabs={CreatureTab.Overview,CreatureTab.Details,CreatureTab.Ability,
-			CreatureTab.Repair,CreatureTab.Attributes,CreatureTab.Traits,CreatureTab.History,CreatureTab.Modifications,CreatureTab.Mount};
 		private static CreatureTab[] BookOrder(Inspection detail) => detail.Construct ?
-			(mountVisible ? mountedConstructTabs : ConstructTabs) : mountVisible ? ridingTabs : BiologicalTabs;
+			ConstructTabs : mountVisible ? ridingTabs : BiologicalTabs;
+		private static string seatOptions;
+		private static string[] seatColors;
+		private static int colorChoice;
+		private static bool showColors;
 		private static bool mountVisible,showPack,mountPending,cargoSeen;
 		internal static bool MountInventory {get;private set;}
 		private static float cargoUntil;
@@ -29,8 +31,21 @@ namespace Kratyr.Companions
 		private static ItemDrop.ItemData mountHeld,mountCandidate;
 		private static int mountDragFrame;
 		private static bool placeGear;
-		private static Vector2 dragOrigin;
-		private static string[] MountHeader => mountRows?[0];
+		private static Rect dragCell;
+		private static string[] MountHeader => mountRows?.Count>0 ? mountRows[0] : null;
+
+		private static Texture2D carrierBagsPreview;
+		private static bool checkedCarrierBags;
+		private static Texture2D CarrierBagsPreview()
+		{
+			if (!checkedCarrierBags)
+			{
+				checkedCarrierBags=true;
+				try { carrierBagsPreview=LoadChronicleIcon("KT_CarrierBags_Icon"); }
+				catch (Exception) { Plugin.Log.LogWarning("Carrier bags preview unavailable."); }
+			}
+			return carrierBagsPreview;
+		}
 
 		private static Texture2D SaddleArt()
 		{
@@ -52,7 +67,7 @@ namespace Kratyr.Companions
 				KratyrTamingIntegration.MountAction?.Invoke(selected,"cancel",null,mountRevision,mountTicket);
 			mountTicket=mountPreview=null;
 			mountHeld=mountCandidate=null;
-			mountPending=showPack=MountInventory=cargoSeen=placeGear=false;
+			showColors=mountPending=showPack=MountInventory=cargoSeen=placeGear=false;
 			mountNotice=null;
 			requestedSlot=-1;
 		}
@@ -95,18 +110,32 @@ namespace Kratyr.Companions
 					{
 						var h=MountHeader;
 						long rev=long.Parse(h[7]);
-						if (!mountPending && (mountTicket!=null || showPack) && (rev!=mountRevision || h[6]!="1"))
+						bool ownDye=showColors && h.Length>14 && h[2]==saddleIconId && h[4]==bagsIconId &&
+							rev==mountRevision+1 && int.TryParse(h[13],out int applied) && applied==colorChoice;
+						if (!mountPending && (mountTicket!=null || showPack || showColors) && (rev!=mountRevision && !ownDye || h[6]!="1"))
 						{
 							CancelMountAction();
 							mountNotice="Mount changed. Review equipment.";
 						}
-						if (rev!=mountRevision || saddleIconId!=h[2] || bagsIconId!=h[4])
+						int variant=-1;
+						string options=h.Length>14 && int.TryParse(h[13],out variant) ? h[14] : null;
+						if (rev!=mountRevision || saddleIconId!=h[2] || bagsIconId!=h[4] || options!=seatOptions ||
+							(options!=null && equipment[0]?.m_variant!=variant))
 						{
 							ItemDrop.ItemData Item(string id) => id.Length==0 ? null : ObjectDB.instance?.GetItemPrefab(id)?.GetComponent<ItemDrop>()?.m_itemData;
 							equipment[0]=Item(saddleIconId=h[2]); equipment[1]=Item(bagsIconId=h[4]);
+							seatOptions=options;
+							seatColors=options?.Split('|');
+							if (seatColors!=null && variant>=0 && variant<seatColors.Length &&
+								equipment[0]?.m_shared.m_icons?.Length==seatColors.Length)
+							{
+								equipment[0]=equipment[0].Clone();
+								equipment[0].m_variant=variant;
+							}
+							else { seatColors=null; showColors=false; }
 						}
 						mountRevision=rev;
-						mountOverview="Mount   /   "+h[3]+(h[4].Length==0?"":"   /   Bags "+h[5]);
+						mountOverview="Mount   /   "+h[3]+(h[4].Length==0?"":"   /   "+h[5]);
 						mountVisible=true;
 						ridingProgress=null;
 						if (creatureTab==CreatureTab.Mount && (construct || GameAccess.Tamed(data)) && !selected.GetComponent<Growup>() &&
@@ -129,7 +158,7 @@ namespace Kratyr.Companions
 			if (!mountVisible)
 			{
 				ResetMount();
-				if (creatureTab==CreatureTab.Mount) { creatureTab=CreatureTab.Overview; bookNavigation.Choose(creatureTab); }
+				if (!construct && creatureTab==CreatureTab.Mount) { creatureTab=CreatureTab.Overview; bookNavigation.Choose(creatureTab); }
 			}
 		}
 
@@ -152,28 +181,41 @@ namespace Kratyr.Companions
 				var row=BookLine(50);
 				CompanionPalette.Fill(row,theme.Tile);
 				var image=new Rect(row.x+2,row.y+2,46,46);
-				WardenCargoUi.DrawInventoryItem(image,equipment[slot],gearStyle,gearCount);
+				if (bag && h[1]=="Vertical" && h[2].EndsWith("BackCarrier",StringComparison.Ordinal) && RidingItems.Bags(h[4]) && CarrierBagsPreview())
+				{
+					GUI.Box(image,GUIContent.none,gearStyle);
+					GUI.DrawTexture(new Rect(image.x+6,image.y+6,34,34),carrierBagsPreview,ScaleMode.ScaleToFit);
+				}
+				else WardenCargoUi.DrawInventoryItem(image,equipment[slot],gearStyle,gearCount);
 				var target=new Rect(row.x,row.y,row.width-245,50);
 				if (Event.current.type==EventType.Repaint)
 				{
 					mountTargets[index]=WardenCargoUi.ToScreen(target);
 					if (mountHeld==null && target.Contains(Event.current.mousePosition)) BookItemHint(equipment[slot]);
 				}
-				if (edit && filled && Event.current.type==EventType.MouseDown && Event.current.button==0 && Event.current.shift && target.Contains(Event.current.mousePosition))
+				if (mountHeld==null && edit && filled && Event.current.type==EventType.MouseDown && Event.current.button==0 && Event.current.shift && target.Contains(Event.current.mousePosition))
 				{
 					queuedAction=()=>RemoveGear(index);
 					Event.current.Use();
 				}
 				if (mountHeld!=null && Compatible(mountHeld,index)) CompanionPalette.Outline(target,theme.Accent,2);
-				string name=bag?"Saddlebags":h[1]=="Vertical"?"Back carrier":"Saddle";
+				string name=bag?(GuardId(h[4])?"Rider guard":filled?(equipment[1]!=null ? Localization.instance.Localize(equipment[1].m_shared.m_name) : "Saddlebags"):"Accessory / bags or guard"):h[1]=="Vertical"?"Back carrier":"Saddle";
 				BookText(new Rect(row.x+55,row.y,target.width-56,24),name+(bag?"":"   /   "+h[1]),theme.Caption);
-				BookText(new Rect(row.x+55,row.y+23,target.width-56,24),h[bag?5:3],theme.Note);
-				if (bag && filled && FixedButton(new Rect(row.xMax-242,row.y+12,86,26),"Open bags",h[10]=="1" && !mountPending && !MountInventory,theme.Button))
+				string description=bag ? h[5] : seatColors==null ? h[3] : h[3]+"   /   "+seatColors[equipment[0].m_variant];
+				BookText(new Rect(row.x+55,row.y+23,target.width-56,24),description,theme.Note);
+				if (!bag && seatColors!=null && FixedButton(new Rect(row.xMax-242,row.y+12,86,26),"Colors",edit || showColors,showColors?theme.Selected:theme.Button))
+					queuedAction=ToggleSeatColors;
+				if (bag && RidingItems.Bags(h[4]) && FixedButton(new Rect(row.xMax-242,row.y+12,86,26),"Open bags",h[10]=="1" && !mountPending && !MountInventory,theme.Button))
 					queuedAction=OpenMountBags;
 				if (FixedButton(new Rect(row.xMax-152,row.y+12,72,26),filled?"Swap":"Equip",edit && (!bag || h[2].Length>0),theme.Button))
 					queuedAction=()=>OpenPack(index);
-				if (FixedButton(new Rect(row.xMax-76,row.y+12,74,26),"Remove",edit && filled,theme.Button))
+				if (FixedButton(new Rect(row.xMax-76,row.y+12,74,26),"Remove",edit && filled || !bag && h.Length>12 && h[12]=="1" && !mountPending && !MountInventory,theme.Button))
 					queuedAction=()=>RemoveGear(index);
+			}
+			if (showColors && seatColors!=null)
+			{
+				BookText(BookLine(26),mountPending?"Applying color...":mountNotice??("Color    /    "+seatColors[colorChoice]),theme.Caption);
+				return;
 			}
 			if (mountCandidate!=null && !mountPending)
 			{
@@ -205,6 +247,28 @@ namespace Kratyr.Companions
 		private static void DrawMountRows(CreaturePageStyle theme)
 		{
 			if (MountHeader==null) return;
+			if (showColors && seatColors!=null)
+			{
+				for (int i=0;i<seatColors.Length;i+=4)
+				{
+					var row=BookLine(56);
+					for (int j=0;j<4 && i+j<seatColors.Length;j++)
+					{
+						int index=i+j;
+						var cell=GridCell(row,j,4);
+						if (GUI.Button(cell,GUIContent.none,index==colorChoice?theme.Selected:theme.Button) && !mountPending)
+						{
+							colorChoice=index;
+							queuedAction=ApplySeatColor;
+						}
+						var icon=equipment[0].m_shared.m_icons[index];
+						if (icon) GUI.DrawTexture(new Rect(cell.x+2,cell.y+2,52,52),icon.texture,ScaleMode.ScaleToFit);
+						BookText(new Rect(cell.x+56,cell.y,cell.width-59,cell.height),seatColors[index],theme.Note,seatColors[index]);
+						if (index==colorChoice) CompanionPalette.Outline(cell,theme.Accent,2);
+					}
+				}
+				return;
+			}
 			int group=-1,line=0;
 			BookText(BookLine(22),MountHeader[8],theme.Note);
 			if (mountGroup==3)

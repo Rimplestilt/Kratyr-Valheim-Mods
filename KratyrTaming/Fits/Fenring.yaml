@@ -1,0 +1,43 @@
+posture: Vertical
+bone: Visual/Armature/Root/Hips/Spine/Spine1
+pose: attach_chair
+saddle:
+- 5.551115E-15
+- 0.3251114
+- -0.4601462
+rotation:
+- 0
+- 0
+- 0
+scale:
+- 1.1
+- 1
+- 1.1
+seat:
+- 5.551115E-15
+- -0.0748886
+- -0.5551462
+seatRotation:
+- 0
+- 0
+- 0
+interaction:
+- 0
+- 1
+- -0.4408033
+bounds:
+- 0.65
+- 0.5
+- 0.75
+exit:
+- 1.4
+- 0
+- 0
+cargo:
+- 0
+- 0.1
+- -0.4
+cargoRows: 2
+clearance: 0.36
+minHeight: 0.55
+maxHeight: 4.5

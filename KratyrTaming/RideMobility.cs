@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection.Emit;
 using BepInEx.Bootstrap;
 using HarmonyLib;
 using UnityEngine;
@@ -44,11 +46,60 @@ namespace Kratyr.Taming
 			});
 			external=Chainloader.PluginInfos.ContainsKey("balrond.astafaraios.BalrondMountJumping");
 			if (external || Plugin.HasCompanions && !paired) return;
+			h.PatchAll(typeof(Drowning));
 			h.PatchAll(typeof(JumpInput));
 			h.PatchAll(typeof(Motion));
 			h.PatchAll(typeof(Water));
 			h.PatchAll(typeof(Swimming));
 			Plugin.Log.LogInfo("KT mounted mobility v1 "+(paired ? "with Companions modifiers" : "standalone"));
+		}
+
+		// ApplyDamage ignores hits of 0.1 HP or less. Carry only those tiny ticks
+		// on the creature so changing rider or owner cannot erase partial damage.
+		private const string Remainder="KT.DrownCarry.v3";
+		internal static float Accumulate(float tick,ref float carry)
+		{
+			float sum=carry+tick;
+			carry=sum<=.1f ? sum : 0;
+			return sum-carry;
+		}
+		internal static void ResetCarry(GroundMount m)
+		{
+			if (m.Data?.IsOwner()==true && m.Data.GetFloat(Remainder)>0 &&
+				(!m.Body.IsSwimming() || m.Controller.GetStamina()>0)) m.Data.Set(Remainder,0f);
+		}
+		internal static bool DrowningReady { get; private set; }
+		[HarmonyPatch(typeof(Sadle),"UpdateDrown",typeof(float))]
+		private static class Drowning
+		{
+			private static float Scale(float damage,Sadle saddle)
+			{
+				var m=RideHandling.Current;
+				if (m?.Controller!=saddle || !RideHandling.OwnsRide() || RideTraining.Result is not RidingResult result) return damage;
+				if (result.V3==null) return damage*result.Drown;
+				float carry=m.Data.GetFloat(Remainder), prior=carry;
+				float amount=Accumulate(result.Tick(m.Body.GetMaxHealth()),ref carry);
+				if (prior!=carry) m.Data.Set(Remainder,carry);
+				return amount;
+			}
+			private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+			{
+				var code=new List<CodeInstruction>(instructions);
+				var max=AccessTools.Method(typeof(Character),nameof(Character.GetMaxHealth));
+				var ceil=AccessTools.Method(typeof(Mathf),nameof(Mathf.Ceil),new[]{typeof(float)});
+				int matches=0,after=0;
+				for (int i=3;i<code.Count;i++)
+					if (code[i].Calls(ceil) && code[i-1].opcode==OpCodes.Div && code[i-2].opcode==OpCodes.Ldc_R4 &&
+						(float)code[i-2].operand==20f && code[i-3].Calls(max)) { matches++; after=i+1; }
+				DrowningReady=matches==1;
+				if (DrowningReady)
+				{
+					code.Insert(after,new CodeInstruction(OpCodes.Ldarg_0));
+					code.Insert(after+1,new CodeInstruction(OpCodes.Call,AccessTools.Method(typeof(Drowning),nameof(Scale))));
+				}
+				else Plugin.Log.LogWarning("Saddle drowning formula changed. Using native drowning damage.");
+				return code;
+			}
 		}
 
 		private static string Report()
@@ -64,10 +115,13 @@ namespace Kratyr.Taming
 			string mode=paired ? "KC modifiers" : "standalone";
 			var c=ride.Body;
 			var scale=c.transform.lossyScale;
+			var mass=Landings.Motion(c,ride.LoadFactor);
+			height*=mass.Jump(RideTraining.Result?.V3?.Family=="Neck");
+			float approach=Vector3.ProjectOnPlane(c.GetVelocity(),Vector3.up).magnitude;
 			return $"Scale {scale}, grounded {c.IsOnGround()}, speed {c.GetVelocity().magnitude:0.##} m/s. " +
-				$"KT v1 {ride.Species} ({mode}) epoch {epoch}, auto sprint {autoSprint}, airborne limit {leap.Body!=null}. " +
-				$"Jump target {height:0.##} m (base {p.JumpHeight:0.##}), forward cap {p.JumpSpeed:0.##} m/s, reach {p.JumpReach:0.##} m. " +
-				$"Swim target {swim.Speed:0.##} m/s, acceleration x{1+swim.Acceleration:0.##}.";
+				$"KT v1 {ride.Species} ({mode}) epoch {epoch}, auto sprint {autoSprint}, airborne {leap.Body!=null}. " +
+				$"Jump target {height:0.##} m (base {p.JumpHeight:0.##}), estimated level reach {ImpactRules.LevelReach(approach,height,Physics.gravity.y,Time.fixedDeltaTime):0.##} m at {approach:0.##} m/s. S {mass.Size:F2}, B {mass.Bag:F2}, cargo {mass.Weight}/{mass.Rating}, fall x{mass.Effective:F3}. " +
+				$"Swim target {swim.Speed*mass.Swim(RideTraining.Result?.V3?.Family=="Neck"):0.##} m/s, acceleration x{1+swim.Acceleration:0.##}.";
 		}
 
 		internal static bool Eligible(bool externalControls,bool companions,bool linked,bool native,bool fitted)
@@ -89,6 +143,7 @@ namespace Kratyr.Taming
 		private static bool Owns(Character body)
 		{
 			if (ride==null || body!=ride.Body) return false;
+			if (ride.AwaitingControl(Player.m_localPlayer)) return false;
 			if (RideHandling.Current==ride && RideHandling.OwnsRide() && ride.Controller.IsValid() &&
 				ride.Data.GetLong(GroundMount.Epoch)==epoch && (ride.Native || ride.Fit!=null)) return true;
 			Reset();
@@ -157,6 +212,8 @@ namespace Kratyr.Taming
 			run|=autoSprint;
 		}
 
+		internal static float Brake(MountProfile profile,float forward,float distance,float dt,bool preserve)=>
+			preserve?0:Math.Max(0,forward-profile.ForwardLimit(distance,dt));
 		internal static bool CanJump(float remaining,float required) => remaining>0 && required>0 && remaining>=required;
 		private static void Jump(Player rider)
 		{
@@ -165,20 +222,24 @@ namespace Kratyr.Taming
 			if (rider.IsEncumbered()) return;
 			var c=ride.Body;
 			var saddle=ride.Controller;
-			if (!c.IsTamed() && !MountIdentity.Managed(ride.Data) || c.IsDead() || c.IsFlying() || ride.Brain.m_randomFly || !c.IsOnGround() ||
+			if (!c.IsTamed() && !MountIdentity.Managed(ride.Data) || c.IsDead() || c.IsFlying() || ride.Brain.m_randomFly || !c.IsOnGround() || !Landings.Supported(c) ||
 				c.IsSwimming() || c.IsTeleporting() || rider.GetPlayerID()==0) return;
 			var p=Profile();
 			if (p.JumpHeight<=0f || !c.TryGetComponent<Rigidbody>(out var body)) return;
-			float cost=saddle.GetMaxStamina()*(RideTraining.Result?.JumpFraction ?? MountProfile.JumpFraction(0f));
+			float discount=Cost(saddle,1);
+			if (!(discount>0)) return;
+			float debit=saddle.GetMaxStamina()*(RideTraining.Result?.JumpSpend(discount) ?? MountProfile.JumpFraction(0f)*discount);
+			float cost=debit/discount;
 			float before=saddle.GetStamina();
-			if (!CanJump(before,Cost(saddle,cost))) return;
+			if (!CanJump(before,debit)) return;
 			var modifiers=paired ? jumpMods(ride.Data,rider.GetPlayerID()) : default;
 			float height=p.Height(modifiers.Bonus,modifiers.Bond,modifiers.Cap);
+			height*=Landings.Motion(c,ride.LoadFactor).Jump(RideTraining.Result?.V3?.Family=="Neck");
 			float upward=MountProfile.UpwardSpeed(height,Physics.gravity.y,Time.fixedDeltaTime);
 			if (upward<=0) return;
 			var velocity=body.linearVelocity;
 			var direction=Vector3.ProjectOnPlane(c.transform.forward,Vector3.up).normalized;
-			var carry=p.JumpMomentum(velocity.x,velocity.z,direction.x,direction.z,Time.fixedDeltaTime);
+			var carry=RideBridge.Rules.PreserveMomentum ? (X:velocity.x,Z:velocity.z) : p.JumpMomentum(velocity.x,velocity.z,direction.x,direction.z,Time.fixedDeltaTime);
 			float original=c.m_jumpForce;
 			try
 			{
@@ -192,6 +253,8 @@ namespace Kratyr.Taming
 			MountedControls.spend(saddle,cost);
 			if (saddle.GetStamina()<before) RideTraining.RecordJump(ride);
 			body.linearVelocity=new Vector3(carry.X,upward,carry.Z);
+			if (PhysicsRecord.On) PhysicsRecord.Writer("jump",c,velocity);
+			Landings.Launch(c,height);
 			leap=new Leap { Body=body,Origin=body.position,Direction=direction,Profile=p,Expires=Time.unscaledTime+6f };
 		}
 
@@ -212,11 +275,13 @@ namespace Kratyr.Taming
 					__instance.IsSwimming() || __instance.IsTeleporting() || __instance.IsDead())
 				{ leap=default; return; }
 				if (__instance.IsOnGround()) { leap=default; return; }
+				if (RideBridge.Rules.PreserveMomentum && !PhysicsRecord.On) return;
 				var delta=leap.Body.position-leap.Origin;
 				var velocity=leap.Body.linearVelocity;
 				float travelled=Vector3.Dot(delta,leap.Direction);
-				float excess=Vector3.Dot(velocity,leap.Direction)-leap.Profile.ForwardLimit(travelled,__0);
+				float excess=Brake(leap.Profile,Vector3.Dot(velocity,leap.Direction),travelled,__0,RideBridge.Rules.PreserveMomentum);
 				if (excess>0f) leap.Body.linearVelocity=velocity-leap.Direction*excess;
+				if (PhysicsRecord.On) PhysicsRecord.Motion(velocity,leap.Body.linearVelocity,travelled);
 			}
 		}
 
@@ -227,7 +292,7 @@ namespace Kratyr.Taming
 			{
 				__state=false;
 				if (ride==null || __instance.m_canSwim || !Owns(__instance) || !__instance.InLiquid()) return;
-				if (Profile().SwimSpeed<=0f && (!paired || swimMods(ride.Data).TraitAcceleration<=0f)) return;
+				if (Profile().SwimSpeed<=0f && (!paired || !RideBridge.SwimPermission(ride.Data,swimMods(ride.Data).TraitAcceleration>0f))) return;
 				__state=true;
 				__instance.m_canSwim=true;
 			}
@@ -248,10 +313,21 @@ namespace Kratyr.Taming
 			private static void Prefix(Character __instance,out (bool Changed,float Speed,float Acceleration) __state)
 			{
 				__state=default;
-				if (!Owns(__instance)) return;
+				if (!Owns(__instance))
+				{
+					float bag=Landings.Motion(__instance,1).Bag;
+					if (bag<1)
+					{
+						__state=(true,__instance.m_swimSpeed,__instance.m_swimAcceleration);
+						__instance.m_swimSpeed*=Mathf.Sqrt(bag);
+					}
+					return;
+				}
 				var result=SwimmingInfo(Profile(),__instance.m_swimSpeed,ride.Data,RideTraining.Result?.WaterAcceleration ?? 1);
 				__state=(true,__instance.m_swimSpeed,__instance.m_swimAcceleration);
-				__instance.m_swimSpeed=result.Speed*ride.LoadFactor;
+				float load=Landings.Motion(__instance,ride.LoadFactor).Swim(RideTraining.Result?.V3?.Family=="Neck");
+				bool tired=RideTraining.Result?.V3!=null && ride.Controller.GetStamina()<=0;
+				__instance.m_swimSpeed=result.Speed*load*(tired ? .4f : 1f);
 				__instance.m_swimAcceleration*=1f+result.Acceleration;
 			}
 			private static void Finalizer(Character __instance,(bool Changed,float Speed,float Acceleration) __state)

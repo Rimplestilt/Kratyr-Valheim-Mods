@@ -18,7 +18,15 @@ namespace Kratyr.Taming
 		internal Sadle Controller;
 		internal MountFit Fit;
 		private GameObject handle;
+		// Lox already registers the saddle RPCs. Reuse that controller, with Kratyr gear and seat.
+		private readonly Sadle loxSaddle;
+		private readonly ItemDrop loxItem;
+		private readonly Transform loxSeat;
+		private readonly string loxPose,loxLabel;
+		private readonly float loxRange;
+		private readonly System.Collections.Generic.List<Renderer> loxArt;
 		private BoxCollider target;
+		private long priorEquipment=-1;
 		private string priorGear, priorBags, priorOverride;
 		private MountPlacement priorProfile;
 		private bool priorAllowsOverrides;
@@ -42,22 +50,38 @@ namespace Kratyr.Taming
 		internal void TrackCargo()
 		{
 			var d = Data;
-			string id = d != null && d.GetString(Bags) == MountEquipment.Bags ? d.GetString(MountCargo.Token) : "";
+			string id = d != null && RidingItems.Bags(d.GetString(Bags)) ? d.GetString(MountCargo.Token) : "";
 			if (indexedCargo == id) return;
 			MountCargo.Track(this,indexedCargo,false);
 			indexedCargo = id;
 			MountCargo.Track(this,id,true);
 		}
 		internal bool Occupied => Data?.GetLong(ZDOVars.s_user) != 0 && Data != null;
-		internal GroundMount(Character c, Tameable tame, ZNetView view, string species)
+		internal GroundMount(Character c, Tameable tame, ZNetView view, string species,bool lox=false)
 		{
 			Body = c;
 			Brain = c.GetComponent<MonsterAI>();
 			Tame = tame;
 			View = view;
 			Species = species;
+			if (lox)
+			{
+				loxSaddle=Controller=tame.m_saddle;
+				loxItem=tame.m_saddleItem;
+				loxSeat=Controller.m_attachPoint;
+				loxPose=Controller.m_attachAnimation;
+				loxLabel=Controller.m_hoverText;
+				loxRange=Controller.m_maxUseRange;
+				handle=Controller.gameObject;
+				handle.SetActive(false);
+				loxArt=new();
+				foreach(var r in handle.GetComponentsInChildren<Renderer>(true))
+					if (r.enabled) { loxArt.Add(r); r.enabled=false; }
+				MountRuntime.Controllers.Add(Controller,this);
+			}
 			View.Register<string, long>("KT_Ride1", RequestRide);
 			View.Register<string>("KT_Release1", Release);
+			View.Register<string>("KT_ResumeRide1", ResumeRide);
 			View.Register("KT_EquipmentOwner1", EquipmentOwner);
 		}
 		internal bool Profile(out MountPlacement p)
@@ -67,7 +91,11 @@ namespace Kratyr.Taming
 		}
 		internal MountPlacement Effective(MountPlacement basic)
 		{
-			return MountDocument.Resolve(basic, Data.GetString(Override), MountRuntime.Policy.IndividualOverrides);
+			var raw=Data.GetString(Override);
+			if (raw.Length==0 || !MountRuntime.Policy.IndividualOverrides) return basic;
+			var individual=MountDocument.Decode(raw);
+			// Keep a previous individual fit dormant until its gear style returns.
+			return individual.Posture==basic.Posture?individual:basic;
 		}
 		internal bool Near(Player player)
 		{
@@ -87,8 +115,9 @@ namespace Kratyr.Taming
 			if (!Allowed(p) || !Profile(out _)) return "Move closer and check mount permissions.";
 			if (Fit==null || !Controller || !Controller.gameObject.activeSelf) return "Fit a compatible saddle or back carrier.";
 			if (TooSmall) return MountRuntime.Small;
+			Fit.SyncSeatScale();
 			if (!Fit.Safe(Body)) return "The seat does not fit this creature. Check the mount placement.";
-			if (Body.IsFlying() || Brain.m_randomFly || Body.InWater()) return "Mount on dry ground.";
+			if (Body.IsFlying() || Brain.m_randomFly || Body.InWater() && !Standalone.Aquatic(Species)) return "Mount on dry ground.";
 			if (Brain.IsAlerted() || Brain.IsSleeping()) return "Wait for the creature to be awake and calm.";
 			if (!Fit.ClearSeat(p)) return "The seat is obstructed. Move away from walls and ceilings.";
 			return Fit.Exit(p,out _) ? null : "No room to dismount here. Move into the open.";
@@ -101,10 +130,13 @@ namespace Kratyr.Taming
 			TrackCargo();
 			string gear = d.GetString(Gear), bags = d.GetString(Bags), individual = d.GetString(Override);
 			Profile(out var basic);
+			Fit?.SyncSeatScale();
 			if (Occupied && Fit != null && gear == priorGear)
 				return; // Freeze a committed placement for the current rider.
-			if (gear == priorGear && bags == priorBags && basic == priorProfile && individual == priorOverride && priorAllowsOverrides == MountRuntime.Policy.IndividualOverrides && (Fit == null ? retryFit == 0 || Time.unscaledTime < retryFit : Fit.HasBone))
+			long revision=d.GetLong(EquipmentRevision);
+			if (revision==priorEquipment && gear == priorGear && bags == priorBags && basic == priorProfile && individual == priorOverride && priorAllowsOverrides == MountRuntime.Policy.IndividualOverrides && (Fit == null ? retryFit == 0 || Time.unscaledTime < retryFit : Fit.HasBone))
 				return;
+			priorEquipment=revision;
 			priorGear = gear;
 			priorBags = bags;
 			priorProfile = basic;
@@ -129,7 +161,7 @@ namespace Kratyr.Taming
 					Fit = new MountFit(Body, p);
 				}
 				Fit.Apply(p);
-				Fit.Show(gear, bags.Length != 0);
+				Fit.Show(gear, bags, TackArt.Dyeable(gear) ? RideBridge.ReadItem(d,Gear)?.m_variant ?? 0 : 0);
 				if (!handle)
 				{
 					handle = new GameObject("KT Saddle Control");
@@ -142,8 +174,11 @@ namespace Kratyr.Taming
 					Controller = handle.AddComponent<Sadle>();
 					MountRuntime.Controllers.Add(Controller, this);
 				}
-				handle.transform.localPosition = Fit.Interaction.localPosition;
-				target.size = Fit.InteractionSize;
+				if (!loxSaddle)
+				{
+					handle.transform.localPosition = Fit.Interaction.localPosition;
+					target.size = Fit.InteractionSize;
+				}
 				Controller.m_attachPoint = Fit.Seat;
 				Controller.m_attachAnimation = p.Pose == "native" ? MountEquipment.NativePose : p.Pose;
 				Controller.m_hoverText = MountEquipment.Item(gear).m_itemData.m_shared.m_name;
@@ -188,8 +223,17 @@ namespace Kratyr.Taming
 			if (Controller)
 				MountRuntime.Controllers.Remove(Controller);
 			Hide();
-			if (handle)
-				UnityEngine.Object.Destroy(handle);
+			if (loxSaddle && Tame)
+			{
+				Tame.m_saddle=loxSaddle;
+				Tame.m_saddleItem=loxItem;
+				loxSaddle.m_attachPoint=loxSeat;
+				loxSaddle.m_attachAnimation=loxPose;
+				loxSaddle.m_hoverText=loxLabel;
+				loxSaddle.m_maxUseRange=loxRange;
+				foreach(var r in loxArt) if (r) r.enabled=true;
+			}
+			else if (handle && loxArt==null) UnityEngine.Object.Destroy(handle);
 		}
 		internal void EquipmentOwner(long sender)
 		{
@@ -251,7 +295,7 @@ namespace Kratyr.Taming
 				ClearSession();
 				return false;
 			}
-			recheckAt=0;
+			Recovered();
 			LocalRide = token;
 			p.StartDoodadControl(Controller);
 			p.AttachStart(Fit.Seat, Body.gameObject, false, false, false, Controller.m_attachAnimation, Fit.Seat.InverseTransformPoint(exit), null);
@@ -260,9 +304,39 @@ namespace Kratyr.Taming
 			if (LoadFactor<1f) MountRuntime.Message("You are too heavy for "+Localization.instance.Localize(Body.GetHoverName())+". Movement speed reduced by "+(1f-LoadFactor).ToString("P0")+".");
 			return true;
 		}
-		private float recheckAt;
-		internal bool NeedsFitCheck => recheckAt>0 && Time.unscaledTime>=recheckAt;
-		internal static bool PersistentIssue(float firstRetry,float now) => firstRetry>0 && now>=firstRetry;
+		private float ownershipDeadline, nextRequest;
+		internal bool AwaitingControl(Player p)
+		{
+			var d=Data;
+			return !Native && p && d!=null && !d.IsOwner() && MountRuntime.Riding(p)==this &&
+				MayRelease(p.GetZDOID().UserID,d.GetLong(ZDOVars.s_user),LocalRide,d.GetString(Session));
+		}
+		internal static bool Recoverable(float deadline,float now,bool sameSession) =>
+			sameSession && (deadline==0 || now<deadline);
+		internal bool RecoverControl(Player p)
+		{
+			float now=Time.unscaledTime;
+			if (!Recoverable(ownershipDeadline,now,AwaitingControl(p)) || !Allowed(p) || !Profile(out _)) return false;
+			if (ownershipDeadline==0) ownershipDeadline=now+3f;
+			if (now>=nextRequest)
+			{
+				nextRequest=now+.6f;
+				View.InvokeRPC("KT_ResumeRide1",LocalRide);
+			}
+			return true;
+		}
+		internal void Recovered() => ownershipDeadline=nextRequest=0;
+		private void ResumeRide(long sender,string token)
+		{
+			var d=Data;
+			if (d==null || !d.IsOwner() || sender==d.GetOwner() || !Profile(out _) ||
+				!MayRelease(sender,d.GetLong(ZDOVars.s_user),token,d.GetString(Session)) ||
+				!Allowed(MountAccess.Sender(sender))) return;
+			// Return simulation only to the rider of the existing session. No new grant or equipment change.
+			missingSince=0;
+			d.SetOwner(sender);
+			ZDOMan.instance.ForceSendZDO(d.m_uid);
+		}
 		internal void CheckSession()
 		{
 			var d = Data;
@@ -274,17 +348,17 @@ namespace Kratyr.Taming
 			var local = Player.m_localPlayer;
 			if (local && local.GetDoodadController() as Sadle == Controller && Controller)
 			{
+				if (!d.IsOwner() && RecoverControl(local)) return;
 				string issue=!d.IsOwner() ? "ownership changed" : d.GetString(Session)!=LocalRide ? "ride session changed" :
 					Fit==null || !Fit.HasBone ? "seat missing" : !Profile(out _) ? "profile disabled" :
 					!Allowed(local) ? "access or proximity changed" : null;
 				if (issue!=null) MountRuntime.ForceEnd(this,issue);
 				else
 				{
-					// Movement can briefly swing an animated seat into scenery or outside its reference pose.
-					string transient=!Fit.Safe(Body) ? "unstable seat fit" : !Fit.ClearSeat(local) ? "seat obstructed" : null;
-					if (transient==null) { recheckAt=0; LoadFactor=Fit.Capacity(Body); }
-					else if (PersistentIssue(recheckAt,Time.unscaledTime)) MountRuntime.ForceEnd(this,transient);
-					else if (recheckAt==0) recheckAt=Time.unscaledTime+.45f;
+					// Clearance is a boarding and exit constraint. A moving saddle passing a
+					// wall, branch or terrain must not eject the attached rider.
+					LoadFactor=Fit.Capacity(Body);
+					if (LoadFactor<=0) MountRuntime.ForceEnd(this,"below minimum ride height");
 				}
 				missingSince = 0;
 				return;
@@ -299,16 +373,20 @@ namespace Kratyr.Taming
 
 		internal static string EquipmentSlot(string id, string gear, string bags)
 		{
-			if (id == MountEquipment.Bags)
+			if (RidingGear.Accessory(id))
 				return gear.Length != 0 && bags.Length == 0 ? Bags : null;
-			return gear.Length == 0 && (id == MountEquipment.Carrier || id == MountEquipment.Makeshift || id == MountEquipment.Riding) ? Gear : null;
+			return gear.Length == 0 && (RidingGear.Geometry(id) is MountEquipment.Carrier or MountEquipment.Makeshift or MountEquipment.Riding) ? Gear : null;
 		}
 		internal bool Equip(Player player, ItemDrop.ItemData item, string id, out string message)
 		{
 			message = "Equipment could not be fitted.";
 			if (!Allowed(player) || !Data.IsOwner() || Occupied || !Profile(out var basic) || !MountEquipment.Fits(id, basic.Posture))
 				return false;
-			bool bag = id == MountEquipment.Bags;
+			if (RidingGear.RequiresV3(id) && MountRuntime.Policy.Riding.BalanceVersion!=3)
+			{ message="Requires riding balance v3 on the host."; return false; }
+			if (RidingGear.IsGuard(id) && Data.GetString(MountCargo.Token).Length!=0)
+			{ message="Recover the existing cargo before fitting a guard."; return false; }
+			bool bag = RidingItems.Bags(id);
 			string slot = EquipmentSlot(id, Data.GetString(Gear), Data.GetString(Bags));
 			if (slot == null)
 			{
@@ -336,7 +414,7 @@ namespace Kratyr.Taming
 				if (item.m_customData.TryGetValue(MountCargo.Token,out cargoId))
 				{
 					if (!MountCargo.Valid(cargoId) || !item.m_customData.TryGetValue("KT.CargoWorld.v1",out string world) ||
-						world != ZNet.instance.GetWorldUID().ToString()) { message = "Return these bags to their original world."; return false; }
+						world != ZNet.instance.GetWorldUID().ToString() || MountCargo.Attached(cargoId)) { message = "Return these bags to their original world."; return false; }
 				}
 			}
 			string saved = EncodeEquipment(item);
@@ -346,7 +424,7 @@ namespace Kratyr.Taming
 			Data.Set(slot + ".item", saved);
 			Data.Set(slot, id);
 			Data.Set(EquipmentRevision, Data.GetLong(EquipmentRevision) + 1);
-			if (!bag)
+			if (slot==Gear)
 				Data.Set(ZDOVars.s_haveSaddleHash, true);
 			Refresh();
 			message = "Equipment fitted.";
@@ -371,6 +449,7 @@ namespace Kratyr.Taming
 		internal bool Remove(Player player, string slot, out string message)
 		{
 			message = "Equipment could not be removed.";
+			if (slot==Gear && Data?.GetString(Bags).Length>0) { message="Remove the accessory first."; return false; }
 			if (!Allowed(player) || Occupied || !Transfer(Data,player,slot,default,false,out message)) return false;
 			Refresh();
 			return true;
@@ -407,8 +486,11 @@ namespace Kratyr.Taming
 			if (slot == Bags && token.Length != 0)
 			{
 				var vault = MountCargo.Find(token);
-				if (!drop && (!vault || !vault.GetComponent<ZNetView>().IsOwner() || !vault.Allows(player) || vault.Chest.IsInUse() || vault.Chest.GetInventory().NrOfItems() != 0))
-				{ message = "Empty and close the physical saddlebags before removal."; return false; }
+				if (!drop)
+				{
+					string issue=vault ? vault.RemovalProblem(player) : "Open bags beside the creature to reconnect the inventory.";
+					if (issue!=null) { message=issue; return false; }
+				}
 				item.m_customData[MountCargo.Token] = token;
 				item.m_customData["KT.CargoWorld.v1"] = ZNet.instance.GetWorldUID().ToString();
 			}
@@ -428,7 +510,7 @@ namespace Kratyr.Taming
 			data.Set(EquipmentRevision, data.GetLong(EquipmentRevision) + 1);
 			if (slot == Gear)
 				data.Set(ZDOVars.s_haveSaddleHash, false);
-			message = slot == Bags && !drop ? "Saddlebags returned to your inventory." : "Equipment removed.";
+			message = RidingItems.Bags(id) && !drop ? "Saddlebags returned to your inventory." : "Equipment removed.";
 			return true;
 		}
 	}

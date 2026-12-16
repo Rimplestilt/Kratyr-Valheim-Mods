@@ -11,12 +11,22 @@ namespace Kratyr.Companions
 		Hardy = 0, Swift = 1, Powerful = 2, Frail = 3, Resilient = 4, Intelligent = 5, SlowLearner = 6,
 		Disciplined = 7, Devoted = 8, Independent = 9, SpringLegged = 10, HeavyFooted = 11,
 		Daredevil = 12, StrongSwimmer = 13, PoorSwimmer = 14, WebFooted = 15, Amphibious = 16, MountainClimber = 17,
-		SureFooted = 18, FleetFooted, LongStride, Tireless, Nimble
+		SureFooted = 18, FleetFooted, LongStride, Tireless, Nimble,
+		PackBred=23, HollowBoned=24, SoftLanding=25, DeepLungs=26, QuickStart=27, HeavyHauler=28, SoftPaws=29, Trailwise=30,
+		LoadBearingFrame=37, DampedJoints=38, Counterweighted=39
 	}
 
-	internal enum TraitEffect { Health, Damage, Movement, Resilience, CommandRange, NaturalXP, TrustGain, TrustLoss, JumpHeight, SwimSpeed, SwimAcceleration, ImpactTaken, Climbing, Slope, Sprint, Reach, Drain, Turn, Response, Steps, Count }
+	internal enum TraitEffect { Health, Damage, Movement, Resilience, CommandRange, NaturalXP, TrustGain, TrustLoss, JumpHeight, SwimSpeed, SwimAcceleration, ImpactTaken, Climbing, Slope, Sprint, Reach, Drain, Turn, Response, Steps, Carry, Landing, Overload, Acceleration, Brake, JumpDrain, SprintDrain, SwimDrain,
+		Drowning, FedRegen, FedDelay, LandingWear, RunningWear, Count }
 	internal enum TraitGroup { None, Constitution, Learning, Jump, Swimming }
 	internal enum TraitHabitat { Any, Jumping, Swimming, Aquatic }
+
+	[Flags]
+	internal enum TraitBody
+	{
+		None=0, Ride=1, Cargo=2, Fall=4, Swim=8, Steps=16, Fed=32, Jump=64, Drown=128,
+		Wear=256, Construct=512, Tame=1024, Momentum=2048, Expansion=4096
+	}
 
 	internal sealed class TraitDefinition
 	{
@@ -27,18 +37,28 @@ namespace Kratyr.Companions
 		internal readonly (TraitEffect Effect, float Fraction)[] Effects;
 		internal string[] Prefabs { get; set; }
 		internal string[] CommonPrefabs { get; set; }
+		internal TraitBody Needs;
 		internal int DefaultWeight { get; set; } = 100;
 		internal bool Ranked { get; set; }
 		internal (TraitEffect Effect, float Fraction)[] RankTwo { get; set; }
 		internal (TraitEffect Effect, float Fraction)[] RankThree { get; set; }
 		private string description;
-		internal string Description => description ??= CreatureTraits.DescribeEffects(Effects);
+		internal string Description => description ??= CreatureTraits.DescribeEffects(Effects)+Impact(1);
+		private string Impact(int rank)=>Id switch {
+			CreatureTrait.Powerful=>"  Carry strength +12% with Taming.",
+			CreatureTrait.Hardy=>"  Carry strength +6% with Taming.",
+			CreatureTrait.Frail=>"  Carry strength -10% and fall damage +8% with Taming.",
+			CreatureTrait.SpringLegged=>"  Fall damage -10% with Taming.",
+			CreatureTrait.Daredevil=>"  Fall damage -6% with Taming.",
+			CreatureTrait.HeavyFooted=>$"  Fall damage +{(rank==1?6:rank==2?10:15)}% with Taming.",
+			_=>""
+		};
 		internal string DisplayName(int rank) => Ranked && rank > 1 ? $"{Name} ({rank})" : Name;
 		internal string Describe(int rank)
 		{
 			if (!Ranked || rank == 1) return Description;
 			var (effects, scale) = AtRank(rank);
-			return CreatureTraits.DescribeEffects(effects, scale);
+			return CreatureTraits.DescribeEffects(effects, scale)+Impact(rank);
 		}
 		internal ((TraitEffect Effect, float Fraction)[] Effects, float Scale) AtRank(int rank) => !Ranked ? (Effects, 1f) : rank switch
 		{
@@ -68,6 +88,24 @@ namespace Kratyr.Companions
 		internal const int LegacyCount = 10, MaxTraits = 3, MaxCandidates = 2 * MaxTraits;
 		internal static readonly CreatureTrait[] Empty = Array.Empty<CreatureTrait>();
 		internal static Func<string,bool> MountTraits;
+		internal const string DefaultIds="23,24,25,26,27,28,29,30,37,38,39";
+		internal static ulong ParseIds(string ids)
+		{
+			ulong bits=0;
+			foreach (var token in (ids??"").Split(','))
+				if (ushort.TryParse(token,out var id) && id is >=23 and <=30 or >=37 and <=39) bits|=1UL<<id;
+			return bits;
+		}
+		private static TraitDefinition Extra(CreatureTrait id,string name,TraitBody needs,int weight,
+			(TraitEffect,float) primary,(TraitEffect,float)[] rest,float second=0,float third=0)
+		{
+			(TraitEffect,float)[] Rank(float n)=>new[]{(primary.Item1,n)}.Concat(rest).ToArray();
+			return new TraitDefinition(id,name,TraitGroup.None,TraitHabitat.Any,Rank(primary.Item2)){
+				Needs=needs|TraitBody.Expansion,DefaultWeight=weight,Ranked=second!=0,
+				RankTwo=Rank(second),RankThree=Rank(third)};
+		}
+		private const TraitBody CargoTame=TraitBody.Tame|TraitBody.Cargo|TraitBody.Ride;
+		private const TraitBody GroundTame=TraitBody.Tame|TraitBody.Ride;
 		private static readonly TraitDefinition[] definitions =
 		{
 			new TraitDefinition(CreatureTrait.SureFooted, "Sure-footed", TraitGroup.None, TraitHabitat.Any, (TraitEffect.Slope,2f)),
@@ -104,7 +142,18 @@ namespace Kratyr.Companions
 				{ Prefabs = new[] { "Neck", "SA_Crocodile" } },
 			new TraitDefinition(CreatureTrait.Amphibious, "Amphibious", TraitGroup.Swimming, TraitHabitat.Any,
 				(TraitEffect.SwimSpeed, 0.12f), (TraitEffect.SwimAcceleration, 0.20f))
-				{ Ranked = true, DefaultWeight = 12, CommonPrefabs = new[] { "Neck", "BMP_NeckFriendly", "SA_Crocodile" } }
+				{ Ranked = true, DefaultWeight = 12, CommonPrefabs = new[] { "Neck", "BMP_NeckFriendly", "SA_Crocodile" } },
+			Extra(CreatureTrait.PackBred,"Pack-Bred",CargoTame,70,(TraitEffect.Carry,.15f),new[]{(TraitEffect.Acceleration,-.04f)},.22f,.30f),
+			Extra(CreatureTrait.HollowBoned,"Hollow-Boned",CargoTame|TraitBody.Fall,35,(TraitEffect.Landing,-.25f),new[]{(TraitEffect.Response,.06f),(TraitEffect.Carry,-.18f)}),
+			Extra(CreatureTrait.SoftLanding,"Soft Landing",TraitBody.Tame|TraitBody.Fall,65,(TraitEffect.Landing,-.18f),Array.Empty<(TraitEffect,float)>(),-.26f,-.35f),
+			Extra(CreatureTrait.DeepLungs,"Deep Lungs",GroundTame|TraitBody.Swim|TraitBody.Drown,65,(TraitEffect.SwimDrain,-.12f),new[]{(TraitEffect.Drowning,-.20f)}),
+			Extra(CreatureTrait.QuickStart,"Quick Start",GroundTame,75,(TraitEffect.Acceleration,.14f),new[]{(TraitEffect.Response,.05f),(TraitEffect.SprintDrain,.06f)}),
+			Extra(CreatureTrait.HeavyHauler,"Heavy Hauler",CargoTame,45,(TraitEffect.Overload,-.4f),new[]{(TraitEffect.Sprint,-.04f)}),
+			Extra(CreatureTrait.SoftPaws,"Soft Paws",GroundTame|TraitBody.Steps,60,(TraitEffect.Steps,-.30f),new[]{(TraitEffect.Brake,-.05f)}),
+			Extra(CreatureTrait.Trailwise,"Trailwise",GroundTame|TraitBody.Fed,65,(TraitEffect.FedRegen,.12f),new[]{(TraitEffect.FedDelay,-.10f)}),
+			Extra(CreatureTrait.LoadBearingFrame,"Load-Bearing Frame",TraitBody.Construct|TraitBody.Cargo,75,(TraitEffect.Carry,.20f),new[]{(TraitEffect.RunningWear,.08f)},.28f,.36f),
+			Extra(CreatureTrait.DampedJoints,"Damped Joints",TraitBody.Construct|TraitBody.Wear,75,(TraitEffect.LandingWear,-.20f),new[]{(TraitEffect.JumpDrain,.06f)},-.30f,-.40f),
+			Extra(CreatureTrait.Counterweighted,"Counterweighted",TraitBody.Construct|TraitBody.Ride,65,(TraitEffect.Brake,.16f),new[]{(TraitEffect.Response,.08f),(TraitEffect.Carry,-.10f)})
 		};
 		private static readonly Dictionary<CreatureTrait, TraitDefinition> byId = definitions.ToDictionary(trait => trait.Id);
 
@@ -116,6 +165,7 @@ namespace Kratyr.Companions
 		internal static string DescribeEffects((TraitEffect Effect, float Fraction)[] effects, float scale = 1f) => string.Join(" · ", effects.Select(effect =>
 		{
 			if (effect.Effect == TraitEffect.Slope) return $"+{effect.Fraction*scale:0.#} degrees mounted slope";
+			if (effect.Effect==TraitEffect.Resilience) return (effect.Fraction*scale*100).ToString("+0.#;-0.#;0",CultureInfo.InvariantCulture)+" percentage points combat damage reduction";
 			string amount = (effect.Fraction * scale * 100f).ToString("+0.#;-0.#;0", CultureInfo.InvariantCulture) + "%";
 			string label = effect.Effect switch
 			{
@@ -124,21 +174,77 @@ namespace Kratyr.Companions
 				TraitEffect.NaturalXP => "natural attribute XP", TraitEffect.TrustGain => "Trust gain", TraitEffect.TrustLoss => "Trust loss",
 				TraitEffect.JumpHeight => "jump height", TraitEffect.SwimSpeed => "swim speed", TraitEffect.SwimAcceleration => "swim acceleration",
 				TraitEffect.ImpactTaken => "stagger buildup and knockback taken", TraitEffect.Climbing => "climbing strength",
-				TraitEffect.Sprint => "mounted sprint", TraitEffect.Reach => "jump launch and reach cap",
+				TraitEffect.Sprint => "mounted sprint", TraitEffect.Reach => "mounted approach sprint",
 				TraitEffect.Drain => "mounted sprint and jump drain", TraitEffect.Turn => "mounted steering",
-				TraitEffect.Response => "mounted response", TraitEffect.Steps => "footstep volume", _ => ""
+				TraitEffect.Response => "mounted response", TraitEffect.Steps => "footstep volume",
+				TraitEffect.Carry=>"carry strength", TraitEffect.Landing=>"landing HP loss", TraitEffect.Overload=>"overload stress only",
+				TraitEffect.Acceleration=>"mounted acceleration", TraitEffect.Brake=>"braking", TraitEffect.JumpDrain=>"jump cost",
+				TraitEffect.SprintDrain=>"sprint cost", TraitEffect.SwimDrain=>"swim cost", TraitEffect.Drowning=>"drowning HP loss",
+				TraitEffect.FedRegen=>"refill while fed", TraitEffect.FedDelay=>"refill delay while fed",
+				TraitEffect.LandingWear=>"landing wear", TraitEffect.RunningWear=>"running joint wear", _ => ""
 			};
 			return amount + " " + label;
 		}));
+
+		// Live effects are resolved at the existing training cache boundary. Stored IDs and ranks never change.
+		internal static IEnumerable<(TraitEffect Effect,float Fraction)> Live(TraitDefinition def,int rank,TraitBody body)
+		{
+			if ((body&def.Needs)!=def.Needs) yield break;
+			var (effects,scale)=def.AtRank(rank);
+			bool Has(TraitBody flags)=>(body&flags)==flags;
+			bool p1=Has(TraitBody.Expansion);
+			bool stride=p1 && def.Id==CreatureTrait.LongStride && Has(TraitBody.Momentum|TraitBody.Ride);
+			float Pick(float a,float b,float c)=>rank==1?a:rank==2?b:c;
+			foreach(var effect in effects)
+			{
+				float number=effect.Fraction*scale;
+				if (p1)
+				{
+					if (stride && effect.Effect==TraitEffect.Reach) continue;
+					if (effect.Effect==TraitEffect.Carry && !Has(TraitBody.Cargo) || effect.Effect==TraitEffect.JumpDrain && !Has(TraitBody.Jump)) continue;
+					number=(def.Id,effect.Effect) switch {
+						(CreatureTrait.Frail,TraitEffect.Health)=>-.12f,
+						(CreatureTrait.HeavyFooted,TraitEffect.JumpHeight)=>Pick(-.12f,-.18f,-.25f),
+						(CreatureTrait.Amphibious,TraitEffect.SwimSpeed)=>Pick(.08f,.12f,.16f),
+						(CreatureTrait.Amphibious,TraitEffect.SwimAcceleration)=>Pick(.15f,.25f,.35f),
+						_=>number };
+				}
+				yield return (effect.Effect,number);
+			}
+			if (!p1) yield break;
+			switch(def.Id)
+			{
+				case CreatureTrait.Hardy or CreatureTrait.Powerful when Has(TraitBody.Cargo): yield return (TraitEffect.Carry,.06f); break;
+				case CreatureTrait.Frail when Has(TraitBody.Ride): yield return (TraitEffect.Response,.06f); break;
+				case CreatureTrait.SpringLegged when Has(TraitBody.Fall): yield return (TraitEffect.Landing,-.10f); break;
+				case CreatureTrait.HeavyFooted when Has(TraitBody.Cargo): yield return (TraitEffect.Carry,Pick(.08f,.14f,.20f)); break;
+				case CreatureTrait.Daredevil when Has(TraitBody.Jump): yield return (TraitEffect.JumpDrain,-.08f); break;
+				case CreatureTrait.StrongSwimmer when Has(TraitBody.Swim): yield return (TraitEffect.SwimDrain,-.08f); break;
+				case CreatureTrait.WebFooted: yield return (TraitEffect.SwimAcceleration,.15f); break;
+				case CreatureTrait.Amphibious when Has(TraitBody.Drown): yield return (TraitEffect.Drowning,Pick(-.10f,-.20f,-.30f)); break;
+				case CreatureTrait.LongStride when stride:
+					yield return (TraitEffect.Acceleration,.08f);
+					if (Has(TraitBody.Jump)) yield return (TraitEffect.JumpDrain,-.06f);
+					break;
+			}
+		}
+		internal static void Accumulate(float[] sums,TraitDefinition def,int rank,TraitBody body)
+		{
+			foreach (var (key,value) in Live(def,rank,body))
+			{
+				int i=(int)key;
+				sums[i]=key>=TraitEffect.Carry ? (1+sums[i])*(1+value)-1 : sums[i]+value;
+			}
+		}
 
 		internal static CreatureTrait[] FromLegacy(int mask)
 			=> mask < 0 ? null : definitions.Where(t => (int)t.Id < LegacyCount && (mask & 1 << (int)t.Id) != 0).Select(t => t.Id).ToArray();
 
 		internal static CreatureTrait[] Roll(int seed, int legacyMask, int count, string prefab, MountProfile profile, bool mobilityTraits,
-			CreatureTrait[] candidates = null, float inheritanceChance = 0f, bool amphibious = true, float trainer = 0f)
+			CreatureTrait[] candidates = null, float inheritanceChance = 0f, bool amphibious = true, float trainer = 0f, TraitBody body=0, ulong allowed=0)
 		{
 			if (count == 0) return Empty;
-			var pool = Pool(legacyMask, prefab, profile, mobilityTraits, amphibious);
+			var pool = Pool(legacyMask, prefab, profile, mobilityTraits, amphibious,body,allowed);
 			var random = new Random(seed);
 			var result = new List<CreatureTrait>(Math.Min(count, MaxTraits));
 			if (candidates?.Length > 0 && inheritanceChance > 0f && random.NextDouble() < inheritanceChance)
@@ -157,15 +263,56 @@ namespace Kratyr.Companions
 			}
 		}
 
-		private static bool Conflict(CreatureTrait a,CreatureTrait b) =>
-			a==CreatureTrait.Nimble && b==CreatureTrait.HeavyFooted || b==CreatureTrait.Nimble && a==CreatureTrait.HeavyFooted;
-
-		private static List<TraitDefinition> Pool(int mask, string prefab, MountProfile profile, bool mobility, bool amphibious)
-			=> definitions.Where(t => (t.Id < CreatureTrait.SureFooted || MountTraits?.Invoke(prefab)==true) && ((int)t.Id < LegacyCount ? (mask & 1 << (int)t.Id) != 0
-				: t.Id == CreatureTrait.Amphibious ? amphibious : mobility) && t.Fits(profile, prefab)).ToList();
+		internal static bool Conflict(CreatureTrait a,CreatureTrait b)
+		{
+			if (a>b) (a,b)=(b,a);
+			return a switch {
+				CreatureTrait.HeavyFooted=>b is CreatureTrait.Nimble or CreatureTrait.PackBred or CreatureTrait.HollowBoned or CreatureTrait.SoftPaws,
+				CreatureTrait.SpringLegged=>b==CreatureTrait.SoftLanding,
+				CreatureTrait.Amphibious or CreatureTrait.PoorSwimmer=>b==CreatureTrait.DeepLungs,
+				CreatureTrait.LongStride=>b==CreatureTrait.QuickStart,
+				CreatureTrait.Tireless=>b is CreatureTrait.QuickStart or CreatureTrait.Trailwise,
+				CreatureTrait.PackBred=>b is CreatureTrait.HollowBoned or CreatureTrait.HeavyHauler,
+				CreatureTrait.HollowBoned=>b is CreatureTrait.SoftLanding or CreatureTrait.HeavyHauler,
+				CreatureTrait.LoadBearingFrame=>b==CreatureTrait.Counterweighted,
+				_=>false };
+		}
+		internal static List<TraitDefinition> Pool(int mask,string prefab,MountProfile profile,bool mobility,bool amphibious,TraitBody body,ulong allowed)
+		{
+			bool Eligible(TraitDefinition t)
+			{
+				if (t.Needs!=0) return (allowed & (1UL<<(int)t.Id))!=0 && (body&t.Needs)==t.Needs;
+				if ((int)t.Id<LegacyCount) return (mask & (1<<(int)t.Id))!=0;
+				if (t.Id==CreatureTrait.Amphibious) return amphibious;
+				if (!mobility) return false;
+				if (t.Id is CreatureTrait.SureFooted or CreatureTrait.FleetFooted or CreatureTrait.LongStride or CreatureTrait.Tireless or CreatureTrait.Nimble)
+					return MountTraits?.Invoke(prefab)==true;
+				return true;
+			}
+			return definitions.Where(t=>Eligible(t) && t.Fits(profile,prefab)).ToList();
+		}
 
 		private static TraitDefinition Weighted(List<TraitDefinition> pool, string prefab, Random random, float trainer, bool equalWeight = false)
 		{
+			int legacy=0,added=0;
+			bool construct=false;
+			foreach (var t in pool)
+				if (t.Needs==0) legacy+=t.Weight(prefab);
+				else { added+=t.Weight(prefab); construct|=(t.Needs&TraitBody.Construct)!=0; }
+			if (added>0)
+			{
+				double share=construct?.4:.3;
+				double scale=legacy==0 || equalWeight?1:Math.Min(1,share*legacy/((1-share)*added));
+				double W(TraitDefinition t)
+				{
+					double baseWeight=equalWeight?1:t.Weight(prefab);
+					if (t.Needs!=0) return baseWeight*scale;
+					return baseWeight*(Positive(t)?1+.1*trainer:1);
+				}
+				double pick=random.NextDouble()*pool.Sum(W);
+				foreach(var t in pool) if ((pick-=W(t))<0) return t;
+				return pool[pool.Count-1];
+			}
 			int Weight(TraitDefinition trait) => equalWeight ? 1 : trait.Weight(prefab);
 			bool Positive(TraitDefinition trait) => trait.Id is not (CreatureTrait.Frail or CreatureTrait.SlowLearner or CreatureTrait.HeavyFooted or CreatureTrait.PoorSwimmer);
 			if (trainer > 0f)
@@ -185,9 +332,9 @@ namespace Kratyr.Companions
 		}
 
 		internal static TraitDefinition Reroll(int mask, string prefab, MountProfile profile, bool mobility, bool amphibious,
-			CreatureTrait[] previous, int index, Random random, float trainer = 0f)
+			CreatureTrait[] previous, int index, Random random, float trainer = 0f, TraitBody body=0, ulong allowed=0)
 		{
-			var pool = Pool(mask, prefab, profile, mobility, amphibious);
+			var pool = Pool(mask, prefab, profile, mobility, amphibious,body,allowed);
 			pool.RemoveAll(trait => Array.IndexOf(previous, trait.Id) >= 0);
 			for (int i = 0; i < previous.Length; i++)
 			{

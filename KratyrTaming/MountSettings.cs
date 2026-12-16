@@ -9,12 +9,13 @@ using UnityEngine;
 
 namespace Kratyr.Taming
 {
-	internal static class MountSettings
+	internal static partial class MountSettings
 	{
 		internal static MountDocument Current
 		{
 			get; private set;
 		}
+		internal static bool CustomLox {get;private set;}
 		internal static string Raw { get; private set; } = "";
 		private static CustomRPC rpc;
 		private static string hostSource;
@@ -24,15 +25,43 @@ namespace Kratyr.Taming
 		internal static void Clear()
 		{
 			Current = null;
+			CustomLox=false;
 			Raw = "";
 			hostSource = null;
 			nextSave.Clear();
+		}
+		private static bool CompatibleVariant(string id,MountPlacement basis)
+		{
+			var prefab=ZNetScene.instance.GetPrefab(id);
+			if (!prefab || prefab.name!=id || prefab.GetComponent<Growup>() || !prefab.GetComponent<MonsterAI>() ||
+				SpeciesRegistry.ValidateCreature(prefab,false)!=null || prefab.GetComponent<Character>().m_flying ||
+				prefab.GetComponent<BaseAI>().m_randomFly || prefab.GetComponentInChildren<Sadle>(true)) return false;
+			try { MountFit.ValidateReference(prefab,basis); return true; }
+			catch (FormatException) { return false; }
+		}
+		internal static bool Inherits(string id)=>Standalone.FitParent(id) is string parent && Current!=null &&
+			Current.Species.TryGetValue(parent,out var basis) && Current.Species.TryGetValue(id,out var child) && ReferenceEquals(basis,child);
+		private static bool SameFit(MountDocument next,string id,MountPlacement old)
+		{
+			if (!next.Species.TryGetValue(id,out var candidate)) return false;
+			if (Inherits(id) && next.Species.TryGetValue(Standalone.FitParent(id),out var basis) &&
+				ReferenceEquals(candidate,basis)) return SameBase(Standalone.FitParent(id),basis,old);
+			return MountDocument.Encode(candidate)==MountDocument.Encode(old);
+		}
+		private static readonly Dictionary<string,bool> baseMatches=new();
+		private static bool SameBase(string id,MountPlacement next,MountPlacement old)
+		{
+			if (!baseMatches.TryGetValue(id,out var match))
+				baseMatches[id]=match=MountDocument.Encode(next)==MountDocument.Encode(old);
+			return match;
 		}
 		internal static void Accept(string text)
 		{
 			if (Raw == text && Current != null)
 				return;
 			var next = MountDocument.Parse(text);
+			bool customLox=next.Enabled && next.Species.ContainsKey("Lox");
+			if (ZNetScene.instance) next.ExpandFits(CompatibleVariant);
 			// Lox and Asksvin have native saddles, so the ordinary profile generator
 			// skips them. Their construct and summon counterparts still need a rig.
 			if (MountAccess.ManagedSource!=null && next.Enabled && ZNetScene.instance)
@@ -54,12 +83,12 @@ namespace Kratyr.Taming
 			bool global = Current == null || Current.Enabled != next.Enabled || Current.IndividualOverrides != next.IndividualOverrides;
 			if (Current != null)
 			{
+				baseMatches.Clear();
 				foreach (var row in Current.Species)
 				{
-					if (next.Species.TryGetValue(row.Key, out var candidate) && MountDocument.Encode(candidate) == MountDocument.Encode(row.Value))
-						next.Species[row.Key] = row.Value;
-					else
-						different.Add(row.Key);
+					if (!SameFit(next,row.Key,row.Value)) different.Add(row.Key);
+					else if (!Standalone.FitBase(row.Key) && Standalone.FitParent(row.Key)==null)
+						next.Species[row.Key]=row.Value;
 				}
 				foreach (var key in next.Species.Keys)
 				if (!Current.Species.ContainsKey(key))
@@ -68,9 +97,54 @@ namespace Kratyr.Taming
 					different.Add(key);
 				}
 			}
+			CustomLox=customLox;
 			Current = next;
+			RideBridge.TraitRevision++;
 			Raw = text;
 			MountRuntime.PolicyChanged(discovery, global, different);
+		}
+		// Fill only missing chassis, without enabling the corresponding wild species.
+		internal static string ChassisPosture(string source) => source switch
+		{
+			"Neck" or "Boar" or "Wolf" or "Seeker" or "SeekerBrute" or "Morgen" or "Abomination" => "Horizontal",
+			"Lox" or "Asksvin" => null, // Native counterpart handled by Accept.
+			_ => "Vertical"
+		};
+		private static string ExpandChassis(string raw,bool prior=false)
+		{
+			var doc=MountDocument.Parse(raw);
+			if (!doc.Enabled) return raw;
+			int before=doc.Species.Count;
+			if (doc.Riding.BalanceVersion==3 && !doc.Species.ContainsKey("Neck") && doc.Species.Count<256)
+			{
+				var adult=ZNetScene.instance.GetPrefab("Neck");
+				if (adult && !adult.GetComponent<Growup>())
+				try
+				{
+					var fit=PackReview.FitBody(adult,"Horizontal",false);
+					fit.CargoRows=2;
+					doc.Species.Add("Neck",fit);
+				}
+				catch (FormatException e) { Plugin.Log.LogWarning("Neck fit unavailable: "+e.Message); }
+			}
+			if (MountAccess.Chassis!=null)
+			foreach (var pair in MountAccess.Chassis())
+			{
+				string posture=prior && pair.Value=="ElakingMole"?"Horizontal":ChassisPosture(pair.Value);
+				if (posture==null || (doc.Species.ContainsKey(pair.Value) && (pair.Key!="KC_Construct_Neck" || doc.Riding.BalanceVersion!=3)) || doc.Species.ContainsKey(pair.Key)) continue;
+				var prefab=ZNetScene.instance.GetPrefab(pair.Key);
+				if (!prefab || doc.Species.Count>=256) continue;
+				try
+				{
+					var fit=PackReview.FitBody(prefab,posture,false);
+					fit.CargoRows=2;
+					doc.Species.Add(pair.Key,fit);
+				}
+				catch (FormatException) { /* Keep forms without a verified attachment point read-only. */ }
+			}
+			if (before==doc.Species.Count) return raw;
+			string expanded=MountDocument.Encode(doc);
+			return expanded.Length<=196608 && System.Text.Encoding.UTF8.GetByteCount(expanded)<=262144 ? expanded : raw;
 		}
 		internal static void LoadHost()
 		{
@@ -84,11 +158,14 @@ namespace Kratyr.Taming
 				if (source == hostSource) return;
 				string raw = Standalone.Riding ? Standalone.ExpandMounts(source, ZNetScene.instance.GetPrefabNames(),
 					PackReview.Fit, warning => Plugin.Log.LogWarning("Ground profile skipped: " + warning)) : source;
+				if (Standalone.Riding) raw=ExpandChassis(raw);
 				var next = MountDocument.Parse(raw);
+				baseMatches.Clear();
+				if (Current!=null) next.ExpandFits(CompatibleVariant);
 				if (Current != null)
 					foreach (var row in Current.Species)
 						if ((next.Enabled != Current.Enabled || next.IndividualOverrides != Current.IndividualOverrides ||
-							!next.Species.TryGetValue(row.Key, out var p) || MountDocument.Encode(p) != MountDocument.Encode(row.Value)) && HasRider(row.Key))
+							!SameFit(next,row.Key,row.Value)) && (Inherits(row.Key)?MountRuntime.OccupiedSpecies(row.Key):HasRider(row.Key)))
 							throw new InvalidOperationException("Dismount " + row.Key + " before changing its profile.");
 				Accept(raw);
 				hostSource = source;
@@ -175,7 +252,7 @@ namespace Kratyr.Taming
 		{
 			if (Current == null || !Current.Enabled || !Current.Species.TryGetValue(species, out var prev) || Signature(MountDocument.Encode(prev)) != prior)
 				throw new InvalidOperationException("Profile changed. Reopen the editor.");
-			if (HasRider(species))
+			if (HasRider(species) || MountRuntime.FamilyOccupied(species))
 				throw new InvalidOperationException("Dismount this species before saving.");
 			var p = MountDocument.Decode(raw);
 			if (p.Posture != prev.Posture)

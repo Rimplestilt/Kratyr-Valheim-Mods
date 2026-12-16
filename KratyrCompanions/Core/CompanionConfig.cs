@@ -24,7 +24,7 @@ namespace Kratyr.Companions
 		internal readonly ConfigEntry<float> TamePassiveRecovery, TameWarmRecovery;
 		internal readonly ConfigEntry<float> RecallHealthCost, RecallEitrCost;
 		internal readonly ConfigEntry<float> FollowerXpPerMinute, XpPerTamingLevel, XpPerCompanionKill;
-		internal readonly ConfigEntry<KeyboardShortcut> OpenMenu, Inspect, QuickFollow;
+		internal readonly ConfigEntry<KeyboardShortcut> OpenMenu, Inspect, QuickFollow, QuickClaim;
 		internal readonly ConfigEntry<KeyboardShortcut> OpenCommands;
 		internal readonly ConfigEntry<bool> TacticalEnabled;
 		internal readonly ConfigEntry<float> TacticalBaseRange, TacticalLeadershipBonus, TacticalReference, TacticalMaxRange;
@@ -166,6 +166,7 @@ namespace Kratyr.Companions
 			SimpleFollowerHud = config.Bind("Interface", "SimpleFollowerHud", false, "Local: hide combat mode letters beside the follower HUD.");
 			OpenMenu = config.Bind("Keybinds", "CompanionMenu", new KeyboardShortcut(KeyCode.C), "Local: open the aimed creature's Ability page or the roster if there is no target. Hold Shift to open Overview.");
 			Inspect = config.Bind("Keybinds", "InspectCreature", new KeyboardShortcut(KeyCode.I), "Local: alternate shortcut for the aimed creature's Overview.");
+			QuickClaim = config.Bind("Keybinds", "ClaimCreature", new KeyboardShortcut(KeyCode.N, KeyCode.LeftShift), "Local: claim the targeted unclaimed tame without changing follow orders.");
 			QuickFollow = config.Bind("Keybinds", "ToggleFollow", new KeyboardShortcut(KeyCode.N), "Local: follow or unfollow without a menu.");
 			OpenCommands = config.Bind("Keybinds", "CommandMenu", new KeyboardShortcut(KeyCode.F9), "Local: open the tactical Command menu.");
 			AbilityWheel = config.Bind("Keybinds", "AbilityWheel", new KeyboardShortcut(KeyCode.U), "Local: hold to open the companion ability wheel.");

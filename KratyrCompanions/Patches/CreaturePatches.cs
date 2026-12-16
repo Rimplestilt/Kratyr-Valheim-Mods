@@ -407,6 +407,7 @@ namespace Kratyr.Companions
 			text += CompanionMenu.CreatureShortcutHints();
 			if (state.Lost) text += "\n<color=#ff7f79>LOST</color>";
 			if (!GameAccess.AllowsCommands(tame, state, nativeFollow, actor)) return;
+			if (tame) text += CompanionMenu.ClaimHint(animal, player, data, state);
 			bool following = state.Controller == actor;
 			if (following ? state.CanControl(actor) : !Loyalty.RefusesFollow(data) && state.CanFollow(actor, Plugin.Settings.UnclaimedFollow.Value))
 			{

@@ -107,7 +107,10 @@ namespace Kratyr.Companions
 					{
 						var trait=CreatureTraits.Find(record.Traits[i]);
 						int rank=record.TraitRank(i);
-						if(trait!=null) Add(kit?4:3,trait.DisplayName(rank),trait.Describe(rank));
+						string kind=kit?"Aspect":"Trait";
+						string name=trait?.Name??"Unknown";
+						string value=trait==null?"Unavailable":CreatureTraining.TraitText(trait,rank,CreatureTraining.BodyTraits(data));
+						Add(kit?4:3,$"{kind} #{(ushort)record.Traits[i]} {name} ({rank})",value);
 					}
 				}
 				if(kit)

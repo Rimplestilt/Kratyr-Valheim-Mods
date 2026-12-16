@@ -29,13 +29,14 @@ namespace Kratyr.Taming
 	[BepInDependency("MidnightsFX.StarLevelSystem", BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInDependency("com.kratyr.legendaryskills", BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInDependency("com.kratyr.companions", BepInDependency.DependencyFlags.SoftDependency)]
+	[BepInDependency(MountOwnership.Id, BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInDependency(MagicRiding.Id, BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInDependency("Zephyrfit.Taming", BepInDependency.DependencyFlags.SoftDependency)]
 	[BepInDependency("meldurson.LetMeTameYou", BepInDependency.DependencyFlags.SoftDependency)]
 	[TamingNetwork]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Id = "com.kratyr.taming", Version = "0.7.11";
+		public const string Id = "com.kratyr.taming", Version = "0.8.0";
 		internal static bool HasLegacy => Chainloader.PluginInfos.ContainsKey("Zephyrfit.Taming")
 			|| Chainloader.PluginInfos.ContainsKey("meldurson.LetMeTameYou");
 		internal static bool HasCompanions => Chainloader.PluginInfos.ContainsKey("com.kratyr.companions");
@@ -75,7 +76,11 @@ namespace Kratyr.Taming
 				BiologyRuntime.Install(harmony);
 				Reproduction.Install(harmony);
 				if (replaceMagicRiding) MagicRiding.Install(harmony);
+				RideView.StabilizeRider=Config.Bind("Riding","StabilizeRider",true,
+					"Align the local rider visual with the animated seat when rendering. Restart required.").Value;
 				MountRuntime.Install(harmony);
+				if (Config.Bind("Development","MountFitLab",false,"Local host fitting workbench. Restart required.").Value)
+					MountLab.Install(this,harmony);
 				MountCargo.Install(harmony);
 				CargoRecovery.Install();
 				MountedControls.Install(this, harmony);
@@ -189,7 +194,8 @@ namespace Kratyr.Taming
 
 		internal static void WriteFile(string path, string value)
 		{
-			string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+			// A Gale profile plus the export tree can leave little room for a temp suffix.
+			string temporary = Path.Combine(Path.GetDirectoryName(path) ?? "", Guid.NewGuid().ToString("N") + ".tmp");
 			try
 			{
 				File.WriteAllText(temporary, value);

@@ -94,6 +94,7 @@ namespace Kratyr.Companions
 			if (!live && TamedProgression.ShadowEnabled && ShadowCheckpoint.Read(ShadowTemperament.Bytes(data),out e,out _,out long stamp))
 			{
 				var previous=bookSample!=null && bookSample.Id==data.m_uid && !bookSample.Live ? bookSample.Mood : default;
+				if (SpeciesPerks.Energized(data)) e=SpeciesPerkRules.AddJoy(e,SpeciesPerkRules.Joy);
 				mood=TemperamentRules.Project(e,stamp,previous); observed=true;
 				var magic=OriginRuntime.Published(data);
 				if(magic!=SpecificMood.Unknown) mood=new MoodView(mood.General,magic,stamp);

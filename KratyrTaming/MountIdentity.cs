@@ -15,7 +15,7 @@ namespace Kratyr.Taming
         {
             if (source==null) return prefab;
             if (source.Length==0) return "";
-            if (source!=prefab) return source; // confirmed construct chassis
+            if (source!=prefab) return policy?.Species.ContainsKey(prefab)==true ? prefab : source;
             if (policy?.SummonSources!=null && policy.SummonSources.TryGetValue(prefab,out var exact)) return exact;
             return prefab switch
             {

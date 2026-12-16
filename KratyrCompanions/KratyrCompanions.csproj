@@ -94,6 +94,7 @@
 	</ItemGroup>
 	<ItemGroup>
 		<Compile Remove="Tests\**\*.cs" />
+		<EmbeddedResource Include="Assets\KT_CarrierBags_Icon.png" LogicalName="Kratyr.Companions.KT_CarrierBags_Icon.png" />
 		<EmbeddedResource Include="Assets\Attributes\Attribute_*.png" LogicalName="Kratyr.Companions.%(Filename)%(Extension)" />
 		<EmbeddedResource Include="Assets\Currencies\*.png" LogicalName="Kratyr.Companions.%(Filename)%(Extension)" />
 		<EmbeddedResource Include="Assets\Medals\Medal_*.png" LogicalName="Kratyr.Companions.%(Filename)%(Extension)" />

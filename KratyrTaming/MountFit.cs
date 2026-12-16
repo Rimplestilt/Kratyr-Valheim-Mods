@@ -7,10 +7,17 @@ namespace Kratyr.Taming
 	{
 		internal Transform Frame, Seat, Interaction;
 		private Transform bone, body;
-		private GameObject gearModel, bagsModel;
+		private GameObject gearModel, accessoryModel;
 		private MountPlacement placement;
+		private Vector3 seatScale;
+		private readonly float[] seatContact=new float[3];
+		private int shownVariant;
+		private string shownGear, shownPosture, shownAccessory;
+		private bool carrierRelative;
 		private readonly Vector3 referenceRootScale;
 		internal readonly string Path;
+		private readonly bool neck;
+		private readonly float adultHeight;
 
 		internal static Transform Resolve(Transform root, string path)
 		{
@@ -20,7 +27,8 @@ namespace Kratyr.Taming
 			Transform result = null;
 			foreach (var skin in root.GetComponentsInChildren<SkinnedMeshRenderer>(true))
 				foreach (var b in skin.bones)
-					if (b && b.name == name)
+					if (b && (b.name==name || name=="GreatWhiteShark_FrontDorsalFin_1" &&
+						b.name.EndsWith("_FrontDorsalFin_1",StringComparison.OrdinalIgnoreCase)))
 					{
 						if (result && result != b)
 							return null;
@@ -66,15 +74,22 @@ namespace Kratyr.Taming
 		}
 
 		internal MountFit(Character c, MountPlacement p, bool preview = false)
+			: this(c.transform,ZNetScene.instance.GetPrefab(c.GetComponent<ZNetView>().GetZDO().GetPrefab()),p,preview,c) { }
+
+		internal Transform Gear => gearModel ? gearModel.transform : null;
+		internal Transform Accessory => accessoryModel ? accessoryModel.transform : null;
+		internal MountFit(Transform model, GameObject prefab, MountPlacement p, bool preview, Character c=null)
 		{
-			body = c.transform;
+			body = model;
 			Path = p.Bone;
-			var prefab = ZNetScene.instance.GetPrefab(c.GetComponent<ZNetView>().GetZDO().GetPrefab());
+			neck = prefab.name=="Neck" || prefab.name=="BMP_NeckFriendly";
+			if (neck && prefab.TryGetComponent<CapsuleCollider>(out var original))
+				adultHeight=(original.direction==1 ? Math.Max(original.height,2*original.radius) : 2*original.radius)*Math.Abs(prefab.transform.lossyScale.y);
 			var reference = Resolve(prefab.transform, p.Bone);
 			bone = Resolve(body, p.Bone);
 			// A summon can wrap the original rig in an extra model transform.
 			// Accept only a unique matching skinned bone on both copies.
-			if ((!bone || !reference) && p.Bone.Contains("/") && MountIdentity.Managed(c.GetComponent<ZNetView>().GetZDO()))
+			if ((!bone || !reference) && p.Bone.Contains("/") && c && MountIdentity.Managed(c.GetComponent<ZNetView>().GetZDO()))
 			{
 				string alias="@"+p.Bone.Substring(p.Bone.LastIndexOf('/')+1);
 				reference=Resolve(prefab.transform,alias);
@@ -106,31 +121,85 @@ namespace Kratyr.Taming
 		internal void Apply(MountPlacement p)
 		{
 			placement = p;
-			Seat.localPosition = MountPlacement.Vec(p.Seat);
+			LabRider.SeatContact(p,seatContact);
+			SyncSeatScale(true);
 			Seat.localRotation = Quaternion.Euler(MountPlacement.Vec(p.SeatRotation));
 			Interaction.localPosition = RootOffset(p.Interaction);
+			if (gearModel && shownPosture != p.Posture)
+			{
+				Show(shownGear, shownAccessory, shownVariant);
+				return;
+			}
 			if (gearModel)
 				PlaceGear();
-			if (bagsModel && p.Posture == "Vertical")
-				bagsModel.transform.localPosition = MountPlacement.Vec(p.Cargo);
+			if (accessoryModel && !carrierRelative && p.Posture == "Vertical")
+				accessoryModel.transform.localPosition = MountPlacement.Vec(p.Cargo);
 		}
+		// The cushion grows with the creature. The distance from the animated
+		// player's root to their seated hips stays in metres.
+		internal static float SeatAxis(float contact,float seat,float scale) =>
+			scale==1f ? seat : contact+(seat-contact)/scale;
+
+		internal void SyncSeatScale(bool force=false)
+		{
+			if (!Frame || !Seat) return;
+			var scale=Frame.lossyScale;
+			if (!force && (scale-seatScale).sqrMagnitude<1e-8f) return;
+			if (!(scale.x>1e-5f && scale.y>1e-5f && scale.z>1e-5f)) return;
+			seatScale=scale;
+			var contact=seatContact;
+			var seat=placement.Seat;
+			Seat.localPosition=new Vector3(SeatAxis(contact[0],seat[0],scale.x),
+				SeatAxis(contact[1],seat[1],scale.y),SeatAxis(contact[2],seat[2],scale.z));
+		}
+
 		private Vector3 RootOffset(float[] v) => new Vector3(v[0] / referenceRootScale.x, v[1] / referenceRootScale.y, v[2] / referenceRootScale.z);
 		internal Vector3 CargoPosition => Frame.TransformPoint(MountPlacement.Vec(placement.Cargo));
 		internal Vector3 ExitOrigin => body.TransformPoint(RootOffset(placement.Exit));
 		internal Vector3 InteractionSize => RootOffset(placement.Bounds);
-		internal void Show(string gear, bool bags)
+		internal static bool UsesCarrierPair(string gear, string posture) =>
+			RidingGear.Geometry(gear) == MountEquipment.Carrier && posture == "Vertical";
+
+		internal void Show(string gear, string accessory, int variant=0)
 		{
-			DestroyModel(ref gearModel);
-			DestroyModel(ref bagsModel);
-			gearModel = MountEquipment.Model(Frame, gear);
-			PlaceGear();
-			if (bags)
+			bool newSeat = !gearModel || shownGear != gear;
+			if (!newSeat && shownVariant!=variant && TackArt.Dyeable(gear))
+				TackArt.ColorSeat(gearModel,variant);
+			shownVariant=variant;
+			if (!newSeat && shownAccessory == accessory && shownPosture == placement.Posture) return;
+			DestroyModel(ref accessoryModel);
+			carrierRelative = false;
+			if (newSeat)
 			{
+				DestroyModel(ref gearModel);
+				gearModel = MountEquipment.Model(Frame, gear);
+				if (TackArt.Dyeable(gear)) TackArt.ColorSeat(gearModel,variant);
+			}
+			shownGear = gear;
+			shownAccessory = accessory;
+			shownPosture = placement.Posture;
+			PlaceGear();
+			if (RidingGear.IsGuard(accessory))
+			{
+				accessoryModel=TackArt.GuardPair(gearModel.transform,accessory,UsesCarrierPair(gear,placement.Posture));
+				carrierRelative=true;
+			}
+			else if (RidingItems.Bags(accessory))
+			{
+				if (UsesCarrierPair(gear, placement.Posture))
+				{
+					accessoryModel = TackArt.CarrierPair(gearModel.transform);
+					if (accessoryModel)
+					{
+						carrierRelative = true;
+						return;
+					}
+				}
 				// Horizontal bags already contain the rearward offset. Inherit the saddle's
 				// full visual transform. The physical cargo anchor and rider seat stay separate.
 				bool upright = placement.Posture == "Vertical";
-				bagsModel = MountEquipment.Model(upright ? Frame : gearModel.transform, MountEquipment.Bags, upright);
-				if (upright) bagsModel.transform.localPosition = MountPlacement.Vec(placement.Cargo);
+				accessoryModel = MountEquipment.Model(upright ? Frame : gearModel.transform, accessory, upright);
+				if (upright) accessoryModel.transform.localPosition = MountPlacement.Vec(placement.Cargo);
 			}
 		}
 		private void PlaceGear()
@@ -150,6 +219,8 @@ namespace Kratyr.Taming
 		}
 		internal void Dispose()
 		{
+			carrierRelative = false;
+			shownGear = shownPosture = shownAccessory = null;
 			if (Frame)
 			{
 				Frame.gameObject.SetActive(false);
@@ -163,8 +234,16 @@ namespace Kratyr.Taming
 		internal static float CarryFactor(float height,float minimum) =>
 			!(height>=minimum) || float.IsInfinity(height) ? 0f :
 			Math.Min(1f,.35f+1.3f*(height/minimum-1f));
-		internal float Capacity(Character c) => c.GetCollider() is CapsuleCollider capsule
-			? CarryFactor(capsule.bounds.size.y,placement.MinHeight) : 0f;
+		internal float Capacity(Character c)
+		{
+			if (c.GetCollider() is not CapsuleCollider capsule) return 0;
+			if (neck && adultHeight>0 && MountRuntime.Policy?.Riding.BalanceVersion==3)
+			{
+				float height=(capsule.direction==1 ? Math.Max(capsule.height,2*capsule.radius) : 2*capsule.radius)*Math.Abs(capsule.transform.lossyScale.y);
+				return RidingV3.NeckLoad(height/adultHeight);
+			}
+			return CarryFactor(capsule.bounds.size.y,placement.MinHeight);
+		}
 		internal bool Safe(Character c)
 		{
 			var collider = c.GetCollider();
@@ -175,7 +254,7 @@ namespace Kratyr.Taming
 			var x = world.MultiplyVector(Vector3.right);
 			var y = world.MultiplyVector(Vector3.up);
 			var z = world.MultiplyVector(Vector3.forward);
-			return CarryFactor(h,placement.MinHeight)>0f && Orthogonal(x, y, z) &&
+			return Capacity(c)>0f && Orthogonal(x, y, z) &&
 				Vector3.Distance(collider.bounds.ClosestPoint(Seat.position), Seat.position) <= Mathf.Max(1.5f*Mathf.Max(1f,Mathf.Abs(body.lossyScale.y/referenceRootScale.y)), h * .65f);
 		}
 		private static class Masks

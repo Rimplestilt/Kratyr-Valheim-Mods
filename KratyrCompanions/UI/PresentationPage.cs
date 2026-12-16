@@ -11,7 +11,7 @@ namespace Kratyr.Companions
 		private static string bindingMessage="";
 		private static int bindingFrame=-1;
 		private static int settingsGroup,previewCount=5;
-		private static ConfigEntry<KeyboardShortcut>[] Shortcuts(CompanionConfig cfg) => new[]{cfg.OpenMenu,cfg.Inspect,cfg.OpenCommands,cfg.QuickFollow,cfg.AbilityWheel};
+		private static ConfigEntry<KeyboardShortcut>[] Shortcuts(CompanionConfig cfg) => new[]{cfg.OpenMenu,cfg.Inspect,cfg.OpenCommands,cfg.QuickFollow,cfg.QuickClaim,cfg.AbilityWheel};
 		private static void CaptureBinding()
 		{
 			var e=Event.current;

@@ -23,6 +23,12 @@ namespace Kratyr.Taming
 			try
 			{
 				T Read<T>(string name) where T:Delegate => (T)bridge.GetMethod(name).CreateDelegate(typeof(T));
+				if (bridge.GetMethod("RegisterImpactV1") is {} register)
+				{
+					register.Invoke(null,new object[]{new Func<HitData,bool>(hit=>hit!=null && ReferenceEquals(hit,Landings.Active))});
+					impact=Read<Action<ZDO,float[]>>("GetImpactEffectsV1");
+				}
+				BindTraits(bridge);
 				effects=Read<Action<ZDO,float[],List<string>>>("GetRidingEffectsV1");
 				Revision=Read<Func<ZDO,int>>("RidingRevisionV1");
 				Distance=Read<Func<ZDO,int,bool,bool>>("ReportRideV1");
@@ -75,30 +81,39 @@ namespace Kratyr.Taming
 			if (!Plugin.Ready || !c || c is Player || c.GetComponent<Growup>()) return;
 			var d=c.GetComponent<ZNetView>()?.GetZDO();
 			if (d==null || !d.IsOwner() || d.GetString(Key).Length!=0 || ((!d.Persistent || !c.IsTamed()) && !MountIdentity.Managed(d)) || !MountIdentity.Safe(c,d)) return;
-			if (MountRuntime.Known(c)?.Profile(out _)!=true && !c.GetComponent<Tameable>()?.m_saddle) return;
+			if (!Landings.Enabled && MountRuntime.Known(c)?.Profile(out _)!=true && !c.GetComponent<Tameable>()?.m_saddle) return;
 			Issue(d,fresh || d.GetBool(NewAdult));
 		}
 
 		private sealed class Cached
 		{
-			internal string Seed,Issued;
+			internal string Seed,Issued,ExtraSeed;
+			internal double FallRoll,CarryRoll;
+			internal int WeightRevision;
+			internal float NextImpactPreview;
+			internal float[] Extra=new float[7];
+			internal readonly float[] TraitFactors=new float[13];
+			internal int TraitRevision;
+			internal MountDocument TraitPolicy;
 			internal float[] Rolls;
 			internal float Requested;
 			internal ZDOID Id;
+			internal string SeatVariant;
 			internal string Gear,Bags,GearTitle,BagTitle;
 			internal long Equipment=-1;
 			internal List<string[]> LastRide,Rows;
 			internal MountDocument Policy;
 			internal (string Seed,string Status,string Cargo,string Context,long Revision,long Actor,int Skill,int Training,float Bond,float Max,float Stamina,bool Hungry,bool Editable,bool Open,bool Actual) Snapshot;
 			internal (float,float,float,float) Mobility;
-			internal float Cost,Recovery,Speed;
+			internal float Cost,Recovery,Speed,Load,Health;
 			internal MountProfile Profile;
 		}
 		private static ConditionalWeakTable<ZDO,Cached> cache=new();
 		private static readonly float[] none=new float[RidingPolicy.Axes.Length];
-		internal static RidingResult Resolve(string id,string posture,ZDO d,string gear,RiderProfile rider,List<string> sources=null)
+		internal static RidingResult Resolve(string id,string posture,ZDO d,string gear,RiderProfile rider,List<string> sources=null,string accessory=null)
 		{
-			var values=new float[13];
+			var values=new float[15];
+			values[13]=-1;
 			values[12]=-1;
 			float[] rolls=none;
 			if (d!=null)
@@ -111,7 +126,7 @@ namespace Kratyr.Taming
 			}
 			if (values[12]<0) values[12]=values[1]*100f; // earlier Companions bridge
 			return new RidingResult(RideStats.Resolve(MountRuntime.Policy ?? new MountDocument(),id,posture),
-				RideMobility.Species(id),Rules,rolls,values,gear,sources!=null,id,rider);
+				RideMobility.Species(id),Rules,rolls,values,gear,sources!=null,id,rider,accessory ?? d?.GetString(GroundMount.Bags),ExtraEffects(d));
 		}
 	}
 
@@ -121,7 +136,14 @@ namespace Kratyr.Taming
 		private static GroundMount current;
 		private static MountDocument policy;
 		private static Vector3 last;
-		private static float sample,flush,run,swim,fed,hungry;
+		private static float sample,flush,run,swim,fed,hungry,baseBar;
+		private static readonly AccessTools.FieldRef<Sadle,float> RawBar=AccessTools.FieldRefAccess<Sadle,float>("m_maxStamina");
+		internal static (float Run,float Swim,float Fed,float Hungry) Basis(Sadle s,RidingResult result)
+		{
+			var rates=Rates(s);
+			float bar=current?.Controller==s ? baseBar : RawBar(s);
+			return result.V3!=null && bar>0 ? result.V3.Rates(bar,rates.Fed,rates.Hungry) : rates;
+		}
 		private static int revision,pending,playerRevision;
 		private static long gear,epoch;
 		private static string aptitude;
@@ -145,6 +167,7 @@ namespace Kratyr.Taming
 		{
 			RideBridge.Ensure(m.Body,false);
 			(run,swim,fed,hungry)=Rates(m.Controller);
+			baseBar=RawBar(m.Controller);
 			current=m;
 			epoch=m.Data.GetLong(GroundMount.Epoch);
 			eligible=MountIdentity.Safe(m.Body,m.Data) && !m.Body.GetComponent<Growup>();
@@ -166,10 +189,11 @@ namespace Kratyr.Taming
 			Result=RideBridge.Resolve(m.Species,profile?.Posture ?? "Horizontal",m.Data,m.Data.GetString(GroundMount.Gear),rider);
 			RideHandling.Apply(Result.Ground);
 			var s=m.Controller;
-			s.m_runStaminaDrain=run*Result.Run;
-			s.m_swimStaminaDrain=swim*Result.Swim;
-			s.m_staminaRegen=fed*Result.Regen;
-			s.m_staminaRegenHungry=hungry*Result.Regen;
+			var rates=Basis(s,Result);
+			s.m_runStaminaDrain=rates.Run*Result.Run;
+			s.m_swimStaminaDrain=rates.Swim*Result.Swim;
+			s.m_staminaRegen=rates.Fed*Result.Regen*Result.Fed;
+			s.m_staminaRegenHungry=rates.Hungry*Result.Regen;
 		}
 		internal static void End()
 		{
@@ -206,8 +230,10 @@ namespace Kratyr.Taming
 			if (dt<.25f) return;
 			sample=now;
 			var c=m.Body;
+			if (c && m.AwaitingControl(Player.m_localPlayer)) { valid=false; last=c.transform.position; return; }
 			if (!c || !RideHandling.OwnsRide() || !m.Controller.IsValid() || m.Data.GetLong(GroundMount.Epoch)!=epoch)
 			{ End(); return; }
+			RideMobility.ResetCarry(m);
 			if (aptitude!=m.Data.GetString(RideBridge.Key) || playerRevision!=RiderProfile.Read(Player.m_localPlayer).Revision || policy!=MountRuntime.Policy || gear!=m.Data.GetLong(GroundMount.EquipmentRevision) ||
 				revision!=(RideBridge.Revision?.Invoke(m.Data) ?? 0)) Refresh();
 			if (!eligible || RideBridge.Distance==null || !RideBridge.Rules.Experience || RideBridge.Blocked(m.Data)) { valid=false; return; }

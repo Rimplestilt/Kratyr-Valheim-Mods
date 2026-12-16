@@ -4,6 +4,13 @@ using UnityEngine;
 
 namespace Kratyr.Taming
 {
+	internal static class DrowningDisplay
+	{
+		internal static string Tick(float damage, float maxHealth) => maxHealth > 0
+			? FormattableString.Invariant($"{damage:0.##} HP ({damage * 100f / maxHealth:0.##}%)")
+			: "-";
+	}
+
 	internal static partial class RideBridge
 	{
 		private static readonly float RegenDelay=typeof(Sadle).GetField("m_staminaRegenDelay",
@@ -32,11 +39,13 @@ namespace Kratyr.Taming
 			}
 			catch (Exception) { Plugin.Log.LogWarning("Final mount inspection unavailable."); }
 		}
-		private static string Label(ZDO data,string slot)
+		private static string Label(ZDO data,string slot,out string variant)
 		{
+			variant="";
 			if (data.GetString(slot).Length==0) return "Empty";
 			var item=ReadItem(data,slot);
 			if (item==null) return "Needs recovery";
+			if (TackArt.Dyeable(data.GetString(slot)) && TackArt.ValidVariant(item.m_variant)) variant=item.m_variant.ToString();
 			string name=Localization.instance?.Localize(item.m_shared.m_name) ?? data.GetString(slot);
 			return name+"  Q"+item.m_quality+(item.m_shared.m_useDurability ? $"  {item.GetDurabilityPercentage():0%}" : "");
 		}
@@ -55,10 +64,10 @@ namespace Kratyr.Taming
 			if (!prefab) return null;
 			string species=grow ? prefab.name : MountIdentity.Species(prefab.name,d);
 			if (species.Length==0) return null;
-			if (m==null && !grow && MountIdentity.Managed(d)) m=MountRuntime.Bind(c);
+			if (m==null && !grow && species=="Lox" && MountSettings.CustomLox && c.IsTamed()) m=MountRuntime.Bind(c);
 			var tame=c.GetComponent<Tameable>();
 			var saddle=m?.Controller ?? tame?.m_saddle;
-			bool native=m==null && saddle;
+			bool native=m?.Native==true || m==null && saddle;
 			bool known=MountRuntime.Policy.Species.TryGetValue(species,out var basic);
 			if (!known && !native && m==null) return null;
 			bool preview=grow || !c.IsTamed() && !MountIdentity.Managed(d);
@@ -78,16 +87,19 @@ namespace Kratyr.Taming
 				native ? "Native saddle controls" : m==null ? "Provider unavailable" : occupied ? "Occupied" :
 				m.TooSmall ? "Too small to ride" : historical ? "Recorded profile" :
 				!m.Near(p) ? "Move closer to change gear" : !editable ? "Read only" :
-				!fitted ? "No saddle" : m.Fit==null ? "Check saddle fit" : "Gear fitted";
+				!fitted ? "No saddle" : basic!=null && !MountEquipment.Fits(gear,basic.Posture) ?
+					(basic.Posture=="Vertical" ? "Swap to a back carrier" : "Swap to a saddle") :
+				m.Fit==null ? "Check saddle fit" : "Gear fitted";
 			if (entry.Equipment!=rev || gear!=entry.Gear || bags!=entry.Bags)
 			{
 				entry.Equipment=rev; entry.Gear=gear; entry.Bags=bags;
-				entry.GearTitle=gear.Length==0?"Empty":Label(d,GroundMount.Gear);
-				entry.BagTitle=bags.Length==0?"Empty":Label(d,GroundMount.Bags);
+				entry.GearTitle=Label(d,GroundMount.Gear,out entry.SeatVariant);
+				entry.BagTitle=bags.Length==0?"Empty":Label(d,GroundMount.Bags,out _);
 				entry.Rows=null;
 			}
-			bool open=!preview && !historical && m!=null && bags.Length>0 && m.Allowed(p) && (!occupied || actual);
-			string cargo=bags.Length==0 ? "Empty" : historical ? entry.BagTitle :
+			bool open=!preview && !historical && m!=null && RidingItems.Bags(bags) && m.Allowed(p) && (!occupied || actual);
+			string cargo=bags.Length==0 ? (basic?.CargoRows>0 ? "Empty / 8, 12 or 20 slots by tier" : "Empty") :
+				historical || RidingGear.IsGuard(bags) ? entry.BagTitle :
 				MountCargoApi.TryGetSummary(c,p,out int used,out int slots) ? $"{used}/{slots} slots" :
 				open ? "Open to check contents" : "Capacity unavailable";
 			string title=native ? (fitted?"Native saddle":"No native saddle") : entry.GearTitle;
@@ -96,7 +108,8 @@ namespace Kratyr.Taming
 			string context=preview ? "Species only" : actual ? "Actual rider" : historical ? "Potential profile" :
 				p ? "Preview with "+p.GetPlayerName() : "No rider";
 
-			string equipped=MountEquipment.Fits(candidate,posture) && candidate!=MountEquipment.Bags ? candidate : gear;
+			string equipped=MountEquipment.Fits(candidate,posture) && !RidingGear.Accessory(candidate) ? candidate : gear;
+			string accessory=RidingGear.Accessory(candidate) ? candidate : bags;
 			var rider=preview || historical && !actual ? RiderProfile.Neutral : RiderProfile.Read(p);
 			long actor=(actual || !historical) && p ? p.GetPlayerID() : 0;
 			var jump=preview ? default : RideMobility.JumpInfo(d,actor);
@@ -110,21 +123,45 @@ namespace Kratyr.Taming
 			var velocity=actual?c.GetVelocity():Vector3.zero;
 			velocity.y=0;
 			float speed=velocity.magnitude;
+			float load=preview ? 1 : m?.Fit?.Capacity(c) ?? (Rules.Reviewed(species)?.Family=="Neck" ?
+				RidingV3.NeckLoad(c.transform.lossyScale.y/prefab.transform.lossyScale.y) : 1);
+			float maxHealth=c.GetMaxHealth();
 			var key=(d.GetString(Key),status,cargo,context,rev,actor,rider.Revision,Revision?.Invoke(d)??0,jump.Bond,maximum,stamina,
 				tame && tame.IsHungry(),editable,open,actual);
 			if (!actual && candidate==null && entry.Rows!=null && entry.Policy==MountRuntime.Policy && entry.Snapshot==key &&
-				entry.Mobility==mobility && entry.Profile.JumpHeight==movement.JumpHeight && entry.Profile.SwimSpeed==movement.SwimSpeed &&
+				Time.unscaledTime<entry.NextImpactPreview && entry.WeightRevision==d.GetInt(CargoMass.Revision) && entry.Load==load && entry.Health==maxHealth && entry.Mobility==mobility && entry.Profile.JumpHeight==movement.JumpHeight && entry.Profile.SwimSpeed==movement.SwimSpeed &&
 				entry.Profile.JumpSpeed==movement.JumpSpeed && entry.Profile.JumpReach==movement.JumpReach &&
 				entry.Cost==cost && entry.Speed==speed && entry.Recovery==recovery) return entry.Rows;
 			var info=new List<string>();
-			var result=Resolve(species,posture,preview?null:d,equipped,rider,info);
+			var result=Resolve(species,posture,preview?null:d,equipped,rider,info,accessory);
 			var curve=result.Curve;
+			var v=result.V3;
+			bool neck=v?.Family=="Neck";
+			if (neck && preview) load=RidingV3.NeckLoad(1);
+			entry.WeightRevision=d.GetInt(CargoMass.Revision);
+			string form=prefab.name.StartsWith("KC_Construct_",StringComparison.Ordinal)?prefab.name:species;
+			var mass=Impact(form,preview?null:d,equipped,accessory,load,prefab.GetComponent<Character>()?.m_flying==true || c.GetBaseAI() && c.GetBaseAI().m_randomFly);
+			if (RidingItems.Bags(candidate))
+			{
+				mass.Pending=false;
+				mass.Load(load,0,ImpactRules.Rating(candidate),Rules.CarryStrength);
+			}
+			float size=mass.Size;
+			float raw=load;
+			load=mass.Speed;
+			if (load!=1 && result.Rows.Count>=2 && result.Rows[0][0]=="Jog" && result.Rows[1][0]=="Sprint")
+			{
+				result.Rows[0][3]=$"{result.Ground.Jog*load:0.00} m/s";
+				result.Rows[1][3]=$"{result.Ground.Sprint*load:0.00} m/s";
+				foreach (int i in new[]{0,1}) result.Rows[i][4]+=$" Size x{size:0.##}, cargo x{mass.Bag:0.###}.";
+			}
 			context+="    /    Player Riding "+rider.Label+(curve.Active ? "    /    "+curve.Family : "    /    Legacy speeds");
 			var rows=result.Rows;
 
 			rows.Insert(0,new[]{status,posture,gear,title,bags,cargo,editable?"1":"0",rev.ToString(),context,
 				preview?"Adult species values":!Rules.Innate?"Aptitudes disabled":d.GetString(Key)==""?"Aptitude pending":d.GetString(Key)=="neutral"?"Neutral":result.Advantages,
-				open?"1":"0",species});
+				open?"1":"0",species,native && fitted && !historical && MountRuntime.CanRemoveNative(c,p) ? "1" : "0",
+				entry.SeatVariant,string.IsNullOrEmpty(entry.SeatVariant)?"":TackArt.Options});
 			rows.Insert(1,new[]{"Ground"});
 			void Add(string name,string value,string source) => rows.Add(new[]{name,"-","-",value,source});
 			if (RideMobility.External)
@@ -141,52 +178,104 @@ namespace Kratyr.Taming
 				foreach (var row in rows)
 				{
 					if (row.Length!=5) continue;
+					if (row[0]=="Approach speed" || row[0]=="Level reach")
+					{
+						float approach=actual?speed:result.Ground.Sprint.Value*load;
+						float rise=motion.Height(jump.Bonus,jump.Bond,jump.Cap)*mass.Jump(neck);
+						row[1]=row[2]="-";
+						row[3]=row[0]=="Approach speed"?$"{approach:0.00} m/s":$"{ImpactRules.LevelReach(approach,rise,Physics.gravity.y,Time.fixedDeltaTime):0.00} m";
+						row[4]=Rules.PreserveMomentum?"Estimated level jump at "+(actual?"current speed":"loaded sprint")+". Slopes, drag and obstacles change the distance.":"Legacy air limits enabled. Estimate before limits.";
+					}
 					if (row[0]=="Jump height")
 					{
-						row[3]=$"{motion.Height(jump.Bonus,jump.Bond,jump.Cap):0.00} m";
-						row[4]=$"Vertical rise from takeoff on clear ground, independent of size. Jump bonuses {jump.Bonus:P2}, Bond {jump.Bond:0.#} (+{jump.Bond*jump.Cap/100:P2})";
+						row[3]=$"{motion.Height(jump.Bonus,jump.Bond,jump.Cap)*mass.Jump(neck):0.00} m";
+						row[4]=$"Vertical rise on clear ground. Size and cargo x{mass.Jump(neck):0.##}. Jump bonuses {jump.Bonus:P2}, Bond {jump.Bond:0.#} (+{jump.Bond*jump.Cap/100:P2})";
 					}
 					if (row[0]=="Swim speed")
 					{
-						row[3]=$"{swimming.Speed:0.00} m/s";
+						row[3]=$"{swimming.Speed*mass.Swim(neck):0.00} m/s";
 						row[4]=$"Profiled swimming, KC modifiers {swimming.Speed/motion.SwimSpeed-1:P2}. Controlled swimming trains Endurance.";
 					}
 				}
 				if (motion.JumpHeight<=0) Add("Jump","Disabled","No profiled jump.");
 				else
 				{
-					float percent = result.JumpFraction*cost;
+					float percent = result.JumpSpend(cost);
 					string amount = maximum>0 ? $" ({maximum*percent:0.##})" : "";
 					string roll = result.JumpEfficiency.ToString("+0.##%;-0.##%;0%");
 					int jumpRow=rows.FindIndex(row=>row[0]=="Jump height");
-					rows.Insert(jumpRow+1,new[]{"Jump stamina","5%",roll,$"{percent:0.##%}"+amount,
+					rows.Insert(jumpRow+1,new[]{"Jump stamina",result.JumpBase.ToString("0.##%"),roll,$"{percent:0.##%}"+amount,
 						$"Cost per jump as a share of maximum stamina. Positive innate efficiency saves stamina. " +
-						$"Agility {result.JumpAgility:0.#} sets the base to {MountProfile.JumpFraction(result.JumpAgility):0.##%}. " +
+						(v==null ? $"Agility {result.JumpAgility:0.#} sets the base to {MountProfile.JumpFraction(result.JumpAgility):0.##%}. " :
+							$"Range {v.CostLow:0.##}-{v.CostHigh:0.##}%. Agility saves {Math.Min(.2f,result.JumpAgility*.002f):P1}. Minimum 1.5%. ") +
 						$"With efficiency and Tireless {result.JumpFraction:0.##%}, then rider discounts. Successful jumps train Agility."});
 				}
 				if (motion.SwimSpeed<=0) Add("Swim","Native","Uses native swimming if available.");
 				else Add("Swim acceleration",$"{1+swimming.Acceleration:0.00} x",$"Water {result.WaterAcceleration-1:P2}, then Endurance and traits.");
 			}
+			bool measured=saddle && !preview && fitted;
+			var rates=measured ? RideTraining.Basis(saddle,result) : default;
+			float baseSwim=rates.Swim;
+			float skill=actual ? saddle.GetRiderSkill() : p && !historical && !preview ? p.GetSkillFactor(Skills.SkillType.Ride) : 0;
+			float riderCost=RiderProfile.TravelFactor(skill);
+			float swimCost=baseSwim*result.Swim*riderCost*cost;
+			string swimText=measured ? $"{swimCost:0.00}/s" : $"{result.Swim:P0} of base";
+			string swimTip=$"Stamina per second while swimming. Endurance {result.SwimEndurance:0.#} and creature Riding {result.SwimRiding:0.#} save {1-RidingResult.SwimFactor(result.SwimEndurance,result.SwimRiding):P1} together (50% cap). Total with traits, rolls and gear x{result.Swim:0.###}. "+
+				(measured ? $"Rider x{riderCost:0.##}, handling x{cost:0.##}." : "Fit a saddle to see stamina per second.");
+			rows.Add(new[]{"Swim stamina",measured ? $"{baseSwim:0.##}/s" : "100%","-",swimText,swimTip});
+			if (v!=null && !RideMobility.External)
+			{
+				float seconds=measured && swimCost>0 ? maximum/swimCost : v.SwimSeconds/result.Swim;
+				float swimSpeed=(preview ? result.Motion.SwimSpeed : RideMobility.SwimmingInfo(result.Motion,c.m_swimSpeed,d,result.WaterAcceleration).Speed)*mass.Swim(neck);
+				rows.Add(new[]{"Swim range",$"{v.SwimSeconds:0.#} s","-", $"{seconds:0.#} s / {seconds*swimSpeed*.75f:0.#} m safe",
+					$"Estimated full bar {seconds*swimSpeed:0.#} m in still water. Safe distance reserves 25% stamina."+(measured ? "" : " Assumes base stamina and no rider discounts.")});
+			}
+			float drownBase=RideMobility.DrowningReady && v!=null ? maxHealth*v.Drown : Mathf.Ceil(maxHealth/20f);
+			rows.Add(new[]{"Drowning",DrowningDisplay.Tick(drownBase,maxHealth),"-",DrowningDisplay.Tick(RideMobility.DrowningReady ? result.Tick(maxHealth) : drownBase,maxHealth),
+				!RideMobility.DrowningReady ? "Native damage. The mounted drowning patch is unavailable." : $"HP and % of max HP lost per tick at zero stamina in deep water, before other damage modifiers. Fortitude saves {1-result.Drown:P1} (60% cap)."});
+			float loss=ImpactRules.Loss(12,mass.Effective,Rules.FallReferenceHP);
+			string fall=mass.Construct?"Component wear only":mass.Temporary?"Temporary summon":!enabled || !Rules.FallDamage?"Disabled":
+				mass.Effective==0?"Immune":$"{mass.Effective:0.###}x";
+			rows.Add(new[]{"Fall damage \u2193",$"{mass.Range[0]:0.##}-{mass.Range[1]:0.##}x",$"{mass.Fall:0.###}x",fall,
+				mass.Construct?"Chassis wear only. No additional HP hit.":mass.Temporary?"Summons are excluded.":!enabled || !Rules.FallDamage?"Disabled by host.":
+				mass.Effective==0?(mass.Flight?"Flight-capable form.":"Immune by species profile."):
+				$"Lower is better. A 12 m fall costs {loss:P1} or {maxHealth*loss:0.##} HP at {maxHealth:0.#} max HP. "+
+				$"Attributes {1-mass.Attributes:P1}, traits x{mass.Traits:0.##}, Ranger {mass.Class:P1}, saddle {mass.Seat:P0}, guard {mass.Guard:P0} reduction."+
+				(Rules.MountedFallsOnly?" Mounted falls only.":"")});
 			rows.Add(new[]{"Stamina and load"});
+			string state=!enabled || !Rules.CarryStrength?"Disabled":mass.Rating==0?"No bag":mass.Pending?"Pending":mass.Weight>mass.Rating?"Above rating":mass.Weight==0?"Empty":"Loaded";
+			string weight=mass.Rating>0 && !mass.Pending?$"{mass.Weight:0.#}/{mass.Rating}":"-";
+			float normal=ImpactRules.Drag(mass.Weight,float.MaxValue,mass.Strength);
+			string loadTip=$"Higher is better. {state}. {weight} weight, {RidingItems.Rows(accessory)*4} slots. "+
+				$"Size {raw:P0} -> {size:P0}. Traits x{mass.CarryTraits:0.##}. Mass {1-normal:P1}, extra overload {Math.Max(0,normal-mass.Bag):P1}. Overload stress x{1+mass.OverloadDelta:0.##}. "+
+				$"Sprint {result.Ground.Sprint*size:0.00} empty -> {result.Ground.Sprint*load:0.00} m/s loaded. Swim x{mass.Swim(neck):0.##}. Empty and close bags before swapping.";
+			rows.Add(new[]{"Carry strength \u2191",$"{mass.Range[2]}-{mass.Range[3]}",$"{mass.Carry:0.#}",$"{mass.Strength:0.#}",loadTip});
+			rows.Add(new[]{"Cargo weight",weight,"-",state,loadTip});
 			rows.Add(result.Protection.Row());
 			if (saddle && !preview && fitted)
 			{
 				float max=maximum;
-				var rates=RideTraining.Rates(saddle);
-				float skill=actual ? Mathf.Lerp(1,.5f,saddle.GetRiderSkill()) : 1;
-				float Rate(float v) => RideMobility.Cost(saddle,v)*skill;
+				float Rate(float v) => RideMobility.Cost(saddle,v)*riderCost;
 				float Recover(float v) => (Recovery?.Invoke(saddle,v) ?? v)*result.Regen;
 				Add("Stamina",$"{saddle.GetStamina():0.#} / {max:0.#}",tame && tame.IsHungry()?"Hungry":"Fed");
 				if (result.Motion.JumpHeight>0 && !RideMobility.External && max>0)
-					Add("Jump cost",$"{max*result.JumpFraction*cost:0.##} ({result.JumpFraction*cost:0.##%})",
+					Add("Jump cost",$"{max*result.JumpSpend(cost):0.##} ({result.JumpSpend(cost):0.##%})",
 						"See Jump & swim for innate efficiency, Agility and rider discounts.");
 				rows.Add(new[]{"Sprint cost",rates.Run.ToString("0.##"),(-result.EnduranceRoll).ToString("+0.##%;-0.##%;0%"),
-					$"{Rate(rates.Run*result.Run):0.00}/s",$"Lower is better. Endurance roll, Riding and Tireless x{result.Run:0.###}, rider x{skill:0.##}, KC handling x{cost:0.##}."});
-				Add("Swim cost",$"{Rate(rates.Swim*result.Swim):0.00}/s",$"Base {rates.Swim:0.##}/s, Endurance {result.Swim-1:P2}, rider and handling.");
-				Add("Recovery",$"{Recover(rates.Fed):0.00}/s",$"Hungry {Recover(rates.Hungry):0.00}/s, delay {RegenDelay:0.##}s, Recovery {result.Regen-1:P2}.");
+					$"{Rate(rates.Run*result.Run):0.00}/s",$"Lower is better. Endurance roll, Riding and Tireless x{result.Run:0.###}, rider x{riderCost:0.##}, KC handling x{cost:0.##}."});
+				Add("Swim cost",swimText,swimTip);
+				Add("Recovery",$"{Recover(rates.Fed)*result.Fed:0.00}/s",$"Hungry {Recover(rates.Hungry):0.00}/s, fed delay {RegenDelay*result.Delay:0.##}s, hungry delay {RegenDelay:0.##}s, Recovery {result.Regen-1:P2}.");
 			}
 			else Add("Stamina","Unavailable","Fit a saddle to inspect stamina and costs.");
-			if (bags.Length>0 && !historical) Add("Cargo",cargo,"Physical saddlebags");
+			if (RidingItems.Bags(accessory))
+				Add("Bag rating",$"{RidingItems.Rows(accessory)*4} slots / {mass.Rating:0}",loadTip);
+			if (RidingGear.IsGuard(accessory))
+			{
+				var guard=RidingGear.Get(accessory);
+				Add("Rider guard",guard.Title,guard.Description);
+				Add("Guard benefit",$"+{(result.Protection.Value-result.Protection.Individual)*100:0.##} pts / {(1-result.Protection.Value)*100:0.##} per 100 hit","After armor and blocking. Replaces cargo.");
+			}
+			else if (RidingItems.Bags(accessory) && !historical) Add("Cargo",RidingItems.Bags(candidate) ? $"{RidingItems.Rows(candidate)*MountCargo.Columns} slots when new" : cargo,"Empty and close bags before fitting a guard.");
 			if (actual) Add(RideHandling.Automatic?"Auto":"Manual",$"{speed:0.00} m/s",$"Scale {c.transform.lossyScale.y:0.00}. Current speed includes terrain and temporary conditions.");
 			rows.Add(new[]{"Bonuses"});
 			Add("Player Riding",rider.Label,$"Mastery {rider.Mastery:P1}, revision {rider.Revision}. Jog x{rider.Jog:0.####}, sprint x{rider.Run:0.####}, accel x{rider.Accel:0.####}, response x{rider.Response:0.####}");
@@ -198,12 +287,14 @@ namespace Kratyr.Taming
 				Add("Jog endpoints",$"{curve.JogStart:0.##} - {curve.JogEnd:0.##} m/s",$"Adjusted {curve.Jog:0.###}, cap {curve.JogCap:0.###} before rider scale.");
 				Add("Sprint endpoints",$"{curve.RunStart:0.##} - {curve.RunEnd:0.##} m/s",$"Adjusted {curve.Run:0.###}, cap {curve.RunCap:0.###} before rider scale.");
 			}
-			if (Rules.Gear(equipped) is GearBonus g) Add("Gear",equipped.Replace("Kratyr_",""),$"Response {g.Response:P2}, braking {g.Brake:P2}");
+			if (Rules.BalanceVersion==3 && Rules.Effects && RidingGear.Get(equipped) is RidingGear upgraded) Add("Seat",upgraded.Title,upgraded.Description);
+			else if (Rules.BalanceVersion==3 && equipped.Length>0) Add("Seat",equipped.Replace("Kratyr_",""),"No seat handling effects.");
+			else if (Rules.Gear(equipped) is GearBonus g) Add("Gear",equipped.Replace("Kratyr_",""),$"Response {g.Response:P2}, braking {g.Brake:P2}");
 			foreach (var line in info) Add(line.Split(' ')[0],line.Substring(line.IndexOf(' ')+1),line);
 			if (!actual && candidate==null)
 			{
 				entry.Policy=MountRuntime.Policy; entry.Snapshot=key; entry.Rows=rows;
-				entry.Mobility=mobility; entry.Profile=movement; entry.Cost=cost; entry.Speed=speed; entry.Recovery=recovery;
+				entry.NextImpactPreview=Time.unscaledTime+3; entry.Load=raw; entry.Health=maxHealth; entry.Mobility=mobility; entry.Profile=movement; entry.Cost=cost; entry.Speed=speed; entry.Recovery=recovery;
 			}
 			return rows;
 		}

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 using Jotunn.Configs;
 using Jotunn.Entities;
@@ -13,30 +14,75 @@ namespace Kratyr.Taming
 		internal const string Makeshift = "Kratyr_MakeshiftSaddle", Riding = "Kratyr_RidingSaddle", Carrier = "Kratyr_BackCarrier", Bags = "Kratyr_Saddlebags";
 		private static readonly Dictionary<string, ItemDrop> registered = new(StringComparer.Ordinal);
 		private static Material leather, wood;
-		private static Mesh ridingMesh;
-		private static Material[] ridingMaterials;
-		private static Quaternion ridingRotation;
-		private static Vector3 ridingScale;
 		internal static ItemDrop Item(string id) => id != null && registered.TryGetValue(id, out var item) ? item : null;
-		internal static bool Fits(string id, string posture) => id == Bags || (posture == "Vertical" ? id == Carrier : id == Makeshift || id == Riding);
-
+		internal static bool Fits(string id,string posture)=>RidingGear.Accessory(id) ||
+			(posture=="Vertical"?RidingItems.Vertical(id):RidingItems.Horizontal(id));
 		internal static Sadle NativeSaddle => ZNetScene.instance.GetPrefab("Lox")?.GetComponent<Tameable>()?.m_saddle;
 		internal static string NativePose => NativeSaddle?.m_attachAnimation ?? "attach_chair";
 		internal static void Register()
 		{
 			try
 			{
-				Add(Makeshift, "Makeshift Saddle", "A simple pad for a ground mount.", 6, 2);
-				Add(Riding, "Riding Saddle", "A braced saddle for a ground mount.", 10, 4);
-				Add(Carrier, "Back Carrier", "A framed seat for an upright mount.", 8, 8);
-				Add(Bags, "Saddlebags", "Fitted cargo for a ground mount. Open with the riding shortcut or kt_cargo.", 8, 2);
+				foreach(var definition in RidingGear.All)
+				{
+					try { Add(definition); }
+					catch(Exception e) { Plugin.Log.LogError(definition.Id+" unavailable: "+e.GetBaseException().Message); }
+				}
 				MountCargo.Register();
+
 			}
 			catch (Exception e) { Plugin.Log.LogError("Mount equipment registration: " + e.GetBaseException().Message); }
 			finally { PrefabManager.OnVanillaPrefabsAvailable -= Register; }
 		}
-		private static void Add(string id, string name, string description, int hide, int timber)
+		internal static bool artLoaded;
+		internal static void Audit(Action<string> output)
 		{
+			var db=ObjectDB.instance;
+			if (!Plugin.Ready || !db) { output("Enter a world first."); return; }
+			int checkedRecipes=0,issues=0;
+			foreach(var g in RidingGear.All)
+			{
+				var item=Item(g.Id);
+				var problems=new List<string>();
+				if (!item || db.GetItemPrefab(g.Id)!=item.gameObject) problems.Add("missing or conflicting prefab");
+				else
+				{
+					var data=item.m_itemData.m_shared;
+					if (TackArt.Dyeable(g.Id) && (data.m_variants!=20 || data.m_icons.Length!=20)) problems.Add("variant mismatch");
+					var recipes=db.m_recipes.Where(r=>r && r.m_item==item && r.m_enabled).ToArray();
+					if (recipes.Length!=(g.Legacy?0:1)) problems.Add("active recipes "+recipes.Length);
+					else if (!g.Legacy)
+					{
+						var recipe=recipes[0];
+						if (recipe.m_amount!=1 || !recipe.m_craftingStation || recipe.m_craftingStation.name!=g.Station ||
+							recipe.m_minStationLevel!=g.Level) problems.Add("station, level or output mismatch");
+						if (recipe.m_resources.Length!=g.Materials.Length || g.Materials.Any(m=>
+							!recipe.m_resources.Any(r=>r.m_resItem && r.m_resItem.name==m.Id && r.m_amount==m.Count)))
+							problems.Add("ingredient mismatch");
+						if (problems.Count==0) checkedRecipes++;
+					}
+				}
+				if (problems.Count==0) continue;
+				issues++; output(g.Id+" / "+string.Join(", ",problems));
+			}
+			output($"Riding gear: {checkedRecipes}/15 active recipes match. {issues} item issues.");
+			var policy=MountSettings.Current;
+			if (policy==null) return;
+			output($"Balance {policy.Riding.BalanceVersion} / effects {policy.Riding.Effects}. V3 uses grade modifiers only.");
+			foreach(var pair in policy.Riding.Equipment)
+				output($"Legacy {pair.Key} response {pair.Value.Response:P1}, brake {pair.Value.Brake:P1}. Preserved.");
+			foreach(var pair in policy.Species.Where(p=>p.Value.CargoRows>0 && p.Value.CargoRows!=2))
+				output($"{pair.Key} cargoRows {pair.Value.CargoRows}. Existing containers keep their size. New bags use their grade.");
+		}
+		private static void Add(RidingGear definition)
+		{
+			string id=definition.Id;
+			RequirementConfig[] requirements=null;
+			if (!definition.Legacy)
+			{
+				try { requirements=definition.Recipe(); }
+				catch(Exception e) { Plugin.Log.LogError(id+" recipe disabled, item retained for saves: "+e.Message); }
+			}
 			var pm = PrefabManager.Instance;
 			if (pm.GetPrefab(id))
 				throw new InvalidOperationException("Equipment ID already registered: " + id);
@@ -49,42 +95,28 @@ namespace Kratyr.Taming
 			var old = attach ? attach.Find("Cube")?.GetComponent<MeshRenderer>() : null;
 			if (!old)
 				throw new InvalidOperationException("SaddleLox item mesh changed.");
-			if (id == Makeshift) TackArt.Load(old.sharedMaterial);
-			GameObject display;
-			if (id == Riding && old.TryGetComponent<MeshFilter>(out var filter) && filter.sharedMesh &&
-				filter.sharedMesh.bounds.size.sqrMagnitude > .00001f)
-			{
-				// Leave the cloned item's visual and icon intact. Mounted gear shares only
-				// render assets, never item scripts, rigidbodies or network components.
-				ridingMesh = filter.sharedMesh;
-				ridingMaterials = old.sharedMaterials;
-				ridingRotation = old.transform.localRotation;
-				ridingScale = old.transform.localScale;
-				display = null;
-			}
-			else
-			{
-				old.enabled = false;
-				display = Model(attach, id, true);
-			}
-			if (TackArt.Supports(id))
-			{
-				var sprite = TackArt.Icon(id);
-				if (sprite) item.m_itemData.m_shared.m_icons = new[] { sprite };
-			}
-			var config = new ItemConfig
-			{
-				Name = name,
-				Description = description,
-				CraftingStation = "piece_workbench",
-				MinStationLevel = 1,
-				Requirements = new[] { new RequirementConfig("LeatherScraps", hide), new RequirementConfig("Wood", timber) }
-			};
-			if (!ItemManager.Instance.AddItem(new CustomItem(prefab, false, config)))
+			if (!artLoaded) { TackArt.Load(old.sharedMaterial); artLoaded=true; }
+			old.enabled=false;
+			var display=Model(attach,id,true);
+			var shape=RidingGear.Geometry(id);
+			var sprite=RidingGear.IsGuard(id)?TackArt.GuardIcon(id):TackArt.Icon(shape);
+			var shared=item.m_itemData.m_shared;
+			if (sprite) shared.m_icons=new[]{sprite};
+			shared.m_name=definition.Title;
+			shared.m_description=definition.Description;
+			// The two-argument constructor registers an item without synthesizing a recipe.
+			var custom=requirements==null ? new CustomItem(prefab,false) :
+				new CustomItem(prefab,false,new ItemConfig {
+					Name=definition.Title, Description=definition.Description,
+					Amount=1, CraftingStation=definition.Station, MinStationLevel=definition.Level,
+					Requirements=requirements
+				});
+			if (!ItemManager.Instance.AddItem(custom))
 				throw new InvalidOperationException("Could not register " + id);
 			item.m_itemData.m_shared.m_maxStackSize = 1;
+			if (TackArt.Dyeable(id)) TackArt.SetVariants(item.m_itemData.m_shared,id,display);
 			registered.Add(id, item);
-			if (!TackArt.Supports(id) && display && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+			if (!TackArt.Dyeable(id) && !sprite && display && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
 			{
 				try
 				{
@@ -98,26 +130,13 @@ namespace Kratyr.Taming
 
 		internal static GameObject Model(Transform parent, string id, bool centered = false)
 		{
+			if (RidingGear.IsGuard(id)) return TackArt.GuardPair(parent,id,false);
+			id=RidingGear.Geometry(id);
 			var root = new GameObject(id + " visual");
 			root.layer = parent.gameObject.layer;
 			root.transform.SetParent(parent, false);
 			if (TackArt.Supports(id))
 				TackArt.Attach(root, id, centered);
-			else if (id == Riding && ridingMesh)
-			{
-				var visual = new GameObject("Riding saddle mesh");
-				visual.layer = root.layer;
-				visual.transform.SetParent(root.transform, false);
-				var bounds = ridingMesh.bounds;
-				Vector3 size = Vector3.Scale(bounds.size, ridingScale);
-				float span = Mathf.Max(Mathf.Abs(size.x), Mathf.Abs(size.y), Mathf.Abs(size.z));
-				var scale = ridingScale * (.65f / Mathf.Max(.001f, span));
-				visual.transform.localRotation = ridingRotation;
-				visual.transform.localScale = scale;
-				visual.transform.localPosition = -(ridingRotation * Vector3.Scale(bounds.center,scale));
-				visual.AddComponent<MeshFilter>().sharedMesh = ridingMesh;
-				visual.AddComponent<MeshRenderer>().sharedMaterials = ridingMaterials;
-			}
 			else
 			{
 				Block(root.transform, Vector3.zero, new Vector3(.55f, .12f, .57f), false);
