@@ -34,7 +34,7 @@ namespace Kratyr.Taming
 		{
 			if (adult.GetString(Key).Length!=0) return;
 			string prior=young?.GetString(Key);
-			if (!string.IsNullOrEmpty(prior)) StoreSeed(adult,prior,young.GetBool(Generation));
+			if (!string.IsNullOrEmpty(prior)) StoreSeed(adult,prior,young.GetBool(Generation),young.GetInt(AirVersion)==1);
 			else adult.Set(NewAdult,true);
 		}
 
@@ -124,7 +124,7 @@ namespace Kratyr.Taming
 				var neutral=Resolve(name,posture,null,"",RiderProfile.Neutral);
 				var curve=neutral.Curve;
 				var v=neutral.V3;
-				if (!Rules.References.TryGetValue(name,out var approved)) Rules.References.TryGetValue(Standalone.Family(name)??name,out approved);
+				if (!Rules.References.TryGetValue(name,out var approved)) Rules.References.TryGetValue(Standalone.StatFamily(name),out approved);
 				var c=m?.Body;
 				var d=m?.Data;
 				var saddle=m?.Controller;

@@ -6,6 +6,19 @@ namespace Kratyr.Companions
 		// 0 = normal AI, 1 = manual waiting for explicit orders, 2 = rider steering.
 		internal static Func<MonsterAI,int> RiderControl { get; private set; }
 		public static void SetRiderControl(Func<MonsterAI,int> control) => RiderControl=control;
+		internal static Func<MonsterAI,bool,bool> RiderAutomatic { get; private set; }
+		public static void SetRiderAutomatic(Func<MonsterAI,bool,bool> activate) => RiderAutomatic=activate;
+		internal static Func<MonsterAI,bool,bool,bool> RiderRebellion { get; private set; }
+		private static Func<MonsterAI,Player> outburst;
+		public static void SetRiderRebellion(Func<MonsterAI,bool,bool,bool> react,Func<MonsterAI,Player> victim)
+		{
+			RiderRebellion=react;
+			outburst=victim;
+		}
+		internal static Player Outburst(MonsterAI ai,ZDO data) =>
+			data!=null && data.GetLong(ZDOVars.s_user)!=0 && (CombatMode)data.GetLong(CompanionState.CombatKey)==CombatMode.Aggressive
+			&& !CompanionFading.Blocking(data) && !LeadershipAbilities.Holding(data) && !LeadershipAbilities.HasDirective(data)
+			&& !CompanionNetwork.StaffGroundActive(data) ? outburst?.Invoke(ai) : null;
 		public static bool MountStaff(Character mount,bool toggle) => CommandStaff.MountedSelection(mount,toggle);
 
 		// KT registers its authority check only after binding the complete v1 contract.

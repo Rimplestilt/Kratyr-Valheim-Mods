@@ -136,7 +136,8 @@ namespace Kratyr.Companions
 			var data = GameAccess.Data(creature);
 			float hunt = Slow(data);
 			float slow = hunt > 0f ? data.GetFloat(SlowMovement, .5f * hunt) : 0f;
-			float factor = (1f - slow) * (1f + .05f * Benefits(data, Subclass.Ranger));
+			float factor = (1f - slow) * (1f + .05f * Benefits(data, Subclass.Ranger))
+				* (1f + TargetPursuit.Speed(LeadershipAbilities.FocusRank(data)));
 			if (data == null || data.GetLong(ScentEnd) <= Loyalty.Now || creature.InAttack()) return factor;
 			var enemy = creature.GetComponent<MonsterAI>()?.GetTargetCreature();
 			return enemy && Tracking(data, enemy.GetZDOID()) ? factor * (1f + data.GetFloat(Pursuit)) : factor;

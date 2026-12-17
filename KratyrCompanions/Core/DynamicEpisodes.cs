@@ -50,11 +50,11 @@ namespace Kratyr.Companions
 		private static bool HasLease(ZDO data, Live live) => live.Creature && live.Epoch == data.OwnerRevision
 			&& ReferenceEquals(GameAccess.Data(live.Creature), data);
 
-		private static bool Available(ZDO data, Character creature, Player handler, Tameable tame) =>
+		private static bool Available(ZDO data, Character creature, Player handler, Tameable tame, bool mountedRoll=false) =>
 			handler && !handler.IsDead() && !handler.IsTeleporting() && !creature.IsDead() && !creature.IsTeleporting()
-			&& !tame.HaveRider() && GameAccess.Tamed(data) && !Loyalty.BondBroken(data) && !CompanionFading.Blocking(data)
+			&& (mountedRoll || !tame.HaveRider()) && GameAccess.Tamed(data) && !Loyalty.BondBroken(data) && !CompanionFading.Blocking(data)
 			&& data.GetLong(CompanionState.LostKey) == 0 && data.GetLong(CompanionState.AwaitingSlotKey) == 0
-			&& !LeadershipAbilities.Holding(data) && LeadershipAbilities.EnrageRank(data) == 0 && LeadershipAbilities.GuardianRank(data) == 0
+			&& !LeadershipAbilities.Holding(data) && LeadershipAbilities.FocusRank(data)==0 && LeadershipAbilities.EnrageRank(data) == 0 && LeadershipAbilities.GuardianRank(data) == 0
 			&& !AbilityEffects.FearActive(data) && !CompanionNetwork.TravelingToMark(data)
 			&& !CompanionNetwork.IsStationed(data,handler.GetPlayerID()) && CompanionNetwork.TacticEnd(data) == 0;
 
@@ -212,7 +212,9 @@ namespace Kratyr.Companions
 					Publish(data,live);
 				}
 			}
-			bool eligible = nearby && Available(data,creature,handler,tame);
+			bool mountedRoll = tame.HaveRider() && live.Clock.Stage==EpisodeStage.Normal
+				&& KratyrTamingIntegration.RiderRebellion!=null && !CompanionNetwork.StaffGroundActive(data);
+			bool eligible = nearby && Available(data,creature,handler,tame,mountedRoll);
 			bool sameOrder = live.Handler == handler && live.Revision == data.GetLong(CompanionState.RevisionKey);
 			long elapsed = eligible && live.WasEligible && sameOrder ? now - live.Last : 0;
 			live.Last = now;
@@ -302,6 +304,16 @@ namespace Kratyr.Companions
 			if (TemperamentRecord.Decode(TemperamentStorage.Read(data),out var frozen) != TemperamentDataStatus.Valid) return;
 			var severity = EpisodeRules.Severity(rel,UnityEngine.Random.value);
 			if (severity == EpisodeStage.Normal) return;
+			if (mountedRoll)
+			{
+				if (severity>Limit(rel,CreatureMood.Independent)) severity=Limit(rel,CreatureMood.Independent);
+				if (severity<EpisodeStage.Minor) return;
+				// Reuse the handler's usual check and severity. Never start a competing foot AI episode.
+				if (creature.GetBaseAI() is MonsterAI mount)
+					KratyrTamingIntegration.RiderRebellion(mount,severity>=EpisodeStage.Severe,
+						severity>=EpisodeStage.Moderate && (CombatMode)data.GetLong(CompanionState.CombatKey)==CombatMode.Aggressive);
+				return;
+			}
 			var threat = BehaviorPatches.RecordedThreat(data);
 			bool canFlee = (CombatMode)data.GetLong(CompanionState.CombatKey) != CombatMode.Passive && ValidThreat(creature,threat);
 			live.Family = EpisodeRules.Family(axes,frozen.Personality,severity,canFlee,UnityEngine.Random.value);

@@ -183,13 +183,13 @@ namespace Kratyr.Taming
 		// Never mint a second inventory or take control from another player.
 		internal static bool Conflicts(bool sameSource,bool sameVault,bool cargo,bool hasBags) =>
 			!sameSource && !sameVault && (cargo || hasBags);
-		internal static bool CanRecall(string gear,string posture,long actor,long owner,long keeper,long writer,long server,bool inUse) =>
-			gear.Length>0 && !MountEquipment.Fits(gear,posture) && !inUse && (writer==0 || writer==server) &&
+		internal static bool CanRecall(string gear,long actor,long owner,long keeper,long writer,long server,bool inUse) =>
+			gear.Length>0 && !inUse && (writer==0 || writer==server) &&
 			CargoRecovery.Permitted(1,owner,keeper,actor);
-		private static bool Recall(ZDO source,ZDO vault,string id,MountPlacement profile,long actor)
+		private static bool Recall(ZDO source,ZDO vault,string id,long actor)
 		{
 			var loadedBag=Find(id);
-			if (!CanRecall(source.GetString(GroundMount.Gear),profile.Posture,actor,source.GetLong("KratyrCompanions.Owner"),
+			if (!CanRecall(source.GetString(GroundMount.Gear),actor,source.GetLong("KratyrCompanions.Owner"),
 				vault.GetLong(Keeper),vault.GetOwner(),ZNet.GetUID(),loadedBag && loadedBag.Chest.IsInUse())) return false;
 			if (loadedBag && loadedBag.GetComponent<ZNetView>().GetZDO()?.m_uid!=vault.m_uid) return false;
 			// Rare recovery only. Require a unique world record for both sides of the link.
@@ -240,8 +240,8 @@ namespace Kratyr.Taming
 						}
 					}
 					if (existing?.GetPrefab() == Prefab.GetStableHashCode() && existing.GetString(Token) == id &&
-						(Vector3.Distance(existing.GetPosition(), source.GetPosition()) < 8 ||
-						Recall(source,existing,id,profile,actor))) return;
+						(Vector3.Distance(existing.GetPosition(), source.GetPosition()) < 5 ||
+						Recall(source,existing,id,actor))) return;
 					string message = existing?.GetString(Token) == id ? "Retrieve your saddlebags at " + existing.GetPosition().ToString("F0") :
 						"Existing cargo reserved. Visit the original bags or review the world backup.";
 					if (sender == ZNet.GetUID()) { pending = null; MountRuntime.Message(message); }
@@ -328,7 +328,8 @@ namespace Kratyr.Taming
 			if (m==null || !m.Body || m.Body.IsDead() || m.Data?.GetString(MountCargo.Token)!=token ||
 				!RidingItems.Bags(m.Data.GetString(GroundMount.Bags)) || MountCargo.Find(token)!=this) return false;
 			anchor=m.Fit?.HasBone==true ? m.Fit.CargoPosition : m.Body.GetCenterPoint();
-			return (anchor-transform.position).sqrMagnitude<=144f;
+			// The unique mount and inventory share a persistent identity even across teleports.
+			return true;
 		}
 		internal Character AttachedBody
 		{
@@ -378,10 +379,16 @@ namespace Kratyr.Taming
 		internal bool Allows(Player player)
 		{
 			if (!Plugin.Ready || !player || player.IsDead() || player.IsTeleporting() || !view || !view.IsValid() ||
-				MountCargo.Find(token) != this || Vector3.Distance(player.transform.position, transform.position) > 5f) return false;
+				MountCargo.Find(token) != this) return false;
 			var m = MountCargo.Animal(token);
-			if (Attached(m,out _))
-				return m.Allowed(player) && (!m.Occupied || m.Data.GetLong(ZDOVars.s_user) == player.GetZDOID().UserID);
+			if (Attached(m,out var anchor))
+			{
+				// A tall rider can be over five metres above the bags. Check proximity
+				// to the animal and its cargo anchor, not the rider's head.
+				if (!m.Allowed(player) || m.Occupied && m.Data.GetLong(ZDOVars.s_user)!=player.GetZDOID().UserID) return false;
+				return (anchor-transform.position).sqrMagnitude<=25f || (m.Body.transform.position-transform.position).sqrMagnitude<=25f;
+			}
+			if (Vector3.Distance(player.transform.position,transform.position)>5f) return false;
 			return CargoRecovery.Allows(view.GetZDO().m_uid,player.GetPlayerID());
 		}
 		internal void Open(Player player)

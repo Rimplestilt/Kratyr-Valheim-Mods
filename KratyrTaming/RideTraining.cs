@@ -10,15 +10,18 @@ namespace Kratyr.Taming
 	internal static partial class RideBridge
 	{
 		private const string Generation="KT.RideAptitude.v2";
-		private static void StoreSeed(ZDO d,string seed,bool modern)
+		private const string AirVersion="KT.Flight.v1";
+		private static void StoreSeed(ZDO d,string seed,bool modern,bool? airborne=null)
 		{
 			if (modern && seed!="neutral") d.Set(Generation,true);
+			if ((airborne ?? d.GetBool(NewAdult)) && seed!="neutral") d.Set(AirVersion,1);
 			d.Set(Key,seed);
 		}
 		internal const string Key="KT.RideAptitude.v1";
 		internal static RidingPolicy Rules => MountRuntime.Policy?.Riding ?? RidingPolicy.Default;
 		internal static Func<ZDO,int> Revision;
 		internal static Func<ZDO,int,bool,bool> Distance;
+        internal static Func<ZDO,double> Progress;
 		internal static Action<ZDO,int,int> Practice;
 		internal static Func<Sadle,float,float> Recovery;
 		private static Action<ZDO,float[],List<string>> effects;
@@ -40,6 +43,7 @@ namespace Kratyr.Taming
 				effects=Read<Action<ZDO,float[],List<string>>>(modern?"GetRidingEffectsV2":"GetRidingEffectsV1");
 				Revision=Read<Func<ZDO,int>>("RidingRevisionV1");
 				Distance=Read<Func<ZDO,int,bool,bool>>("ReportRideV1");
+                if(bridge.GetMethod("RideProgressV1")!=null) Progress=Read<Func<ZDO,double>>("RideProgressV1");
 				Practice=bridge.GetMethod("ReportMountPracticeV1")?.CreateDelegate(typeof(Action<ZDO,int,int>)) as Action<ZDO,int,int>;
 				Recovery=Read<Func<Sadle,float,float>>("MountRecoveryV1");
 				link.Invoke(null,new object[] {
@@ -82,8 +86,8 @@ namespace Kratyr.Taming
 		{
 			if (target.GetString(Key).Length!=0) return;
 			string saved=source.GetString(Key);
-			if (saved.Length>0) StoreSeed(target,saved,source.GetBool(Generation));
-			else if (MountRuntime.Policy?.Enabled==true && MountRuntime.Policy.Species.ContainsKey(id)) StoreSeed(target,Seed(),Rules.Reviewed(id)!=null);
+			if (saved.Length>0) StoreSeed(target,saved,source.GetBool(Generation),source.GetInt(AirVersion)==1);
+			else if (MountRuntime.Policy?.Enabled==true && MountRuntime.Policy.Species.ContainsKey(id)) StoreSeed(target,Seed(),Rules.Reviewed(id)!=null,true);
 		}
 		internal static void Ensure(Character c,bool fresh)
 		{
@@ -105,6 +109,8 @@ namespace Kratyr.Taming
 			internal int TraitRevision;
 			internal MountDocument TraitPolicy;
 			internal float[] Rolls,ModernRolls;
+			internal float[] Air;
+			internal float? FlightSeconds;
 			internal float Requested;
 			internal ZDOID Id;
 			internal string SeatVariant;
@@ -121,15 +127,19 @@ namespace Kratyr.Taming
 		private static readonly float[] none=new float[RidingPolicy.Axes.Length];
 		internal static RidingResult Resolve(string id,string posture,ZDO d,string gear,RiderProfile rider,List<string> sources=null,string accessory=null)
 		{
-			var values=new float[17];
+			var values=new float[19];
 			values[13]=-1;
 			values[12]=-1;
 			float[] rolls=none;
+			float[] air=null;
+			float duration=RideFlight.Average;
 			if (d!=null)
 			{
 				var entry=Entry(d);
 				string seed=d.GetString(Key);
-				if (entry.Seed!=seed) { entry.Seed=seed; entry.Rolls=RidingPolicy.Roll(seed); entry.ModernRolls=null; }
+				if (entry.Seed!=seed) { entry.Seed=seed; entry.Rolls=RidingPolicy.Roll(seed); entry.ModernRolls=null; entry.FlightSeconds=null; entry.Air=null; }
+				if (RideFlight.Supported(id) && d.GetInt(AirVersion)==1) air=entry.Air ??= FlightStats.Roll(seed);
+				if (air==null && id=="Seeker") duration=entry.FlightSeconds ??= RideFlight.Duration(seed);
 				rolls=entry.Rolls ?? none;
 				if (d.GetBool(Generation) && Rules.Reviewed(id)!=null)
 					rolls=entry.ModernRolls ??= RidingPolicy.RollV2(seed,rolls);
@@ -137,7 +147,7 @@ namespace Kratyr.Taming
 			}
 			if (values[12]<0) values[12]=values[1]*100f; // earlier Companions bridge
 			return new RidingResult(RideStats.Resolve(MountRuntime.Policy ?? new MountDocument(),id,posture),
-				RideMobility.Species(id),Rules,rolls,values,gear,sources!=null,id,rider,accessory ?? d?.GetString(GroundMount.Bags),ExtraEffects(d));
+				RideMobility.Species(id),Rules,rolls,values,gear,sources!=null,id,rider,accessory ?? d?.GetString(GroundMount.Bags),ExtraEffects(d),duration,air);
 		}
 	}
 
@@ -149,10 +159,11 @@ namespace Kratyr.Taming
 		private static Vector3 last;
 		private static float sample,flush,run,swim,fed,hungry,baseBar;
 		private static readonly AccessTools.FieldRef<Sadle,float> RawBar=AccessTools.FieldRefAccess<Sadle,float>("m_maxStamina");
+		internal static float BaseStamina(Sadle s) => current?.Controller==s ? baseBar : RawBar(s);
 		internal static (float Run,float Swim,float Fed,float Hungry) Basis(Sadle s,RidingResult result)
 		{
 			var rates=Rates(s);
-			float bar=current?.Controller==s ? baseBar : RawBar(s);
+			float bar=BaseStamina(s);
 			return result.V3!=null && bar>0 ? result.V3.Rates(bar,rates.Fed,rates.Hungry) : rates;
 		}
 		private static int revision,pending,playerRevision;
@@ -170,7 +181,71 @@ namespace Kratyr.Taming
 		internal static int Pending => pending;
 		internal static int LastAccepted {get;private set;}
 		internal static int Samples {get;private set;}
-		internal static void Interrupt() => valid=false;
+		internal static void Interrupt() => valid=airValid=false;
+        private static bool airValid,wasAir,gliding,wasSteering,wasUp;
+        private static double airDistance,playerPending,attempted,accepted;
+        private static int airPending,reported;
+        private static string reason;
+        private static long actor;
+        private static double creatureGain,playerGain,groundDistance,groundTime;
+        private static int playerLevels;
+        private static readonly AccessTools.FieldRef<Skills,Dictionary<Skills.SkillType,Skills.Skill>> SkillData=
+            AccessTools.FieldRefAccess<Skills,Dictionary<Skills.SkillType,Skills.Skill>>("m_skillData");
+        private static (float Level,float Progress) PracticeState(Player p)
+        {
+            var skills=p.GetSkills();
+            if(skills && SkillData(skills).TryGetValue(Skills.SkillType.Ride,out var row)) return (row.m_level,row.m_accumulator);
+            return default;
+        }
+        // Native UpdateRidingSkill grants one raw unit per second of sprinting.
+        private static double PracticeRate=>groundTime>=5 && groundDistance>0 ? groundTime/groundDistance : 1d/RideBridge.Rules.FlightPracticeMetres;
+        internal static string FlightReport()
+        {
+            var m=current;
+            if(m==null || Result?.Air==null) return "Ride a Drake or Seeker first.";
+            var s=m.Controller;
+            var a=Result.Air;
+            float basis=BaseStamina(s),max=s.GetMaxStamina(),factor=RideMobility.Cost(s,1);
+            return $"{m.Species} {RideFlight.Status(m)}, {s.GetStamina():0.##}/{max:0.##} base {basis}, training x{a.Training:0.###}, speed {m.Body.GetVelocity().magnitude:0.##} m/s, hover/cruise/boost {a.Rate(AirMode.Hover,basis,max,factor):0.###}/{a.Rate(AirMode.Cruise,basis,max,factor):0.###}/{a.Rate(AirMode.Boost,basis,max,factor):0.###} SP/s, power/glide {a.Power:0.##}/{a.Glide:0.##}, attack {Result.AttackPoints(basis,factor):0.##} SP. Samples {Samples}, {airDistance:0.##} m, RaiseSkill attempted {attempted:0.###} at {PracticeRate:0.###}/m, level delta {playerLevels}, accumulator delta {playerGain:0.###}, creature XP delta {creatureGain:0.###}, creature submitted {reported/100f:0.##} m, accepted {accepted:0.##} m. {reason}";
+        }
+        private static void AirSample(GroundMount m,float dt,bool train)
+        {
+            var body=m.Body;
+            var rider=Player.m_localPlayer;
+            var pos=body.transform.position;
+            var delta=pos-last;
+            last=pos;
+            bool glide=RideFlight.Mode==AirMode.Glide;
+            bool up=RideFlight.Lift()>0 && !glide && MountedControls.Movement();
+            bool steer=RideHandling.Steering;
+            bool ok=(steer || up) && !RideHandling.Unruly && !RideFlight.Returning && !RideFlight.Slamming &&
+                !body.IsDead() && !body.IsSwimming() && !body.IsTeleporting() && !body.IsStaggering() && !body.IsKnockedBack() &&
+                (body.IsTamed() || MountIdentity.Managed(m.Data)) && rider && !rider.IsDead() && !rider.IsTeleporting() &&
+                !MountAccess.InputBlocked && !RideBridge.Blocked(m.Data) && !rider.InDebugFlyMode();
+            var a=Result.Air;
+            var speed=RideFlight.Cruise(m.Species,body.m_flySlowSpeed,0)*Math.Max(a.Speed,a.Boost)*Math.Max(1,a.Climb);
+            float climb=up?Math.Max(0,delta.y):0;
+            var flat=new Vector3(delta.x,0,delta.z);
+            float metres=(steer && Vector3.Dot(flat,body.GetMoveDir())>0?flat.magnitude:0)+.5f*climb;
+            if(ValidSample(ok,airValid,wasSteering==steer && wasUp==up && gliding==glide && automatic==RideHandling.Automatic,dt,delta.magnitude*100,speed) &&
+                metres>.025f && Vector3.Dot(delta,body.GetVelocity())>0 && Vector3.Dot(delta,body.GetMoveDir())>0)
+            {
+                double distance=Math.Min(metres,speed*dt)*(glide?.5:1);
+                airDistance+=distance;
+                playerPending+=distance*PracticeRate;
+                if(train)
+                {
+                    residual+=100*distance;
+                    airPending+=(int)residual;
+                    pending+=(int)residual;
+                    residual-=(int)residual;
+                }
+                reason="Flight accepted";
+            }
+            else reason=ok?"Transition or implausible displacement":"No active controlled flight";
+            airValid=ok; wasSteering=steer; wasUp=up; gliding=glide; automatic=RideHandling.Automatic;
+            if(Time.time-flush>=5 || pending>0 && RideBridge.Distance?.Invoke(m.Data,pending,false)==true) Flush();
+        }
 		internal static (float Run,float Swim,float Fed,float Hungry) Rates(Sadle s) =>
 			current!=null && current.Controller==s ? (run,swim,fed,hungry) :
 			(s.m_runStaminaDrain,s.m_swimStaminaDrain,s.m_staminaRegen,s.m_staminaRegenHungry);
@@ -185,6 +260,9 @@ namespace Kratyr.Taming
 			Refresh();
 			last=m.Body.transform.position;
 			flush=sample=Time.time;
+            actor=Player.m_localPlayer.GetPlayerID();
+            groundTime=groundDistance=creatureGain=playerGain=playerLevels=0;
+            airDistance=playerPending=attempted=accepted=0; airPending=reported=0; airValid=wasAir=false; reason="Waiting";
 			pending=jumps=swimDistance=0; residual=swimResidual=0; valid=wasSwimming=false; Samples=LastAccepted=0; Diagnostic="Waiting for movement";
 		}
 		private static void Refresh()
@@ -220,14 +298,30 @@ namespace Kratyr.Taming
 		}
 		internal static void Flush()
 		{
-			if (pending<=0 && jumps<=0 && swimDistance<=0) return;
+			if (pending<=0 && jumps<=0 && swimDistance<=0 && playerPending<=0) return;
+            bool authorized=current?.Data?.IsOwner()==true && current.Data.GetLong(GroundMount.Epoch)==epoch;
+            if(authorized && playerPending>0 && Player.m_localPlayer && Player.m_localPlayer.GetPlayerID()==actor)
+            {
+                attempted+=playerPending;
+                var before=PracticeState(Player.m_localPlayer);
+                Player.m_localPlayer.RaiseSkill(Skills.SkillType.Ride,(float)playerPending);
+                var after=PracticeState(Player.m_localPlayer);
+                playerLevels+=(int)(after.Level-before.Level);
+                playerGain+=after.Progress-before.Progress;
+            }
+            playerPending=0;
+            int flight=airPending; airPending=0;
 			int cm=pending, successes=jumps, water=swimDistance;
 			pending=jumps=swimDistance=0; flush=Time.time;
-			if (current?.Data?.IsOwner()!=true || !RideBridge.Rules.Experience) return;
+			if (!authorized || !RideBridge.Rules.Experience) return;
 			if (successes>0 || water>0) RideBridge.Practice?.Invoke(current.Data,successes,water);
 			if (cm<=0) return;
+            reported+=flight;
+            double prior=flight>0 ? RideBridge.Progress?.Invoke(current.Data)??-1 : -1;
 			if (RideBridge.Distance?.Invoke(current.Data,cm,true)==true)
-				{ LastAccepted=cm; Diagnostic="Accepted "+cm+" cm"; }
+				{
+                    if(prior>=0) creatureGain+=RideBridge.Progress(current.Data)-prior;
+                    accepted+=flight/100d; LastAccepted=cm; Diagnostic="Accepted "+cm+" cm"; }
 			else Diagnostic="Training unavailable or capped";
 		}
 		internal static bool ValidSample(bool controlled,bool prior,bool sameMode,float seconds,double cm,float speed)
@@ -242,13 +336,22 @@ namespace Kratyr.Taming
 			sample=now;
 			var c=m.Body;
 			if (c && m.AwaitingControl(Player.m_localPlayer)) { valid=false; last=c.transform.position; return; }
-			if (!c || !RideHandling.OwnsRide() || !m.Controller.IsValid() || m.Data.GetLong(GroundMount.Epoch)!=epoch)
+			if (!c || !RideHandling.OwnsRide() || Player.m_localPlayer.GetPlayerID()!=actor || !m.Controller.IsValid() || m.Data.GetLong(GroundMount.Epoch)!=epoch)
 			{ End(); return; }
 			RideMobility.ResetCarry(m);
 			if (aptitude!=m.Data.GetString(RideBridge.Key) || playerRevision!=RiderProfile.Read(Player.m_localPlayer).Revision || policy!=MountRuntime.Policy || gear!=m.Data.GetLong(GroundMount.EquipmentRevision) ||
 				revision!=(RideBridge.Revision?.Invoke(m.Data) ?? 0)) Refresh();
-			if (!eligible || RideBridge.Distance==null || !RideBridge.Rules.Experience || RideBridge.Blocked(m.Data)) { valid=false; return; }
-			Samples++;
+			bool train=eligible && RideBridge.Distance!=null && RideBridge.Rules.Experience && !RideBridge.Blocked(m.Data);
+            Samples++;
+            if(Result.Air!=null && c.IsFlying())
+            {
+                if(!wasAir) Flush();
+                wasAir=true; valid=false;
+                AirSample(m,dt,train);
+                return;
+            }
+            if(wasAir){ Flush(); airValid=wasAir=false; }
+            if(!train && Result.Air==null) { valid=false; return; }
 			Vector3 pos=c.transform.position,delta=pos-last;
 			last=pos; delta.y=0;
 			var ground=c.GetLastGroundCollider();
@@ -262,15 +365,20 @@ namespace Kratyr.Taming
 			if (ValidSample(ok,valid,automatic==RideHandling.Automatic,dt,cm,limit) &&
 				Vector3.Dot(delta,c.GetVelocity())>0 && Vector3.Dot(delta,c.transform.forward)>0)
 			{
-				residual+=cm;
-				pending+=(int)residual;
-				residual-=(int)residual;
-				if (swimming && wasSwimming)
-				{
-					swimResidual+=cm;
-					swimDistance+=(int)swimResidual;
-					swimResidual-=(int)swimResidual;
-				}
+				if(Result.Air!=null && !swimming && c.IsRunning() && cm>=limit*dt*80 && cm<=limit*dt*110)
+                { groundTime+=dt; groundDistance+=cm/100; }
+                if(train)
+                {
+                    residual+=cm;
+                    pending+=(int)residual;
+                    residual-=(int)residual;
+                    if (swimming && wasSwimming)
+                    {
+                        swimResidual+=cm;
+                        swimDistance+=(int)swimResidual;
+                        swimResidual-=(int)swimResidual;
+                    }
+                }
 			}
 			else Diagnostic=ok ? "No qualifying displacement" : "No controlled locomotion";
 			valid=ok; automatic=RideHandling.Automatic; wasSwimming=swimming;

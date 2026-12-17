@@ -22,7 +22,7 @@ namespace Kratyr.Companions
 					or CompanionAbility.DefenseMode or CompanionAbility.SpeedMode or CompanionAbility.AttackMode=>10,
 				CompanionAbility.BloodScent or CompanionAbility.DeployGolem or CompanionAbility.MaintainGolem or CompanionAbility.Recharge or CompanionAbility.ReclaimGolem=>15,
 				CompanionAbility.Conduit or CompanionAbility.SoulAnchor or CompanionAbility.Rally or CompanionAbility.Discharge or CompanionAbility.Overdrive=>20,
-				CompanionAbility.Regroup or CompanionAbility.Forage=>10,
+				CompanionAbility.Regroup or CompanionAbility.Forage or CompanionAbility.Target=>10,
 				CompanionAbility.Console=>20,
 				CompanionAbility.Subsume or CompanionAbility.FocusFire=>40,
 				CompanionAbility.Cripple=>25,
@@ -31,7 +31,7 @@ namespace Kratyr.Companions
 			};
 		}
 		internal static bool Meets(int eligible,int required)=>eligible>=required;
-		internal static int Required(int id)=>CompanionAbilities.FreeOrder((CompanionAbility)id) ? 0 : CompanionNetwork.IsHost ? local[id].Value : remote[id];
+		internal static int Required(int id)=>CompanionAbilities.FreeOrder((CompanionAbility)id) ? Default(id) : CompanionNetwork.IsHost ? local[id].Value : remote[id];
 		internal static void Bind(ConfigFile cfg)
 		{
 			for(int i=0;i<Count;i++)
@@ -68,13 +68,14 @@ namespace Kratyr.Companions
 		}
 		internal static void Write(ZPackage p)
 		{
-			foreach(var entry in local) p.Write(entry?.Value ?? 0);
+			// Target has a fixed unlock. Keep the existing Resize and Shrink wire positions.
+			for(int i=0;i<Count;i++) if(i!=(int)CompanionAbility.Target) p.Write(local[i]?.Value ?? 0);
 			p.Write(rate.Value);p.Write(step.Value);
 			foreach(var entry in balance) p.Write(entry.Value);
 		}
 		internal static void Read(ZPackage p)
 		{
-			for(int i=0;i<Count;i++) remote[i]=p.ReadInt();
+			for(int i=0;i<Count;i++) remote[i]=i==(int)CompanionAbility.Target ? Default(i) : p.ReadInt();
 			float r=p.ReadSingle(),s=p.ReadSingle();
 			int[] v=new int[balance.Length];for(int i=0;i<v.Length;i++) v[i]=p.ReadInt();
 			Apply(r,s,v);

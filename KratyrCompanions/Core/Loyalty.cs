@@ -316,7 +316,7 @@ namespace Kratyr.Companions
 		}
 
 		private static float DisobedienceMultiplier(ZDO data, Specializations.Handling handling)
-			=> (1f - handling[HandlingEffect.DisobedienceReduction]) * SubclassRules.DisobedienceFactor(
+			=> LeadershipAbilities.FocusRank(data)>0 ? 0f : (1f - handling[HandlingEffect.DisobedienceReduction]) * SubclassRules.DisobedienceFactor(
 				Beastmaster.Beast(data) ? Beastmaster.Strength(Warden.Handler(data), Subclass.Trainer) : Warden.Commanded(data))
 				* (1f - Mathf.Clamp01(Warden.RallyBonuses(data).z));
 
@@ -328,7 +328,7 @@ namespace Kratyr.Companions
 			var data = GameAccess.Data(creature);
 			if (rules?.Enabled != true || TamedProgression.Foundation == null || !GameAccess.Tamed(data)
 				|| CompanionFading.Blocking(data) || !GameAccess.Eligible(creature.GetComponent<Tameable>())) return false;
-			long actor = CompanionNetwork.HandlingActor(data, rider: false);
+			long actor = CompanionNetwork.HandlingActor(data, rider: data.GetLong(ZDOVars.s_user)!=0);
 			if (actor == 0L) return false;
 			var handler = GameAccess.FindPlayer(actor);
 			float trust = data.GetFloat(ValueKey, -1f), reliability = data.GetFloat(ReliabilityKey, -1f);
@@ -432,9 +432,25 @@ namespace Kratyr.Companions
 				if (DynamicEpisodes.Enabled && rules.RiskPercent > 0)
 				{
 					long start = PerformanceTrace.Sampling ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-					DynamicEpisodes.Tick(tame,creature,data,handler,nearby && !riding,now,rules);
+					if (riding) handler=GameAccess.FindPlayer(CompanionNetwork.HandlingActor(data,rider:true));
+					DynamicEpisodes.Tick(tame,creature,data,handler,riding ? handler!=null : nearby,now,rules);
 					if (start != 0) PerformanceTrace.EpisodeCpu += System.Diagnostics.Stopwatch.GetTimestamp() - start;
 				}
+				return;
+			}
+			if (riding)
+			{
+				if (rules.RiskPercent<=0 || KratyrTamingIntegration.RiderRebellion==null || LeadershipAbilities.FocusRank(data)>0
+					|| CompanionNetwork.Resting(data) || LeadershipAbilities.Holding(data) || CompanionNetwork.StaffGroundActive(data)) return;
+				long seconds=data.GetLong(FollowSecondsKey);
+				bool due=EpisodeRules.Opportunity(ref seconds,now-last,rules.CheckSeconds);
+				if (seconds!=data.GetLong(FollowSecondsKey)) data.Set(FollowSecondsKey,seconds);
+				if (!due) return;
+				var rider=GameAccess.FindPlayer(CompanionNetwork.HandlingActor(data,rider:true));
+				if (rider && UnityEngine.Random.value < MoodRules.Chance(value,effectiveness,rules.RiskPercent/12f*profile.Difficulty,
+					Stars(creature),Skill(rider),CompanionMood.Content(data,now))*DisobedienceMultiplier(data,handling))
+					KratyrTamingIntegration.RiderRebellion(ai,UnityEngine.Random.value<.05f,
+						state.Mode==CombatMode.Aggressive && UnityEngine.Random.value<.25f);
 				return;
 			}
 			if (!MoodRules.CountsTime(nearby, riding, CompanionMood.Current(data)) || rules.RiskPercent <= 0f) return;

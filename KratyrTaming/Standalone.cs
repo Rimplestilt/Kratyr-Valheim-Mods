@@ -170,7 +170,19 @@ namespace Kratyr.Taming
 				_=>null
 			};
 		}
-		internal static string FitParent(string id)=>AddedParent(id)??PriorParent(id);
+		// A shared rig need not imply shared balance. Keep separately tuned adults distinct.
+        internal static string StatFamily(string id) => id switch
+        {
+            "Greydwarf_Elite" or "Draugr_Elite" or "ObsidianGolem_TW" or "FenringMage_TW" => id,
+            "Skeleton_Poison" => "Skeleton",
+            _ => Family(id) switch
+            {
+                "Skeleton_Poison" => "Skeleton",
+                string family => family,
+                _ => FitParent(id) ?? id
+            }
+        };
+        internal static string FitParent(string id)=>AddedParent(id)??PriorParent(id);
 		private static string PriorParent(string id)
 		{
 			if (id is "Fenring_Cultist" or "FenringMage_TW") return "Fenring";
@@ -201,7 +213,7 @@ namespace Kratyr.Taming
 
 	    internal static string LibraryPosture(string id)=>id switch
 		{
-			"Abomination" or "Bjorn" or "Blob" or "BlobLava" or "Boar" or "Deer" or "GrizzlyBear_TW" or "Lox" or "Moose" or "SA_Crocodile" or "Seal" or "Seeker" or "SeekerBrute" or "Serpent" or "Shark_TW" or "Tick" or "Ulv" or "Unbjorn" or "Wolf"=> "Horizontal",
+			"Hatchling" or "Abomination" or "Bjorn" or "Blob" or "BlobLava" or "Boar" or "Deer" or "GrizzlyBear_TW" or "Lox" or "Moose" or "SA_Crocodile" or "Seal" or "Seeker" or "SeekerBrute" or "Serpent" or "Shark_TW" or "Tick" or "Ulv" or "Unbjorn" or "Wolf"=> "Horizontal",
 			"Barka" or "Draugr" or "Elaking" or "ElakingMole" or "Fenring" or "Goblin" or "GoblinBrute" or "GoblinShaman" or "Greydwarf" or "Greydwarf_Shaman" or "Greyling" or "Neck" or "Skeleton" or "StoneGolem" or "Surtling" or "Troll"=> "Vertical",
 			_=>null
 		};

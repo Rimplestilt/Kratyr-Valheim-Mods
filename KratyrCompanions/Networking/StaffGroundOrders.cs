@@ -100,6 +100,7 @@ namespace Kratyr.Companions
 				|| creature.IsDead() || creature.IsTeleporting() || !Pathfinding.instance
 				|| !Physics.Raycast(point + Vector3.up * 0.75f, Vector3.down, out var surface, 1.5f, CommandStaff.GroundLayers, QueryTriggerInteraction.Ignore)
 				|| surface.normal.y < 0.5f || !AbilityWork.HasAccess(surface.point, actor)) return false;
+			if (data.GetLong(ZDOVars.s_user)!=0 && KratyrTamingIntegration.RiderAutomatic?.Invoke(ai,true)!=true) return false;
 			// The walkable mesh can be rebuilt on demand. Let native MoveTo find and refresh the path to this surface.
 			LeadershipAbilities.ClearTacticalFocus(data);
 			CompanionActivity.Interrupt(data);

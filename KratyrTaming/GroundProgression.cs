@@ -67,7 +67,7 @@ namespace Kratyr.Taming
 			_=>"Standard" };
 		internal GroundCurve(string id,RideStats b,RidingPolicy policy,RiderProfile rider,float creature)
 		{
-			string parent=Standalone.Family(id) ?? id;
+			string parent=Standalone.StatFamily(id);
 			if (!policy.References.TryGetValue(id,out var n)) policy.References.TryGetValue(parent,out n);
 			Family=n?.Family ?? Class(parent);
 			Active=policy.GroundTrial && n?.Absolute!=true && rider.Revision>=0;

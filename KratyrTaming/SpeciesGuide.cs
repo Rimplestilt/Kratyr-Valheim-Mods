@@ -19,7 +19,7 @@ namespace Kratyr.Taming
             var doc=MountRuntime.Policy;
             if(doc?.Enabled!=true) return result;
             var obj=ZNetScene.instance.GetPrefab(id);
-            if(!obj || obj.GetComponent<Growup>() || !obj.TryGetComponent<Character>(out var c) || c.m_flying || !obj.TryGetComponent<MonsterAI>(out var ai) || ai.m_randomFly) return result;
+            if(!obj || obj.GetComponent<Growup>() || !obj.TryGetComponent<Character>(out var c) || !obj.TryGetComponent<MonsterAI>(out var ai) || (c.m_flying || ai.m_randomFly) && !RideFlight.Supported(id)) return result;
             var tame=obj.GetComponent<Tameable>();
             bool native=tame && tame.m_saddle && !(id=="Lox" && MountSettings.CustomLox);
             if(!doc.Species.TryGetValue(id,out var fit) && !native) return result;
@@ -50,7 +50,16 @@ namespace Kratyr.Taming
                 text+=$"\nStamina per second   Sprint {1/v.RunSeconds:P1}     Swim {1/v.SwimSeconds:P1}     Fed refill {v.RefillSeconds:0.#} s";
                 text+=$"\nDrowning   {v.Drown:P1} HP per tick     Rider protection   {v.CoverLow:0.#} to {v.CoverHigh:0.#}%";
             }
+            else if (id=="Hatchling") text+=$"\nJump   {move.JumpHeight:0.##} m     Swim   {move.SwimSpeed:0.##} m/s. Flight has no timer. Double-tap Space to start or stop. Hold Space to climb, Ctrl to descend. Attacks only in flight. Land to recover stamina.";
             else text+=$"\nJump   {move.JumpHeight:0.##} m     Swim   {move.SwimSpeed:0.##} m/s";
+            if (RideFlight.Supported(id))
+            {
+                float cruise=RideFlight.Cruise(id,c.m_flySlowSpeed,0);
+                text+=$"\nFlight   {cruise:0.##} m/s     Shift sprint   {cruise*RideFlight.SprintFactor:0.##} m/s. Both use the same innate roll.";
+                if (doc.Riding.FlightStaminaDrain)
+                    text+=id=="Seeker"?"\nBase stamina per second   Hover 5%   Cruise 7%   Boost 12%":"\nBase stamina per second   Hover 0.1%   Cruise 1%   Boost 2%. Resting on water costs no swim stamina.";
+            }
+            if (id=="Seeker") text+="\nBase flight 5 s (+2 s descent). Aptitudes and training extend both phases. Q uses Flying Slam and lands. No airborne recovery.";
             result[3]=text;
             return result;
         }

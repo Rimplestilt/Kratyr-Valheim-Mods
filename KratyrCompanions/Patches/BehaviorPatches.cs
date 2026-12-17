@@ -146,6 +146,7 @@ namespace Kratyr.Companions
 			if (data == null || CompanionFading.Blocking(data)) return;
 			if (attacker && attacker != __instance && IsWildCombatTarget(attacker, GameAccess.Data(attacker)))
 			{
+				bool newEncounter=!HasRecentThreat(data);
 				data.Set(ThreatKey, attacker.GetZDOID());
 				if (!__instance.IsPlayer())
 				{
@@ -155,6 +156,24 @@ namespace Kratyr.Companions
 						data.Set(ThreatFollow, GameAccess.SavedFollow(data));
 				}
 				data.Set(ThreatExpiryKey, Loyalty.Now + 12L);
+				// Roll once per encounter, after Defensive can identify the actual attacker.
+				if (data.GetLong(ZDOVars.s_user)!=0 && data.IsOwner() && __instance.GetBaseAI() is MonsterAI mount)
+				{
+					CompanionNetwork.InterruptMountedRest(data);
+					if (newEncounter && !__instance.IsDead() && !LeadershipAbilities.Holding(data)
+						&& !CompanionNetwork.StaffGroundActive(data) && !LeadershipAbilities.HasDirective(data)
+						&& Player.m_localPlayer && CompanionNetwork.RiderCanCommand(data,Player.m_localPlayer.GetPlayerID())
+						&& Player.m_localPlayer.GetDoodadController() is Sadle seat && seat.GetCharacter()==__instance
+						&& CanEngage(mount,data,attacker)
+						&& UnityEngine.Random.value<.2f && KratyrTamingIntegration.RiderAutomatic?.Invoke(mount,false)==true)
+					{
+						TargetCreature(mount)=attacker;
+						LastKnownTarget(mount)=attacker.transform.position;
+						ReachedLastTarget(mount)=false;
+						SensedTargetTime(mount)=0;
+						SetAlerted.Invoke(mount,new object[]{true});
+					}
+				}
 			}
 			if (TamedProgression.ShadowEnabled) TamedProgression.Observe(__instance,data)?.Hurt(__instance,attacker,data,lost);
 			if (!(__instance is Player) && !Construct.IsPrefab(data)) Loyalty.Damaged(__instance, data, attacker, lost, staggeredHits.Remove(__0));
@@ -279,6 +298,7 @@ namespace Kratyr.Companions
 					return false;
 				}
 				if (LeadershipAbilities.TacticalTarget(__instance,state,out var priority)) { __state=(true,priority); return false; }
+				if (KratyrTamingIntegration.Outburst(__instance,state) is Player victim) { __state=(true,victim); return false; }
 				// Resolve the restrictive mode before tactics, Guardian aggro, or Enrage can supply a target.
 				if (FollowPlayerCombat.Assigned(state) && Managed(__instance, state, includeLostRestricted: true))
 				{
@@ -540,6 +560,7 @@ namespace Kratyr.Companions
 				__result = false;
 				return priority && __0 == priority;
 			}
+			if (__0 is Player && KratyrTamingIntegration.Outburst(__instance,state)==__0) return true;
 			if (FollowPlayerCombat.Assigned(state) && state.IsOwner())
 			{
 				__result = false;
@@ -598,6 +619,7 @@ namespace Kratyr.Companions
 			if (!target || target.IsDead() || IgnoresTarget(data, target) || CompanionFading.Blocking(data) || CompanionFading.Blocking(target)
 				|| data.GetLong(CompanionState.AwaitingSlotKey, 0L) != 0 || !WithinHold(data, target)) return false;
 			if (LeadershipAbilities.TacticalTarget(ai, data, out var priority)) return target == priority;
+			if (target is Player && KratyrTamingIntegration.Outburst(ai,data)==target) return true;
 			if (FollowPlayerCombat.Assigned(data)) return FollowPlayerCombat.Marked(data, target);
 			if (LeadershipAbilities.EnrageRank(data) > 0) return true;
 			var mode = (CombatMode)data.GetLong(CompanionState.CombatKey, 0L);
@@ -769,8 +791,13 @@ namespace Kratyr.Companions
 			int control=KratyrTamingIntegration.RiderControl?.Invoke(__instance) ?? 0;
 			if (control!=0)
 			{
-				if (control==1 && !CompanionNetwork.UpdateStaffGroundOrder(__instance,data,__0))
-					CompanionNetwork.UpdateAbilityOrder(__instance,data,__0);
+				if (control==2) CompanionNetwork.InterruptMountedRest(data);
+				else
+				{
+					if (CompanionNetwork.StaffGroundActive(data)) CompanionNetwork.CancelStaffTravel(data);
+					if (LeadershipAbilities.HasDirective(data)) LeadershipAbilities.ClearTacticalFocus(data);
+					if (CompanionNetwork.Resting(data)) CompanionNetwork.UpdateAbilityOrder(__instance,data,__0);
+				}
 				return;
 			}
 			Beastmaster.TrackScent(__instance, data);
@@ -889,6 +916,7 @@ namespace Kratyr.Companions
 		private static void IdleCompanion(BaseAI ai, float dt)
 		{
 			var data = GameAccess.Data(ai);
+			if (data!=null && data.GetLong(ZDOVars.s_user)!=0 && (CompanionNetwork.Resting(data) || CompanionNetwork.StaffGroundActive(data))) return;
 			// The native idle branch runs before UpdatePostfix applies movement for Hold.
 			if (Plugin.Active && data?.IsOwner() == true && (CompanionActivity.SuppressMovement(ai, data) || CompanionActivity.Settled(ai,data) || LeadershipAbilities.Holding(data))) return;
 			nativeIdleMovement(ai, dt);
@@ -897,6 +925,12 @@ namespace Kratyr.Companions
 		{
 			if (!target) return;
 			if (Plugin.Active && GameAccess.Data(ai) is ZDO owner && owner.IsOwner() && CompanionActivity.SuppressMovement(ai, owner)) return;
+			if (Player.m_localPlayer && target==Player.m_localPlayer.gameObject && KratyrTamingIntegration.RiderAutomatic!=null
+				&& Player.m_localPlayer.GetDoodadController() is Sadle seat && seat.GetCharacter()==ai.GetComponent<Character>())
+			{
+				IdleCompanion(ai,dt);
+				return;
+			}
 			if (!Managed(ai, out var data))
 			{
 				nativeFollow(ai, target, dt);

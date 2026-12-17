@@ -74,6 +74,13 @@ internal static class Program
 	private static bool Nearly(float a, float b) => Math.Abs(a - b) < 0.001f;
 	private static void CheckCreatureTraining()
 	{
+		var chase=new TargetPursuit();
+		Check(chase.Continue(0,12,false) && chase.Continue(4,10,false) && chase.Continue(8,10,false)
+			&& !chase.Continue(9,10,false),"Target timeout measures time since meaningful progress");
+		var engaged=new TargetPursuit();
+		Check(engaged.Continue(0,0,false) && engaged.Continue(6,.8f,false) && engaged.Continue(12,4,true) && TargetPursuit.Duration==12,"Target close range and duration");
+		Check(TargetPursuit.Speed(0)==0 && TargetPursuit.Damage(0)==0 && Nearly(TargetPursuit.Speed(1),.10f)
+			&& Nearly(TargetPursuit.Damage(10),.29f),"Focus Fire bonuses are exclusive to ranked orders");
 		var curve = new TrainingCurve(10f, 10f, 2f);
 		var care = new CreatureTrainingRecord();
 		care.Award(new TrainingAward(24f, 24f, TrainingActivity.Revival), curve, curve, 1, 100);
@@ -240,6 +247,7 @@ internal static class Program
 		foreach (var (rank, expected) in new[] { (0,0f), (50,.4f), (99,.792f), (100,.80f), (101,.81f), (110,.90f), (115,.95f), (130,.95f) })
 		{
 			var endurance = new CreatureTrainingRecord.Attribute { Natural = Math.Min(100,rank), Allocated = Math.Max(0,rank-100) };
+			Check(Nearly(CreatureTrainingRecord.MountCapacity(endurance,100,2.5f),Math.Min(rank,100)*.005f+Math.Max(0,rank-100)*.0125f),"mount capacity rank "+rank);
 			Check(Nearly(CreatureTrainingRecord.JointWearReduction(endurance,.01f,2f),expected),"joint wear rank "+rank);
 		}
 		var mixed = new CreatureTrainingRecord.Attribute { Natural=93, Allocated=5 };

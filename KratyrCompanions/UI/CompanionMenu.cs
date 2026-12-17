@@ -565,6 +565,8 @@ namespace Kratyr.Companions
 		internal static void Close()
 		{
 			ResetMount();
+			historySheet=mountGroup=0;
+			bookNavigation.ResetService();
 			bankOpen=false;
 			HallBack();
 			historyReturn=ZDOID.None;
@@ -605,7 +607,7 @@ namespace Kratyr.Companions
 
 		private static void Select(Character creature, ZDOID rosterId = default)
 		{
-			if (selected!=creature) { historySheet=0; ResetMount(); bookNavigation.ResetService(); }
+			if (selected!=creature) ResetMount();
 			bookSample=null; overviewOptions=false;
 			ClearRename();
 			ConstructPage.ResetModifications();
@@ -941,7 +943,7 @@ namespace Kratyr.Companions
 					CreatureAttribute.Agility => Describe(TrainingEffect.Movement, "Move/swim speed") + "  ·  "
 						+ (BondSpeedPatches.AttackAvailable ? Describe(TrainingEffect.AttackSpeed, "Attack speed") : "Attack speed unavailable"),
 					CreatureAttribute.Fortitude => CombatTraining.ReductionActive ? Describe(TrainingEffect.Resilience, "Physical DR") : "Damage reduction unavailable",
-					CreatureAttribute.Endurance => Describe(TrainingEffect.Stamina, "Joint wear reduction") + "  \u00b7  " + Describe(TrainingEffect.SwimAcceleration, "Swim acceleration"),
+					CreatureAttribute.Endurance => $"Mount stamina +{CreatureTrainingRecord.MountCapacity(ranks,settings.Overflow,settings.OverflowFactor,draft):0.##%}  \u00b7  " + Describe(TrainingEffect.Stamina, "Joint wear reduction") + "  \u00b7  " + Describe(TrainingEffect.SwimAcceleration, "Swim acceleration"),
 					CreatureAttribute.Discipline => Describe(TrainingEffect.Range, "Command range"),
 					_ => Describe(TrainingEffect.Healing, "Healing rate")
 				};
@@ -959,7 +961,7 @@ namespace Kratyr.Companions
 				case CreatureAttribute.Fortitude:
 					return CombatTraining.ReductionActive ? Describe(TrainingEffect.Resilience, "Physical DR") : "Damage reduction unavailable";
 				case CreatureAttribute.Endurance:
-					return Describe(TrainingEffect.SwimAcceleration, "Swim acceleration")
+					return $"Mount stamina +{CreatureTrainingRecord.MountCapacity(ranks,settings.Overflow,settings.OverflowFactor,draft):0.##%}  \u00b7  " + Describe(TrainingEffect.SwimAcceleration, "Swim acceleration")
 						+ (settings.MountSwim && CreatureTraining.MountProfileFor(data).SwimSpeed > 0f
 							? "  \u00b7  " + Describe(TrainingEffect.SwimSpeed, "Mounted swim speed") : "");
 				case CreatureAttribute.Discipline:

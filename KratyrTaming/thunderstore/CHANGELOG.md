@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1
+
+- Fly Drakes and Seekers with double-tap Space. Hold Space to climb, Ctrl to descend and Shift to boost. Aim Drake shots with the crosshair. Seekers glide after a powered burst or land with Flying Slam.
+- Active flight trains rider and mount. At 5% stamina, steer down to land. Hard falls can hurt. Board in water and launch for one jump cost. Drakes can rest on the surface.
+- In Manual with a Command Staff, hold Q to attack while moving and Alt + Q to cycle attacks. Attacks cost base stamina and weaken when short on energy. Auto now wanders near your last stop.
+- Retuned enemy jumps and raised Neck jumps to 0.42 m. Compatible variants inherit family stats. Saddlebags reconnect after long moves.
+- Local hosts can toggle Mount Lab with `ktf enable` and `ktf disable` without restarting.
+
 ## 0.9.0
 
 - Each star adds 5% of base taming time. New breeding uses supported beast lifecycles, with green Neck eggs enabled by default. Existing deliveries can finish.

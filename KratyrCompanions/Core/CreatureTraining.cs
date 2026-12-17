@@ -37,7 +37,7 @@ namespace Kratyr.Companions
 			internal float[] TraitEffects;
 			internal int Capabilities;
 			internal StatBonus Attributes, Traits;
-			internal float Range, Resilience, Physical, Elemental, Precision, Focus, Potency, Ingenuity, Jump, Swim, SwimAcceleration, Healing, TaskPower, Stamina;
+			internal float Range, Resilience, Physical, Elemental, Precision, Focus, Potency, Ingenuity, Jump, Swim, SwimAcceleration, Healing, TaskPower, Stamina, MountCapacity;
 		}
 		private sealed class Activity
 		{
@@ -736,6 +736,7 @@ namespace Kratyr.Companions
 		}
 		internal static float HealingMultiplier(ZDO data) => 1f + (Effects(data)?.Healing ?? 0f);
 		internal static float TaskMultiplier(ZDO data) => 1f + (Effects(data)?.TaskPower ?? 0f);
+		internal static float MountedEndurance(ZDO data) => data!=null && Settings.Enabled ? Effects(data)?.MountCapacity ?? 0f : 0f;
 		internal static float ConstructJointWearMultiplier(ZDO data) => 1f - (Effects(data)?.Stamina ?? 0f);
 
 		private static Snapshot Effects(ZDO data)
@@ -782,6 +783,8 @@ namespace Kratyr.Companions
 			cache.Healing = Effect(CreatureAttribute.Recovery, TrainingEffect.Healing);
 			cache.TaskPower = Effect(CreatureAttribute.Discipline, TrainingEffect.TaskPower);
 			cache.Stamina = Effect(CreatureAttribute.Endurance, TrainingEffect.Stamina);
+			cache.MountCapacity=attributes ? CreatureTrainingRecord.MountCapacity(record.Attributes[(int)CreatureAttribute.Endurance],
+				settings.Overflow,settings.OverflowFactor) : 0f;
 			cache.EffectVersion = effectVersion;
 			cache.EffectRevision = record.Revision;
 			cache.HasAttributes = attributes;

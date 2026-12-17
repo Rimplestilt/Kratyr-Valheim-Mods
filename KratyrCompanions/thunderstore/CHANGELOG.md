@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.33.1
+
+- Leadership 10 unlocks Target for marked followers and enemies. Focus Fire boosts speed and damage and prevents disobedience during the order.
+- Direct ridden companions with staff orders and abilities. Beasts can rest while stationary. Stance and temperament affect retaliation and disobedience.
+- Endurance adds 50% mount stamina at rank 100 and scales beyond it. Strength improves attack power. Focus and Discipline reduce attack costs.
+- Keep Creature Book subpages when switching companions. With Kratyr Taming, check Mount > Flight for costs and range, and the Compendium for flight training, water takeoffs and Mount Lab commands.
+
 ## 0.33.0
 
 - Open the searchable **Kratyr Compendium** from the pause menu or the gold book icons. Bookmark guides, compare traits and discover creature families by killing or taming them.

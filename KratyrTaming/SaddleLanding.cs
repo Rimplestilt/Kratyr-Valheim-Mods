@@ -17,8 +17,17 @@ namespace Kratyr.Taming
             var m=MountRuntime.Riding(player);
             var feet=Vector3.zero;
             bool land=m?.Fit!=null && m.Body && !m.Body.IsDead() && !player.IsDead() &&
-                !player.IsTeleporting() && m.Body.IsOnGround() && m.Fit.Landing(player,out feet);
+                !player.IsTeleporting() && !m.Body.IsSwimming() && m.Body.IsOnGround() && m.Fit.Landing(player,out feet);
+            bool water=m?.Fit!=null && m.Body && m.Body.IsSwimming() && !m.Body.IsDead() &&
+                !player.IsDead() && !player.IsTeleporting() && m.Fit.Exit(player,out feet);
             player.StopDoodadControl();
+            if(water && !player.IsAttached() && player.GetDoodadController()==null && player.TryGetComponent<Rigidbody>(out var swimming))
+            {
+                swimming.position=feet;
+                player.transform.position=feet;
+                swimming.linearVelocity=Vector3.zero;
+                return;
+            }
             if(!land || player.IsAttached() || player.GetDoodadController()!=null ||
                 !player.TryGetComponent<Rigidbody>(out var rb) || !m.Body || m.Fit==null || !m.Fit.Frame) return;
 

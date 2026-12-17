@@ -167,7 +167,7 @@ namespace Kratyr.Companions
 			int furious = EnrageRank(attacker), exposed = EnrageRank(defender), guardian = GuardianRank(defender);
 			float dealt = furious > 0 ? 1.05f + 0.01f * (furious - 1) : GuardianRank(attacker) > 0 ? 0.8f : 1f;
 			float received = exposed > 0 ? 1.10f + 0.02f * (exposed - 1) : guardian > 0 ? 1f - Defense(guardian) : 1f;
-			return dealt * received;
+			return dealt * received * (1f + TargetPursuit.Damage(FocusRank(attacker)));
 		}
 		internal static float Defense(int rank) => Math.Min(0.90f, 0.10f + 0.01f * (Math.Max(1, rank) - 1));
 		internal static float Speed(ZDO data, bool attack)
@@ -210,12 +210,13 @@ namespace Kratyr.Companions
 			else if (ability == CompanionAbility.Enrage && (Holding(data) || GuardianRank(data) > 0)) return "End Hold or Guardian first";
 			if (GameAccess.Instance(data.m_uid)?.GetComponent<Growup>()) return "Wait for the companion to mature";
 			if (data.GetLong(ZDOVars.s_user, 0L) != 0L && (!CompanionNetwork.RiderCanCommand(data,actor) ||
-				ability is not (CompanionAbility.Guardian or CompanionAbility.Enrage or CompanionAbility.Hold or CompanionAbility.ClearOrders or CompanionAbility.FocusFire or CompanionAbility.Console))) return ability == CompanionAbility.Sleep && !resume ? SleepRefusal(data,SleepBlock.Rider) : "Dismount first";
+				ability is not (CompanionAbility.Guardian or CompanionAbility.Enrage or CompanionAbility.Hold or CompanionAbility.ClearOrders or CompanionAbility.Target or CompanionAbility.FocusFire or CompanionAbility.Console))) return ability == CompanionAbility.Sleep && !resume ? SleepRefusal(data,SleepBlock.Rider) : "Dismount first";
 			if (EnrageRank(data) > 0) return "The companion is enraged";
 			float range = CompanionNetwork.CommandRangeFor(Leadership.Level(player), data, actor);
 			if (checkRange && (data.GetPosition() - player.GetPosition()).sqrMagnitude > range * range) return "Companion is out of range";
-			if (ability is CompanionAbility.Regroup or CompanionAbility.FocusFire && (data.GetLong(CompanionState.ControllerKey)!=actor)) return "Requires an active follower";
-			if (ability==CompanionAbility.FocusFire && (!CompanionNetwork.CanAttackTactically || (CombatMode)data.GetLong(CompanionState.CombatKey)==CombatMode.Passive)) return "Requires a combat-ready follower";
+			if (ability is CompanionAbility.Regroup or CompanionAbility.Target or CompanionAbility.FocusFire && data.GetLong(CompanionState.ControllerKey)!=actor
+				&& (ability==CompanionAbility.Regroup || data.GetLong(ZDOVars.s_user)==0 || OtherFollower(data,actor))) return "Requires an active follower";
+			if (ability is (CompanionAbility.Target or CompanionAbility.FocusFire) && (!CompanionNetwork.CanAttackTactically || (CombatMode)data.GetLong(CompanionState.CombatKey)==CombatMode.Passive)) return "Requires a combat-ready follower";
 			if (ability == CompanionAbility.Console && (!CompanionCare.Enabled || Construct.IsPrefab(data))) return "Requires a companion with temperament";
 			if (ability == CompanionAbility.ClearOrders && !HasCancelableOrder(data,actor)) return "No active order to clear";
 			long wait = checkCasterCooldown ? Remaining(player, ability) : 0L;
@@ -287,6 +288,7 @@ namespace Kratyr.Companions
 				return;
 			}
 			if (ability==CompanionAbility.Console && ids.Length!=1) { SummonLifetime.Notify(sender==ZNet.GetUID()?0:sender,"Select one companion to console."); return; }
+			if (ability==CompanionAbility.Target && !(enemies is { Length: > 0 and <= AbilityProgression.StaffObjectMarks })) { SummonLifetime.Notify(sender==ZNet.GetUID()?0:sender,"Mark at least one enemy first."); return; }
 			if (ability==CompanionAbility.FocusFire && (enemies==null || enemies.Length!=1)) { SummonLifetime.Notify(sender==ZNet.GetUID()?0:sender,"Mark exactly one hostile target first."); return; }
 			var order = new PendingOrder { Peer = sender, Ability = ability, Rank = rank, Requested = ids.Length,
 				Deadline = Time.unscaledTime + 8f, Group = group, Waking = ability == CompanionAbility.Sleep && resume };
@@ -344,7 +346,7 @@ namespace Kratyr.Companions
 			{
 				var packet = new ZPackage();
 				packet.Write(target.Id); packet.Write(player.m_uid); packet.Write(target.Token); packet.Write((int)ability); packet.Write(rank); packet.Write(resume);
-				if (ability is CompanionAbility.Enrage or CompanionAbility.FocusFire or CompanionAbility.Guardian && enemies is { Length: > 0 }) CompanionNetwork.WriteStaffIds(packet, enemies);
+				if (ability is CompanionAbility.Enrage or CompanionAbility.Target or CompanionAbility.FocusFire or CompanionAbility.Guardian && enemies is { Length: > 0 }) CompanionNetwork.WriteStaffIds(packet, enemies);
 				ZRoutedRpc.instance.InvokeRoutedRPC(target.Owner, OrderApplyRpc, packet);
 			}
 		}
@@ -355,7 +357,7 @@ namespace Kratyr.Companions
 			var id = packet.ReadZDOID(); var player = ZDOMan.instance.GetZDO(packet.ReadZDOID()); long token = packet.ReadLong();
 			var ability = (CompanionAbility)packet.ReadInt(); int rank = packet.ReadInt(); bool resume = packet.ReadBool();
 			var data = ZDOMan.instance.GetZDO(id);
-			var enemies = ability is CompanionAbility.Enrage or CompanionAbility.FocusFire or CompanionAbility.Guardian && packet.GetPos() < packet.Size()
+			var enemies = ability is CompanionAbility.Enrage or CompanionAbility.Target or CompanionAbility.FocusFire or CompanionAbility.Guardian && packet.GetPos() < packet.Size()
 				? CompanionNetwork.ReadStaffIds(packet, AbilityProgression.StaffObjectMarks) : Array.Empty<ZDOID>();
 			long actor = GameAccess.PlayerId(player);
 			// Hold is issued at the departure point. The host already checked range there, and the caster may now be inside a portal.
@@ -364,6 +366,13 @@ namespace Kratyr.Companions
 				|| BlockOrder(player, data, ability, resume, checkCasterCooldown: false, checkRange: ability != CompanionAbility.Hold) != null)
 			{
 				ZRoutedRpc.instance.InvokeRoutedRPC(sender, OrderResultRpc, actor, -token);
+				return;
+			}
+			if (ability is CompanionAbility.Guardian or CompanionAbility.Enrage && data.GetLong(ZDOVars.s_user)!=0
+				&& (GameAccess.Instance(id)?.GetComponent<MonsterAI>() is not MonsterAI mount
+					|| KratyrTamingIntegration.RiderAutomatic?.Invoke(mount,true)!=true))
+			{
+				ZRoutedRpc.instance.InvokeRoutedRPC(sender,OrderResultRpc,actor,-token);
 				return;
 			}
 			if (ability is CompanionAbility.Hold or CompanionAbility.Guardian or CompanionAbility.Enrage)
@@ -397,7 +406,7 @@ namespace Kratyr.Companions
 				ZRoutedRpc.instance.InvokeRoutedRPC(sender,"KC_ConsoleResult",actor,token,(int)response);
 				return;
 			}
-			else if (ability is CompanionAbility.Regroup or CompanionAbility.FocusFire)
+			else if (ability is CompanionAbility.Regroup or CompanionAbility.Target or CompanionAbility.FocusFire)
 			{
 				if (!ApplyExpansionOrder(ability,data,player,enemies,rank)) { ZRoutedRpc.instance.InvokeRoutedRPC(sender,OrderResultRpc,actor,-token); return; }
 			}

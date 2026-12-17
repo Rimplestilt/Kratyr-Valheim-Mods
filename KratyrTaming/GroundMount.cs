@@ -117,8 +117,9 @@ namespace Kratyr.Taming
 			if (TooSmall) return MountRuntime.Small;
 			Fit.SyncSeatScale();
 			if (!Fit.Safe(Body)) return "The seat does not fit this creature. Check the mount placement.";
-			if (Body.IsFlying() || Brain.m_randomFly || Body.InWater() && !Standalone.Aquatic(Species)) return "Mount on dry ground.";
+			if (Body.IsFlying() && Species!="Hatchling" || Brain.m_randomFly && !RideFlight.Supported(Species)) return "Wait for the creature to land.";
 			if (Brain.IsAlerted() || Brain.IsSleeping()) return "Wait for the creature to be awake and calm.";
+			if (Body.InLiquid() && !Body.InWater() || Body.InLava() || Body.InWater() && Fit.Seat.position.y<Body.GetLiquidLevel()-1f) return "Move to clear water with the seat near the surface.";
 			if (!Fit.ClearSeat(p)) return "The seat is obstructed. Move away from walls and ceilings.";
 			return Fit.Exit(p,out _) ? null : "No room to dismount here. Move into the open.";
 		}

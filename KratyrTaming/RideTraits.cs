@@ -36,7 +36,7 @@ namespace Kratyr.Taming
 				flags|=Fall;
 			var tame=prefab.GetComponent<Tameable>();
 			bool native=tame && tame.m_saddle && !(id=="Lox" && MountSettings.CustomLox);
-			if (!policy.Species.TryGetValue(id,out var fit) && !native || flying || !prefab.GetComponent<MonsterAI>()) return flags;
+			if (!policy.Species.TryGetValue(id,out var fit) && !native || flying && !RideFlight.Supported(id) || !prefab.GetComponent<MonsterAI>()) return flags;
 			flags|=Ground;
 			if (!native && fit?.CargoRows>0 && Rules.CarryStrength) flags|=Cargo;
 			if (RideStats.Resolve(policy,id,fit?.Posture??"Horizontal").Steps>0) flags|=Steps;

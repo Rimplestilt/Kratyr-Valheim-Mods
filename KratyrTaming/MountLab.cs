@@ -39,12 +39,52 @@ namespace Kratyr.Taming
 		internal static void Install(Plugin plugin,HarmonyLib.Harmony harmony)
 		{
 			if (HarmonyLib.AccessTools.Field(typeof(Terminal),"commands")?.GetValue(null) is System.Collections.IDictionary commands && commands.Contains("ktf")) { Plugin.Log.LogWarning("ktf already registered."); return; }
-			lab=plugin.gameObject.AddComponent<MountLab>();
-			lab.Keys(plugin);
-			harmony.Patch(HarmonyLib.AccessTools.DeclaredMethod(typeof(GameCamera),"UpdateCamera",new[]{typeof(float)}),
-				postfix:new HarmonyLib.HarmonyMethod(typeof(MountLab),nameof(AfterGameCamera)){priority=HarmonyLib.Priority.Last});
-			new Terminal.ConsoleCommand("ktf","Local host mount lab. ktf help",a=>lab.Run(a.Args.Skip(1).ToArray(),line=>a.Context.AddString(line)),
-				optionsFetcher:()=>verbs.Concat(Host?ZNetScene.instance.GetPrefabNames().Where(n=>ZNetScene.instance.GetPrefab(n)?.GetComponent<Character>()):Array.Empty<string>())
+			var setting=plugin.Config.Bind("Development","MountFitLab",false,"Local host fitting workbench. Use ktf enable or ktf disable in game.");
+			void SetEnabled(bool on)
+			{
+				if ((lab && lab.enabled)==on) return;
+				var camera=HarmonyLib.AccessTools.DeclaredMethod(typeof(GameCamera),"UpdateCamera",new[]{typeof(float)});
+				var hook=HarmonyLib.AccessTools.DeclaredMethod(typeof(MountLab),nameof(AfterGameCamera));
+				if (on)
+				{
+					if (!lab)
+					{
+						lab=plugin.gameObject.AddComponent<MountLab>();
+						lab.enabled=false;
+					}
+					lab.Keys(plugin);
+					harmony.Patch(camera,postfix:new HarmonyLib.HarmonyMethod(hook){priority=HarmonyLib.Priority.Last});
+					lab.enabled=true;
+				}
+				else
+				{
+					Stop();
+					lab.enabled=false;
+					harmony.Unpatch(camera,hook);
+				}
+			}
+			if (setting.Value) SetEnabled(true);
+			new Terminal.ConsoleCommand("ktf","Local host mount lab. ktf enable | disable | help",a=>
+			{
+				var args=a.Args.Skip(1).ToArray();
+				string verb=args.Length==1 ? args[0].ToLowerInvariant() : "";
+				if (verb is "enable" or "disable")
+				{
+					if (!Host) { a.Context.AddString("Requires a local host in the active world."); return; }
+					try
+					{
+						bool on=verb=="enable";
+						SetEnabled(on);
+						setting.Value=on;
+						a.Context.AddString(on ? "Mount Lab enabled. Press Num 7 or use ktf help." : "Mount Lab disabled.");
+					}
+					catch (Exception e) { a.Context.AddString(e.GetBaseException().Message); }
+					return;
+				}
+				if (!lab || !lab.enabled) { a.Context.AddString("Mount Lab is off. Local host: ktf enable"); return; }
+				lab.Run(args,line=>a.Context.AddString(line));
+			},optionsFetcher:()=>!lab || !lab.enabled ? new List<string>{"enable"} :
+				verbs.Concat(new[]{"disable"}).Concat(Host?ZNetScene.instance.GetPrefabNames().Where(n=>ZNetScene.instance.GetPrefab(n)?.GetComponent<Character>()):Array.Empty<string>())
 				.Concat(RidingGear.All.Where(x=>x.Guard>0).Select(x=>x.Id.Split('_').Last())).ToList(),alwaysRefreshTabOptions:true);
 		}
 		private void Run(string command)=>Run(command.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries),null);
@@ -55,7 +95,7 @@ namespace Kratyr.Taming
 				notice="";
 				string v=args.Length==0?"edit":args[0].ToLowerInvariant();
 				Require(verbs.Contains(v) && LabDraft.Arguments(v,Math.Max(1,args.Length),args.Length>1?args[1].ToLowerInvariant():""));
-				if (v=="help") notice="ktf "+string.Join(" | ",verbs)+"\nktf spawn Wolf   /   ktf move saddle forward 0.05   /   ktf stage\nLocal visual rigs only. Host access: "+Host;
+				if (v=="help") notice="ktf disable | "+string.Join(" | ",verbs)+"\nktf spawn Wolf   /   ktf move saddle forward 0.05   /   ktf stage\nLocal visual rigs only. Host access: "+Host;
 				else
 				{
 					Require(Host && (session==null || session.World==ZNet.instance.GetWorldUID()),"Requires a local host in the active world.");
@@ -85,7 +125,7 @@ namespace Kratyr.Taming
 				SpeciesRegistry.TryGet(id.GetStableHashCode(),out var policy);
 				string why=SpeciesRegistry.ValidateCreature(obj,policy?.Rules.PassiveAnimal==true);
 				var tame=obj.GetComponent<Tameable>();
-				roster[id]=obj.GetComponent<Growup>()?"juvenile":why??(c.m_flying || obj.GetComponent<BaseAI>().m_randomFly?"flight":
+				roster[id]=obj.GetComponent<Growup>()?"juvenile":why??(!RideFlight.Supported(id) && (c.m_flying || obj.GetComponent<BaseAI>().m_randomFly)?"flight":
 					policy?.Rules.Policy=="deny"?"denied":(!tame && policy?.Rules.Policy!="enable")?"wild only":
 					tame && tame.m_saddle && !(id=="Lox" && MountSettings.CustomLox)?"native saddle":!MountSettings.Current.Enabled?"mounts disabled":
 					MountSettings.Current.Species.TryGetValue(id,out var fit)?CheckFit(obj,fit):"missing profile");

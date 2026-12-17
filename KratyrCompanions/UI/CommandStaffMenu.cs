@@ -321,7 +321,8 @@ namespace Kratyr.Companions
 				bool wake = staffAvailable.Any(d => Array.IndexOf(marked,d.m_uid)>=0 && CompanionActivity.SleepRequested(d));
 				Leadership(CompanionAbility.ClearOrders, (int)CompanionAbility.ClearOrders, "Clear orders", false, "Cancel marked companions' active orders", workers: marked);
 				Leadership(CompanionAbility.Regroup,(int)CompanionAbility.Regroup,"Regroup",false,"Disengage and return on foot",workers:marked);
-				Leadership(CompanionAbility.FocusFire,(int)CompanionAbility.FocusFire,"Focus Fire",false,"Prioritize a marked enemy",workers:marked);
+				Leadership(CompanionAbility.Target,(int)CompanionAbility.Target,"Target",false,"Pursue marked enemies for up to 12s",workers:marked);
+				Leadership(CompanionAbility.FocusFire,(int)CompanionAbility.FocusFire,"Focus Fire",false,"Focus on one enemy with speed, damage and obedience",workers:marked);
 				Leadership(CompanionAbility.Console,(int)CompanionAbility.Console,"Console",false,"Comfort a companion",workers:marked);
 				Leadership(CompanionAbility.Sleep, (int)CompanionAbility.Sleep, wake ? "Wake" : "Sleep", wake,
 					wake ? "Wake selected companions" : "Sleep while safe", workers: marked);
@@ -505,7 +506,7 @@ namespace Kratyr.Companions
 						float range = working ? CompanionNetwork.LocalCommandRange(data) : 0f;
 						if (!Available(data)
 							|| !CompanionNetwork.AbilityFollower(data, actor, name, ability, origin, customRange: range)) continue;
-						if (CompanionNetwork.NeedsIdle(ability) && !CompanionNetwork.Idle(GameAccess.Instance(data.m_uid)?.GetComponent<Tameable>())) continue;
+						if (CompanionNetwork.NeedsIdle(ability) && !CompanionNetwork.Idle(GameAccess.Instance(data.m_uid)?.GetComponent<Tameable>(),ability==CompanionAbility.Rest)) continue;
 						if (working && !Array.Exists(workMarks, id => AbilityWork.TryTarget(data, id, actor, origin, rank, out _, range))) continue;
 						if (ability == CompanionAbility.Haul && !WardenCargo.CanCollect(data)) continue;
 						if (ability == CompanionAbility.Stockpile && (WardenCargo.Count(data) == 0 || !WardenCargo.CanView(data, actor))) continue;
@@ -561,6 +562,7 @@ namespace Kratyr.Companions
 			void Leadership(CompanionAbility ability, int key, string name, bool resume, string detail, string confirm = null, ZDOID[] workers = null)
 			{
 				string blocked = workers?.Length == 0 ? "Mark a follower first" : AvailabilityBlock(ability);
+				if (ability==CompanionAbility.Target && CommandStaff.EnemyMarks().Length==0) blocked??="Mark an enemy first";
 				if (ability==CompanionAbility.FocusFire && CommandStaff.EnemyMarks().Length!=1) blocked="Mark one hostile target";
 				if (ability==CompanionAbility.Console && workers?.Length!=1) blocked="Mark one companion";
 				long wait = LeadershipAbilities.Remaining(playerData, ability);
@@ -612,7 +614,7 @@ namespace Kratyr.Companions
 			bool Available(ZDO data) => !CompanionNetwork.HasPendingCommand(data.m_uid) && !RecallNetwork.TargetBusy(data.m_uid);
 			string CountText(int ready) => $"{ready} of {selection.Length} ready";
 			string AvailabilityBlock(CompanionAbility ability) => !abilities ? CompanionNetwork.AbilityBlockReason
-				: CompanionAbilities.LocalRank(ability) == 0 ? "Unlock on the Player tab" : null;
+				: CompanionAbilities.LocalRank(ability) == 0 ? ability==CompanionAbility.Target ? "Unlocks at Leadership 10" : "Unlock on the Player tab" : null;
 			string SpellBlock(CompanionAbility ability)
 			{
 				double wait = SummonActions.SpellRemaining(playerData, ability);

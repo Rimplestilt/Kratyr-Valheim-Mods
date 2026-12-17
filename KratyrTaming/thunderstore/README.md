@@ -1,6 +1,6 @@
 # Kratyr Taming
 
-Tame a wolf, raise a herd or take a saddled boar exploring. Kratyr adds diets, breeding, feeding troughs and ground riding for eligible Valheim creatures and compatible creatures from other mods.
+Tame a wolf, raise a herd or take a saddled boar exploring. Kratyr adds diets, breeding, feeding troughs, ground riding and flight for eligible Valheim creatures and compatible creatures from other mods.
 
 For the full experience, we **highly recommend** adding [Kratyr Companions](https://thunderstore.io/c/valheim/p/LiminalModding/Kratyr_Companions/) so you can train your mounts and direct them with the Command Staff. Both mods work independently.
 
@@ -12,7 +12,7 @@ This release targets **Valheim 1.0.32**. Install **BepInExPack Valheim 5.4.2360*
 
 **Already using Zephyrfit Taming or LetMeTameYou?** Read the migration section below first. While either is loaded, Kratyr Taming stays in catalog mode to avoid two mods managing the same creatures. The new taming rules, riding and trough require active mode.
 
-On a fresh installation, expanded taming and ground riding are enabled by default. The host generates the configuration on first use.
+On a fresh installation, expanded taming and riding are enabled by default. The host generates the configuration on first use.
 
 ## Tame and feed a creature
 
@@ -28,9 +28,9 @@ Only eligible beasts can start breeding. Keep adults fed, calm and healthy with 
 
 Craft a **Makeshift Saddle** at a level 2 workbench with four Deer Hide, six Leather Scraps, four Wood and one Copper bar. Put it on the hotbar, aim at a tamed adult Boar or Wolf and use the item. Larger or upright creatures may need other equipment. Lox use Kratyr saddles. If your Lox already wears a vanilla saddle, remove it through Creature Book > Mount or use `kt_unfit` without Companions. Asksvin keep their native saddles.
 
-**Mount placements** are included for 35 creatures and compatible variants. Optional creatures only load when installed. Custom host placements take priority over bundled defaults.
+**Mount placements** are included for vanilla creatures and compatible variants. Optional creatures only load when installed. Custom host placements take priority over bundled defaults.
 
-**Mount Lab** is an optional fitting editor for local hosts. Set `MountFitLab = true` under `[Development]`, restart Valheim and use `ktf help` in a locally hosted world. Save fit stores a local preset. Review staged edits before applying them to the host.
+**Mount Lab** is an optional fitting editor for local hosts. Run `ktf enable` in a locally hosted world, then `ktf help`. Use `ktf disable` to turn it off. Both commands save the setting. Save fit stores a local preset. Review staged edits before applying them to the host.
 
 | Default control | Action |
 | --- | --- |
@@ -41,8 +41,12 @@ Craft a **Makeshift Saddle** at a level 2 workbench with four Deer Hide, six Lea
 | Space | Jump if the mount has enough stamina |
 | R | Toggle auto-sprint |
 | Alt + E while mounted | Open fitted saddlebags |
-| Left Alt + Y or U | Ask a compatible mount for its primary or secondary attack |
+| Hold Q / Alt + Q | Attack / cycle attacks in Manual with the Command Staff equipped |
+| Double-tap Space | Start or stop flight on a Drake or Seeker |
+| Space / Ctrl / Shift in flight | Climb / descend / boost |
 | E while mounted | Interact with the targeted object. With no usable target, the Command Staff marks or unmarks your mount. |
+
+Drakes can hover and shoot. Seekers fly in bursts and glide before falling. Land to recover stamina. At 5% stamina, steer toward a safe landing.
 
 Mounts vary in speed, handling, stamina and carrying strength. A heavy load slows travel. Train your mount by riding it, jumping and swimming. With Companions installed, open the Creature Book's **Mount** page to compare effective stats, fit gear and change saddle colors. Eligible summons and golems can carry riders and drop their gear on dismissal.
 

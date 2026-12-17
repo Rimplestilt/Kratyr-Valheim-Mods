@@ -60,7 +60,8 @@ namespace Kratyr.Companions
 			if (data?.IsOwner()!=true || CreatureTraining.RidingSetting(2)==0) return;
 			CreatureTraining.MountPractice(data,jumps,swimCm);
 		}
-		public static bool ReportRideV1(ZDO data,int cm,bool flush) => CreatureTraining.RideDistance(data,cm,flush);
+		public static double RideProgressV1(ZDO data) => CreatureTraining.RideProgress(data);
+        public static bool ReportRideV1(ZDO data,int cm,bool flush) => CreatureTraining.RideDistance(data,cm,flush);
 	}
 
 	internal static partial class CreatureTraining
@@ -74,7 +75,14 @@ namespace Kratyr.Companions
 
 		// Same-process callback from the sole active controller and ZDO owner. A dry run asks
 		// whether to flush early. No client-supplied distance messages or general XP awards.
-		internal static bool RideDistance(ZDO data,int cm,bool flush)
+		internal static double RideProgress(ZDO data)
+        {
+            if(Read(data) is not CreatureTrainingRecord record) return -1;
+            var row=record.Attributes[(int)CreatureAttribute.Riding];
+            int n=row.Natural;
+            return n*RidingSetting(3)+n*(n-1)*.5*RidingSetting(4)+row.XP;
+        }
+        internal static bool RideDistance(ZDO data,int cm,bool flush)
 		{
 			if (cm<=0 || data?.IsOwner()!=true || !Settings.Natural || RidingSetting(2)==0 || !EarnsExperience(data)
 				|| Read(data) is not CreatureTrainingRecord record) return false;
@@ -160,6 +168,11 @@ namespace Kratyr.Companions
 					e[14]=CreatureTrainingRecord.Effective(record.Attributes[(int)CreatureAttribute.Fortitude],Settings.Overflow,Settings.OverflowFactor);
 				}
 				e[4]=Rank(CreatureAttribute.Recovery);
+				if (e.Length>=19)
+				{
+					e[17]=Rank(CreatureAttribute.Focus);
+					e[18]=Rank(CreatureAttribute.Discipline);
+				}
 			}
 			if (!TraitsEnabled(data) || record.Traits==null) return;
 			var body=BodyTraits(data);

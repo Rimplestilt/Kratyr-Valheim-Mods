@@ -117,6 +117,9 @@ namespace Kratyr.Taming
 			anim.avatar=src.avatar;
 			anim.runtimeAnimatorController=src.runtimeAnimatorController;
 			anim.applyRootMotion=false;
+			// The visual clone has no Character.UpdateFlying to drive the hover state.
+			if (source.name=="Hatchling" && anim.parameters.Any(p=>p.type==AnimatorControllerParameterType.Bool && p.name=="flying"))
+				anim.SetBool("flying",true);
 			return anim;
 		}
 

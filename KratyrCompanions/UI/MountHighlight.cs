@@ -21,7 +21,7 @@ namespace Kratyr.Companions
 		{
 			if (string.IsNullOrEmpty(innate) || innate.Length<2) return 0;
 			int sign=innate[0] switch { '+' => 1, '-' or '\u2212' => -1, _ => 0 };
-			return stat is "Sprint cost" or "Swim cost" or "Jump cost" or "Jump stamina" or
+			return stat is "Hover cost" or "Cruise cost" or "Boost cost" or "Climb cost" or "Descend cost" or "Glide cost" or "Flight cost" or "Attack cost" or "Sprint cost" or "Swim cost" or "Jump cost" or "Jump stamina" or
 				"Swim stamina" or "Footstep volume" ? -sign : sign;
 		}
 

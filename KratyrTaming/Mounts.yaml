@@ -11,6 +11,10 @@ riding:
   # New generation aptitude multipliers (0 disables, 1 default, 2 maximum).
   aptitudeScales: {pace: 1, burst: 1, agility: 1, control: 1, climb: 1, water: 1, leap: 1, endurance: 1, jumpEfficiency: 1}
   groundTrial: true
+  # Raw player Riding practice fallback, metres per unit. Creature practice uses metres.
+  flightPracticeMetres: 20
+  # Developer override. False bypasses airborne travel drain and forced return. Attacks still cost stamina.
+  flightStaminaDrain: true
   preserveMomentum: true
   fallDamage: true
   mountedFallsOnly: false

@@ -56,11 +56,12 @@ namespace Kratyr.Companions
 			"Put a companion to sleep while it is safe. Use again to wake it.",
 			"Ask marked companions to stop their current orders. In the Creature Book, only the displayed companion is asked. A companion can refuse.",
 			"Disengage and run back to the handler.",
-			"Prioritize a marked hostile while it remains in range.",
+			"Focus on one marked enemy. Followers cannot disobey and gain movement speed and damage while focused.",
 			"Comfort a companion. Distressed companions may resist.",
 			"Permanently dismiss an owned summon and recover eligible Soul Essence.",
 			"Toggle wild food gathering. Beasts pause for combat. Open the food pack in the Creature Book.",
-			"Prevent a beast from mating or giving birth. An existing pregnancy can deliver after you turn this off. Aim at a beast or mark a party with the Command Staff."
+			"Prevent a beast from mating or giving birth. An existing pregnancy can deliver after you turn this off. Aim at a beast or mark a party with the Command Staff.",
+			"Mark followers and up to three enemies with the staff. Each follower attacks its nearest eligible mark."
 		};
 		private static readonly Offer[] offers = new Offer[CompanionAbilities.All.Length];
 		private static bool classesPage = true;
@@ -352,7 +353,7 @@ namespace Kratyr.Companions
 					long restTime = ability == CompanionAbility.Rest ? CompanionNetwork.RestRemaining(data) : 0L;
 					if (CompanionAbilities.Kind(ability) == CompanionKind.Construct || CompanionAbilities.GolemOrder(ability) || ability is CompanionAbility.Rations or CompanionAbility.RevivalDuty or CompanionAbility.Conditioning or CompanionAbility.PreventBreeding || CompanionAbilities.LocalRank(ability) == 0
 						|| CompanionAbilities.IsLeadership(ability) || CompanionAbilities.Kind(ability) == CompanionKind.Summon
-						|| CompanionNetwork.NeedsIdle(ability) && !idle
+						|| CompanionNetwork.NeedsIdle(ability) && !idle && !(ability==CompanionAbility.Rest && CompanionNetwork.Idle(creature.GetComponent<Tameable>(),true))
 						|| ability == CompanionAbility.WorkDetail && (!workAccess || (staffWork
 							? !Array.Exists(workMarks, id => AbilityWork.TryTarget(data, id, actor, origin, CompanionAbilities.LocalRank(ability), out _, customRange))
 							: !AbilityWork.CanWork(data, resource, CompanionAbilities.LocalRank(ability))))
@@ -494,12 +495,13 @@ namespace Kratyr.Companions
 			{
 				if (!CompanionAbilities.IsLeadership(ability)) continue;
 				var recipient = summon;
-				if (ability is CompanionAbility.ClearOrders or CompanionAbility.Regroup or CompanionAbility.FocusFire)
+				if (ability is CompanionAbility.ClearOrders or CompanionAbility.Regroup or CompanionAbility.Target or CompanionAbility.FocusFire)
 				{
 					bool equipped = CommandStaff.Equipped(player);
 					string reason = !equipped ? "Equip the command staff" : "Mark a companion";
 					bool available = false;
-					if(ability==CompanionAbility.FocusFire && enemyMarks.Length!=1) reason="Mark one hostile target";
+					if(ability==CompanionAbility.Target && equipped && enemyMarks.Length==0) reason="Mark an enemy first";
+					else if(ability==CompanionAbility.FocusFire && enemyMarks.Length!=1) reason="Mark one hostile target";
 					else if (equipped) foreach (var id in combatWorkers)
 					{
 						reason = LeadershipAbilities.BlockOrder(GameAccess.Data(player),ZDOMan.instance.GetZDO(id),ability,false);
@@ -588,8 +590,8 @@ namespace Kratyr.Companions
 				recallConfirmUntil=-1f;
 			}
 			if (ability == CompanionAbility.Tinker && WheelOpen) CloseWheel();
-			if (ability is CompanionAbility.ClearOrders or CompanionAbility.Regroup or CompanionAbility.FocusFire)
-				CompanionNetwork.RequestStaffOrder(StaffOrder.Leadership,(int)ability,0,CommandStaff.SelectedCompanions(),ability==CompanionAbility.FocusFire ? CommandStaff.EnemyMarks() : null);
+			if (ability is CompanionAbility.ClearOrders or CompanionAbility.Regroup or CompanionAbility.Target or CompanionAbility.FocusFire)
+				CompanionNetwork.RequestStaffOrder(StaffOrder.Leadership,(int)ability,0,CommandStaff.SelectedCompanions(),ability is CompanionAbility.Target or CompanionAbility.FocusFire ? CommandStaff.EnemyMarks() : null);
 			else if (CompanionAbilities.ConstructOrder(ability) || ability is CompanionAbility.ReclaimGolem or CompanionAbility.Conditioning or CompanionAbility.Repair or CompanionAbility.Tinker || !CommandStaff.Cast(ability, offer.Target))
 				CompanionNetwork.RequestAbility(ability, offer.Target);
 			nextRefresh = 0f;
@@ -1035,7 +1037,7 @@ namespace Kratyr.Companions
 				if(CardAction(action,caption,status,state.CanUse,false,palette,ivory)) queue(()=>Activate(ability));
 			}
 			action.x=inner.xMax-action.width;
-			string upgrade=cost>0 && !met ? $"Requires Leadership {required}" : unranked && state.Acquired ? "Unlocked" : state.UpgradeLabel(rank,cost);
+			string upgrade=(cost>0 || ability==CompanionAbility.Target) && !met ? $"Requires Leadership {required}" : unranked && state.Acquired ? "Unlocked" : state.UpgradeLabel(rank,cost);
 			if(CardAction(action,upgrade,cost>0 ? $"{upgrade} · {cost} pts required, {points} available" : upgrade,met && state.CanUpgrade,true,palette,ivory))
 				queue(()=>CompanionAbilities.Upgrade(ability));
 		}
@@ -1091,7 +1093,8 @@ namespace Kratyr.Companions
 				CompanionAbility.Hold => "Keep the follower’s slot and return it to the marked position.",
 				CompanionAbility.SpiritRecall => $"Recover {AbilityProgression.RecallPercent(rank)}% of eligible Soul Essence",
 				CompanionAbility.Regroup => $"+{15+rank-1}% catch-up speed for {20+rank-1}s",
-				CompanionAbility.FocusFire => $"Prioritize the marked enemy for {30+rank-1}s",
+				CompanionAbility.Target => "Free at Leadership 10. Priority lasts 12s, or ends after 5s without progress.",
+				CompanionAbility.FocusFire => $"+{TargetPursuit.Speed(rank)*100:0}% movement speed, +{TargetPursuit.Damage(rank)*100:0}% damage for {29+rank}s. {92-2*rank}s cooldown.",
 				CompanionAbility.Console => $"Reassured for {90+5*(rank-1)}s",
 				CompanionAbility.PreventBreeding => "Prevent mating and hold delivery until switched off",
 				CompanionAbility.Forage => $"{AbilityProgression.ForageSlots(rank)} food slots, {AbilityProgression.ForageRadius(rank)} m search radius, free toggle",

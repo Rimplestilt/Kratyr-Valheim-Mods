@@ -191,7 +191,7 @@ namespace Kratyr.Taming
 			if (!library && id is not ("Goblin" or "Fenring" or "Elaking" or "ElakingMole" or "Blob" or "BlobLava" or "Barka")) authoredFit=false;
 			if (authoredFit && Standalone.SavedFit(library && Standalone.FitParent(id)=="Shark_TW"?"Shark_TW":id,!library) is MountPlacement authored)
 			{
-				if (obj.GetComponent<Character>().m_flying || obj.GetComponent<BaseAI>().m_randomFly)
+				if (!RideFlight.Supported(id) && (obj.GetComponent<Character>().m_flying || obj.GetComponent<BaseAI>().m_randomFly))
 					throw new FormatException("Flying creature.");
 				if (id!="Lox" && (obj.GetComponent<Tameable>()?.m_saddle || obj.GetComponentInChildren<Sadle>(true)))
 					throw new FormatException("Existing saddle provider.");
@@ -224,12 +224,23 @@ namespace Kratyr.Taming
 		{
 			var c = obj.GetComponent<Character>();
 			var tame = obj.GetComponent<Tameable>();
-			if (!c || !obj.GetComponent<BaseAI>() || c.m_flying || obj.GetComponent<BaseAI>().m_randomFly ||
+			if (!c || !obj.GetComponent<BaseAI>() || !RideFlight.Supported(obj.name) && (c.m_flying || obj.GetComponent<BaseAI>().m_randomFly) ||
 				!nativeSource && ((tame && tame.m_saddle) || obj.GetComponentInChildren<Sadle>(true))) throw new FormatException("Flight or existing saddle provider.");
 			var capsule = obj.GetComponent<CapsuleCollider>();
 			if (!capsule) throw new FormatException("Missing body capsule.");
 			bool vertical = posture == "Vertical";
 			var root = obj.transform;
+			if (obj.name=="Hatchling" && !vertical)
+			{
+				// Start from the body capsule so a particular wing rig is not required.
+				var top=capsule.center+Vector3.up*(capsule.direction==1 ? Mathf.Max(capsule.height*.5f,capsule.radius) : capsule.radius);
+				var offset3=root.TransformVector(top);
+				var drake=new MountPlacement { Bone="$body", Pose="native",
+					Saddle=new[]{offset3.x,offset3.y,offset3.z}, Seat=new[]{offset3.x,offset3.y+.17f,offset3.z} };
+				drake.Validate();
+				MountFit.ValidateReference(obj,drake);
+				return drake;
+			}
 			var bones = obj.GetComponentsInChildren<SkinnedMeshRenderer>(true).SelectMany(s=>s.bones)
 				.Where(b=>b && b.IsChildOf(root)).Distinct().ToArray();
 			string choice = SelectBone(bones.Select(b=>b.name), vertical);

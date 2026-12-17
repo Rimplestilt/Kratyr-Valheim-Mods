@@ -163,6 +163,8 @@ namespace Kratyr.Companions
 		internal static bool AbilityFollower(ZDO data, long actor, string actorName, CompanionAbility ability, Vector3 position, bool continuing = false, float customRange = 0f)
 		{
 			float range = OrderRange(ability, actor, customRange);
+			bool riddenRest = ability==CompanionAbility.Rest && data.GetLong(ZDOVars.s_user)!=0;
+			if (riddenRest && !RiderCanCommand(data,actor)) return false;
 			if (ability == CompanionAbility.PreventBreeding)
 			{
 				if (actor == 0 || !Beastmaster.Beast(data) || !GameAccess.Eligible(data) || data.GetBool(ZDOVars.s_dead) || CompanionFading.Blocking(data)
@@ -188,7 +190,8 @@ namespace Kratyr.Companions
 			return (!NeedsEnemy(ability) || CanAttackTactically && !state.IsPassive)
 				&& (!NeedsIdle(ability) || continuing || !HasActiveAbilityOrder(data))
 				&& (ability != CompanionAbility.WorkDetail || customRange <= 0f || state.Controller == actor)
-				&& (IsTacticalFollower(data, state, actor) || ability == CompanionAbility.IronClimb && BeastUtilities.CanClimb(data, state, actor));
+				&& (IsTacticalFollower(data, state, actor) || riddenRest && CanRestMounted(data,state,actor)
+					|| ability == CompanionAbility.IronClimb && BeastUtilities.CanClimb(data, state, actor));
 		}
 
 		internal static bool Resting(ZDO data) => RestRemaining(data) > 0;
@@ -414,7 +417,7 @@ namespace Kratyr.Companions
 				if (!AbilityFollower(data, actor, name, ability, position, customRange: customRange) || AbilityRemaining(data, ability) > 0
 					|| HasPendingCommand(data.m_uid) || RecallNetwork.TargetBusy(data.m_uid)) continue;
 				var instance = GameAccess.Instance(data.m_uid);
-				if (NeedsIdle(ability) && instance && instance.GetComponent<Tameable>() is Tameable tame && !Idle(tame)) continue;
+				if (NeedsIdle(ability) && instance && instance.GetComponent<Tameable>() is Tameable tame && !Idle(tame,ability==CompanionAbility.Rest)) continue;
 				if (breeding) { breedingGroup.Add(data); continue; }
 				if (staffWork)
 				{
@@ -495,7 +498,7 @@ namespace Kratyr.Companions
 		{
 			var ability = AbilityOf(plan.Order);
 			float customRange = ability == CompanionAbility.WorkDetail && plan.WorkQueue != null ? StaffWorkRange(player, data, plan.Actor) : 0f;
-			if (!CanUseAbilities || plan.Rank < 1 || AbilityRemaining(data, ability) > 0 || NeedsIdle(ability) && !Construct.Valid(data) && !Idle(tame)
+			if (!CanUseAbilities || plan.Rank < 1 || AbilityRemaining(data, ability) > 0 || NeedsIdle(ability) && !Construct.Valid(data) && !Idle(tame,ability==CompanionAbility.Rest)
 				|| !AbilityFollower(data, plan.Actor, player.GetPlayerName(), ability, player.transform.position, customRange: customRange))
 				throw new InvalidOperationException("Follower is no longer ready for the ability.");
 			if (ability == CompanionAbility.WorkDetail && !AbilityWork.TryTarget(data, plan.Target, plan.Actor, player.transform.position, plan.Rank,
@@ -517,9 +520,19 @@ namespace Kratyr.Companions
 			}
 		}
 
-		internal static bool Idle(Tameable tame)
+		private static bool CanRestMounted(ZDO data,CompanionState state,long actor) =>
+			data.GetLong(ZDOVars.s_user)!=0 && RiderCanCommand(data,actor) && state.CanControl(actor)
+			&& (state.Owner==actor || state.Borrower==actor) && !state.AwaitingSlot
+			&& !CompanionFading.Blocking(data) && !Loyalty.BondBroken(data) && !Loyalty.RefusesFollow(data);
+
+		private static bool StationaryMount(MonsterAI ai,Character body) =>
+			body && body.IsOnGround() && !body.IsSwimming() && !body.InAttack()
+			&& body.GetVelocity().sqrMagnitude<.04f && KratyrTamingIntegration.RiderControl?.Invoke(ai)!=2;
+
+		internal static bool Idle(Tameable tame, bool allowMountedRest=false)
 		{
-			if (!tame || tame.HaveRider()) return false;
+			if (!tame) return false;
+			if (tame.HaveRider() && (!allowMountedRest || !StationaryMount(GameAccess.Monster(tame),tame.GetComponent<Character>()))) return false;
 			var ai = GameAccess.Monster(tame);
 			if (!ai) return false;
 			var target = ai.GetTargetCreature();
@@ -601,6 +614,11 @@ namespace Kratyr.Companions
 			return bonus > 0f ? bonus * CreatureTraining.TaskMultiplier(data) * Beastmaster.HuntPower(actor) : bonus;
 		}
 
+		internal static void InterruptMountedRest(ZDO data)
+		{
+			if (Resting(data)) data.Set(TacticExpiryKey,0L);
+		}
+
 		internal static bool UpdateAbilityOrder(MonsterAI ai, ZDO data, float dt)
 		{
 			if (!HasActiveAbilityOrder(data)) return false;
@@ -626,6 +644,7 @@ namespace Kratyr.Companions
 			}
 			if (!CanUseAbilities || !player || player.IsDead() || player.IsTeleporting() || !creature || creature.IsDead()
 				|| threat && !threat.IsDead() || !RiderCanCommand(data,actor)
+				|| order==TacticalOrder.Rest && data.GetLong(ZDOVars.s_user)!=0 && !StationaryMount(ai,creature)
 				|| !AbilityFollower(data, actor, player.GetPlayerName(), ability, player.transform.position, continuing: true, customRange: customRange))
 			{
 				data.Set(TacticExpiryKey, 0L);

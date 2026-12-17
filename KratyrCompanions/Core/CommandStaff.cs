@@ -34,6 +34,19 @@ namespace Kratyr.Companions
 		private static bool rangeChanged;
 		private static readonly Dictionary<ZDOID, (float Range, float Limit, string Name, bool InRange)> markedRanges = new();
 		private static float nextPrune, groundMarkUntil;
+		private static readonly Dictionary<ZDOID,float> targetExpiry=new();
+		internal static void TimeTargetMarks(ZDOID[] targets)
+		{
+			foreach (var id in targets) targetExpiry[id]=Time.time+TargetPursuit.Duration;
+		}
+		private static bool PruneMark(Player player,ZDOID id,MarkKind kind)
+		{
+			if (kind==MarkKind.Companion) return !KeepMark(player,id);
+			if (kind!=MarkKind.Enemy) return !ValidMark(player,id,kind);
+			if (ValidMark(player,id,kind) && (!targetExpiry.TryGetValue(id,out var end) || Time.time<end)) return false;
+			targetExpiry.Remove(id);
+			return true;
+		}
 		private static Vector3 groundMark, groundNormal;
 
 		private static readonly int OathHash=Oath.GetStableHashCode();
@@ -153,6 +166,7 @@ namespace Kratyr.Companions
 		{
 			CompanionMenu.CloseStaffMenu();
 			marks.Clear();
+			targetExpiry.Clear();
 			markedRanges.Clear();
 			user = null;
 			wasAimingUp = false;
@@ -181,7 +195,7 @@ namespace Kratyr.Companions
 			if (Time.unscaledTime >= nextPrune)
 			{
 				nextPrune = Time.unscaledTime + 0.4f;
-				if (marks.RemoveAll(mark => mark.Kind == MarkKind.Companion ? !KeepMark(player, mark.Id) : !ValidMark(player, mark.Id, mark.Kind)) > 0 || rangeChanged)
+				if (marks.RemoveAll(mark => PruneMark(player,mark.Id,mark.Kind)) > 0 || rangeChanged)
 					AbilityUi.RefreshTargets();
 				rangeChanged = false;
 			}
@@ -218,6 +232,7 @@ namespace Kratyr.Companions
 			if (primary && AimingDown(player))
 			{
 				marks.Clear();
+				targetExpiry.Clear();
 				markedRanges.Clear();
 				groundMarkUntil = 0f;
 				AbilityUi.RefreshTargets();
@@ -265,6 +280,7 @@ namespace Kratyr.Companions
 		private static void ToggleMark(Player player,(ZDOID Id, MarkKind Kind, Vector3? Surface) aimed)
 		{
 			if (aimed.Id == ZDOID.None) return;
+			targetExpiry.Remove(aimed.Id);
 			int existing = marks.FindIndex(mark => mark.Id == aimed.Id);
 			if (existing >= 0) { markedRanges.Remove(aimed.Id); marks.RemoveAt(existing); AbilityUi.RefreshTargets(); return; }
 			int limit = aimed.Kind == MarkKind.Companion ? CompanionNetwork.StaffSelectionLimit : AbilityProgression.StaffObjectMarks;
@@ -523,7 +539,7 @@ namespace Kratyr.Companions
 		internal static ZDOID[] LeadershipMarks(CompanionAbility ability) => ability switch
 		{
 			CompanionAbility.Guardian => Marked(MarkKind.Friendly),
-			CompanionAbility.FocusFire or CompanionAbility.Enrage => EnemyMarks(),
+			CompanionAbility.Target or CompanionAbility.FocusFire or CompanionAbility.Enrage => EnemyMarks(),
 			_ => Array.Empty<ZDOID>()
 		};
 		internal static ZDOID[] WorkMarks() => Marked(MarkKind.Resource);

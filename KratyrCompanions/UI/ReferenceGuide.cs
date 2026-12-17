@@ -64,13 +64,15 @@ namespace Kratyr.Companions
                     _=>"Check the Attributes row for the effect at your current rank and the next practice threshold."};
                 string mount=mounting ? row.Id switch
                 {
-                    CreatureAttribute.Strength=>"Rank 100    +10% acceleration, +60% carry strength and +2 degrees of slope.\nStamina costs    Sprint -3%, jump -4%.",
-                    CreatureAttribute.Agility=>"Mounted jumps train Agility and improve jump height.\nRank 100    +8% turn speed, +1.5% jog speed, +3% sprint speed and -12% jump cost.",
-                    CreatureAttribute.Endurance=>"Mounted swimming trains Endurance. It improves swim speed and acceleration.\nRank 100    +30% carry strength and -10% fall damage.\nStamina costs    Sprint -9%, jump -6%, swim -20%.",
+                    CreatureAttribute.Strength=>"Rank 100    +25% manual mount attack power, +10% acceleration, +60% carry strength and +2 degrees of slope.\nStamina costs    Sprint -3%, jump -4%. Flight gains acceleration, climb speed and range.",
+                    CreatureAttribute.Focus=>"At rank 100, save 10% on Drake attacks and 12.5% on other mount attacks.",
+                    CreatureAttribute.Discipline=>"At rank 100, save 10% on Drake attacks and 12.5% on other mount attacks. Also improves airborne steering, braking and descent.",
+                    CreatureAttribute.Agility=>"Mounted jumps train Agility and improve jump height.\nRank 100    +8% turn speed, +1.5% jog speed, +3% sprint speed and -12% jump cost. In flight, improves speed, turning, braking and descent.",
+                    CreatureAttribute.Endurance=>"Mounted swimming trains Endurance. It improves swim speed and acceleration.\nRank 100    +50% mount stamina (scales past 100), +30% carry strength and -10% fall damage.\nStamina costs    Sprint -9%, jump -6%, swim -20%. Extends Seeker power and glide.",
                     CreatureAttribute.Fortitude=>"Reduce damage from falls and drowning. At rank 100, both reductions are 30%. Drowning protection can reach 60% with extra effective ranks. See Jump and swim for HP lost per tick.",
                     CreatureAttribute.Vitality=>"Reduce the mount's fall damage by 0.1% per rank, up to 10%. This stacks with Endurance and Fortitude before other landing modifiers.",
                     CreatureAttribute.Recovery=>"Restore mount stamina faster between sprints. Each rank adds 0.1% to the regeneration rate, up to 10%.",
-                    CreatureAttribute.Riding=>"Trains separately from player Riding. Improves speed, acceleration, turning and response.\nRank 100    +6% braking and +2 degrees of slope.\nStamina costs    Sprint and swim -10%, jump -2%.",
+                    CreatureAttribute.Riding=>"Active flight trains both Riding skills separately. Both extend flight range and Seeker airtime. Improves speed, acceleration, turning and response.\nRank 100    +6% braking and +2 degrees of slope.\nStamina costs    Sprint and swim -10%, jump -2%.",
                     _=>null
                 } : null;
                 Page("attr."+row.Id,"Attributes",row.Id.ToString(),"Practice and effects",row.Practice,
@@ -141,7 +143,14 @@ namespace Kratyr.Companions
             Page("taming.food",taming,"Feeding and breeding","Feeding trough","Build the wooden trough for 12 wood. It holds eight stacks. Stock food accepted by the nearby tames and leave a clear path to it.",
                 "Breeding","Keep compatible adults fed and close together. Check sex icons for species that use them. Use Prevent Breeding in Companions to keep travelling beasts from breeding.","taming.start care.moods class.beastmaster");
             Page("taming.riding",taming,"Riding controls","Getting on","Equip a matching saddle or back carrier.\n\nShift + E    Mount or switch riding modes\nCtrl + E    Dismount\nAlt + E    Open saddlebags",
-                "On the road","Manual leaves steering to you. In Auto the creature acts on its own when you stop steering.\n\nSave stamina for swimming. At zero stamina, your mount starts drowning in deep water.","ride.gear ride.ground ride.water taming.lab");
+                "On the road","Manual parks when you stop. Auto waits 3 seconds, then roams within about 8 m on foot or 18 m in flight around a slowly drifting center. WASD steers in either mode.\n\nTarget, Focus Fire, Guardian, Enrage and travel orders switch to Auto. Beast Rest ends on movement. A hit can trigger retaliation. An unruly mount may take control or throw you off.\n\nEquip a command staff in Manual. Hold Q to attack ahead, even while running. Alt + Q cycles available attacks. Attacks use base stamina, so extra capacity lasts longer. Most cost 40% before discounts. Drake shots cost 5-10% before training. Half payment gives half power. At zero you cannot attack.","ride.flight ride.gear ride.ground ride.water taming.lab");
+            Page("ride.flight",taming,"Flying mounts","Takeoff and landing",
+                "Double-tap Space to fly. Hold Space to climb, Ctrl to descend or Shift to boost speed by 30%. Double-tapping again ends flight. A hard fall can hurt your mount.\n\n"+
+                "You can board in water. Launch costs one jump. Keep 15% stamina after payment. At 20% look for a landing. At 5% steer down without climbing, boosting or attacking. Rest for 1.5 s after a forced landing.",
+                "Drake or Seeker?",
+                "Drakes hover cheaply. Boost costs twice cruise. Aim with the crosshair and press Q to shoot. Resting on water costs no swim stamina, but an empty bar still means drowning.\n\n"+
+                "Seekers start around 5 seconds of power (+2 seconds of glide). Training and aptitude change both times. Steer down during glide or use Q for Flying Slam.\n\n"+
+                "Land to regain stamina. Active travel trains both rider and mount. Steered glides give half practice. Hovering and automatic wandering give none. Open Mount > Flight for individual costs and range.","taming.riding ride.water ride.gear");
             Page("ride.gear",taming,"Saddles, bags and guards","Fitting gear","Check the body type beside the saddle slot. Ctrl-click gear to equip it, or click the item and then its slot.\n\nColors applies each choice immediately.",
                 "Cargo or protection","The accessory slot holds bags or a rider guard. Makeshift, Wayfarer and Mistbound bags hold 8, 12 and 20 slots respectively. Alt+E opens bags. Empty them before removal. On foot Ctrl+E also opens bags.","ride.ground ride.water");
             Page("ride.ground",taming,"Mount stats and colors","Reading the columns",
@@ -152,16 +161,16 @@ namespace Kratyr.Companions
                 "Jog and Sprint measure travel speed in metres per second. The jog roll is half the sprint roll. Acceleration gets you up to speed. Braking slows you down.\n\n"+
                 "Turn measures degrees per second. Sprint turn is 85% of Turn. Response controls how quickly steering takes effect. It gets half the turn roll.\n\n"+
                 "Max slope is the steepest incline you can climb, in degrees. Strength and creature Riding both help. Footstep volume controls how loud the mount sounds.",
-                "ride.water ride.gear attr.Riding");
+                "ride.water ride.flight ride.gear attr.Riding");
             Page("ride.water",taming,"Jump, swim and load","Jumping and swimming",
                 "Jump height measures rise. Jump stamina is the cost per leap. An Innate -10% saves 10% before other modifiers.\n\nApproach speed and Level reach estimate distance on flat ground. A lower fall damage multiplier is safer.\n\n"+
                 "Swim acceleration controls how fast you reach swim speed. Endurance and Riding reduce stamina use per second.\n\nSwim range estimates time and safe distance. Drowning shows HP lost per tick. Fortitude reduces the loss.",
                 "Stamina, load and protection",
-                "Stamina shows the current and maximum pool. Sprint and swim costs are per second. Jump cost is per leap. Recovery shows how quickly stamina returns. Feeding helps recovery.\n\n"+
+                "Stamina shows the current and maximum pool. Sprint and swim costs are per second. Jump cost is per leap. Recovery shows how quickly stamina returns. Feeding helps recovery. Attacks pause recovery. Focus and Discipline reduce attack cost. Strength boosts attack power.\n\n"+
                 "Carry strength helps offset cargo weight. Check bag rating for slots and weight limits. Heavy loads slow travel and shorten jumps.\n\n"+
                 "Protection is the share of incoming damage absorbed for the rider after armor and blocking. A guard reduces the remaining damage. The Effective column includes both.",
                 "ride.ground ride.gear attr.Endurance attr.Fortitude");
-            Page("taming.lab",taming,"Mount Lab","Open the fitting tool","Local host only. Enable Development > MountFitLab in Taming and restart Valheim.\n\nNum 7    Show the panel\nChoose    Pick a creature\nRight drag    Orbit\nMiddle drag    Pan\nWheel    Zoom",
+            Page("taming.lab",taming,"Mount Lab","Open the fitting tool","Local host only. Run ktf enable to turn it on or ktf disable to close and disable it. The setting is saved.\n\nNum 7    Show the panel\nChoose    Pick a creature\nRight drag    Orbit\nMiddle drag    Pan\nWheel    Zoom",
                 "Fit saddle and rider","Choose Horizontal for saddles or Vertical for carriers. Find an anchor with Bones. Enable Rider and adjust Saddle first.\n\nLink position and Link rotation move the rider with the seat. Unlink either to adjust it separately.","taming.save taming.riding admin.start");
             Page("taming.save",taming,"Saving mount fits","Check your work","A/B compares your draft with the original. Return to the draft to save.\n\nSave fit records saddle and rider together. Save & Next also advances to the next creature. Use Saved fit to recall your work or Config to compare against current settings.",
                 "Review and export","Export saves staged fits for review or sharing. Saving a draft leaves live settings unchanged. Review new species before use.","taming.lab ride.gear");

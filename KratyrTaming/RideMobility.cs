@@ -38,7 +38,27 @@ namespace Kratyr.Taming
 
 		internal static void Install(Harmony h)
 		{
-			new Terminal.ConsoleCommand("kt_mobility","Inspect current local ride authority and movement limits",args=>
+			new Terminal.ConsoleCommand("kt_flight_debug","Inspect owner flight costs and practice",args=>
+            {
+                if(ZNet.instance && ZNet.instance.IsServer())
+                {
+                    string info=RideTraining.FlightReport();
+                    args.Context.AddString(info);
+                    Plugin.Log.LogInfo(info);
+                    if(RideHandling.Current is GroundMount m && RideTraining.Result?.Air!=null &&
+                        RideBridge.Snapshot(m.Body,null) is { } rows)
+                    {
+                        bool flight=false;
+                        foreach(var row in rows)
+                        {
+                            if(row.Length==1) flight=row[0]=="Flight";
+                            else if(flight) Plugin.Log.LogInfo(string.Join(" | ",row));
+                        }
+                    }
+                }
+                else args.Context.AddString("Host only.");
+            });
+            new Terminal.ConsoleCommand("kt_mobility","Inspect current local ride authority and movement limits",args=>
 			{
 				string report=Report();
 				args.Context.AddString(report);
@@ -136,6 +156,9 @@ namespace Kratyr.Taming
 		internal static void Reset()
 		{
 			ride=null;
+			surfaceVolume=null;
+			surface=-10000;
+			nextSurface=0;
 			autoSprint=false;
 			sprintFrame=-1;
 			leap=default;
@@ -161,6 +184,7 @@ namespace Kratyr.Taming
 		private static MountProfile Profile() => RideTraining.Result?.Motion ?? Species(ride.Species);
 		internal static MountProfile Species(string species)
 		{
+			species=Standalone.StatFamily(species);
 			var stats=MountProfiles.For(species);
 			if (paired)
 			{
@@ -172,14 +196,23 @@ namespace Kratyr.Taming
 		// Only mounted movement has the minimum hop. Wild AI and swim roles are unchanged.
 		internal static MountProfile GroundJump(string species,MountProfile stats)
 		{
+			if (RideFlight.Supported(species) && stats.SwimSpeed<=0)
+				stats=new MountProfile(stats.JumpHeight,RideFlight.Swim(species),stats.JumpSpeed,stats.JumpReach);
 			if (stats.JumpHeight>0f) return stats;
-			float rise=(Standalone.Family(species) ?? species) switch
+			float rise=(Standalone.StatFamily(species)) switch
 			{
-				"Troll"=>.05f,
-				"StoneGolem" or "ObsidianGolem_TW" or "SeekerBrute"=>.12f,
-				"Greydwarf_Elite" or "GoblinBrute" or "Draugr_Elite"=>.24f,
+				"Troll" or "StoneGolem" or "ObsidianGolem_TW"=>.2f,
+				"SeekerBrute"=>.3f,
+				"Greydwarf_Elite"=>.44f,
+				"GoblinBrute" or "Draugr_Elite" or "Greyling" or "Greydwarf_Shaman"=>.4f,
+				"GoblinShaman" or "Surtling" or "Seeker"=>.6f,
+				"Abomination"=>.25f,
+				"Hatchling"=>.45f,
 				"Fenring" or "FenringMage" or "FenringMage_TW"=>.85f,
-				"Skeleton" or "Draugr" or "Goblin" or "Greydwarf"=>.45f,
+				"Skeleton"=>.56f,
+				"Draugr"=>.55f,
+				"Goblin"=>.83f,
+				"Greydwarf"=>.65f,
 				_=>.32f
 			};
 			return new MountProfile(rise,stats.SwimSpeed,stats.JumpSpeed>0?stats.JumpSpeed:3.5f,
@@ -217,13 +250,22 @@ namespace Kratyr.Taming
 		internal static bool CanJump(float remaining,float required) => remaining>0 && required>0 && remaining>=required;
 		private static void Jump(Player rider)
 		{
-			if (!MountedControls.Movement() || rider.IsDead() || rider.IsTeleporting()) return;
-			if (leap.Body) return;
-			if (rider.IsEncumbered()) return;
+			if (RideHandling.Unruly || !MountedControls.Movement() || rider.IsDead() || rider.IsTeleporting()) return;
 			var c=ride.Body;
+			if (rider.IsEncumbered() || c.IsDead() || c.IsTeleporting() || rider.GetPlayerID()==0 ||
+				!c.IsTamed() && !MountIdentity.Managed(ride.Data)) return;
+			bool water=c.IsSwimming();
+			if (water)
+			{
+				if (!RideFlight.Supported(ride.Species) || c.IsFlying() || !(c.InWater() || ride.Species=="Hatchling" && surface>c.transform.position.y) || !RideFlight.WaterPair()) return;
+			}
+			else
+			{
+				if (RideFlight.Tap(ride)) { leap=default; return; }
+				if (leap.Body || c.IsFlying() || ride.Brain.m_randomFly && !RideFlight.Supported(ride.Species) ||
+					!c.IsOnGround() || !Landings.Supported(c)) return;
+			}
 			var saddle=ride.Controller;
-			if (!c.IsTamed() && !MountIdentity.Managed(ride.Data) || c.IsDead() || c.IsFlying() || ride.Brain.m_randomFly || !c.IsOnGround() || !Landings.Supported(c) ||
-				c.IsSwimming() || c.IsTeleporting() || rider.GetPlayerID()==0) return;
 			var p=Profile();
 			if (p.JumpHeight<=0f || !c.TryGetComponent<Rigidbody>(out var body)) return;
 			float discount=Cost(saddle,1);
@@ -231,7 +273,20 @@ namespace Kratyr.Taming
 			float debit=saddle.GetMaxStamina()*(RideTraining.Result?.JumpSpend(discount) ?? MountProfile.JumpFraction(0f)*discount);
 			float cost=debit/discount;
 			float before=saddle.GetStamina();
-			if (!CanJump(before,debit)) return;
+			if (!CanJump(before,debit))
+			{
+				if (water) MountRuntime.Message("Not enough mount stamina to take off.");
+				return;
+			}
+			if (water)
+			{
+				if(!RideFlight.CanLaunch(ride,debit)) return;
+				leap=default;
+				RideTraining.Interrupt();
+				RideFlight.Launch(ride,true);
+				MountedControls.spend(saddle,cost);
+				return;
+			}
 			var modifiers=paired ? jumpMods(ride.Data,rider.GetPlayerID()) : default;
 			float height=p.Height(modifiers.Bonus,modifiers.Bond,modifiers.Cap);
 			height*=Landings.Motion(c,ride.LoadFactor).Jump(RideTraining.Result?.V3?.Family=="Neck");
@@ -255,6 +310,7 @@ namespace Kratyr.Taming
 			body.linearVelocity=new Vector3(carry.X,upward,carry.Z);
 			if (PhysicsRecord.On) PhysicsRecord.Writer("jump",c,velocity);
 			Landings.Launch(c,height);
+			RideFlight.Jumped(ride);
 			leap=new Leap { Body=body,Origin=body.position,Direction=direction,Profile=p,Expires=Time.unscaledTime+6f };
 		}
 
@@ -285,20 +341,52 @@ namespace Kratyr.Taming
 			}
 		}
 
+		private const float DrakeDepth=.55f;
+		private static WaterVolume surfaceVolume;
+		private static float surface=-10000, nextSurface;
+		// A flight rig can miss liquid trigger contact while falling. Only probe the ridden
+		// Drake near sea level, keeping the last volume for the native fast path.
+		private static void DrakeSurface(Character c,ref float timer)
+		{
+			var pos=c.transform.position;
+			if (c.InLiquid() || c.IsTeleporting() || c.IsDead() || c.GetStandingOnShip() ||
+				pos.y>(ZoneSystem.instance ? ZoneSystem.instance.m_waterLevel : ZoneSystem.c_WaterLevel)+4f)
+			{
+				surface=-10000;
+				return;
+			}
+			if (Time.time>=nextSurface)
+			{
+				surface=Floating.GetWaterLevel(pos,ref surfaceVolume);
+				nextSurface=Time.time+(surface>pos.y-1 ? .05f : .15f);
+			}
+			if (surface-pos.y>DrakeDepth-.4f) timer=0;
+		}
 		[HarmonyPatch(typeof(Character),"UpdateWater",typeof(float))]
 		private static class Water
 		{
-			private static void Prefix(Character __instance,out bool __state)
+			private static void Prefix(Character __instance,ref float ___m_swimTimer,out (bool Enabled,float Depth)? __state)
 			{
-				__state=false;
-				if (ride==null || __instance.m_canSwim || !Owns(__instance) || !__instance.InLiquid()) return;
+				__state=null;
+				if (ride==null || !ReferenceEquals(ride.Body,__instance)) return;
+				if (ride.Species=="Hatchling" && Owns(__instance))
+				{
+					DrakeSurface(__instance,ref ___m_swimTimer);
+					__state=(__instance.m_canSwim,__instance.m_swimDepth);
+					__instance.m_swimDepth=DrakeDepth;
+					__instance.m_canSwim=true;
+					return;
+				}
+				if (__instance.m_canSwim || !Owns(__instance) || !__instance.InLiquid()) return;
 				if (Profile().SwimSpeed<=0f && (!paired || !RideBridge.SwimPermission(ride.Data,swimMods(ride.Data).TraitAcceleration>0f))) return;
-				__state=true;
+				__state=(false,__instance.m_swimDepth);
 				__instance.m_canSwim=true;
 			}
-			private static void Finalizer(Character __instance,bool __state)
+			private static void Finalizer(Character __instance,(bool Enabled,float Depth)? __state)
 			{
-				if (__state) __instance.m_canSwim=false;
+				if (!__state.HasValue) return;
+				__instance.m_canSwim=__state.Value.Enabled;
+				__instance.m_swimDepth=__state.Value.Depth;
 			}
 		}
 
@@ -310,7 +398,7 @@ namespace Kratyr.Taming
 		[HarmonyPatch(typeof(Character),"UpdateSwimming",typeof(float))]
 		private static class Swimming
 		{
-			private static void Prefix(Character __instance,out (bool Changed,float Speed,float Acceleration) __state)
+			private static void Prefix(Character __instance,out (bool Changed,float Speed,float Acceleration,float Depth,float Level) __state,ref float ___m_liquidLevel,Rigidbody ___m_body)
 			{
 				__state=default;
 				if (!Owns(__instance))
@@ -318,23 +406,37 @@ namespace Kratyr.Taming
 					float bag=Landings.Motion(__instance,1).Bag;
 					if (bag<1)
 					{
-						__state=(true,__instance.m_swimSpeed,__instance.m_swimAcceleration);
+						__state=(true,__instance.m_swimSpeed,__instance.m_swimAcceleration,__instance.m_swimDepth,___m_liquidLevel);
 						__instance.m_swimSpeed*=Mathf.Sqrt(bag);
 					}
 					return;
 				}
 				var result=SwimmingInfo(Profile(),__instance.m_swimSpeed,ride.Data,RideTraining.Result?.WaterAcceleration ?? 1);
-				__state=(true,__instance.m_swimSpeed,__instance.m_swimAcceleration);
+				__state=(true,__instance.m_swimSpeed,__instance.m_swimAcceleration,__instance.m_swimDepth,___m_liquidLevel);
 				float load=Landings.Motion(__instance,ride.LoadFactor).Swim(RideTraining.Result?.V3?.Family=="Neck");
-				bool tired=RideTraining.Result?.V3!=null && ride.Controller.GetStamina()<=0;
+				bool tired=(RideTraining.Result?.V3!=null || RideFlight.Supported(ride.Species)) && ride.Controller.GetStamina()<=0;
 				__instance.m_swimSpeed=result.Speed*load*(tired ? .4f : 1f);
+				if (ride.Species=="Hatchling")
+				{
+					__instance.m_swimDepth=DrakeDepth;
+					___m_liquidLevel=Math.Max(___m_liquidLevel,surface);
+					__instance.m_swimAcceleration=Math.Max(.1f,__instance.m_swimAcceleration);
+					// Arrest a dive on water entry. Native swimming steers and follows waves.
+					if (___m_liquidLevel>__instance.transform.position.y && ___m_body)
+					{
+						var v=___m_body.linearVelocity;
+						if (v.y< -1f) ___m_body.linearVelocity=new Vector3(v.x,-1f,v.z);
+					}
+				}
 				__instance.m_swimAcceleration*=1f+result.Acceleration;
 			}
-			private static void Finalizer(Character __instance,(bool Changed,float Speed,float Acceleration) __state)
+			private static void Finalizer(Character __instance,(bool Changed,float Speed,float Acceleration,float Depth,float Level) __state,ref float ___m_liquidLevel)
 			{
 				if (!__state.Changed) return;
 				__instance.m_swimSpeed=__state.Speed;
 				__instance.m_swimAcceleration=__state.Acceleration;
+				__instance.m_swimDepth=__state.Depth;
+				___m_liquidLevel=__state.Level;
 			}
 		}
 	}

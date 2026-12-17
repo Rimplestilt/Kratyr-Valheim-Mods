@@ -373,9 +373,10 @@ namespace Kratyr.Taming
         {
             [HarmonyPriority(Priority.Last)]
             private static void Prefix(Player __instance,ref bool attack,ref bool attackHold,ref bool secondaryAttack,
-                ref bool secondaryAttackHold,ref bool jump,ref bool dodge,ref bool run)
+                ref bool secondaryAttackHold,ref bool jump,ref bool dodge,ref bool run,ref bool autoRun)
             {
                 if (__instance!=Player.m_localPlayer || !RideHandling.Mounted) return;
+                if (autoRun && MountedControls.UsesAutoRunKey()) autoRun=false;
                 RideMobility.Sprint(__instance,ref run);
                 secondaryAttack=secondaryAttackHold=jump=dodge=false;
                 if (!attack && !attackHold) return;
@@ -506,7 +507,8 @@ namespace Kratyr.Taming
             var old=GUI.color;
             try
             {
-                float extra=string.IsNullOrEmpty(actions) ? 0 : 21;
+                string flight=RideFlight.Hint(m);
+                float extra=(string.IsNullOrEmpty(actions) ? 0 : 21)+(flight==null ? 0 : 21);
                 float h=121+extra;
                 GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-500*s)/2,Screen.height-(h+24)*s,0),
                     Quaternion.identity,new Vector3(s,s,1));
@@ -516,7 +518,8 @@ namespace Kratyr.Taming
                 bool staff=MountAccess.Staff?.Invoke(m.Body,false)==true;
                 string keys=(Player.m_localPlayer.GetHoverObject() || !staff ? "E  Interact     " : "E  Mark / unmark     ")+"Shift+E  Switch mode     Ctrl+E  Dismount";
                 Label(new Rect(6,4,488,22),keys,14,cream,TextAnchor.MiddleCenter);
-                if(extra>0) Label(new Rect(6,25,488,20),actions,13,gold,TextAnchor.MiddleCenter);
+                if(!string.IsNullOrEmpty(actions)) Label(new Rect(6,25,488,20),actions,13,gold,TextAnchor.MiddleCenter);
+                if(flight!=null) Label(new Rect(6,4+extra,488,20),flight,13,cream,TextAnchor.MiddleCenter);
                 float y=38+extra;
                 Fill(new Rect(11,y,71,71),line);
                 Fill(new Rect(12,y+1,69,69),dark);
@@ -539,7 +542,7 @@ namespace Kratyr.Taming
                 Label(new Rect(92,y-2,250,24),name,17,cream);
                 Label(new Rect(342,y-2,55,24),stars+" \u2605",15,gold,TextAnchor.MiddleCenter);
                 Fill(new Rect(399,y,85,21),RideHandling.Automatic ? new Color32(52,92,64,255) : new Color32(58,79,105,255));
-                Label(new Rect(399,y,85,21),RideHandling.Automatic ? "AUTO" : "MANUAL",13,cream,TextAnchor.MiddleCenter);
+                Label(new Rect(399,y,85,21),RideHandling.Unruly ? "UNRULY" : RideHandling.Automatic ? "AUTO" : "MANUAL",13,cream,TextAnchor.MiddleCenter);
                 Bar(y+26,"HP",m.Body.GetHealth(),m.Body.GetMaxHealth(),hp);
                 Bar(y+51,"STAMINA",m.Controller.GetStamina(),m.Controller.GetMaxStamina(),energy);
             }

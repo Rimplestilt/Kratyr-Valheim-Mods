@@ -120,7 +120,7 @@ namespace Kratyr.Taming
 			string species=MountIdentity.Species(prefab.name,d);
 			if (species.Length==0 || (!Policy.Species.ContainsKey(species) || !Policy.Enabled) && d.GetString(GroundMount.Gear).Length == 0)
 				return null;
-			if (c.m_flying || c.GetBaseAI() && c.GetBaseAI().m_randomFly ||
+			if (!RideFlight.Supported(species) && (c.m_flying || c.GetBaseAI() && c.GetBaseAI().m_randomFly) ||
 				d.GetBool(ZDOVars.s_haveSaddleHash) && d.GetString(GroundMount.Gear).Length == 0)
 				return null;
 			var tame = c.GetComponent<Tameable>();

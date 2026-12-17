@@ -59,11 +59,14 @@ namespace Kratyr.Companions
 		private static int SizePoints => (ResizeUnlocked ? 1 : 0) + (ShrinkUnlocked ? 1 : 0);
 		private static int Budget => (int)Math.Min(int.MaxValue, (long)best + bonusPoints + SoulEssence.Purchased(tracked, SoulEssence.LeadershipBranch));
 		internal static int Points => Math.Max(0, Budget - SizePoints - ranks[0] - ranks[1] - ranks[2] - ranks[3] - ranks[4] - ranks[5] - ranks[6]);
+		private static int TargetRank(int level) => level>=AbilityMilestones.Required((int)CompanionAbility.Target) ? 1 : 0;
 		private static int RankIndex(CompanionAbility ability) => ability is >= CompanionAbility.Regroup and <= CompanionAbility.Console ? 4 + (int)ability - (int)CompanionAbility.Regroup : ability == CompanionAbility.CallFollower ? 3 : (int)ability - (int)CompanionAbility.Hold;
-		internal static int Rank(CompanionAbility ability) => CompanionAbilities.FreeOrder(ability) ? 1 : ranks[RankIndex(ability)] + (ability == CompanionAbility.CallFollower ? 1 : 0);
+		internal static int Rank(CompanionAbility ability) => ability==CompanionAbility.Target ? TargetRank(EligibleLevel) : CompanionAbilities.FreeOrder(ability) ? 1 : ranks[RankIndex(ability)] + (ability == CompanionAbility.CallFollower ? 1 : 0);
 		internal static int Rank(ZDO player, CompanionAbility ability)
 		{
 			if (player == null) return 0;
+			if (ability==CompanionAbility.Target) return player==GameAccess.Data(Player.m_localPlayer) ? Rank(ability)
+				: TargetRank(Math.Max(player.GetInt(MilestoneKey),Leadership.Level(player)));
 			if (CompanionAbilities.FreeOrder(ability)) return 1;
 			if (player == GameAccess.Data(Player.m_localPlayer)) return Rank(ability);
 			int extra = 0;

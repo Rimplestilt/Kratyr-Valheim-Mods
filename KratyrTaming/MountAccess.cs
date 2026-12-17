@@ -48,6 +48,10 @@ namespace Kratyr.Taming
 				var use=construct?.GetMethod("UseItem",new[]{typeof(Humanoid),typeof(ItemDrop.ItemData)});
 				if (use!=null) h.Patch(use,prefix:new HarmonyMethod(typeof(MountRuntime),nameof(MountRuntime.ConstructGear)));
 			}
+			bridge?.GetMethod("SetRiderRebellion",new[]{typeof(Func<MonsterAI,bool,bool,bool>),typeof(Func<MonsterAI,Player>)})?.Invoke(null,
+				new object[]{new Func<MonsterAI,bool,bool,bool>(RideHandling.Rebel),new Func<MonsterAI,Player>(RideHandling.OutburstTarget)});
+			bridge?.GetMethod("SetRiderAutomatic",new[]{typeof(Func<MonsterAI,bool,bool>)})?.Invoke(null,
+				new object[]{new Func<MonsterAI,bool,bool>(RideHandling.RequestAuto)});
 			var install=bridge?.GetMethod("SetRiderControl",new[]{typeof(Func<MonsterAI,int>)});
 			var staff=bridge?.GetMethod("MountStaff",new[]{typeof(Character),typeof(bool)});
 			if (staff!=null) Staff=(Func<Character,bool,bool>)staff.CreateDelegate(typeof(Func<Character,bool,bool>));

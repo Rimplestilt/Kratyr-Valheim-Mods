@@ -126,12 +126,13 @@ namespace Kratyr.Companions
 							CompanionAbility.ClearOrders => "Ask this companion to stop its current orders",
 							CompanionAbility.Regroup => "Disengage and return to you on foot",
 							CompanionAbility.Console => "Offer comfort and reassurance",
-							CompanionAbility.FocusFire => "Prioritize a marked hostile",
+							CompanionAbility.Target => "Pursue marked enemies for up to 12s",
+							CompanionAbility.FocusFire => "Focus on one enemy with speed, damage and obedience",
 							CompanionAbility.Sleep => CompanionActivity.SleepRequested(data) ? "Wake this companion" : "Sleep while safe",
 							CompanionAbility.Enrage => "Rampage for 2 minutes",
 							_ => "Draw enemy attention and reduce damage taken. Mark a friendly to protect them."
 						};
-						Order(ability, info, !abilities ? abilityBlock : LeadershipAbilities.BlockOrder(playerData, data, ability, resume),
+						Order(ability, info, !abilities ? abilityBlock : ability==CompanionAbility.Target && CommandStaff.EnemyMarks().Length==0 ? "Mark an enemy with the staff" : LeadershipAbilities.BlockOrder(playerData, data, ability, resume),
 							() => LeadershipAbilities.RequestOrder(ability, id), ability == CompanionAbility.Enrage ? "May attack allies and players" : null);
 					}
 				if (state.IsSummon && authorised) SummonOrders();
@@ -368,7 +369,7 @@ namespace Kratyr.Companions
 					};
 					Order(ability, task, !abilities ? abilityBlock : wait > 0 ? Wait(wait) : blocked
 						?? (CompanionNetwork.AbilityFollower(data, actor, player.GetPlayerName(), ability, origin)
-							&& (!CompanionNetwork.NeedsIdle(ability) || CompanionNetwork.Idle(tame)) ? null : "Follower unavailable or out of range"),
+							&& (!CompanionNetwork.NeedsIdle(ability) || CompanionNetwork.Idle(tame,ability==CompanionAbility.Rest)) ? null : "Follower unavailable or out of range"),
 						() => CompanionNetwork.RequestAbility(ability, target, id));
 				}
 			}

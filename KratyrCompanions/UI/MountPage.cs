@@ -25,7 +25,7 @@ namespace Kratyr.Companions
 		private static int mountGroup,requestedSlot,focusedRow=-1;
 		private static List<string[]> mountRows;
 		private static string[] jumpSource,jumpCostRow;
-		private static readonly string[] mountGroups={"Ground","Jump & swim","Stamina & load","Bonuses"};
+		private static readonly string[] mountGroups={"Ground","Jump & swim","Stamina & load","Bonuses","Flight"};
 		private static readonly Rect[] mountTargets=new Rect[2];
 		private static readonly ItemDrop.ItemData[] equipment=new ItemDrop.ItemData[2];
 		private static GUIStyle gearStyle,gearCount;
@@ -80,7 +80,7 @@ namespace Kratyr.Companions
 			jumpSource=jumpCostRow=null;
 			mountHighlights.Clear();
 			mountNotice=mountPin=mountOverview=null;
-			mountGroup=0; focusedRow=-1;
+			focusedRow=-1;
 			equipment[0]=equipment[1]=null;
 			saddleIconId=bagsIconId=null;
 		}
@@ -260,15 +260,18 @@ namespace Kratyr.Companions
 				CompanionPalette.Fill(new Rect(progress.x,progress.yMax-3,progress.width*ridingFill,3),theme.Accent);
 			}
 			var tabs=BookLine(27);
-			for(int i=0;i<4;i++)
+            int count=mountRows!=null && mountRows.Count>0 && mountRows.Exists(IsFlightGroup)?5:4;
+            if(mountGroup>=count) SwitchMountGroup(0);
+            for(int i=0;i<count;i++)
 			{
 				int index=i;
-				if (GUI.Button(GridCell(tabs,i,4),mountGroups[i],mountGroup==i?theme.Selected:theme.Button))
+				if (GUI.Button(GridCell(tabs,i,count),mountGroups[i],mountGroup==i?theme.Selected:theme.Button))
 					queuedAction=()=>SwitchMountGroup(index);
 			}
 		}
 		private static void GoToRiding() { ChooseBookPage(CreatureTab.Attributes); detailScroll.y=10000; }
-		private static void SwitchMountGroup(int index)
+		private static bool IsFlightGroup(string[] row)=>row?.Length==1 && row[0]=="Flight";
+        private static void SwitchMountGroup(int index)
 		{
 			mountGroup=index; mountPin=null; focusedRow=-1; detailScroll=Vector2.zero;
 		}

@@ -25,13 +25,14 @@ namespace Kratyr.Taming
 		}
 		internal static float[] Range(string id,RidingPolicy policy)
 		{
+			if (!policy.ImpactRanges.ContainsKey(id)) id=Standalone.StatFamily(id);
 			if (policy.ImpactRanges.TryGetValue(id,out var a))
 			{
 				if (a?.Length==4 && a[0]>=0 && a[0]<=a[1] && a[1]<=10 && a[2]>0 && a[2]<=a[3] && a[3]<=10000) return a;
 				Plugin.Log?.LogWarning("Invalid fall/carry range for "+id+". Using standard fallback.");
 				return policy.ImpactRanges[id]=fallback;
 			}
-			return ranges.TryGetValue(id,out a) || ranges.TryGetValue(Standalone.Family(id)??id,out a) ? a : fallback;
+			return ranges.TryGetValue(id,out a) ? a : fallback;
 		}
 		internal static double Roll(string seed,string axis)
 		{

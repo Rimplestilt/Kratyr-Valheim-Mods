@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal enum CompanionAbility { SoulLink, Rest, WorkDetail, BindCircle, SoulWard, Trailblaze, PackHunt, Haul, Intimidate, Sustain, Subsume, Stockpile, Hold, Enrage, Guardian, Rations, TreasureHunter, IronClimb, CallFollower, RevivalDuty, Repair, Tinker, StorageModule, DeployGolem, MaintainGolem, Overdrive, Discharge, DefenseMode, SpeedMode, AttackMode, NormalMode, Recharge, Soulbond, Conduit, Conditioning, Cripple, BloodScent, Rally, SoulAnchor, PersonalGolemStorage, CoreInfusion, ReclaimGolem, Sleep, ClearOrders, Regroup, FocusFire, Console, SpiritRecall, Forage, PreventBreeding }
+	internal enum CompanionAbility { SoulLink, Rest, WorkDetail, BindCircle, SoulWard, Trailblaze, PackHunt, Haul, Intimidate, Sustain, Subsume, Stockpile, Hold, Enrage, Guardian, Rations, TreasureHunter, IronClimb, CallFollower, RevivalDuty, Repair, Tinker, StorageModule, DeployGolem, MaintainGolem, Overdrive, Discharge, DefenseMode, SpeedMode, AttackMode, NormalMode, Recharge, Soulbond, Conduit, Conditioning, Cripple, BloodScent, Rally, SoulAnchor, PersonalGolemStorage, CoreInfusion, ReclaimGolem, Sleep, ClearOrders, Regroup, FocusFire, Console, SpiritRecall, Forage, PreventBreeding, Target }
 
 	internal static class CompanionAbilities
 	{
@@ -22,7 +22,7 @@ namespace Kratyr.Companions
 		private static readonly int SubsumeRankKey = "KratyrCompanions.SubsumeRank".GetStableHashCode();
 		private const string RationsSaveKey = "Kratyr.RationsRank", RationsRankKey = "KratyrCompanions.RationsRank";
 		private const string DutyRankKey = "KratyrCompanions.RevivalDutyRank";
-		private static readonly string[] Names = { "Soul Link", "Rest", "Work Detail", "Bind Circle", "Soul Ward", "Trailblaze", "Pack Hunt", "Haul", "Intimidate", "Sustain", "Subsume", "Stockpile", "Hold", "Enrage", "Guardian", "Rations", "Treasure Hunter", "Iron Climb", "Call Follower", "Revival Duty", "Repair", "Tinker", "Module Crafting", "Animate Golem", "Maintain Golem", "Overdrive", "Discharge", "Defense mode", "Speed mode", "Attack mode", "Normal mode", "Recharge", "Soulbond", "Conduit", "Conditioning", "Cripple", "Blood Scent", "Rally", "Soul Anchor", "Personal golem storage", "Core Infusion", "Reclaim Golem", "Sleep", "Clear orders", "Regroup", "Focus Fire", "Console", "Spirit Recall", "Forage", "Prevent Breeding" };
+		private static readonly string[] Names = { "Soul Link", "Rest", "Work Detail", "Bind Circle", "Soul Ward", "Trailblaze", "Pack Hunt", "Haul", "Intimidate", "Sustain", "Subsume", "Stockpile", "Hold", "Enrage", "Guardian", "Rations", "Treasure Hunter", "Iron Climb", "Call Follower", "Revival Duty", "Repair", "Tinker", "Module Crafting", "Animate Golem", "Maintain Golem", "Overdrive", "Discharge", "Defense mode", "Speed mode", "Attack mode", "Normal mode", "Recharge", "Soulbond", "Conduit", "Conditioning", "Cripple", "Blood Scent", "Rally", "Soul Anchor", "Personal golem storage", "Core Infusion", "Reclaim Golem", "Sleep", "Clear orders", "Regroup", "Focus Fire", "Console", "Spirit Recall", "Forage", "Prevent Breeding", "Target" };
 		private static readonly CompanionAbility[] BeastExtras = { CompanionAbility.Conditioning, CompanionAbility.Cripple, CompanionAbility.BloodScent, CompanionAbility.TreasureHunter, CompanionAbility.IronClimb, CompanionAbility.Forage, CompanionAbility.PreventBreeding };
 		internal static readonly CompanionAbility[] GolemOrders = { CompanionAbility.DeployGolem, CompanionAbility.MaintainGolem };
 		internal static readonly CompanionAbility[] ConstructOrders = { CompanionAbility.Overdrive, CompanionAbility.Discharge, CompanionAbility.DefenseMode, CompanionAbility.SpeedMode, CompanionAbility.AttackMode, CompanionAbility.NormalMode, CompanionAbility.Recharge };
@@ -40,7 +40,7 @@ namespace Kratyr.Companions
 		private static Player tracked;
 
 		internal static bool IsLeadership(CompanionAbility ability) => ability is CompanionAbility.Hold or CompanionAbility.Enrage or CompanionAbility.Guardian or CompanionAbility.CallFollower or CompanionAbility.Regroup or CompanionAbility.FocusFire or CompanionAbility.Console || FreeOrder(ability);
-		internal static bool FreeOrder(CompanionAbility ability) => ability is CompanionAbility.Sleep or CompanionAbility.ClearOrders;
+		internal static bool FreeOrder(CompanionAbility ability) => ability is CompanionAbility.Sleep or CompanionAbility.ClearOrders or CompanionAbility.Target;
 		internal static bool IsPassive(CompanionAbility ability) => ability is CompanionAbility.StorageModule or CompanionAbility.PersonalGolemStorage or CompanionAbility.CoreInfusion;
 		internal static int Slot(CompanionAbility ability) => ability is CompanionAbility.ReclaimGolem or CompanionAbility.CoreInfusion or CompanionAbility.PersonalGolemStorage or CompanionAbility.Rally or CompanionAbility.SpiritRecall || SummonAura(ability) || ConstructOrder(ability) || GolemOrder(ability) || Array.IndexOf(BeastExtras, ability) >= 0 || ability is CompanionAbility.Rations or CompanionAbility.RevivalDuty ? 5
 			: ability is CompanionAbility.Subsume or CompanionAbility.Stockpile ? 4 : ability == CompanionAbility.Sustain ? 3 : (int)ability < 3 ? 0 : ((int)ability - 3) % 2 + 1;
@@ -278,7 +278,7 @@ namespace Kratyr.Companions
 			CompanionAbility.SpiritRecall when rank >= 11 => 0,
 			CompanionAbility.Forage when rank >= 10 => 0,
 			CompanionAbility.PreventBreeding => 0,
-			CompanionAbility.Sleep or CompanionAbility.ClearOrders => 0,
+			CompanionAbility.Sleep or CompanionAbility.ClearOrders or CompanionAbility.Target => 0,
 			CompanionAbility.Hold => rank > 0 ? 0 : 1,
 			CompanionAbility.CallFollower => rank >= RecallRules.MaxCallRank ? 0 : 1,
 			CompanionAbility.Enrage or CompanionAbility.Guardian => 1,

@@ -28,8 +28,9 @@ namespace Kratyr.Taming
         internal static RideStats Resolve(MountDocument doc,string id,string posture)
         {
             // Base speeds in m/s, angular speed in degrees/s, response in inverse seconds.
-            var s = doc.Riding?.Reviewed(id)?.Stats() ?? ((Standalone.Family(id) ?? id) switch
+            var s = doc.Riding?.Reviewed(id)?.Stats() ?? ((Standalone.StatFamily(id)) switch
             {
+                "Hatchling" => Make(4.25f,8.5f,285,16,17,25,47,.75f),
                 "Wolf" or "Ulv" => Make(5.8f,12,425,24,23,34,53,.42f),
                 "Deer" or "RottingElk_TW" => Make(6,13,320,17,19,26,48,.54f),
                 "Fox_TW" => Make(5,10,465,28,25,36,49,.34f),
@@ -43,7 +44,7 @@ namespace Kratyr.Taming
                 _ => posture=="Vertical" ? Make(4.5f,9,265,14,15,22,46,.78f)
                     : Make(5,10,285,16,17,25,47,.75f)
             });
-            if (doc.Handling!=null && doc.Handling.TryGetValue(id,out var p))
+            if (doc.Handling!=null && (doc.Handling.TryGetValue(id,out var p) || doc.Handling.TryGetValue(Standalone.StatFamily(id),out p)))
             {
                 s.Jog=p.Jog ?? s.Jog;
                 s.Sprint=Math.Max(s.Jog.Value,(p.Sprint ?? s.Sprint).Value);
@@ -79,6 +80,11 @@ namespace Kratyr.Taming
             h.PatchAll(typeof(Input));
             h.PatchAll(typeof(Brain));
             h.PatchAll(typeof(Auto));
+            h.PatchAll(typeof(AutoFollow));
+            h.PatchAll(typeof(RideFlight.RandomFlight));
+            h.PatchAll(typeof(AirMotion));
+            h.PatchAll(typeof(AirPractice));
+            h.PatchAll(typeof(AutoIdle));
             h.PatchAll(typeof(FedDelay));
 			h.PatchAll(typeof(ImpactDamage));
 			h.PatchAll(typeof(Landings));
@@ -103,7 +109,7 @@ namespace Kratyr.Taming
             RideFooting.Begin(m.Body);
             RideView.Begin(m);
         }
-        internal static void Stop() { RideTraining.End(); RideFooting.Reset(); RideMobility.Reset(); active=null; moving=false; Automatic=false; stats=null; RideView.Reset(); }
+        internal static void Stop() { RideFlight.Reset(); RideTraining.End(); RideFooting.Reset(); RideMobility.Reset(); active=null; outburst=null; lastIdle=-1f; rebelUntil=0; restoreManual=false; moving=false; Automatic=false; stats=null; RideView.Reset(); }
         internal static bool Automatic {get;private set;}
         internal static GroundMount Current => active;
         internal static bool Mounted => active!=null && active.Body && active.Controller &&
@@ -118,10 +124,220 @@ namespace Kratyr.Taming
             if (moving && (!MountedControls.Movement())) moving=false;
             return Mode(Automatic,moving);
         }
+        private static Player outburst;
+        internal static Player OutburstTarget(MonsterAI ai)
+        {
+            if (ReferenceEquals(outburst,null) || !outburst || !Unruly || active?.Brain!=ai || !OwnsRide()) return null;
+            if (outburst.IsDead() || outburst.IsTeleporting() || !outburst.IsPVPEnabled() ||
+                !Player.m_localPlayer.IsPVPEnabled() || (outburst.transform.position-ai.transform.position).sqrMagnitude>36)
+                return null;
+            return outburst;
+        }
+        [HarmonyPatch(typeof(Character),"UpdateMotion",typeof(float))]
+        private static class AirMotion
+        {
+            private struct SavedFlight
+            {
+                internal bool Applied;
+                internal float Slow,Fast,Turn,Acceleration;
+            }
+            private static void Prefix(Character __instance,float __0,ref float ___m_swimTimer,out SavedFlight __state)
+            {
+                __state=default;
+                var c=__instance;
+                if (active==null || !ReferenceEquals(active.Body,c) || !RideFlight.Supported(active.Species) || !OwnsRide()) return;
+                // Valheim otherwise keeps swimming active for half a second after surfacing.
+                if (RideFlight.LeavingWater(c)) ___m_swimTimer=.51f;
+                bool sprint=RideFlight.Motion(active,moving,heading,__0);
+                if (!c.IsFlying() || c.IsSwimming() || c.IsDead() || c.IsTeleporting()) return;
+                __state=new SavedFlight { Applied=true, Slow=c.m_flySlowSpeed, Fast=c.m_flyFastSpeed,
+                    Turn=c.m_flyTurnSpeed, Acceleration=c.m_acceleration };
+                var id=active.Species;
+                var air=RideTraining.Result.Air;
+                float pace=RideFlight.Cruise(id,__state.Slow,0)*Landings.Motion(c,active.LoadFactor).Speed;
+                c.m_flyFastSpeed=c.m_flySlowSpeed=pace*(sprint?air.Boost:air.Speed);
+                c.m_flyTurnSpeed*=RideFlight.Handling(id)*air.Turn;
+                bool brake=c.GetMoveDir().sqrMagnitude<.001f;
+                float gain=brake?air.Brake:air.Acceleration;
+                c.m_acceleration=id=="Seeker" && !brake ? RideFlight.Acceleration(c.m_acceleration,__0*gain) :
+                    1-(float)Math.Pow(1-Mathf.Clamp01(c.m_acceleration),gain*__0/.02f);
+            }
+            private static void Finalizer(Character __instance,SavedFlight __state)
+            {
+                if (!__state.Applied) return;
+                __instance.m_flySlowSpeed=__state.Slow;
+                __instance.m_flyFastSpeed=__state.Fast;
+                __instance.m_flyTurnSpeed=__state.Turn;
+                __instance.m_acceleration=__state.Acceleration;
+            }
+        }
+        private static float rebelUntil;
+        private static bool restoreManual;
+        internal static bool Unruly => rebelUntil>Time.time;
+        internal static bool Rebel(MonsterAI ai,bool severe,bool aggressive)
+        {
+            if (active==null || ai!=active.Brain || !OwnsRide() || Unruly) return false;
+            if (severe && active.Body.IsOnGround() && !active.Body.IsSwimming() && !Player.m_localPlayer.IsTeleporting())
+            {
+                SaddleLanding.Dismount(Player.m_localPlayer);
+                MountRuntime.Message("Your mount threw you off!");
+                return true;
+            }
+            RideTraining.Interrupt();
+            outburst=null;
+            if (aggressive && Player.m_localPlayer.IsPVPEnabled())
+            {
+                // One nearby, consenting opponent at most. No scanning during AI ticks.
+                foreach (var player in Player.GetAllPlayers())
+                    if (player && player!=Player.m_localPlayer && player.IsPVPEnabled() && !player.IsDead() &&
+                        !player.IsTeleporting() && (player.transform.position-ai.transform.position).sqrMagnitude<16 &&
+                        ai.CanSeeTarget(player)) { outburst=player; break; }
+            }
+            restoreManual=!Automatic;
+            Automatic=true;
+            moving=false;
+            lastIdle=-1f;
+            rebelUntil=Time.time+4f;
+            MountRuntime.Message("Your mount took control for 4 seconds!");
+            return true;
+        }
+        internal static bool RequestAuto(MonsterAI ai,bool command)
+        {
+            if (active==null || ai!=active.Brain || !OwnsRide()) return false;
+            if (!command && Automatic) return false;
+            // An approved command (including Focus Fire) restores normal control.
+            lastIdle=-1f;
+            rebelUntil=0;
+            restoreManual=false;
+            if (!Automatic) Toggle();
+            return true;
+        }
+
+        // Keep the original follow target intact for dismount. Only replace idle movement.
+        private static readonly Func<BaseAI,float,Vector3,float,bool,bool> walk =
+            AccessTools.MethodDelegate<Func<BaseAI,float,Vector3,float,bool,bool>>(AccessTools.DeclaredMethod(typeof(BaseAI),"MoveTo"));
+        private static readonly Func<BaseAI,Vector3,bool> validStep =
+            AccessTools.MethodDelegate<Func<BaseAI,Vector3,bool>>(AccessTools.DeclaredMethod(typeof(BaseAI),"IsValidRandomMovePoint"));
+        private static Vector3 destination;
+        private static float changeAt;
+        // Angle relative to the inward direction. Progressively bend outward steps
+        // across the area, leaving the actual turn and pathfinding to the species.
+        internal static float RoamAngle(float angle,float radius)
+        {
+            float bias=Math.Min(1f,Math.Max(0f,(radius-4f)/(RoamRadius-4f)));
+            return angle*(1f-.72f*bias*bias);
+        }
+        private static bool PickStep(BaseAI ai,Vector3 position,Vector3 delta,float radius,float now,bool flying)
+        {
+            float facing=ai.transform.eulerAngles.y;
+            float inward=Mathf.Atan2(-delta.x,-delta.z)*Mathf.Rad2Deg;
+            for (int attempt=0;attempt<3;attempt++)
+            {
+                float turn=attempt==0 ? UnityEngine.Random.Range(-65f,65f) : UnityEngine.Random.Range(-180f,180f);
+                float angle=RoamAngle(Mathf.DeltaAngle(inward,facing+turn),flying ? radius*RoamRadius/AirRadius : radius);
+                var direction=Quaternion.Euler(0,inward+angle,0)*Vector3.forward;
+                var point=position+direction*(flying ? UnityEngine.Random.Range(8f,12f) : UnityEngine.Random.Range(3.5f,5.5f));
+                // Flying MoveTo handles terrain clearance and avoidance. No ground path is required.
+                if (flying) point.y=center.y+UnityEngine.Random.Range(-1.5f,1.5f);
+                else if (!validStep(ai,point)) continue;
+                destination=point;
+                changeAt=now+UnityEngine.Random.Range(2.5f,4f);
+                return true;
+            }
+            return false;
+        }
+        private static Vector3 center;
+        private static float lastIdle=-1f, resumeAt, outsideSince;
+        private const float RoamRadius=8f, AirRadius=18f;
+        private static bool airRoam;
+        internal static float DriftStep(float dt) => Math.Max(0,dt)*.05f;
+        internal static bool Recenter(float horizontalSq,float vertical,float outsideSeconds,bool flying=false)
+        {
+            float radius=flying ? AirRadius : RoamRadius;
+            return horizontalSq>4*radius*radius || Math.Abs(vertical)>6f ||
+                horizontalSq>radius*radius && outsideSeconds>=6f;
+        }
+        private static bool Wander(BaseAI ai,float dt)
+        {
+            if (!Automatic || moving || active?.Brain!=ai || !OwnsRide()) return true;
+            bool flying=active.Body.IsFlying();
+            if (flying && !RideFlight.Supported(active.Species)) return true;
+            if (flying && !Unruly && RideFlight.Lift()!=0 && MountedControls.Movement())
+            {
+                lastIdle=-1f;
+                ai.StopMoving();
+                return false;
+            }
+            float radius=flying ? AirRadius : RoamRadius;
+            float now=Time.time;
+            var position=ai.transform.position;
+            if (airRoam!=flying || lastIdle<0 || now-lastIdle>Mathf.Max(.25f,dt*2))
+            {
+                airRoam=flying;
+                center=position;
+                resumeAt=Unruly ? now : now+3f;
+                outsideSince=now;
+                changeAt=0;
+            }
+            lastIdle=now;
+            var delta=position-center;
+            float distanceSq=delta.x*delta.x+delta.z*delta.z;
+            if (distanceSq<=radius*radius) outsideSince=now;
+            if (Recenter(distanceSq,delta.y,now-outsideSince,flying))
+            {
+                center=position;
+                outsideSince=now;
+                changeAt=0;
+            }
+            if (now<resumeAt)
+            {
+                ai.StopMoving();
+                active.Body.SetRun(false);
+                return false;
+            }
+            // Let the area drift at up to three metres per minute of idle time.
+            center=Vector3.MoveTowards(center,position,DriftStep(dt));
+            var remaining=destination-position;
+            float ahead=remaining.x*delta.x+remaining.z*delta.z;
+            // At this radius every new heading is inward, so a turn cannot trigger a reroll each tick.
+            bool nearEdge=distanceSq>=.86f*radius*radius;
+            // Start the next leg before braking at a waypoint, especially at the edge.
+            if (now>=changeAt || remaining.x*remaining.x+remaining.z*remaining.z<2.25f || nearEdge && ahead>0)
+            {
+                if (!PickStep(ai,position,delta,Mathf.Sqrt(distanceSq),now,flying))
+                {
+                    ai.StopMoving();
+                    resumeAt=now+.45f;
+                    changeAt=0;
+                    return false;
+                }
+            }
+            if (walk(ai,dt,destination,0f,false))
+            {
+                changeAt=0;
+                resumeAt=now+.2f;
+            }
+            return false;
+        }
+        [HarmonyPatch(typeof(BaseAI),"Follow",typeof(GameObject),typeof(float))]
+        private static class AutoFollow
+        {
+            private static bool Prefix(BaseAI __instance,GameObject __0,float __1) =>
+                !Automatic || active?.Brain!=__instance || !Player.m_localPlayer ||
+                __0!=Player.m_localPlayer.gameObject || Wander(__instance,__1);
+        }
+        [HarmonyPatch(typeof(BaseAI),"IdleMovement",typeof(float))]
+        private static class AutoIdle
+        {
+            private static bool Prefix(BaseAI __instance,float __0) => Wander(__instance,__0);
+        }
         internal static void Toggle()
         {
+            if (Unruly) return;
+            restoreManual=false;
             RideTraining.Interrupt();
 			Automatic=!Automatic;
+            lastIdle=-1f;
             MountRuntime.Message(Automatic ? "Riding: Auto" : "Riding: Manual");
         }
 
@@ -134,6 +350,12 @@ namespace Kratyr.Taming
             private static bool Prefix(MonsterAI __instance,float __0,ref bool __result,
                 ref Character ___m_targetCreature,ref StaticTarget ___m_targetStatic)
             {
+                if (active?.Brain==__instance && !ReferenceEquals(outburst,null) && !OutburstTarget(__instance))
+                {
+                    if (___m_targetCreature is Player) ___m_targetCreature=null;
+                    outburst=null;
+                }
+                if (restoreManual && !Unruly && active?.Brain==__instance && OwnsRide()) Toggle();
                 int mode=Control(__instance);
                 if (mode==0) return true;
                 __result=PassiveBrain.tick(__instance,__0);
@@ -155,20 +377,47 @@ namespace Kratyr.Taming
             }
         }
 
+        [HarmonyPatch(typeof(Sadle),"UpdateRidingSkill",typeof(float))]
+        private static class AirPractice
+        {
+            private static bool Prefix(Sadle __instance) => active?.Controller!=__instance ||
+                !RideFlight.Supported(active.Species) || !active.Body.IsFlying() || !OwnsRide();
+        }
+
         [HarmonyPatch(typeof(Sadle),nameof(Sadle.UpdateRiding),typeof(float))]
         private static class Auto
         {
-            private static bool Prefix(Sadle __instance,float __0,ref bool __result)
+            private static bool Prefix(Sadle __instance,float __0,ref bool __result,out (bool Changed,float Run,float Swim) __state)
             {
-                if (!Automatic || moving || active?.Controller!=__instance || !OwnsRide()) return true;
+                __state=default;
+                if (active?.Controller!=__instance || !OwnsRide()) return true;
+                if (!Automatic || moving)
+                {
+                    // A stale ground sprint packet must not bill a second time during takeoff.
+                    if (RideFlight.Supported(active.Species) && active.Body.IsFlying() && !active.Body.IsSwimming())
+                    {
+                        __state=(true,__instance.m_runStaminaDrain,__instance.m_swimStaminaDrain);
+                        __instance.m_runStaminaDrain=__instance.m_swimStaminaDrain=0;
+                    }
+                    return true;
+                }
                 // Native UpdateRiding normally charges the owner. Autonomous travel
                 // skips that call, so apply the same moving stamina rates once here.
                 MountedControls.TravelCost(active,__0);
                 __result=false;
                 return false;
             }
+            private static void Finalizer(Sadle __instance,(bool Changed,float Run,float Swim) __state)
+            {
+                if(!__state.Changed) return;
+                __instance.m_runStaminaDrain=__state.Run;
+                __instance.m_swimStaminaDrain=__state.Swim;
+            }
         }
 
+        // Keep the walking blend active through turns without changing actual movement.
+        internal static float DrakeWalk(float horizontalSpeed,float factor) =>
+            horizontalSpeed<.15f ? 0 : Math.Max(4.5f,horizontalSpeed*factor);
         internal static float StrideFactor(float size)=>size>1.02f ? (float)(1/Math.Sqrt(Math.Min(size,3f))) : 1f;
         internal static float Blend(float seconds,float response) => (float)(1-Math.Exp(-seconds*response));
         internal static bool CanSprint(float stamina) => stamina>0f;
@@ -182,10 +431,11 @@ namespace Kratyr.Taming
             private static void Prefix(Sadle __instance,ref Vector3 __0,ref Vector3 __1,ref bool __2,bool __3,ref bool __4)
             {
                 if (active==null || __instance!=active.Controller || !OwnsRide()) return;
-                if (__2 && !CanSprint(__instance.GetStamina())) __2=false;
+                if (active.Body.IsFlying() || __2 && !CanSprint(__instance.GetStamina())) __2=false;
                 var stick=__0;
                 bool auto=__3 && stick.z>=0;
-                if (!HasInput(stick.x,stick.z,auto) || !MountedControls.Movement())
+                if (active.Species=="Hatchling" && active.Body.IsSwimming() && !auto && stick.x*stick.x+stick.z*stick.z<(moving?.01f:.0225f)) stick=Vector3.zero;
+                if (Unruly || !HasInput(stick.x,stick.z,auto) || !MountedControls.Movement())
                 {
                     moving=false;
                     __0=Vector3.back;
@@ -197,8 +447,9 @@ namespace Kratyr.Taming
                 var look=__1;
                 if (look.x*look.x+look.z*look.z<.0001f) look=Player.m_localPlayer.transform.forward;
                 float target=(Mathf.Atan2(look.x,look.z)+Mathf.Atan2(stick.x,auto ? 1 : stick.z))*Mathf.Rad2Deg;
-                heading=moving ? Mathf.LerpAngle(heading,target,Blend(Time.deltaTime,stats.Response.Value)) : target;
+                heading=moving ? Mathf.LerpAngle(heading,target,Blend(Time.deltaTime,active.Body.IsFlying() && RideTraining.Result?.Air is FlightStats air ? RideTraining.Result.Base.Response.Value*RideFlight.Handling(active.Species)*air.Response : stats.Response.Value)) : target;
                 moving=true;
+                lastIdle=-1f;
                 __0=Vector3.forward;
                 __1=Quaternion.Euler(0,heading,0)*Vector3.forward;
             }
@@ -230,10 +481,17 @@ namespace Kratyr.Taming
         private static class Walk
         {
 			private static Character airborne;
-			private static float Stride(float speed,Character c)
+			private static float Stride(float speed,Character c,int channel)
 			{
 				if(active==null || !ReferenceEquals(c,active.Body) || active.Fit==null) return speed;
-				return speed*StrideFactor(active.Fit.VisualSize);
+				// Drake turn and lateral inputs can blend into a wing bank even while walking.
+				if(active.Species=="Hatchling" && !c.IsRunning() && Ground(c))
+				{
+					if(channel!=0 || c.GetMoveDir().sqrMagnitude<.001f) return 0;
+					var v=c.GetVelocity();
+					return DrakeWalk(Mathf.Sqrt(v.x*v.x+v.z*v.z),StrideFactor(active.Fit.VisualSize));
+				}
+				return channel==2 ? speed : speed*StrideFactor(active.Fit.VisualSize);
 			}
 			private static bool Ground(Character c)=>!ReferenceEquals(c,airborne) && c.IsOnGround();
 			private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
@@ -242,16 +500,18 @@ namespace Kratyr.Taming
 				var forward=AccessTools.Field(typeof(Character),"s_forwardSpeed");
 				var side=AccessTools.Field(typeof(Character),"s_sidewaySpeed");
 				var set=AccessTools.Method(typeof(ZSyncAnimation),"SetFloat",new[]{typeof(int),typeof(float)});
-				bool stride=false;
+				var turn=AccessTools.Field(typeof(Character),"s_turnSpeed");
+				int channel=-1;
 				foreach (var op in instructions)
 				{
 					if(op.opcode==System.Reflection.Emit.OpCodes.Ldsfld)
-						stride=Equals(op.operand,forward) || Equals(op.operand,side);
-					if(stride && op.Calls(set))
+						channel=Equals(op.operand,forward) ? 0 : Equals(op.operand,side) ? 1 : Equals(op.operand,turn) ? 2 : -1;
+					if(channel>=0 && op.Calls(set))
 					{
 						yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Ldarg_0);
+						yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Ldc_I4,channel);
 						yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Call,AccessTools.Method(typeof(Walk),nameof(Stride)));
-						stride=false;
+						channel=-1;
 					}
 					if (op.Calls(ground))
 					{
@@ -286,7 +546,7 @@ namespace Kratyr.Taming
 				}
                 // AI and latched sprint can bypass the saddle input gate.
                 if (!CanSprint(active.Controller.GetStamina())) c.SetRun(false);
-                bool roaming=Automatic && !moving;
+                bool roaming=Automatic && !moving && active.Species!="Hatchling";
                 var mass=Landings.Motion(c,active.LoadFactor);
 				float load=mass.Speed;
                 if (roaming && load>=1f) return;

@@ -19,7 +19,7 @@ namespace Kratyr.Taming
 		{
 			if (id==null) return null;
 			if (table.Value.TryGetValue(id,out var row)) return row;
-			string family=Standalone.Family(id);
+			string family=Standalone.StatFamily(id);
 			return family!=null && table.Value.TryGetValue(family,out row) ? row : null;
 		}
 		private static Dictionary<string,RidingV3> Load()

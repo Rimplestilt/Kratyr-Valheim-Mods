@@ -258,7 +258,7 @@ namespace Kratyr.Companions
 		private static void ValidateTacticalApply(Tameable tame, ZDO data, CompanionState before, CompanionState next, TacticalPlan tactical)
 		{
 			var player = GameAccess.FindPlayer(tactical.Actor);
-			if (!player || player.IsDead() || tame.HaveRider() && (tactical.Order != TacticalOrder.IronClimb
+			if (!player || player.IsDead() || tame.HaveRider() && (tactical.Order is not (TacticalOrder.IronClimb or TacticalOrder.Rest)
 				|| player.GetDoodadController() is not Sadle saddle || saddle.GetCharacter() != tame.GetComponent<Character>()))
 				throw new InvalidOperationException("Follower or commanding player is unavailable.");
 			var current = GameAccess.ControlState(before, next.IsSummon, GameAccess.SavedFollow(data), tactical.Actor, player.GetPlayerName());
@@ -267,7 +267,8 @@ namespace Kratyr.Companions
 				ValidateAbilityOrder(tame, data, player, tactical);
 				return;
 			}
-			if (!IsTacticalFollower(data, current, tactical.Actor) && !(tactical.Order == TacticalOrder.IronClimb
+			if (!IsTacticalFollower(data, current, tactical.Actor)
+				&& !(tactical.Order==TacticalOrder.Rest && CanRestMounted(data,current,tactical.Actor)) && !(tactical.Order == TacticalOrder.IronClimb
 				&& BeastUtilities.CanClimb(data, current, tactical.Actor))) throw new InvalidOperationException("Tactical control changed.");
 			if (IsAbilityOrder(tactical.Order))
 			{

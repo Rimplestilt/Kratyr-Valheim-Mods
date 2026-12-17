@@ -222,7 +222,8 @@ namespace Kratyr.Taming
 			string swimText=measured ? $"{swimCost:0.00}/s" : $"{result.Swim:P0} of base";
 			string swimTip=$"Stamina per second while swimming. Endurance {result.SwimEndurance:0.#} and creature Riding {result.SwimRiding:0.#} save {1-RidingResult.SwimFactor(result.SwimEndurance,result.SwimRiding):P1} together (50% cap). Total with traits, rolls and gear x{result.Swim:0.###}. "+
 				(measured ? $"Rider x{riderCost:0.##}, handling x{cost:0.##}." : "Fit a saddle to see stamina per second.");
-			rows.Add(new[]{"Swim stamina",measured ? $"{baseSwim:0.##}/s" : "100%","-",swimText,swimTip});
+			if(species=="Hatchling") swimTip+=" Resting on the surface costs no swim stamina. At zero, drowning still applies.";
+            rows.Add(new[]{"Swim stamina",measured ? $"{baseSwim:0.##}/s" : "100%","-",swimText,swimTip});
 			if (v!=null && !RideMobility.External)
 			{
 				float seconds=measured && swimCost>0 ? maximum/swimCost : v.SwimSeconds/result.Swim;
@@ -252,19 +253,34 @@ namespace Kratyr.Taming
 			rows.Add(new[]{"Carry strength \u2191",$"{mass.Range[2]}-{mass.Range[3]}",$"{mass.Carry:0.#}",$"{mass.Strength:0.#}",loadTip});
 			rows.Add(new[]{"Cargo weight",weight,"-",state,loadTip});
 			rows.Add(result.Protection.Row());
+			if (MountAccess.Staff!=null)
+			{
+				float attack=result.AttackFraction(cost);
+				string innate=species=="Hatchling" ? result.AttackRoll.ToString("+0.##%;-0.##%;0%") : "-";
+				string points=measured ? $" ({result.AttackPoints(RideTraining.BaseStamina(saddle),cost):0.##})" : "";
+				rows.Add(new[]{"Attack cost",result.AttackBase.ToString("0%"),innate,$"{attack:0.##%}"+points,
+					"Per attack, based on original stamina before capacity bonuses. Includes rider discounts. "+
+					(species=="Hatchling" ? "Efficiency sets 5-10% of base stamina. Focus and Discipline each save up to 10%." :
+					"Focus and Discipline each save up to 12.5%.")});
+				rows.Add(new[]{"Attack power","100%","-",$"{result.AttackPower:0.##%} ({result.AttackPower-1:+0.##%;-0.##%;0%})",
+					"Manual attack damage at full cost. Strength adds up to 25%. Half the required stamina deals half power. No attacks at zero."});
+			}
 			if (saddle && !preview && fitted)
 			{
 				float max=maximum;
 				float Rate(float v) => RideMobility.Cost(saddle,v)*riderCost;
-				float Recover(float v) => (Recovery?.Invoke(saddle,v) ?? v)*result.Regen;
-				Add("Stamina",$"{saddle.GetStamina():0.#} / {max:0.#}",tame && tame.IsHungry()?"Hungry":"Fed");
+				float airborne=RideFlight.Recovery(species,actual && c.IsFlying());
+				float Recover(float v) => (Recovery?.Invoke(saddle,v) ?? v)*result.Regen*airborne;
+				Add("Stamina",$"{saddle.GetStamina():0.#} / {max:0.#}",(tame && tame.IsHungry()?"Hungry":"Fed")+
+					$". Base {RideTraining.BaseStamina(saddle):0.#} before capacity bonuses. Manual attacks always use this base.");
 				if (result.Motion.JumpHeight>0 && !RideMobility.External && max>0)
 					Add("Jump cost",$"{max*result.JumpSpend(cost):0.##} ({result.JumpSpend(cost):0.##%})",
 						"See Jump & swim for innate efficiency, Agility and rider discounts.");
 				rows.Add(new[]{"Sprint cost",rates.Run.ToString("0.##"),(-result.EnduranceRoll).ToString("+0.##%;-0.##%;0%"),
 					$"{Rate(rates.Run*result.Run):0.00}/s",$"Lower is better. Efficiency, Riding, Endurance, Strength and traits x{result.Run:0.###}, rider x{riderCost:0.##}, KC handling x{cost:0.##}."});
 				Add("Swim cost",swimText,swimTip);
-				Add("Recovery",$"{Recover(rates.Fed)*result.Fed:0.00}/s",$"Hungry {Recover(rates.Hungry):0.00}/s, fed delay {RegenDelay*result.Delay:0.##}s, hungry delay {RegenDelay:0.##}s, Recovery {result.Regen-1:P2}.");
+				Add("Recovery",$"{Recover(rates.Fed)*result.Fed:0.00}/s",$"Hungry {Recover(rates.Hungry):0.00}/s, fed delay {RegenDelay*result.Delay:0.##}s, hungry delay {RegenDelay:0.##}s, Recovery {result.Regen-1:P2}."+
+					(RideFlight.Supported(species) ? " No recovery in flight or gliding." : ""));
 			}
 			else Add("Stamina","Unavailable","Fit a saddle to inspect stamina and costs.");
 			if (RidingItems.Bags(accessory))
@@ -282,7 +298,7 @@ namespace Kratyr.Taming
 			if (result.RawDetails!=null) Add("Aptitudes","Generation 2",result.RawDetails);
 			if (curve.Active)
 			{
-				if (Rules.References.TryGetValue(species,out var reference) || Rules.References.TryGetValue(Standalone.Family(species) ?? species,out reference))
+				if (Rules.References.TryGetValue(species,out var reference) || Rules.References.TryGetValue(Standalone.StatFamily(species),out reference))
 					if (reference.Jog!=null) Add("Unmounted",$"{reference.Jog:0.##} / {reference.Run:0.##} m/s","Calibrated host jog and run.");
 				Add("Ground curve",curve.Family+" / "+curve.Reference,$"Player 45%, creature 55%. Progress {curve.Progress:P1}");
 				Add("Jog endpoints",$"{curve.JogStart:0.##} - {curve.JogEnd:0.##} m/s",$"Adjusted {curve.Jog:0.###} before equipment. "+(v==null?$"Cap {curve.JogCap:0.###}.":"Soft curve above 150%."));
@@ -292,6 +308,62 @@ namespace Kratyr.Taming
 			else if (Rules.BalanceVersion==3 && equipped.Length>0) Add("Seat",equipped.Replace("Kratyr_",""),"No seat handling effects.");
 			else if (Rules.Gear(equipped) is GearBonus g) Add("Gear",equipped.Replace("Kratyr_",""),$"Response {g.Response:P2}, braking {g.Brake:P2}");
 			foreach (var line in info) Add(line.Split(' ')[0],line.Substring(line.IndexOf(' ')+1),line);
+            if(result.Air is FlightStats air)
+            {
+                rows.Add(new[]{"Flight"});
+                float nativeAir=RideFlight.Cruise(species,c.m_flySlowSpeed,0);
+                float cruise=nativeAir*air.Speed*mass.Speed;
+                void Stat(string label,float start,int axis,string final,string tip,float share=1)
+                {
+                    string raw=air.Raw==null?"Legacy aptitude":$"Raw {air.Raw[axis]:+0.##%;-0.##%;0%}";
+                    rows.Add(new[]{label,start.ToString("0.###"),(air.Applied[axis]*share).ToString("+0.##%;-0.##%;0%"),final,tip+" "+raw});
+                }
+                if(actual) Add("Status",RideFlight.Status(m),"At 20% plan to land. At 5% steer down without attacks, climbing or boost. Keep 15% after launch.");
+                string gearTip=$"Load x{mass.Speed:0.##}. Agility and both Riding ranks improve speed.";
+                Stat("Cruise",nativeAir,0,$"{cruise:0.##} m/s",gearTip);
+                Stat("Boost",nativeAir*1.3f,0,$"{nativeAir*air.Boost*mass.Speed:0.##} m/s","Hold Shift while moving. "+gearTip);
+                Stat("Acceleration",1,1,$"x{air.Acceleration:0.###}","Strength and both Riding ranks.");
+                Stat("Turn",c.m_flyTurnSpeed*RideFlight.Handling(species),2,$"{c.m_flyTurnSpeed*RideFlight.Handling(species)*air.Turn:0.#} deg/s","Agility and player Riding.");
+                Stat("Response",1,3,$"x{air.Response:0.###}","Discipline and both Riding ranks.");
+                Stat("Braking",1,3,$"x{air.Brake:0.###}","Discipline and Agility.",.5f);
+                Stat("Climb",1,4,$"x{air.Climb:0.###}","Strength and creature Riding.");
+                Stat("Descent",1,3,$"x{air.Down:0.###}","Agility and Discipline.",.5f);
+                string training=$"Training x{air.Training:0.###} includes seat +{air.Seat:P0}, both Riding ranks and Strength. Other costs x{FlightStats.Additional(air.Extra*cost):0.###}.";
+                if(air.Seeker)
+                {
+                    Stat("Power",5,7,$"{air.Power:0.##} s",training+" Endurance further extends power.");
+                    Stat("Glide",2,8,$"{air.Glide:0.##} s","Steer down without boosting or climbing. Land before time runs out.");
+                }
+                Add("Training",$"x{air.Training:0.###}",training);
+                if(measured && maximum>0)
+                {
+                    float pool=RideTraining.BaseStamina(saddle);
+                    Add("Stamina",$"{stamina:0.#} / {maximum:0.#}",$"Base {pool:0.#}. Recover on land. "+(air.Seeker?"Gliding still costs stamina.":"Resting on water costs no swim stamina."));
+                    Add("Attack",$"{result.AttackFraction(cost):0.##%} ({result.AttackPoints(pool,cost):0.##})","Percentage of base stamina. Partial payment reduces power.");
+                    if(Rules.FlightStaminaDrain)
+                    {
+                        void Rate(AirMode mode,float price)
+                        {
+                            float value=air.Rate(mode,pool,maximum,cost);
+                            Stat(mode+" cost",price*pool*.01f,5,$"{value:0.###} SP/s",training,-1);
+                        }
+                        Rate(AirMode.Hover,air.Seeker?5:.1f);
+                        Rate(AirMode.Cruise,air.Seeker?7:1);
+                        Rate(AirMode.Boost,air.Seeker?12:2);
+                        Rate(AirMode.Climb,air.Seeker?8:1.35f);
+                        Rate(AirMode.Descend,air.Seeker?5:.75f);
+                        if(air.Seeker) Rate(AirMode.Glide,4);
+                        float rate=air.Rate(AirMode.Cruise,pool,maximum,cost);
+                        float seconds=Math.Max(0,stamina-.05f*maximum)/rate;
+                        if(air.Seeker) seconds=Math.Min(seconds,actual && c.IsFlying()?RideFlight.Remaining:air.Power);
+                        Add("Cruise range",$"{cruise*seconds:0.#} m",$"{seconds:0.#} s to return or glide. Excludes takeoff and attacks.");
+                        float debit=actual && RideFlight.Debit>0?RideFlight.Debit:rate;
+                        Add("Return / empty",$"{Math.Max(0,stamina-.05f*maximum)/debit:0.#} / {stamina/debit:0.#} s","Stamina projection at current rate or cruise. Seeker timer may expire first.");
+                    }
+                    else Add("Flight drain","Disabled","Host override bypasses stamina return.");
+                }
+                else Add("Stamina","Fit gear","Fit a compatible seat to measure actual stamina costs.");
+            }
 			if (!actual && candidate==null)
 			{
 				entry.Policy=MountRuntime.Policy; entry.Snapshot=key; entry.Rows=rows;

@@ -21,6 +21,7 @@ namespace Kratyr.Taming
 
 		internal static Transform Resolve(Transform root, string path)
 		{
+			if (path=="$body") return root;
 			if (!path.StartsWith("@", StringComparison.Ordinal))
 				return root.Find(path);
 			string name = path.Substring(1);
@@ -349,12 +350,29 @@ namespace Kratyr.Taming
 			var capsule = rider.GetCollider();
 			if (!capsule) return false;
 			float actualRadius=Mathf.Max(.2f,Mathf.Max(capsule.bounds.extents.x,capsule.bounds.extents.z));
-			if (AboveSeat(rider,actualRadius,Mathf.Max(actualRadius*2,capsule.bounds.size.y),out point)) return true;
+			var swimmer=body.GetComponent<Character>();
+            if ((!swimmer || !swimmer.IsSwimming()) && AboveSeat(rider,actualRadius,Mathf.Max(actualRadius*2,capsule.bounds.size.y),out point)) return true;
 			float radius = Mathf.Max(placement.Clearance,actualRadius);
 			float height = Mathf.Max(radius * 2, capsule.bounds.size.y);
 			int floor = Masks.Floor;
 			int obstacles = Masks.Obstacles;
 			Vector3 offset = RootOffset(placement.Exit);
+            WaterVolume water=null;
+            if(swimmer && swimmer.InWater())
+            {
+                for(int i=0;i<4;i++)
+                {
+                    var spot=body.TransformPoint(Quaternion.Euler(0,i*90,0)*offset);
+                    float surface=Floating.GetWaterLevel(spot,ref water);
+                    if(Mathf.Abs(surface-body.position.y)>4 || Seat.position.y<surface-1) continue;
+                    spot.y=surface;
+                    if(Physics.CheckCapsule(spot-Vector3.up*.7f,spot+Vector3.up*(height-radius),radius,obstacles,QueryTriggerInteraction.Ignore) ||
+                        Physics.Linecast(Seat.position,spot+Vector3.up*.3f,Masks.Solid,QueryTriggerInteraction.Ignore)) continue;
+                    point=spot;
+                    return true;
+                }
+                if(swimmer.IsSwimming()) return false;
+            }
 			for (int i = 0; i < 4; i++)
 			{
 				Vector3 guess = body.TransformPoint(Quaternion.Euler(0, i * 90, 0) * offset);

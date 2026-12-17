@@ -49,7 +49,12 @@ namespace Kratyr.Companions
 			if (!Plugin.Active || !CompanionNetwork.HandlingEnabled || !saddle) return 0f;
 			return Specializations.BenefitsFor(GameAccess.Data(saddle.GetCharacter()), rider: true)[effect];
 		}
-		private static void MountCapacityPostfix(Sadle __instance, ref float __result) => __result *= 1f + MountEffect(__instance, HandlingEffect.MountCapacity);
+		private static void MountCapacityPostfix(Sadle __instance, ref float __result)
+		{
+			if (!Plugin.Active || !__instance) return;
+			float endurance=CreatureTraining.MountedEndurance(GameAccess.Data(__instance.GetCharacter()));
+			__result *= (1f+endurance)*(1f+MountEffect(__instance, HandlingEffect.MountCapacity));
+		}
 		private static void MountCostPrefix(Sadle __instance, ref float __0) => __0 = EffectiveMountCost(__instance, __0);
 		internal static float EffectiveMountCost(Sadle saddle, float cost)
 		{

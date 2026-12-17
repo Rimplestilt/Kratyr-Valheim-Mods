@@ -22,7 +22,7 @@ namespace Kratyr.Taming
 			}
 			bool construct=id.StartsWith("KC_Construct_",StringComparison.Ordinal);
 			var a=new ImpactStats {
-				Range=range,Flight=flight && !rules.ImpactRanges.ContainsKey(id),
+				Range=range,Flight=flight && !RideFlight.Supported(id) && !rules.ImpactRanges.ContainsKey(id),
 				Construct=construct,Temporary=d!=null && !construct && MountAccess.ManagedSource?.Invoke(d)!=null,
 				Fall=ImpactRules.Value(range[0],range[1],entry?.FallRoll??0),
 				Carry=ImpactRules.Value(range[2],range[3],entry?.CarryRoll??0)
@@ -85,7 +85,7 @@ namespace Kratyr.Taming
 			internal ZDO Data;
 			internal Rigidbody Rigid;
 			internal BaseAI AI;
-			internal bool Flight,Eligible,Support;
+			internal bool Flight,Eligible,Support,Controlled;
 			internal string Id,Seed;
 			internal long Gear;
 			internal int Revision,Weight;
@@ -157,10 +157,17 @@ namespace Kratyr.Taming
 			bool support=___m_groundContact && ___m_groundContactNormal.y>.25f;
 			b.Support=support;
 			if (!Enabled) { b.Last=0; b.Path=default; return; }
-			if (!d.IsOwner() || !b.Rigid || c.IsDead() || c.IsTeleporting() || b.AI && b.AI.IsSleeping() ||
+			if (RideFlight.Supported(b.Id) && c.IsFlying() && d.IsOwner() && !c.IsTeleporting() && !c.IsDead())
+            {
+                b.Controlled=true;
+                if(b.Published) Clear(b);
+                b.Path=default; b.Last=0; b.Hop=0;
+                return;
+            }
+            if (!d.IsOwner() || !b.Rigid || c.IsDead() || c.IsTeleporting() || b.AI && b.AI.IsSleeping() ||
 				(!support && ___m_swimTimer==0 && c.InWater()) || RideBridge.Blocked(d))
 			{
-				b.Path=default; b.Last=0; b.Hop=0;
+				b.Controlled=false; b.Path=default; b.Last=0; b.Hop=0;
 				if (d.IsOwner()) Clear(b);
 				return;
 			}
@@ -201,14 +208,20 @@ namespace Kratyr.Taming
 			{
 				b.Path=default;
 				b.Published=false;
-				if (!support) Restore(b,pos,velocity);
+				if (!support && b.Controlled)
+                {
+                    b.Path=new Trajectory{Armed=true,Peak=pos.y,Mounted=mounted};
+                    b.Start=b.Stats;
+                }
+                else if (!support) Restore(b,pos,velocity);
+                b.Controlled=false;
 				if (!b.Published && d.GetLong(Sequence)!=0) d.Set(Sequence,0L);
 			}
 			else if ((pos-b.Position).sqrMagnitude>tolerance*tolerance || Math.Abs(scale-b.Scale)>.001f || gravity!=b.Gravity)
 			{
 				b.Path=default; b.Hop=0; Clear(b);
 			}
-			b.Scale=scale; b.Gravity=gravity; b.Last=now; b.Position=pos; b.Vertical=velocity.y;
+			b.Scale=scale; b.Gravity=gravity; b.Last=now; b.Position=pos; float priorY=b.Vertical; b.Vertical=velocity.y;
 			if (!support && b.Path.Armed && !b.Path.Air)
 			{
 				b.Path.Free=b.Hop;
@@ -224,7 +237,7 @@ namespace Kratyr.Taming
 			Clear(b);
 			var takeoff=b.Start;
 			b.Start=b.Stats; b.Hop=0;
-			if (drop<=4 || rules.MountedFallsOnly && !wasMounted || !d.IsOwner() || !c.IsTamed()) return;
+			if (RideFlight.Supported(b.Id) && priorY>=-4 || drop<=4 || rules.MountedFallsOnly && !wasMounted || !d.IsOwner() || !c.IsTamed()) return;
 			float damage=c.GetMaxHealth()*ImpactRules.Loss(drop,takeoff.Effective,rules.FallReferenceHP);
 			if (!(damage>0)) return;
 			var hit=new HitData{m_hitType=HitData.HitType.Fall,m_point=pos};

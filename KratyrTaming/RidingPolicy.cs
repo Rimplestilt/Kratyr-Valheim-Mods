@@ -13,6 +13,8 @@ namespace Kratyr.Taming
 
 	public sealed class RidingPolicy
 	{
+		public float FlightPracticeMetres { get; set; } = 20;
+		public bool FlightStaminaDrain { get; set; } = true;
 		public bool PreserveMomentum { get; set; } = true;
 		public bool FallDamage { get; set; } = true;
 		public bool MountedFallsOnly { get; set; }
@@ -34,7 +36,7 @@ namespace Kratyr.Taming
 		public Dictionary<string,float> AptitudeScales { get; set; } = new();
 		public Dictionary<string,float> Ranges { get; set; } = new();
 		public Dictionary<string,GearBonus> Equipment { get; set; } = new();
-		internal const int ProtectionAxis=10;
+		internal const int FlightAxis=8, ProtectionAxis=10;
 		internal static readonly string[] Axes = { "pace","burst","agility","control","climb","water","leap","endurance","flight","jumpEfficiency","protection" };
 		private static readonly float[] defaults = { .06f,.1f,.08f,.08f,3,.12f,.08f,.08f,.06f,.10f,.15f };
 		private static readonly GearBonus upgrade = new() { Response=.04f, Brake=.03f };
@@ -48,9 +50,9 @@ namespace Kratyr.Taming
 			if (References==null || References.Count>256) return false;
 			foreach (var pair in References)
 				if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value==null || !pair.Value.Valid()) return false;
-			if (AptitudeScales==null) return false;
+			if (!(FlightPracticeMetres>=1 && FlightPracticeMetres<=1000) || AptitudeScales==null) return false;
 			foreach (var pair in AptitudeScales)
-				if (!ModernAxis(Array.IndexOf(Axes,pair.Key)) || !(pair.Value>=0 && pair.Value<=2)) return false;
+				if (!ModernAxis(Array.IndexOf(Axes,pair.Key)) && Array.IndexOf(FlightStats.Keys,pair.Key)<0 || !(pair.Value>=0 && pair.Value<=2)) return false;
 			foreach (var pair in Ranges)
 				if (Array.IndexOf(Axes,pair.Key)<0 || !(pair.Value>=0 && pair.Value<=(pair.Key=="climb"?5:.3f))) return false;
 			foreach (var pair in Equipment)
@@ -77,17 +79,21 @@ namespace Kratyr.Taming
 			for (int i=0;i<Axes.Length;i++)
 			{
 				if (!ModernAxis(i)) continue;
-				var b=hash.ComputeHash(Encoding.UTF8.GetBytes(prefix+Axes[i]));
-				double U(int j)=>((uint)(b[j]|b[j+1]<<8|b[j+2]<<16|b[j+3]<<24)+.5)/4294967296d;
-				double choice=U(0), sigma=choice<.92?2.7:choice<.99?5.3:10.5;
-				double x=sigma*Math.Sqrt(-2*Math.Log(U(4)))*Math.Cos(2*Math.PI*U(8));
-				double tail=Math.Max(0,Math.Abs(x)-20);
-				values[i]=(float)(Math.Sign(x)*(Math.Min(20,Math.Abs(x))+9*tail/(9+tail))*.01);
+				values[i]=Gaussian(hash,prefix+Axes[i]);
 			}
 			return values;
 		}
 
-		internal static float[] Roll(string seed)
+		internal static float Gaussian(SHA256 hash,string key)
+        {
+            var b=hash.ComputeHash(Encoding.UTF8.GetBytes(key));
+				double U(int j)=>((uint)(b[j]|b[j+1]<<8|b[j+2]<<16|b[j+3]<<24)+.5)/4294967296d;
+				double choice=U(0), sigma=choice<.92?2.7:choice<.99?5.3:10.5;
+				double x=sigma*Math.Sqrt(-2*Math.Log(U(4)))*Math.Cos(2*Math.PI*U(8));
+				double tail=Math.Max(0,Math.Abs(x)-20);
+				return (float)(Math.Sign(x)*(Math.Min(20,Math.Abs(x))+9*tail/(9+tail))*.01);
+        }
+        internal static float[] Roll(string seed)
 		{
 			var values=new float[Axes.Length];
 			if (seed?.Length!=32 || !Guid.TryParseExact(seed,"N",out _)) return values;
@@ -105,6 +111,15 @@ namespace Kratyr.Taming
 	internal sealed class RidingResult
 	{
 		internal readonly RidingV3 V3;
+		internal readonly float AttackCost,AttackPower,AttackRoll,FlightRoll,FlightSeconds,FlightCost;
+		internal static float DrakeCost(float efficiency,float focus,float discipline) =>
+			(.075f-.025f*(float)Math.Tanh(efficiency/.06f))*(1-.1f*(focus+discipline));
+		internal readonly FlightStats Air;
+		internal readonly float AttackBase;
+		internal float AttackFraction(float discount) => AttackCost*discount;
+		internal float AttackPoints(float basis,float discount) => basis*AttackFraction(discount);
+		internal static float AttackScale(float available,float required) =>
+			required>0 ? Math.Max(0,Math.Min(1,available/required)) : 0;
 		internal readonly float JumpBase,JumpTraining;
 		internal readonly string RawDetails;
 		internal float BeforeJog,BeforeSprint;
@@ -130,7 +145,7 @@ namespace Kratyr.Taming
 		internal readonly RiderProtection Protection;
 		internal readonly float EnduranceRoll, JumpEfficiency, JumpFraction, JumpAgility;
 
-		internal RidingResult(RideStats b,MountProfile p,RidingPolicy policy,float[] rolls,float[] e,string item,bool inspect,string id,RiderProfile rider,string accessory=null,float[] extra=null)
+		internal RidingResult(RideStats b,MountProfile p,RidingPolicy policy,float[] rolls,float[] e,string item,bool inspect,string id,RiderProfile rider,string accessory=null,float[] extra=null,float flightSeconds=RideFlight.Average,float[] air=null)
 		{
 			Base=b;
 			V3=policy.Reviewed(id);
@@ -159,6 +174,17 @@ namespace Kratyr.Taming
 			float heightRoll=V3==null || modern ? leap : V3.Height(policy.Innate ? rolls[6] : 0)/p.JumpHeight-1;
 			float Norm(float x)=>Math.Max(0,Math.Min(1,x));
 			float a=Norm(e[1]), strength=Norm(e[2]), endurance=Norm(e[3]);
+			float focus=e.Length>=19 ? Norm(e[17]) : 0, discipline=e.Length>=19 ? Norm(e[18]) : 0;
+			if (RideFlight.Supported(id))
+            {
+                Air=new FlightStats(id,policy,air,Axis(8),Axis(7),flightSeconds,rider,Norm(e[0]),a,strength,endurance,discipline,seat?.Tier,guard,e[11],e[7]);
+                FlightSeconds=Air.Power;
+                FlightRoll=Air.SpeedRoll;
+            }
+            AttackBase=id=="Hatchling" ? .075f : .40f;
+            AttackRoll=id=="Hatchling" ? DrakeCost(Air.Attack,0,0)/AttackBase-1 : 0;
+            AttackCost=id=="Hatchling" ? DrakeCost(Air.Attack,focus,discipline) : .40f*(1-.125f*(focus+discipline));
+            AttackPower=1+.25f*strength;
 			float rank=Norm(e[0]), response=gear?.Response ?? 0, brake=gear?.Brake ?? 0;
 			Curve=new GroundCurve(id,b,policy,rider,rank);
 			Protection=new RiderProtection(id,Curve.Family,b,policy,rolls[RidingPolicy.ProtectionAxis],guard?.Guard ?? 0);
@@ -275,6 +301,7 @@ namespace Kratyr.Taming
 				Swim*=X(8,.70f,1.25f);
 			}
 			if (guard!=null) { Run*=1+guard.Drain; Swim*=1+guard.Drain; }
+			FlightCost=policy.FlightStaminaDrain && RideFlight.Supported(id) ? Air.Price : 0;
 			Drown=DrownFactor(e.Length>=15 ? e[14] : 0)*X(9,.60f,1.25f);
 			Regen=1+e[4]*.1f;
 			if (!inspect) return;

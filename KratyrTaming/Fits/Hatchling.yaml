@@ -1,0 +1,43 @@
+posture: Horizontal
+bone: Visual/Hatchling_mountain/Armature/Root/Spine1/Spine2/Neck1
+pose: native
+saddle:
+- -1.665335E-13
+- -0.1173188
+- -0.03657278
+rotation:
+- -89
+- 0
+- 0
+scale:
+- 0.8
+- 0.8
+- 0.6
+seat:
+- -1.665335E-13
+- 0.387529
+- -0.1403153
+seatRotation:
+- -89
+- 0
+- 0
+interaction:
+- 0.45
+- 0.8
+- 0
+bounds:
+- 0.65
+- 0.5
+- 0.75
+exit:
+- 1.4
+- 0
+- 0
+cargo:
+- 0
+- 0.1
+- -0.4
+cargoRows: 2
+clearance: 0.36
+minHeight: 0.55
+maxHeight: 4.5

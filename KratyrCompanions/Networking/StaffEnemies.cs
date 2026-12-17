@@ -6,7 +6,7 @@ namespace Kratyr.Companions
 	internal static class StaffEnemies
 	{
 		internal static bool Supports(CompanionAbility ability) => CompanionNetwork.NeedsEnemy(ability)
-			|| ability is CompanionAbility.BloodScent or CompanionAbility.Enrage or CompanionAbility.FocusFire;
+			|| ability is CompanionAbility.BloodScent or CompanionAbility.Enrage or CompanionAbility.Target or CompanionAbility.FocusFire;
 
 		internal static bool InReach(Vector3 worker, Vector3 enemy) =>
 			(worker - enemy).sqrMagnitude <= CompanionNetwork.WorkRange * CompanionNetwork.WorkRange;

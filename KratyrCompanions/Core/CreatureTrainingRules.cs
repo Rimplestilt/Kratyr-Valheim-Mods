@@ -385,6 +385,9 @@ namespace Kratyr.Companions
 			return Math.Min(total, threshold) + Math.Max(0, total - threshold) * overflow;
 		}
 
+		internal static float MountCapacity(Attribute value,int threshold,float overflow,int extraPoints=0) =>
+			.005f*Effective(value,threshold,overflow,extraPoints);
+
 		// Joint wear uses actual ranks. The general overflow multiplier still applies to swimming.
 		internal static float JointWearReduction(Attribute value, float rate, float cap, int extraPoints = 0)
 		{

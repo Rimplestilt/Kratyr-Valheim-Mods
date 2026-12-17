@@ -23,7 +23,36 @@ internal static class Program
 		throw new Exception("Accepted invalid input: " + name);
 	}
 
-	private static void CheckLab()
+	private static void FlightDistribution()
+    {
+        int n=1000000;
+        var cuts=new[]{.03f,.06f,.09f,.12f,.20f};
+        var targets=new[]{.2929,.0479,.011,.00419,.00058};
+        var counts=new int[9,5];
+        var signs=new int[9];
+        var square=new double[9];
+        var cross=new double[9,9];
+        for(int i=1;i<=n;i++)
+        {
+            var a=FlightStats.Roll(i.ToString("x32"));
+            for(int j=0;j<a.Length;j++)
+            {
+                if(a[j]>0) signs[j]++;
+                for(int k=0;k<5;k++) if(Math.Abs(a[j])>=cuts[k]) counts[j,k]++;
+                square[j]+=a[j]*a[j];
+                for(int k=0;k<j;k++) cross[j,k]+=a[j]*a[k];
+            }
+        }
+        for(int j=0;j<9;j++)
+        {
+            Check(Math.Abs(signs[j]-.5*n)<3000,"flight signs");
+            for(int k=0;k<5;k++) Check(Math.Abs(counts[j,k]-targets[k]*n)<6*Math.Sqrt(n*targets[k]),"flight distribution");
+            for(int k=0;k<j;k++) Check(Math.Abs(cross[j,k])/Math.Sqrt(square[j]*square[k])<.006,"flight correlation");
+            System.Console.WriteLine($"{FlightStats.Keys[j]} positive {signs[j]}, tails {counts[j,0]} {counts[j,1]} {counts[j,2]} {counts[j,3]} {counts[j,4]}");
+        }
+    }
+
+    private static void CheckLab()
 	{
 		var yaml=MountDocument.Defaults().Replace("\r","").Replace("pose: native","pose: native  # keep this");
 		var doc=MountDocument.Parse(yaml);
@@ -348,7 +377,11 @@ internal static class Program
 		Check(ImpactDamage.Scalar(.8f,owned)==1 && ImpactDamage.Scalar(.8f,other)==.8f &&
 			ImpactDamage.Threshold(.1f,owned)==0 && ImpactDamage.Threshold(.1f,other)==.1f,"isolated fall hit");
 		Landings.Active=null;
-		Check(ImpactRules.Range("SeekerBrute",rules)[1]==0 && ImpactRules.Range("SeekerBrood",rules)[0]>0,"exact immunity");
+		var drakeRange=ImpactRules.Range("Hatchling",rules);
+        var seekerRange=ImpactRules.Range("Seeker",rules);
+        Check(Math.Abs(ImpactRules.Loss(12,(drakeRange[0]+drakeRange[1])/2,100)-.025f)<.0001 &&
+            Math.Abs(ImpactRules.Loss(20,(seekerRange[0]+seekerRange[1])/2,100)-.09f)<.0001,"uncontrolled flyer falls");
+        Check(ImpactRules.Range("SeekerBrute",rules)[1]==0 && ImpactRules.Range("SeekerBrood",rules)[0]>0,"exact immunity");
 		Check(ImpactRules.Range("KC_Construct_Neck",rules)[2]==40 && ImpactRules.Range("Wolf",rules)[3]==88,"catalog");
 		Check(ImpactRules.Loss(4,1,100)==0 && ImpactRules.Loss(12,.5f,100)==.25f &&
 			ImpactRules.Loss(12,.5f,200)==.125f && ImpactRules.Loss(20,1.06f,100)==1,"reference fall curve");
@@ -573,6 +606,10 @@ internal static class Program
 		Check(FeedingTrough.Columns==4 && FeedingTrough.Rows==2 && FeedingTrough.Wood==12,"trough capacity and cost");
         Check(Calls("Container","OnDestroyed").Contains("Container.DropAllItems") &&
             Calls("Tameable","OnConsumedItem").Contains("Tameable.ResetFeedingTimer"),"trough destruction and feeding callbacks");
+        Check(RideHandling.DrakeWalk(0,1)==0 && RideHandling.DrakeWalk(.1f,1)==0 &&
+            RideHandling.DrakeWalk(2,.8f)==4.5f && RideHandling.DrakeWalk(6,1)==6,"Drake walk blend and idle");
+        Check(RideFlight.DescentLimit(0)==1 && RideFlight.DescentLimit(.8f)==2 &&
+            RideFlight.DescentLimit(1.6f)==5,"Drake drop eases into gravity");
         Check(RideHandling.StrideFactor(.5f)==1 && RideHandling.StrideFactor(1)==1 &&
             RideHandling.StrideFactor(2)<1 && RideHandling.StrideFactor(4)>.55f &&
             RideHandling.StrideFactor(float.NaN)==1,"visual stride compensation only for oversized mounts");
@@ -892,6 +929,16 @@ internal static class Program
 			var rolls=new float[11];
 			RidingResult Sim(string gear=null, float skill=0,float penalty=1) => new(stats,default,next.Riding,rolls,values,gear,true,id,new RiderProfile(1,skill,penalty,penalty,penalty,penalty,"test"));
 			var start=Sim();
+			if (id=="Neck")
+			{
+				Check(CloseTo(start.AttackCost,.4f) && CloseTo(start.AttackPower,1f),"manual attack baseline");
+				var combatRanks=new float[19];
+				combatRanks[2]=combatRanks[17]=combatRanks[18]=1;
+				var combat=new RidingResult(stats,default,next.Riding,rolls,combatRanks,null,false,id,RiderProfile.Neutral);
+				Check(CloseTo(combat.AttackCost,.3f) && CloseTo(combat.AttackPower,1.25f),"manual attack attributes");
+				Check(RidingResult.AttackScale(0,40)==0 && RidingResult.AttackScale(20,40)==.5f &&
+					RidingResult.AttackScale(80,40)==1,"manual attack exhaustion and partial power");
+			}
 			if (id!="Neck")
 			{
 				var prior=new GroundCurve(id,RideStats.Resolve(new MountDocument(),id,f[12]),trial,RiderProfile.Neutral,0);
@@ -986,6 +1033,21 @@ internal static class Program
 			RideMobility.Swim(default,0f,(0f,0f,.25f,.5f)).Speed==1.25f,"swimming modifiers only once and amphibious fallback");
 		Check(wolfMovement.ForwardLimit(5.61f,.02f)==0 && wolfMovement.ForwardLimit(0,.02f)==5.5f,"remaining reach limits forward speed");
 		var defaults=MountDocument.Parse(MountDocument.Defaults());
+        for (int angle=-180;angle<=180;angle+=5)
+        {
+            float middle=RideHandling.RoamAngle(angle,6);
+            float edge=RideHandling.RoamAngle(angle,8);
+            Check(RideHandling.RoamAngle(angle,4)==angle && Math.Abs(edge)<55 && Math.Abs(RideHandling.RoamAngle(angle,7.4f))<90 &&
+                Math.Abs(edge)<=Math.Abs(middle) && Math.Abs(middle)<=Math.Abs(angle) &&
+                RideHandling.RoamAngle(angle,12)==edge,"soft roaming edge bends headings inward");
+        }
+        Check(Math.Abs(RideHandling.DriftStep(.02f)*3000-3)<.0001f && RideHandling.DriftStep(0)==0,
+            "Auto drifts up to three metres per minute, never during pause");
+        Check(!RideHandling.Recenter(17*17,0,10,true) && RideHandling.Recenter(19*19,0,6,true),"wider airborne wandering");
+        Check(!RideHandling.Recenter(64,0,60) && !RideHandling.Recenter(81,0,5) &&
+            RideHandling.Recenter(81,0,6) && RideHandling.Recenter(257,0,0) &&
+            RideHandling.Recenter(0,-7,0),"Auto keeps the stop point until blocked or displaced");
+        Check(RidingResult.AttackScale(.1f,40)>0 && RidingResult.AttackScale(-1,40)==0,"even a sliver of stamina allows a weak swing");
         Check(RideHandling.Mode(false,false)==1 && RideHandling.Mode(false,true)==2 &&
             RideHandling.Mode(true,true)==2 && RideHandling.Mode(true,false)==0,"manual parks, auto resumes, steering wins");
         Check(RideView.Shortcut(false,false,true)==3 && RideView.Shortcut(true,false,true)==2,"mounted Alt bags and Ctrl dismount priority");
@@ -1230,6 +1292,15 @@ internal static class Program
 		SpeciesDocument.Parse("schemaVersion: 1\nspecies:\n  Wolf:\n    sex: {mode: MaleFemale, readZephyrfitSex: true}",out var mappedSex);
 		Check(mappedSex["Wolf"].ReadZephyrfitSex && !mappedSex["Boar"].ReadZephyrfitSex,"sex compatibility scoped to selected species");
 		var triggers = new HashSet<string>{"bite","claw0","claw1"};
+		foreach (bool air in new[]{false,true})
+		{
+			Check(!MountedControls.Available("Seeker","attack_takeoff",air) &&
+				!MountedControls.Available("Seeker","attack_land",air),"never offer Seeker transitions");
+			Check(MountedControls.Available("Seeker","attack_flyingslam",air)==air &&
+				MountedControls.Available("Seeker","attack_bite",air)!=air,"Seeker flight attack selection");
+			Check(MountedControls.Available("Hatchling","attack_spit",air)==air,"Drake attacks only in flight");
+		}
+		Check(MountedControls.Available("Wolf","bite",false),"ground mounts retain attacks");
 		Check(MountedControls.HasAnimation("bite",1,1,triggers),"single native attack trigger");
 		Check(MountedControls.HasAnimation("claw",2,1,triggers) && MountedControls.HasAnimation("claw",1,2,triggers),"all native random and chain animations");
 		Check(!MountedControls.HasAnimation("claw",3,1,triggers) && !MountedControls.HasAnimation("",1,1,triggers),"missing attack variant denied");
@@ -1252,12 +1323,12 @@ internal static class Program
 		foreach (var input in new[] {openBag, new ZPackage(openBag.GetArray())})
 			Check(input.GetPos()==0 && input.ReadZDOID()==mountId && input.ReadString()==bagToken &&
 				input.GetPos()==input.Size(), "direct host and network cargo readers receive the same full request");
-		Check(MountCargo.CanRecall(MountEquipment.Makeshift,"Vertical",5,5,3,0,7,false) &&
-			MountCargo.CanRecall(MountEquipment.Carrier,"Horizontal",5,0,5,7,7,false),"legacy seat may reconnect owner cargo");
-		Check(!MountCargo.CanRecall(MountEquipment.Makeshift,"Horizontal",5,5,5,0,7,false) &&
-			!MountCargo.CanRecall(MountEquipment.Makeshift,"Vertical",5,6,5,0,7,false) &&
-			!MountCargo.CanRecall(MountEquipment.Makeshift,"Vertical",5,5,5,6,7,false) &&
-			!MountCargo.CanRecall(MountEquipment.Makeshift,"Vertical",5,5,5,7,7,true),"no relocation of matching, foreign or open cargo");
+		Check(MountCargo.CanRecall(MountEquipment.Makeshift,5,5,3,0,7,false) &&
+			MountCargo.CanRecall(MountEquipment.Carrier,5,0,5,7,7,false),"legacy seat may reconnect owner cargo");
+		Check(MountCargo.CanRecall(MountEquipment.Makeshift,5,5,5,0,7,false) &&
+			!MountCargo.CanRecall(MountEquipment.Makeshift,5,6,5,0,7,false) &&
+			!MountCargo.CanRecall(MountEquipment.Makeshift,5,5,5,6,7,false) &&
+			!MountCargo.CanRecall(MountEquipment.Makeshift,5,5,5,7,7,true),"recover matching gear but never foreign or open cargo");
 		Check(MountCargo.Conflicts(false,false,true,false) && MountCargo.Conflicts(false,false,false,true) &&
 			!MountCargo.Conflicts(true,false,false,true) && !MountCargo.Conflicts(false,true,true,false),"reject duplicate vault or source");
 		Check(MountCargo.ReleaseProblem(false,true,0)==null && MountCargo.ReleaseProblem(true,true,0)!=null &&
@@ -1300,9 +1371,92 @@ internal static class Program
         foreach (string kind in new[]{"Troll","Greydwarf_Elite","Skeleton","Draugr","StoneGolem","ModdedGround"})
         {
             var jump=RideMobility.GroundJump(kind,MountProfiles.For(kind));
-            Check(jump.JumpHeight>0 && jump.JumpSpeed>0 && jump.JumpReach>0 && (kind!="Troll" || jump.JumpHeight<=.05f),"ground hop "+kind);
+            Check(jump.JumpHeight>0 && jump.JumpSpeed>0 && jump.JumpReach>0 && (kind!="Troll" || jump.JumpHeight==.2f),"ground hop "+kind);
         }
         Check(RideMobility.GroundJump("Bjorn",MountProfiles.For("Bjorn")).JumpHeight==.65f,"existing mount jump preserved");
+        foreach (var pair in new (string Kind,float Hop)[]{
+            ("Goblin",.83f),("GoblinArcher_Variant_Assassin",.83f),("Greydwarf",.65f),("GoblinMage_TW",.6f),
+            ("Skeleton",.56f),("Skeleton_Poison_Variant_Hunter",.56f),("ECP_SkeletonAxeman",.56f),
+            ("Draugr_Ranged",.55f),("Draugr_Elite_Variant_Bruiser",.4f),("Greydwarf_Elite",.44f),
+            ("GoblinBrute",.4f),("Greyling",.4f),("GreydwarfMage_TW",.4f),("Surtling",.6f),
+            ("Abomination",.25f),("Seeker",.6f),("SeekerBrute",.3f),("TrollFrost",.2f),
+            ("StoneGolem",.2f),("ObsidianGolem_TW",.2f),("Neck",.42f)})
+        {
+            float hop=RidingV3.Find(pair.Kind)?.Height(0) ?? RideMobility.GroundJump(pair.Kind,default).JumpHeight;
+            Check(Math.Abs(hop-pair.Hop)<.00001f,"base hop "+pair.Kind);
+        }
+        Check(Standalone.Posture("Hatchling")=="Horizontal" && Standalone.SavedFit("Hatchling").Bone.EndsWith("/Spine2/Neck1",StringComparison.Ordinal) &&
+            RideFlight.Supported("Hatchling") && RideFlight.Supported("Seeker") && !RideFlight.Supported("SeekerBrute"),
+            "Drake authored fit and flight eligibility");
+        Check(RideMobility.GroundJump("Hatchling",default).JumpHeight==.45f,"Drake ground hop");
+        Check(RideMobility.GroundJump("Hatchling",default).SwimSpeed==1.1f &&
+            RideMobility.GroundJump("Seeker",default).SwimSpeed==1.25f,"both flyers have swim profiles");
+        Check(RideFlight.Cruise("Seeker",10,0)==9 && RideFlight.Handling("Seeker")==.93f &&
+            RideFlight.Cruise("Hatchling",10,0)==10 && RideFlight.Handling("Hatchling")==1,"only Seeker flight softened");
+        {
+            string flightSeed="aabbccdd111122223333445566778899";
+            var originalFlight=RidingPolicy.Roll(flightSeed);
+            var upgradedFlight=RidingPolicy.RollV2(flightSeed,originalFlight);
+            Check(originalFlight[8]==upgradedFlight[8] && originalFlight[8]!=0,"flight roll survives seed upgrades");
+            var flightRules=new RidingPolicy();
+            RidingResult AirStats(string id)=>new RidingResult(RideStats.Resolve(new MountDocument(),id,"Horizontal"),
+                RideMobility.GroundJump(id,default),flightRules,originalFlight,new float[19],null,false,id,RiderProfile.Neutral);
+            Check(AirStats("Seeker").FlightRoll==originalFlight[8]*.06f && AirStats("Hatchling").FlightRoll==originalFlight[8]*.06f &&
+                AirStats("Wolf").FlightRoll==0,"flight roll applies to mounted flyers only");
+            Check(flightRules.FlightStaminaDrain && AirStats("Hatchling").FlightCost>0 &&
+                AirStats("Hatchling").AttackPoints(100,.1f)<1 && AirStats("Seeker").AttackPoints(100,1)==40,"base stamina attack cost and floor");
+            flightRules.FlightStaminaDrain=false;
+            Check(AirStats("Seeker").FlightCost==0 && AirStats("Hatchling").FlightCost==0,"passive drain opt out");
+            flightRules.Innate=false;
+            Check(AirStats("Hatchling").FlightRoll==0,"flight respects disabled aptitudes");
+        }
+        if(Environment.GetEnvironmentVariable("KT_FLIGHT_QA")=="1") FlightDistribution();
+        Check(Math.Abs(RidingResult.DrakeCost(0,1,1)-.06f)<.0001f && RidingResult.DrakeCost(-1,0,0)<=.10001f,"Drake attack band");
+        foreach(var row in new float[][] {
+            new float[]{0,0,0,0,0,0,0,1000,100,5,2},
+            new float[]{25,40,40,30,1,0,0,1223.51951f,149.7f,6.986f,2.21f},
+            new float[]{65,80,80,70,2,10,10,1566.48935f,245.38889f,10.75855f,2.45f},
+            new float[]{100,100,100,100,2,14,15,1737.07854f,301.74419f,12.93175f,2.6f},
+            new float[]{100,100,100,100,2,0,0,1610.90037f,259.5f,11.245f,2.6f}})
+        foreach(float b in new[]{50f,100f,200f})
+        {
+            var pilot=new RiderProfile(1,row[0]/100,1,1,1,1,"test");
+            var rawAir=new float[9]; rawAir[5]=row[5]/100; rawAir[7]=row[6]/100;
+            FlightStats Stats(string id)=>new FlightStats(id,new RidingPolicy(),rawAir,0,0,5,pilot,row[1]/100,0,row[3]/100,row[2]/100,0,(RidingGear.Grade)(int)row[4],null,0);
+            var drake=Stats("Hatchling"); var bug=Stats("Seeker");
+            float max=b*(1+row[2]/200);
+            float TimeFor(AirMode mode)=>max/drake.Rate(mode,b,max,1);
+            double remainder=0;
+            float remaining=max,perTick=drake.Rate(AirMode.Hover,b,max,1)*.02f;
+            for(int tick=0;tick<90000;tick++) remaining=RideFlight.Subtract(remaining,perTick,ref remainder);
+            Check(remaining==0 && Math.Abs(TimeFor(AirMode.Boost)*drake.Boost/TimeFor(AirMode.Cruise)/drake.Speed-.65)<.0001,"30 min fractional debit and boost range");
+            Check(Math.Abs(TimeFor(AirMode.Hover)-row[7])<.01 && Math.Abs(TimeFor(AirMode.Cruise)-row[8])<.01 &&
+                Math.Abs(2*TimeFor(AirMode.Boost)-row[8])<.01 && Math.Abs(bug.Power-row[9])<.001 && Math.Abs(bug.Glide-row[10])<.001,"flight reference builds");
+        }
+        Check(FlightStats.Additional(.01f)>.5f && FlightStats.Additional(1.1f)==1.1f,"discount knee");
+        Check(RideFlight.Recovery("Seeker",true)==0 && RideFlight.Recovery("Hatchling",true)==0 &&
+            RideFlight.Recovery("Seeker",false)==1 && RideFlight.Recovery("Hatchling",false)==1 &&
+            RideFlight.Recovery("Wolf",true)==1,"mounted flight recovery only");
+        Check(RideFlight.CanBoost(RideFlight.Stage.Powered,true,1) &&
+            !RideFlight.CanBoost(RideFlight.Stage.Powered,false,1) &&
+            !RideFlight.CanBoost(RideFlight.Stage.Powered,true,0) &&
+            !RideFlight.CanBoost(RideFlight.Stage.Glide,true,1),"flight sprint needs movement, power and stamina");
+        Check(!RideFlight.DoubleTap(0) && RideFlight.DoubleTap(.3f) && !RideFlight.DoubleTap(.36f),"quick second jump only");
+        double flightTotal=0, flightVariance=0;
+        for (int i=0;i<4096;i++)
+        {
+            float duration=RideFlight.Duration(i.ToString("x32"));
+            Check(duration>=3 && duration<=7 && RideFlight.Phase(duration-.01f,duration)==RideFlight.Stage.Powered &&
+                RideFlight.Phase(duration,duration)==RideFlight.Stage.Glide && RideFlight.Phase(duration+2,duration)==RideFlight.Stage.Fall,"Seeker bounded flight and fixed glide");
+            flightTotal+=duration;
+            flightVariance+=(duration-5)*(duration-5);
+        }
+        Check(Math.Abs(flightTotal/4096-5)<.05 && flightVariance/4096>.5 && flightVariance/4096<.7 &&
+            RideFlight.Duration("neutral")==5 && RideFlight.Duration("a".PadLeft(32,'0'))==RideFlight.Duration("a".PadLeft(32,'0')),"stable Seeker flight distribution");
+        Check(Math.Abs(Math.Pow(1-RideFlight.Acceleration(1,.02f),25)-.1)<.002,"Seeker half second speed ramp");
+        Check(RideFlight.Phase(4.99f,5)==RideFlight.Stage.Powered && RideFlight.Phase(5,5)==RideFlight.Stage.Glide &&
+            RideFlight.Phase(7,5)==RideFlight.Stage.Fall && RideFlight.Vertical(RideFlight.Stage.Glide,1)<0 &&
+            RideFlight.Vertical(RideFlight.Stage.Glide,-1)==-1,"limited flight and forced descent");
         var recoverBag = MountCargo.RequestPacket(mountId);
 		Check(recoverBag.Size()==12 && recoverBag.ReadZDOID()==mountId && recoverBag.GetPos()==recoverBag.Size(),
 			"direct host recovery reads the physical bag identity");
