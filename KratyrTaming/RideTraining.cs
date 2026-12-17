@@ -21,7 +21,10 @@ namespace Kratyr.Taming
 		internal static RidingPolicy Rules => MountRuntime.Policy?.Riding ?? RidingPolicy.Default;
 		internal static Func<ZDO,int> Revision;
 		internal static Func<ZDO,int,bool,bool> Distance;
+        private static Func<ZDO,float> modeSpeed;
+        internal static Func<string,string> SourceWeapon;
         internal static Func<ZDO,double> Progress;
+        internal static Func<Humanoid,ZDO,ItemDrop.ItemData,Attack,float> HitPreview;
 		internal static Action<ZDO,int,int> Practice;
 		internal static Func<Sadle,float,float> Recovery;
 		private static Action<ZDO,float[],List<string>> effects;
@@ -32,7 +35,11 @@ namespace Kratyr.Taming
 			try
 			{
 				T Read<T>(string name) where T:Delegate => (T)bridge.GetMethod(name).CreateDelegate(typeof(T));
-				if (bridge.GetMethod("RegisterImpactV1") is {} register)
+				if (bridge.GetMethod("MountModeSpeedV1")!=null) modeSpeed=Read<Func<ZDO,float>>("MountModeSpeedV1");
+				if (bridge.GetMethod("MountAttackSourceV1")!=null) SourceWeapon=Read<Func<string,string>>("MountAttackSourceV1");
+				if (bridge.GetMethod("MountHitV1")!=null) HitPreview=Read<Func<Humanoid,ZDO,ItemDrop.ItemData,Attack,float>>("MountHitV1");
+				bridge.GetMethod("RegisterBagViewV1")?.Invoke(null,new object[]{(Func<Character,Inventory>)CreatureCargo.ForBook});
+                if (bridge.GetMethod("RegisterImpactV1") is {} register)
 				{
 					register.Invoke(null,new object[]{new Func<HitData,bool>(hit=>hit!=null && ReferenceEquals(hit,Landings.Active))});
 					impact=Read<Action<ZDO,float[]>>("GetImpactEffectsV1");
@@ -109,7 +116,7 @@ namespace Kratyr.Taming
 			internal int TraitRevision;
 			internal MountDocument TraitPolicy;
 			internal float[] Rolls,ModernRolls;
-			internal float[] Air;
+			internal float[] Air,Wings;
 			internal float? FlightSeconds;
 			internal float Requested;
 			internal ZDOID Id;
@@ -127,11 +134,11 @@ namespace Kratyr.Taming
 		private static readonly float[] none=new float[RidingPolicy.Axes.Length];
 		internal static RidingResult Resolve(string id,string posture,ZDO d,string gear,RiderProfile rider,List<string> sources=null,string accessory=null)
 		{
-			var values=new float[19];
+			var values=new float[20];
 			values[13]=-1;
 			values[12]=-1;
 			float[] rolls=none;
-			float[] air=null;
+			float[] air=null,wings=null;
 			float duration=RideFlight.Average;
 			if (d!=null)
 			{
@@ -143,11 +150,16 @@ namespace Kratyr.Taming
 				rolls=entry.Rolls ?? none;
 				if (d.GetBool(Generation) && Rules.Reviewed(id)!=null)
 					rolls=entry.ModernRolls ??= RidingPolicy.RollV2(seed,rolls);
+				if (Rules.Effects && RideFlight.Supported(id) && readFlight!=null)
+				{
+					if (entry.Wings==null) { entry.Wings=new float[9]; entry.TraitPolicy=null; }
+					wings=entry.Wings;
+				}
 				if (Rules.Effects) effects?.Invoke(d,values,sources);
 			}
 			if (values[12]<0) values[12]=values[1]*100f; // earlier Companions bridge
 			return new RidingResult(RideStats.Resolve(MountRuntime.Policy ?? new MountDocument(),id,posture),
-				RideMobility.Species(id),Rules,rolls,values,gear,sources!=null,id,rider,accessory ?? d?.GetString(GroundMount.Bags),ExtraEffects(d),duration,air);
+				RideMobility.Species(id),Rules,rolls,values,gear,sources!=null,id,rider,accessory ?? d?.GetString(GroundMount.Bags),ExtraEffects(d),duration,air,d==null ? 1f : modeSpeed?.Invoke(d) ?? 1f,wings);
 		}
 	}
 
@@ -206,7 +218,9 @@ namespace Kratyr.Taming
             var s=m.Controller;
             var a=Result.Air;
             float basis=BaseStamina(s),max=s.GetMaxStamina(),factor=RideMobility.Cost(s,1);
-            return $"{m.Species} {RideFlight.Status(m)}, {s.GetStamina():0.##}/{max:0.##} base {basis}, training x{a.Training:0.###}, speed {m.Body.GetVelocity().magnitude:0.##} m/s, hover/cruise/boost {a.Rate(AirMode.Hover,basis,max,factor):0.###}/{a.Rate(AirMode.Cruise,basis,max,factor):0.###}/{a.Rate(AirMode.Boost,basis,max,factor):0.###} SP/s, power/glide {a.Power:0.##}/{a.Glide:0.##}, attack {Result.AttackPoints(basis,factor):0.##} SP. Samples {Samples}, {airDistance:0.##} m, RaiseSkill attempted {attempted:0.###} at {PracticeRate:0.###}/m, level delta {playerLevels}, accumulator delta {playerGain:0.###}, creature XP delta {creatureGain:0.###}, creature submitted {reported/100f:0.##} m, accepted {accepted:0.##} m. {reason}";
+            var move=MountedControls.Selected(m,true);
+            string attack=move==null?"unavailable":$"{move.Animation} {move.Quote(Result,basis,factor):0.##} SP";
+            return $"{m.Species} {RideFlight.Status(m)}, {s.GetStamina():0.##}/{max:0.##} base {basis}, training x{a.Training:0.###}, speed {m.Body.GetVelocity().magnitude:0.##} m/s, hover/cruise/boost {a.Rate(AirMode.Hover,basis,max,factor):0.###}/{a.Rate(AirMode.Cruise,basis,max,factor):0.###}/{a.Rate(AirMode.Boost,basis,max,factor):0.###} SP/s, power/glide {a.Power:0.##}/{a.Glide:0.##}, attack {attack}. Samples {Samples}, {airDistance:0.##} m, RaiseSkill attempted {attempted:0.###} at {PracticeRate:0.###}/m, level delta {playerLevels}, accumulator delta {playerGain:0.###}, creature XP delta {creatureGain:0.###}, creature submitted {reported/100f:0.##} m, accepted {accepted:0.##} m. {reason}";
         }
         private static void AirSample(GroundMount m,float dt,bool train)
         {

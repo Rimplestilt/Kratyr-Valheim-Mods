@@ -16,7 +16,7 @@ namespace Kratyr.Taming
 		private bool carrierRelative;
 		private readonly Vector3 referenceRootScale;
 		internal readonly string Path;
-		private readonly bool neck;
+		private readonly bool neck, summonedBear;
 		private readonly float adultHeight;
 
 		internal static Transform Resolve(Transform root, string path)
@@ -79,10 +79,31 @@ namespace Kratyr.Taming
 
 		internal Transform Gear => gearModel ? gearModel.transform : null;
 		internal Transform Accessory => accessoryModel ? accessoryModel.transform : null;
+		// Bjorn's offsets are metres on the ordinary adult. Compare the same
+		// spine segment on both prefabs, never the animated or star-scaled instance.
+		internal static float BearRatio(float summon,float normal) =>
+			normal>1e-5f && summon/normal is >.01f and <100f ? summon/normal : 1f;
+
+		private static float BearScale(GameObject prefab)
+		{
+			if (prefab.name!="BMP_BjornFriendly" || !ZNetScene.instance ||
+				MountIdentity.Counterpart(prefab.name,prefab.name,MountRuntime.Policy)!="Bjorn") return 1f;
+			var regular=ZNetScene.instance.GetPrefab("Bjorn");
+			if (!regular) return 1f;
+			static float Spine(GameObject obj)
+			{
+				var b=Resolve(obj.transform,"Visual/Armature/Root/CoG/Hip/Spine_01/Spine_02") ?? Resolve(obj.transform,"@Spine_02");
+				return b && b.parent && b.parent.name=="Spine_01" ? Vector3.Distance(b.position,b.parent.position) : 0f;
+			}
+			return BearRatio(Spine(prefab),Spine(regular));
+		}
+
+		internal readonly float BaseFitScale;
 		internal MountFit(Transform model, GameObject prefab, MountPlacement p, bool preview, Character c=null)
 		{
 			body = model;
 			Path = p.Bone;
+			summonedBear=prefab.name=="BMP_BjornFriendly";
 			neck = prefab.name=="Neck" || prefab.name=="BMP_NeckFriendly";
 			if (neck && prefab.TryGetComponent<CapsuleCollider>(out var original))
 				adultHeight=(original.direction==1 ? Math.Max(original.height,2*original.radius) : 2*original.radius)*Math.Abs(prefab.transform.lossyScale.y);
@@ -108,7 +129,8 @@ namespace Kratyr.Taming
 				throw new FormatException("Invalid reference scale.");
 			Frame = Child(bone, preview ? "KT Preview Frame" : "KT Mount Frame");
 			Frame.localRotation = Quaternion.LookRotation(z, y);
-			Frame.localScale = new Vector3(x.magnitude, y.magnitude, z.magnitude);
+			BaseFitScale=BearScale(prefab);
+			Frame.localScale = new Vector3(x.magnitude, y.magnitude, z.magnitude)*BaseFitScale;
 			Seat = Child(Frame, "KT Rider");
 			Interaction = Child(body, "KT Interaction");
 			Apply(p);
@@ -247,20 +269,41 @@ namespace Kratyr.Taming
 			}
 			return CarryFactor(capsule.bounds.size.y,placement.MinHeight);
 		}
-		internal bool Safe(Character c)
+		// The prefab bind stays strict. A live summoned bear can stretch the
+		// spine during animation. Reject reflected, collapsed or badly skewed frames.
+		internal static bool LiveAxes(Vector3 x,Vector3 y,Vector3 z,bool bear)
 		{
-			var collider = c.GetCollider();
-			if (!HasBone || !collider)
-				return false;
-			float h = collider.bounds.size.y;
-			var world = Frame.localToWorldMatrix;
-			var x = world.MultiplyVector(Vector3.right);
-			var y = world.MultiplyVector(Vector3.up);
-			var z = world.MultiplyVector(Vector3.forward);
-			return Capacity(c)>0f && Orthogonal(x, y, z) &&
-				Vector3.Distance(collider.bounds.ClosestPoint(Seat.position), Seat.position) <= Mathf.Max(1.5f*Mathf.Max(1f,Mathf.Abs(body.lossyScale.y/referenceRootScale.y)), h * .65f);
+			if (Orthogonal(x,y,z)) return true;
+			if (!bear || !(x.magnitude>1e-5f && y.magnitude>1e-5f && z.magnitude>1e-5f)) return false;
+			return Vector3.Dot(Vector3.Cross(x.normalized,y.normalized),z.normalized)>.98f;
 		}
-		private static class Masks
+
+		internal static float ReachLimit(float height,float rootScale,float visualScale,bool bear)
+		{
+			// Star-scaled visuals can grow independently of the physics capsule.
+			float size=bear ? Math.Max(rootScale,visualScale) : rootScale;
+			return Math.Max(1.5f*Math.Max(1f,size),height*.65f);
+		}
+
+		internal bool Safe(Character c) => SeatProblem(c)==null;
+		internal string SeatProblem(Character c)
+		{
+			var collider=c.GetCollider();
+			if (!HasBone || !collider) return "The saddle attachment is unavailable.";
+			if (!(Capacity(c)>0f)) return MountRuntime.Small;
+			var world=Frame.localToWorldMatrix;
+			var x=world.MultiplyVector(Vector3.right);
+			var y=world.MultiplyVector(Vector3.up);
+			var z=world.MultiplyVector(Vector3.forward);
+			if (!LiveAxes(x,y,z,summonedBear)) return "The saddle bone is distorted. Wait for the creature to stand still.";
+			var bounds=collider.bounds;
+			float limit=ReachLimit(bounds.size.y,Math.Abs(body.lossyScale.y/referenceRootScale.y),y.magnitude,summonedBear);
+			var seat=Seat.position;
+			float gap=Vector3.Distance(bounds.ClosestPoint(seat),seat);
+			if (gap<=limit && !float.IsInfinity(limit)) return null;
+			return $"Seat too far from the body ({gap:0.00} m, limit {limit:0.00} m).";
+		}
+		internal static class Masks
 		{
 			internal static readonly int Solid = LayerMask.GetMask("terrain", "piece", "Default", "static_solid", "vehicle");
 			internal static readonly int Floor = LayerMask.GetMask("terrain", "piece", "Default", "static_solid", "Default_small");
@@ -351,14 +394,16 @@ namespace Kratyr.Taming
 			if (!capsule) return false;
 			float actualRadius=Mathf.Max(.2f,Mathf.Max(capsule.bounds.extents.x,capsule.bounds.extents.z));
 			var swimmer=body.GetComponent<Character>();
-            if ((!swimmer || !swimmer.IsSwimming()) && AboveSeat(rider,actualRadius,Mathf.Max(actualRadius*2,capsule.bounds.size.y),out point)) return true;
+            // Prefer the seat even in water, where a bank often blocks every side exit.
+            if (AboveSeat(rider,actualRadius,Mathf.Max(actualRadius*2,capsule.bounds.size.y),out point)) return true;
 			float radius = Mathf.Max(placement.Clearance,actualRadius);
 			float height = Mathf.Max(radius * 2, capsule.bounds.size.y);
 			int floor = Masks.Floor;
 			int obstacles = Masks.Obstacles;
 			Vector3 offset = RootOffset(placement.Exit);
             WaterVolume water=null;
-            if(swimmer && swimmer.InWater())
+            bool wet=swimmer && (swimmer.IsSwimming() || swimmer.InWater());
+            if(wet)
             {
                 for(int i=0;i<4;i++)
                 {
@@ -371,14 +416,17 @@ namespace Kratyr.Taming
                     point=spot;
                     return true;
                 }
-                if(swimmer.IsSwimming()) return false;
+                // Try nearby dry footing as well, including between the four side exits.
             }
-			for (int i = 0; i < 4; i++)
-			{
-				Vector3 guess = body.TransformPoint(Quaternion.Euler(0, i * 90, 0) * offset);
+			for (int i = 0; i < (wet ? 20 : 4); i++)
+            {
+                Vector3 guess = i<4 ? body.TransformPoint(Quaternion.Euler(0,i*90,0)*offset) :
+                    body.position+Quaternion.Euler(0,(i-4)*45+22.5f,0)*Vector3.forward*(i<12 ? 1.6f : 2.6f);
 				if (!Physics.Raycast(guess + Vector3.up * 2.5f, Vector3.down, out var hit, 5f, floor, QueryTriggerInteraction.Ignore) || hit.normal.y < .65f)
 					continue;
 				var feet = hit.point + Vector3.up * .08f;
+                if (wet && (feet.y<Floating.GetWaterLevel(feet,ref water)-.25f ||
+                    Physics.Linecast(Seat.position,feet+Vector3.up*radius,Masks.Solid,QueryTriggerInteraction.Ignore))) continue;
 				if (Physics.CheckCapsule(feet + Vector3.up * radius, feet + Vector3.up * (height - radius), radius, obstacles, QueryTriggerInteraction.Ignore))
 					continue;
 				point = feet;

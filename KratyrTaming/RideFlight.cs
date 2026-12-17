@@ -257,7 +257,7 @@ namespace Kratyr.Taming
             float factor=RideMobility.Cost(saddle,1);
             if(!FlightStats.Capacity(factor)) factor=1;
             Debit=RideBridge.Rules.FlightStaminaDrain ? RideTraining.Result.Air.Rate(mode,
-                RideTraining.BaseStamina(saddle),saddle.GetMaxStamina(),factor) : 0;
+                RideTraining.BaseStamina(saddle),saddle.GetMaxStamina(),factor,Returning || slamming) : 0;
             if(RideBridge.Rules.FlightStaminaDrain && !FlightStats.Capacity(Debit))
             { EndFlight(m); return false; }
             if(dt>0 && Debit>0 && saddle.GetStamina()>0)

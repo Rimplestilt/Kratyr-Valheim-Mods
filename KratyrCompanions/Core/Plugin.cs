@@ -24,7 +24,7 @@ namespace Kratyr.Companions
 	[BepInDependency(FeedingTroughCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.33.1";
+		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.33.9";
 		internal static CompanionConfig Settings;
 		internal static ManualLogSource Log;
 		internal static bool Active;

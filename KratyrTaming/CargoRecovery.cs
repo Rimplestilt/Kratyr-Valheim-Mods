@@ -64,7 +64,7 @@ namespace Kratyr.Taming
 			if (retryAfter.TryGetValue(sender,out float until) && now<until) return;
 			retryAfter[sender]=now+4f;
 			var d = ZDOMan.instance.GetZDO(packet.ReadZDOID());
-			if (d == null || d.GetPrefab() != MountCargo.Prefab.GetStableHashCode()) return;
+			if (d == null || d.GetString(MountCargo.Archived).Length!=0 || d.GetPrefab() != MountCargo.Prefab.GetStableHashCode()) return;
 			string token = d.GetString(MountCargo.Token);
 			if (!MountCargo.Valid(token)) return;
 			var p = ZNet.instance.GetAllCharacterZDOS().Find(x => x.m_uid.UserID == sender && x.GetOwner() == sender);

@@ -49,7 +49,7 @@ namespace Kratyr.Companions
 		{
 			CancelMountAction();
 			mountTicket=Guid.NewGuid().ToString("N");
-			mountNotice=GearAction("open");
+			mountNotice=GearAction(KratyrTamingIntegration.BagView==null ? "open" : "openBook");
 			MountInventory=string.IsNullOrEmpty(mountNotice);
 			cargoUntil=Time.unscaledTime+14;
 			if (MountInventory) mountNotice=null;
@@ -124,7 +124,31 @@ namespace Kratyr.Companions
 			bool back=input.GetKeyDown(KeyCode.Escape) || gamepad?.buttonEast.wasPressedThisFrame==true;
 			if (MountInventory)
 			{
-				if (InventoryGui.IsVisible()) cargoSeen=true;
+				if (!NativeMountInventory)
+                {
+                    var bag=KratyrTamingIntegration.BagView(selected);
+                    if (back || InventoryGui.IsVisible() || bag==null && (cargoSeen || Time.unscaledTime>=cargoUntil))
+                    {
+                        CancelMountAction(); nextDetailRefresh=0; closedFrame=Time.frameCount;
+                        if (!back && bag==null) mountNotice="Bags closed. Check range and access.";
+                    }
+                    else if (bag!=null)
+                    {
+                        cargoSeen=true;
+                        if (emptyRequested)
+                        {
+                            emptyRequested=false;
+                            string result=GearAction("emptyBags");
+                            if (closeAfterEmpty) CancelMountAction();
+                            mountNotice=result;
+                            nextDetailRefresh=0;
+                            if (MountInventory) Plugin.Notify(result);
+                        }
+                    }
+                    UnlockCursor();
+                    return true;
+                }
+                if (InventoryGui.IsVisible()) cargoSeen=true;
 				else if (back || cargoSeen || Time.unscaledTime>=cargoUntil)
 				{
 					CancelMountAction(); nextDetailRefresh=0; closedFrame=Time.frameCount;
@@ -194,9 +218,89 @@ namespace Kratyr.Companions
 
 		// The same live inventory, cell geometry, icons and tooltip renderer as Haul and
 		// Modifications. A carried icon never removes the item from the player's pack.
-		private static void DrawMountInventory(ref Rect parent)
+		private static ItemDrop.ItemData bagHeld;
+        private static Inventory bagSource;
+        private static bool emptyRequested,closeAfterEmpty;
+        private static Vector2 bagStart;
+
+        private static void DrawFittedBags(ref Rect parent,Inventory bags)
+        {
+            var pack=Player.m_localPlayer.GetInventory();
+            var theme=CompanionPalette.Menu;
+            var safe=WardenCargoUi.GuiSafeArea();
+            float zoom=Math.Max(.01f,menuZoom);
+            safe=new Rect(safe.position/zoom,safe.size/zoom);
+            int w=Math.Max(pack.GetWidth(),bags.GetWidth()), rows=pack.GetHeight()+bags.GetHeight();
+            parent.width=WardenCargoUi.FitParentWidth(safe,parent.width,w);
+            const float header=32;
+            float gap=WardenCargoUi.Gap;
+            var space=safe;
+            space.height-=header;
+            float side=WardenCargoUi.FitCells(space,parent.width,w,rows);
+            var panel=WardenCargoUi.InventoryBounds(parent,safe,w,rows,side);
+            panel.height+=header;
+            panel.y=Mathf.Clamp(panel.y,safe.yMin,Mathf.Max(safe.yMin,safe.yMax-panel.height));
+            parent.x=Math.Min(safe.xMax-parent.width,Math.Max(parent.x,safe.xMin+panel.width+WardenCargoUi.PanelGap));
+            panel.x=parent.x-WardenCargoUi.PanelGap-panel.width;
+            CompanionPalette.Fill(panel,theme.Dark);
+            CompanionPalette.Outline(panel,theme.Light);
+            if (GUI.Button(new Rect(panel.xMax-33,panel.y+4,24,24),"x",closeHeaderStyle))
+            {
+                CancelMountAction();
+                return;
+            }
+
+            gearCount ??= WardenCargoUi.InventoryCountStyle(labelStyle);
+            var ev=Event.current;
+            if (bagHeld!=null && (bagSource!=bags && bagSource!=pack || !bagSource.GetAllItems().Contains(bagHeld))) bagHeld=null;
+            void Grid(Inventory source,Inventory destination,float y,string title)
+            {
+                GUI.Label(new Rect(panel.x+10,y,panel.width-46,header),title,sectionStyle);
+                for (int j=0;j<source.GetHeight();j++)
+                for (int i=0;i<source.GetWidth();i++)
+                {
+                    var cell=new Rect(panel.x+10+i*(side+gap),y+header+j*(side+gap),side,side);
+                    var item=source.GetItemAt(i,j);
+                    WardenCargoUi.DrawInventoryItem(cell,item,PackSlot,gearCount);
+                    if (!cell.Contains(ev.mousePosition)) continue;
+                    if (item!=null && bagHeld==null) BookItemHint(item);
+                    bool press=ev.type==EventType.MouseDown && ev.button==0;
+                    bool release=ev.type==EventType.MouseUp && ev.button==0 && (ev.mousePosition-bagStart).sqrMagnitude>16;
+                    if (!press && !release) continue;
+                    if (bagHeld!=null)
+                    {
+                        if (bagSource==source)
+                        {
+                            int width=source.GetWidth();
+                            WardenCargo.MoveInventoryItem(source,bagHeld,bagHeld.m_gridPos.y*width+bagHeld.m_gridPos.x,j*width+i);
+                        }
+                        else if (!bagHeld.m_equipped)
+                            source.MoveItemToThis(bagSource,bagHeld,bagHeld.m_stack,i,j);
+                        bagHeld=null;
+                    }
+                    else if (press && item!=null)
+                    {
+                        if (ev.shift || ev.control) { if (!item.m_equipped) destination.MoveItemToThis(source,item); }
+                        else { bagHeld=item; bagSource=source; bagStart=ev.mousePosition; }
+                    }
+                    ev.Use();
+                }
+            }
+            Grid(pack,bags,panel.y,"Player inventory");
+            Grid(bags,pack,panel.y+header+pack.GetHeight()*(side+gap),"Saddlebags");
+            if (bagHeld!=null && ev.type==EventType.Repaint)
+                WardenCargoUi.DrawInventoryItem(new Rect(ev.mousePosition.x+6,ev.mousePosition.y+6,side,side),bagHeld,PackSlot,gearCount);
+        }
+
+        private static void DrawMountInventory(ref Rect parent)
 		{
-			if (!OnMountPage || !showPack || MountInventory || GameAccess.Data(selected) is not ZDO data || CompanionFading.Blocking(data)) return;
+			if (OnMountPage && MountInventory && !NativeMountInventory && !closeAfterEmpty)
+            {
+                if (KratyrTamingIntegration.BagView(selected) is Inventory bags) DrawFittedBags(ref parent,bags);
+                return;
+            }
+            if (!OnMountPage || !showPack || MountInventory || GameAccess.Data(selected) is not ZDO data || CompanionFading.Blocking(data)) return;
+            gearCount ??= WardenCargoUi.InventoryCountStyle(labelStyle);
 			var pack=Player.m_localPlayer.GetInventory();
 			int w=pack.GetWidth(),h=pack.GetHeight();
 			if (w<1 || h<1) return;
@@ -208,7 +312,7 @@ namespace Kratyr.Companions
 			var panel=WardenCargoUi.InventoryBounds(parent,safe,w,h,side);
 			parent.x=Math.Min(safe.xMax-parent.width,Math.Max(parent.x,safe.xMin+panel.width+WardenCargoUi.PanelGap));
 			panel.x=parent.x-WardenCargoUi.PanelGap-panel.width;
-			var theme=CompanionPalette.For(details.Kind);
+			var theme=CompanionPalette.Menu;
 			CompanionPalette.Fill(panel,theme.Dark);
 			CompanionPalette.Outline(panel,theme.Light);
 			GUI.Label(new Rect(panel.x+10,panel.y,panel.width-46,32),"Player inventory",sectionStyle);
@@ -219,21 +323,25 @@ namespace Kratyr.Companions
 			bool click=ev.type==EventType.MouseDown && ev.button==0 && !mountPending;
 			bool release=ev.rawType==EventType.MouseUp && ev.button==0 ||
 				ev.type==EventType.Repaint && mountDragFrame!=Time.frameCount && !UnityInput.Current.GetMouseButton(0);
-			if (click && placeGear && mountHeld!=null && panel.Contains(cursor))
-			{
-				mountHeld=null; placeGear=false;
-				mountNotice="Returned to inventory.";
-				ev.Use();
-				return;
-			}
-			for(int i=0;i<w*h;i++)
+			if (mountHeld!=null && (placeGear ? click : release) && panel.Contains(cursor) &&
+                (placeGear || !dragCell.Contains(cursor)))
+            {
+                float pitch=side+WardenCargoUi.Gap;
+                int x=Mathf.FloorToInt((cursor.x-panel.x-10)/pitch), y=Mathf.FloorToInt((cursor.y-panel.y-32)/pitch);
+                if ((uint)x<w && (uint)y<h && pack.GetItemAt(heldPos.x,heldPos.y)==mountHeld)
+                    WardenCargo.MovePlayerItem(mountHeld,heldPos.y*w+heldPos.x,y*w+x);
+                mountHeld=null; placeGear=false; mountNotice=null;
+                if (ev.type!=EventType.Repaint && ev.type!=EventType.Used) ev.Use();
+                return;
+            }
+            for(int i=0;i<w*h;i++)
 			{
 				var cell=new Rect(panel.x+10+i%w*(side+WardenCargoUi.Gap),panel.y+32+i/w*(side+WardenCargoUi.Gap),side,side);
 				var item=pack.GetItemAt(i%w,i/w);
 				bool valid=Compatible(item,requestedSlot);
 				Color saved=GUI.color;
-				if (item!=null && (!valid || item==mountHeld)) GUI.color=saved*new Color(1,1,1,.4f);
-				WardenCargoUi.DrawInventoryItem(cell,item,gearStyle,gearCount);
+				if (item!=null && item==mountHeld) GUI.color=saved*new Color(1,1,1,.4f);
+				WardenCargoUi.DrawInventoryItem(cell,item,PackSlot,gearCount);
 				GUI.color=saved;
 				if (valid) CompanionPalette.Outline(cell,ConstructWorkbench.Eligible,1);
 				if (i==gearCell && UnityEngine.InputSystem.Gamepad.current!=null || item!=null && item==mountCandidate)
@@ -255,16 +363,10 @@ namespace Kratyr.Companions
 				}
 				else
 				{
-					if (!valid)
-					{
-						mountNotice="Choose gear that fits this mount.";
-						ev.Use();
-						return;
-					}
 					if (mountTicket!=null) { GearAction("cancel"); mountTicket=mountPreview=null; mountCandidate=null; }
 					mountHeld=item; heldPos=item.m_gridPos; heldRevision=mountRevision;
 					mountDragFrame=Time.frameCount; dragCell=cell; placeGear=false;
-					mountNotice="Click the highlighted slot to equip, or your inventory to put it back.";
+					mountNotice=valid ? "Click the highlighted slot to equip, or another inventory slot to move." : "Choose another inventory slot.";
 				}
 				ev.Use();
 				return;
@@ -295,7 +397,7 @@ namespace Kratyr.Companions
 		{
 			if (!OnMountPage || mountHeld==null || Event.current.type!=EventType.Repaint) return;
 			var pointer=Event.current.mousePosition;
-			WardenCargoUi.DrawInventoryItem(new Rect(pointer.x+8,pointer.y+8,44,44),mountHeld,gearStyle,gearCount);
+			WardenCargoUi.DrawInventoryItem(new Rect(pointer.x+8,pointer.y+8,44,44),mountHeld,PackSlot,gearCount);
 		}
 	}
 }

@@ -119,6 +119,7 @@ namespace Kratyr.Companions
 				if (!original) throw new InvalidOperationException("Unresolved attack " + id);
 				string key = attacks.Count == 0 ? chassis.Attack : chassis.Attack + "_" + attacks.Count;
 				var item = new CustomItem(key, id);
+				KratyrTamingIntegration.AttackSources[key]=id;
 				var weapon = item.ItemDrop.m_itemData.m_shared;
 				if (ReferenceEquals(weapon,original.m_itemData.m_shared)) throw new InvalidOperationException("Shared attack data " + id);
 				if (chassis.Id == 8)

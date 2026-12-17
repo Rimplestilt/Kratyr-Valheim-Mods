@@ -68,7 +68,7 @@ namespace Kratyr.Taming
 			var tame=c.GetComponent<Tameable>();
 			var saddle=m?.Controller ?? tame?.m_saddle;
 			bool native=m?.Native==true || m==null && saddle;
-			bool known=MountRuntime.Policy.Species.TryGetValue(species,out var basic);
+			bool known=MountRuntime.Policy.Species.TryGetValue(MountIdentity.FitKey(prefab.name,species,MountRuntime.Policy),out var basic);
 			if (!known && !native && m==null) return null;
 			bool preview=grow || !c.IsTamed() && !MountIdentity.Managed(d);
 			bool historical=candidate=="history";
@@ -97,7 +97,7 @@ namespace Kratyr.Taming
 				entry.BagTitle=bags.Length==0?"Empty":Label(d,GroundMount.Bags,out _);
 				entry.Rows=null;
 			}
-			bool open=!preview && !historical && m!=null && RidingItems.Bags(bags) && m.Allowed(p) && (!occupied || actual);
+			bool open=!preview && !historical && m!=null && m.CargoAllowed(p);
 			string cargo=bags.Length==0 ? (basic?.CargoRows>0 ? "Empty / 8, 12 or 20 slots by tier" : "Empty") :
 				historical || RidingGear.IsGuard(bags) ? entry.BagTitle :
 				MountCargoApi.TryGetSummary(c,p,out int used,out int slots) ? $"{used}/{slots} slots" :
@@ -222,6 +222,7 @@ namespace Kratyr.Taming
 			string swimText=measured ? $"{swimCost:0.00}/s" : $"{result.Swim:P0} of base";
 			string swimTip=$"Stamina per second while swimming. Endurance {result.SwimEndurance:0.#} and creature Riding {result.SwimRiding:0.#} save {1-RidingResult.SwimFactor(result.SwimEndurance,result.SwimRiding):P1} together (50% cap). Total with traits, rolls and gear x{result.Swim:0.###}. "+
 				(measured ? $"Rider x{riderCost:0.##}, handling x{cost:0.##}." : "Fit a saddle to see stamina per second.");
+			if(!RideMobility.External) swimTip+=" Hold sprint while swimming for 30% more speed at twice the stamina cost.";
 			if(species=="Hatchling") swimTip+=" Resting on the surface costs no swim stamina. At zero, drowning still applies.";
             rows.Add(new[]{"Swim stamina",measured ? $"{baseSwim:0.##}/s" : "100%","-",swimText,swimTip});
 			if (v!=null && !RideMobility.External)
@@ -233,7 +234,7 @@ namespace Kratyr.Taming
 			}
 			float drownBase=RideMobility.DrowningReady && v!=null ? maxHealth*v.Drown : Mathf.Ceil(maxHealth/20f);
 			rows.Add(new[]{"Drowning",DrowningDisplay.Tick(drownBase,maxHealth),"-",DrowningDisplay.Tick(RideMobility.DrowningReady ? result.Tick(maxHealth) : drownBase,maxHealth),
-				!RideMobility.DrowningReady ? "Native damage. The mounted drowning patch is unavailable." : $"HP and % of max HP lost per tick at zero stamina in deep water, before other damage modifiers. Fortitude saves {1-result.Drown:P1} (60% cap)."});
+				!RideMobility.DrowningReady ? "Native damage. The mounted drowning patch is unavailable." : $"HP and % of max HP lost per tick at zero stamina in deep water, before other damage modifiers. Fortitude saves {1-result.Drown:P1} (up to 60% less drowning damage for the mount)."});
 			float loss=ImpactRules.Loss(12,mass.Effective,Rules.FallReferenceHP);
 			string fall=mass.Construct?"Component wear only":mass.Temporary?"Temporary summon":!enabled || !Rules.FallDamage?"Disabled":
 				mass.Effective==0?"Immune":$"{mass.Effective:0.###}x";
@@ -255,15 +256,24 @@ namespace Kratyr.Taming
 			rows.Add(result.Protection.Row());
 			if (MountAccess.Staff!=null)
 			{
-				float attack=result.AttackFraction(cost);
-				string innate=species=="Hatchling" ? result.AttackRoll.ToString("+0.##%;-0.##%;0%") : "-";
-				string points=measured ? $" ({result.AttackPoints(RideTraining.BaseStamina(saddle),cost):0.##})" : "";
-				rows.Add(new[]{"Attack cost",result.AttackBase.ToString("0%"),innate,$"{attack:0.##%}"+points,
-					"Per attack, based on original stamina before capacity bonuses. Includes rider discounts. "+
-					(species=="Hatchling" ? "Efficiency sets 5-10% of base stamina. Focus and Discipline each save up to 10%." :
-					"Focus and Discipline each save up to 12.5%.")});
-				rows.Add(new[]{"Attack power","100%","-",$"{result.AttackPower:0.##%} ({result.AttackPower-1:+0.##%;-0.##%;0%})",
-					"Manual attack damage at full cost. Strength adds up to 25%. Half the required stamina deals half power. No attacks at zero."});
+				var selected=MountedControls.Selected(m,actual && c.IsFlying());
+				if (!actual && !preview && c is Humanoid remembered)
+					selected=MovePrice.Remembered(remembered,d,species,prefab.name,species=="Hatchling");
+				if (selected==null && !preview && c is Humanoid creature && creature.GetCurrentWeapon() is {} weapon &&
+					weapon.m_shared?.m_attack is Attack attack && !string.IsNullOrEmpty(attack.m_attackAnimation))
+					selected=new MovePrice(species,prefab.name,weapon.m_dropPrefab?.name??weapon.m_shared.m_name,false,attack.m_attackAnimation,
+						species=="Hatchling" || attack.m_attackAnimation=="attack_flyingslam",Rules);
+				if (selected!=null)
+				{
+					float basis=measured?RideTraining.BaseStamina(saddle):100;
+					float quote=selected.Quote(result,basis,cost);
+					string innate=selected.Volley ? result.AttackRoll.ToString("+0.##%;-0.##%;0%") : "-";
+					rows.Add(new[]{"Attack cost",selected.Base.ToString("0.##%"),innate,$"{quote/basis:0.##%}"+(measured?$" ({quote:0.##} SP)":""),
+						selected.Animation+" per start, based on original stamina. Includes discounts from Focus, Discipline and rider."});
+					rows.Add(new[]{"Attack power","100%","-",measured?$"{selected.Power(saddle.GetStamina(),quote):0.##%}":"100%",
+						selected.Utility?"Requires full payment.":"Half payment deals half damage. Zero stamina blocks attacks."});
+				}
+				else rows.Add(new[]{"Attack cost","Varies","-","Per move","Equip your staff in Manual mode to see the selected move."});
 			}
 			if (saddle && !preview && fitted)
 			{
@@ -289,7 +299,7 @@ namespace Kratyr.Taming
 			{
 				var guard=RidingGear.Get(accessory);
 				Add("Rider guard",guard.Title,guard.Description);
-				Add("Guard benefit",$"+{(result.Protection.Value-result.Protection.Individual)*100:0.##} pts / {(1-result.Protection.Value)*100:0.##} per 100 hit","After armor and blocking. Replaces cargo.");
+				Add("Guard benefit",$"+{result.Protection.GuardBonus*100:0.##} pts / {(1-result.Protection.Value)*100:0.##} per 100 hit","After armor and blocking. Replaces cargo.");
 			}
 			else if (RidingItems.Bags(accessory) && !historical) Add("Cargo",RidingItems.Bags(candidate) ? $"{RidingItems.Rows(candidate)*MountCargo.Columns} slots when new" : cargo,"Empty and close bags before fitting a guard.");
 			if (actual) Add(RideHandling.Automatic?"Auto":"Manual",$"{speed:0.00} m/s",$"Scale {c.transform.lossyScale.y:0.00}. Current speed includes terrain and temporary conditions.");
@@ -339,7 +349,11 @@ namespace Kratyr.Taming
                 {
                     float pool=RideTraining.BaseStamina(saddle);
                     Add("Stamina",$"{stamina:0.#} / {maximum:0.#}",$"Base {pool:0.#}. Recover on land. "+(air.Seeker?"Gliding still costs stamina.":"Resting on water costs no swim stamina."));
-                    Add("Attack",$"{result.AttackFraction(cost):0.##%} ({result.AttackPoints(pool,cost):0.##})","Percentage of base stamina. Partial payment reduces power.");
+                    var airMove=MountedControls.Selected(m,true);
+                    if (airMove==null && !actual && c is Humanoid flyer)
+                        airMove=MovePrice.Remembered(flyer,d,species,prefab.name,true);
+                    if (airMove!=null)
+                        Add("Attack",$"{airMove.Quote(result,pool,cost):0.##} SP",airMove.Animation+". Partial payment reduces power.");
                     if(Rules.FlightStaminaDrain)
                     {
                         void Rate(AirMode mode,float price)

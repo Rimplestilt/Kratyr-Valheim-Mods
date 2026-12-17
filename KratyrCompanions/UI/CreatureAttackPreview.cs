@@ -12,10 +12,17 @@ namespace Kratyr.Companions
 		private static readonly Attack Probe = new Attack();
 		private static bool useNativePreview = true;
 
-		internal static void Read(Character character, ZDO data, CreatureBookStats book, Construct golem, bool wild)
+		internal static float Mounted(Humanoid creature,ZDO data,ItemDrop.ItemData weapon,Attack attack)
 		{
-			if (!(character is Humanoid creature)) return;
-			var (bonus, blend) = wild || golem ? (0f,0f) : book.Progression ?? TamedProgression.PreviewDamageBonus(character, data);
+			var golem = Construct.Valid(data) ? Construct.Find(data.m_uid) : null;
+			var (level,bonus,ranged) = Factors(creature,data,null,golem,false);
+			return Estimate(weapon,attack,level,bonus,ranged,golem,out _,out _,out float baseline,out float extra)
+				? (baseline+extra)*CreatureBookStats.OutgoingFactor(data) : 0f;
+		}
+
+		private static (float,float,float) Factors(Humanoid creature,ZDO data,CreatureBookStats book,Construct golem,bool wild)
+		{
+			var (bonus, blend) = wild || golem ? (0f,0f) : book?.Progression ?? TamedProgression.PreviewDamageBonus(creature, data);
 			float levelFactor = 1f + Math.Max(0, creature.GetLevel() - 1) * 0.5f;
 			if (useNativePreview)
 			{
@@ -31,6 +38,13 @@ namespace Kratyr.Companions
 			float bonusFactor = TamedStatRules.ExtraDamage(1f, levelFactor, blend, bonus);
 			float rangedFactor = wild || golem || !ProgressionPatches.LevelDamageActive ? bonusFactor :
 				TamedStatRules.ExtraDamage(1f,levelFactor,blend,bonus - CreatureTraining.StatBonuses(data).Attributes.Damage + CreatureTraining.Precision(data));
+			return (levelFactor,bonusFactor,rangedFactor);
+		}
+
+		internal static void Read(Character character, ZDO data, CreatureBookStats book, Construct golem, bool wild)
+		{
+			if (!(character is Humanoid creature)) return;
+			var (levelFactor,bonusFactor,rangedFactor) = Factors(creature,data,book,golem,wild);
 			book.Damage.Factor("Level scaling" ,levelFactor);
 			if (!useNativePreview) book.Damage.Notes.Add("Level scaling uses a vanilla estimate.");
 			var inventory = creature.GetInventory();
@@ -40,30 +54,27 @@ namespace Kratyr.Companions
 			if (book.Attacks.Count == 0) Append(book, creature.GetCurrentWeapon(), levelFactor, bonusFactor, rangedFactor, golem);
 		}
 
-		private static void Append(CreatureBookStats book, ItemDrop.ItemData weapon, float levelFactor, float bonusFactor, float rangedFactor, Construct golem)
+		private static bool Estimate(ItemDrop.ItemData weapon, Attack attack, float levelFactor, float bonusFactor,
+			float rangedFactor, Construct golem, out HitData.DamageTypes damage, out float raw, out float baseline, out float extra)
 		{
-			var attack = weapon?.m_shared?.m_attack;
-			if (attack == null || string.IsNullOrEmpty(attack.m_attackAnimation)) return;
+			damage=default;
+			raw=baseline=extra=0;
+			if (attack == null || string.IsNullOrEmpty(attack.m_attackAnimation)) return false;
 			bool ranged = CreatureTraining.Projectile(attack);
 			if (ranged) bonusFactor = rangedFactor;
-			var damage = weapon.GetDamage();
+			damage = weapon.GetDamage();
 			float supported = damage.m_damage + damage.m_blunt + damage.m_slash + damage.m_pierce
 				+ damage.m_fire + damage.m_frost + damage.m_lightning + damage.m_poison + damage.m_spirit;
-			float baseline = (supported + damage.m_nonPlayer) * attack.m_damageMultiplier * levelFactor;
-			float extra = supported * attack.m_damageMultiplier * bonusFactor;
-			if (baseline <= 0f && extra <= 0f) return;
-			string name = Localization.instance?.Localize(weapon.m_shared.m_name) ?? weapon.m_shared.m_name;
-			if (string.IsNullOrEmpty(name) || name[0] == '$') name = weapon.m_dropPrefab ? weapon.m_dropPrefab.name : "Attack";
-			var group = new BookSection(name);
-			float raw = (supported + damage.m_nonPlayer) * attack.m_damageMultiplier;
-			group.Add("Before level scaling",StatPreviewText.Amount(raw));
-			group.Add("Pre-Kratyr",StatPreviewText.Amount(baseline));
+			raw = (supported + damage.m_nonPlayer) * attack.m_damageMultiplier;
+			baseline = raw * levelFactor;
+			extra = supported * attack.m_damageMultiplier * bonusFactor;
+			if (baseline <= 0f && extra <= 0f) return false;
 			if (golem)
 			{
 				var probe = new HitData { m_ranged = ranged, m_damage = damage };
 				probe.m_damage.Modify(attack.m_damageMultiplier * levelFactor);
 				float before = probe.GetTotalDamage();
-				if (before <= 0 || !golem.ApplyBaseAttack(probe)) return;
+				if (before <= 0 || !golem.ApplyBaseAttack(probe)) return false;
 				extra = probe.GetTotalDamage() - before;
 				damage = probe.m_damage;
 			}
@@ -75,6 +86,18 @@ namespace Kratyr.Companions
 				damage.m_nonPlayer = nonPlayer;
 				extra = supported*attack.m_damageMultiplier*(level-levelFactor);
 			}
+			return true;
+		}
+
+		private static void Append(CreatureBookStats book, ItemDrop.ItemData weapon, float levelFactor, float bonusFactor, float rangedFactor, Construct golem)
+		{
+			var attack = weapon?.m_shared?.m_attack;
+			if (!Estimate(weapon,attack,levelFactor,bonusFactor,rangedFactor,golem,out var damage,out float raw,out float baseline,out float extra)) return;
+			string name = Localization.instance?.Localize(weapon.m_shared.m_name) ?? weapon.m_shared.m_name;
+			if (string.IsNullOrEmpty(name) || name[0] == '$') name = weapon.m_dropPrefab ? weapon.m_dropPrefab.name : "Attack";
+			var group = new BookSection(name);
+			group.Add("Before level scaling",StatPreviewText.Amount(raw));
+			group.Add("Pre-Kratyr",StatPreviewText.Amount(baseline));
 			damage.Modify(book.CombatFactor);
 			extra = (baseline+extra)*book.CombatFactor-baseline;
 			var channels = CreatureBookStats.Channels(damage);

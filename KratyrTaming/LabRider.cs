@@ -129,7 +129,7 @@ namespace Kratyr.Taming
 					if (savedFits.Contains(parent)) copy=CopySaved(parent,p,source,true);
 					else return d;
 				}
-				else if (id is "Abomination" or "Barka" or "Blob" or "BlobLava") return d;
+				else if (id is "BMP_BjornFriendly" or "Abomination" or "Barka" or "Blob" or "BlobLava") return d;
 				else AlignRider(copy);
 				MountFit.ValidateReference(source,copy);
 				d.Draft=MountDocument.Encode(copy);

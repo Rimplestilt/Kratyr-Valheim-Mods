@@ -14,6 +14,8 @@ namespace Kratyr.Taming
 		internal readonly Tameable Tame;
 		internal readonly ZNetView View;
 		internal readonly string Species;
+		internal readonly string prefabName;
+		internal string FitId => MountIdentity.FitKey(prefabName,Species,MountRuntime.Policy);
 		internal ZDO Data => View ? View.GetZDO() : null;
 		internal Sadle Controller;
 		internal MountFit Fit;
@@ -57,13 +59,14 @@ namespace Kratyr.Taming
 			MountCargo.Track(this,id,true);
 		}
 		internal bool Occupied => Data?.GetLong(ZDOVars.s_user) != 0 && Data != null;
-		internal GroundMount(Character c, Tameable tame, ZNetView view, string species,bool lox=false)
+		internal GroundMount(Character c, Tameable tame, ZNetView view, string species,bool lox=false,string prefab=null)
 		{
 			Body = c;
 			Brain = c.GetComponent<MonsterAI>();
 			Tame = tame;
 			View = view;
 			Species = species;
+			prefabName=prefab;
 			if (lox)
 			{
 				loxSaddle=Controller=tame.m_saddle;
@@ -83,11 +86,12 @@ namespace Kratyr.Taming
 			View.Register<string>("KT_Release1", Release);
 			View.Register<string>("KT_ResumeRide1", ResumeRide);
 			View.Register("KT_EquipmentOwner1", EquipmentOwner);
+			View.Register("KT_CargoOwner2", CargoOwner);
 		}
 		internal bool Profile(out MountPlacement p)
 		{
 			p = null;
-			return MountRuntime.Policy?.Enabled == true && MountRuntime.Policy.Species.TryGetValue(Species, out p);
+			return MountRuntime.Policy?.Enabled == true && MountRuntime.Policy.Species.TryGetValue(FitId, out p);
 		}
 		internal MountPlacement Effective(MountPlacement basic)
 		{
@@ -105,7 +109,11 @@ namespace Kratyr.Taming
 			return Vector3.Distance(Body.GetCollider().bounds.ClosestPoint(pos), pos) <= 3f ||
 				Fit?.Seat && Vector3.Distance(Fit.Seat.position,player.transform.position)<=3f;
 		}
-		internal bool Allowed(Player p) => Data != null && Near(p) && MountAccess.Allows(Data, p) && !Body.IsDead() && (Body.IsTamed() || MountIdentity.Managed(Data)) && MountIdentity.Safe(Body, Data) && !Body.GetComponent<Growup>();
+		internal bool Allowed(Player p) => Near(p) && Authorized(p);
+		internal bool CargoAllowed(Player p) => p && Body && Data!=null &&
+			MountCargo.InRange((p.transform.position-Body.transform.position).sqrMagnitude,Data.GetLong(ZDOVars.s_user),p.GetZDOID().UserID) &&
+			RidingItems.Bags(Data.GetString(Bags)) && Authorized(p);
+		private bool Authorized(Player p) => Data != null && MountAccess.Allows(Data, p) && !Body.IsDead() && (Body.IsTamed() || MountIdentity.Managed(Data)) && MountIdentity.Safe(Body, Data) && !Body.GetComponent<Growup>();
 		internal static float NativeLoad(Character body) => body && body.GetCollider() ? MountFit.CarryFactor(body.GetCollider().bounds.size.y,.55f) : 0f;
 		internal bool TooSmall => Fit!=null && Fit.Capacity(Body)<=0;
 		internal float LoadFactor {get;private set;}=1f;
@@ -116,7 +124,7 @@ namespace Kratyr.Taming
 			if (Fit==null || !Controller || !Controller.gameObject.activeSelf) return "Fit a compatible saddle or back carrier.";
 			if (TooSmall) return MountRuntime.Small;
 			Fit.SyncSeatScale();
-			if (!Fit.Safe(Body)) return "The seat does not fit this creature. Check the mount placement.";
+			if (Fit.SeatProblem(Body) is string problem) return problem;
 			if (Body.IsFlying() && Species!="Hatchling" || Brain.m_randomFly && !RideFlight.Supported(Species)) return "Wait for the creature to land.";
 			if (Brain.IsAlerted() || Brain.IsSleeping()) return "Wait for the creature to be awake and calm.";
 			if (Body.InLiquid() && !Body.InWater() || Body.InLava() || Body.InWater() && Fit.Seat.position.y<Body.GetLiquidLevel()-1f) return "Move to clear water with the seat near the surface.";
@@ -218,6 +226,8 @@ namespace Kratyr.Taming
 		}
 		internal void Dispose()
 		{
+			Observe(0);
+			if (CreatureCargo.Busy(Data)) CreatureCargo.Close();
 			MountCargo.Track(this,indexedCargo,false);
 			MountedControls.EndRide(this);
 			MountRuntime.ForceEnd(this);
@@ -236,9 +246,14 @@ namespace Kratyr.Taming
 			}
 			else if (handle && loxArt==null) UnityEngine.Object.Destroy(handle);
 		}
+		private void CargoOwner(long sender)
+		{
+			if (Data?.IsOwner()==true && !Occupied && !CreatureCargo.Busy(Data) && CargoAllowed(MountAccess.Sender(sender)))
+				Data.SetOwner(sender);
+		}
 		internal void EquipmentOwner(long sender)
 		{
-			if (Data?.IsOwner() == true && !Occupied && Allowed(MountAccess.Sender(sender)))
+			if (Data?.IsOwner() == true && !Occupied && !CreatureCargo.Busy(Data) && Allowed(MountAccess.Sender(sender)))
 				Data.SetOwner(sender);
 		}
 		internal static bool ValidRequest(string token, long expected, long actual, long user) =>
@@ -247,7 +262,7 @@ namespace Kratyr.Taming
 		internal void RequestRide(long sender, string token, long expected)
 		{
 			var d = Data;
-			if (d == null || !d.IsOwner() || !ValidRequest(token, expected, d.GetLong(Epoch), d.GetLong(ZDOVars.s_user)))
+			if (d == null || !d.IsOwner() || CreatureCargo.Busy(d) || !ValidRequest(token, expected, d.GetLong(Epoch), d.GetLong(ZDOVars.s_user)))
 				return;
 			var actor = MountAccess.Sender(sender);
 			Refresh();
@@ -338,10 +353,25 @@ namespace Kratyr.Taming
 			d.SetOwner(sender);
 			ZDOMan.instance.ForceSendZDO(d.m_uid);
 		}
+		private RideView.RiderVisual observer;
+		private void Observe(long peer)
+		{
+			if (observer!=null)
+			{
+				if (observer.Tracks(peer)) return;
+				observer.Stop();
+				observer=null;
+			}
+			var local=Player.m_localPlayer;
+			if (peer==0 || !local || local.GetZDOID().UserID==peer || Fit==null) return;
+			observer=RideView.RiderVisual.Start(MountAccess.Sender(peer),this,peer);
+		}
 		internal void CheckSession()
 		{
 			var d = Data;
-			if (d == null || !Occupied)
+			long occupant=d?.GetLong(ZDOVars.s_user) ?? 0;
+			if (observer!=null || (occupant!=0 && RideView.StabilizeRider)) Observe(occupant);
+			if (d == null || occupant==0)
 			{
 				missingSince = 0;
 				return;
@@ -418,12 +448,21 @@ namespace Kratyr.Taming
 						world != ZNet.instance.GetWorldUID().ToString() || MountCargo.Attached(cargoId)) { message = "Return these bags to their original world."; return false; }
 				}
 			}
-			string saved = EncodeEquipment(item);
+			Inventory recovered=null;
+			if (bag && item.m_customData.TryGetValue(CreatureCargo.Packed,out var backup))
+			{
+				try { recovered=CreatureCargo.Decode(Convert.FromBase64String(backup),RidingItems.Rows(id)); }
+				catch { message="Restore missing item mods before refitting these bags."; return false; }
+			}
+			var stored=item.Clone();
+			stored.m_customData.Remove(CreatureCargo.Packed);
+			string saved = EncodeEquipment(stored);
 			if (saved.Length > 16384 || !inventory.RemoveOneItem(item))
 				return false;
 			if (bag) Data.Set(MountCargo.Token, cargoId ?? "");
 			Data.Set(slot + ".item", saved);
 			Data.Set(slot, id);
+			if (recovered!=null) CreatureCargo.Save(Data,recovered);
 			Data.Set(EquipmentRevision, Data.GetLong(EquipmentRevision) + 1);
 			if (slot==Gear)
 				Data.Set(ZDOVars.s_haveSaddleHash, true);
@@ -484,6 +523,20 @@ namespace Kratyr.Taming
 			item.m_dropPrefab = prefab.gameObject;
 			item.m_stack = 1;
 			string token = data.GetString(MountCargo.Token);
+			if (slot==Bags && token.Length==0 && RidingItems.Bags(id))
+			{
+				if (!drop && (!player || !player.GetInventory().CanAddItem(item,1))) { message="Make room for the bags."; return false; }
+				string issue=CreatureCargo.Spill(data,drop ? position : data.GetPosition(),drop);
+				if (issue!=null)
+				{
+					if (!drop) { message=issue; return false; }
+					// Preserve opaque cargo if a modded item is missing at death.
+					var remaining=CreatureCargo.Bytes(data);
+					if (remaining?.Length>0) item.m_customData[CreatureCargo.Packed]=Convert.ToBase64String(remaining);
+				}
+				item.m_customData.Remove(MountCargo.Token);
+				item.m_customData.Remove("KT.CargoWorld.v1");
+			}
 			if (slot == Bags && token.Length != 0)
 			{
 				var vault = MountCargo.Find(token);
@@ -505,7 +558,7 @@ namespace Kratyr.Taming
 				message = "Your inventory is full.";
 				return false;
 			}
-			if (slot == Bags) data.Set(MountCargo.Token, "");
+			if (slot == Bags) { CreatureCargo.Clear(data); data.Set(MountCargo.Token, ""); }
 			data.Set(slot, "");
 			data.Set(slot + ".item", "");
 			data.Set(EquipmentRevision, data.GetLong(EquipmentRevision) + 1);

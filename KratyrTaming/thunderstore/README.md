@@ -46,6 +46,8 @@ Craft a **Makeshift Saddle** at a level 2 workbench with four Deer Hide, six Lea
 | Space / Ctrl / Shift in flight | Climb / descend / boost |
 | E while mounted | Interact with the targeted object. With no usable target, the Command Staff marks or unmarks your mount. |
 
+Open older bags once to import their contents onto the animal. Use Alt + E within 10 m. Confirming removal of loaded bags drops their contents at the creature.
+
 Drakes can hover and shoot. Seekers fly in bursts and glide before falling. Land to recover stamina. At 5% stamina, steer toward a safe landing.
 
 Mounts vary in speed, handling, stamina and carrying strength. A heavy load slows travel. Train your mount by riding it, jumping and swimming. With Companions installed, open the Creature Book's **Mount** page to compare effective stats, fit gear and change saddle colors. Eligible summons and golems can carry riders and drop their gear on dismissal.

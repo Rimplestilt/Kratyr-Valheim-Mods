@@ -55,11 +55,23 @@ namespace Kratyr.Taming
 				baseMatches[id]=match=MountDocument.Encode(next)==MountDocument.Encode(old);
 			return match;
 		}
+		private static void AddBearFit(MountDocument doc)
+		{
+			if (!doc.Enabled || !ZNetScene.instance || !doc.Species.ContainsKey("Bjorn") ||
+				doc.Species.ContainsKey(MountIdentity.BearSummon) ||
+				MountIdentity.Counterpart(MountIdentity.BearSummon,MountIdentity.BearSummon,doc)!="Bjorn") return;
+			var bear=ZNetScene.instance.GetPrefab(MountIdentity.BearSummon);
+			if (!bear) return;
+			var fit=MountIdentity.BearPlacement();
+			if (MountFit.Resolve(bear.transform,fit.Bone)) doc.Species.Add(MountIdentity.BearSummon,fit);
+		}
+
 		internal static void Accept(string text)
 		{
 			if (Raw == text && Current != null)
 				return;
 			var next = MountDocument.Parse(text);
+			AddBearFit(next);
 			bool customLox=next.Enabled && next.Species.ContainsKey("Lox");
 			if (ZNetScene.instance) next.ExpandFits(CompatibleVariant);
 			// Lox and Asksvin have native saddles, so the ordinary profile generator
@@ -160,6 +172,7 @@ namespace Kratyr.Taming
 					PackReview.Fit, warning => Plugin.Log.LogWarning("Ground profile skipped: " + warning)) : source;
 				if (Standalone.Riding) raw=ExpandChassis(raw);
 				var next = MountDocument.Parse(raw);
+				AddBearFit(next);
 				baseMatches.Clear();
 				if (Current!=null) next.ExpandFits(CompatibleVariant);
 				if (Current != null)

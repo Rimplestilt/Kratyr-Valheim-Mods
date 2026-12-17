@@ -109,7 +109,7 @@ namespace Kratyr.Taming
             RideFooting.Begin(m.Body);
             RideView.Begin(m);
         }
-        internal static void Stop() { RideFlight.Reset(); RideTraining.End(); RideFooting.Reset(); RideMobility.Reset(); active=null; outburst=null; lastIdle=-1f; rebelUntil=0; restoreManual=false; moving=false; Automatic=false; stats=null; RideView.Reset(); }
+        internal static void Stop() { Shore.Reset(); RideFlight.Reset(); RideTraining.End(); RideFooting.Reset(); RideMobility.Reset(); active=null; outburst=null; lastIdle=-1f; rebelUntil=0; restoreManual=false; moving=false; Automatic=false; stats=null; RideView.Reset(); }
         internal static bool Automatic {get;private set;}
         internal static GroundMount Current => active;
         internal static bool Mounted => active!=null && active.Body && active.Controller &&
@@ -239,12 +239,76 @@ namespace Kratyr.Taming
                 var point=position+direction*(flying ? UnityEngine.Random.Range(8f,12f) : UnityEngine.Random.Range(3.5f,5.5f));
                 // Flying MoveTo handles terrain clearance and avoidance. No ground path is required.
                 if (flying) point.y=center.y+UnityEngine.Random.Range(-1.5f,1.5f);
-                else if (!validStep(ai,point)) continue;
+                else if (!Shore.Dry(point) || !Shore.Dry((position+point)*.5f) || !validStep(ai,point)) continue;
                 destination=point;
                 changeAt=now+UnityEngine.Random.Range(2.5f,4f);
                 return true;
             }
             return false;
+        }
+        // Only the local rider's autonomous mount probes terrain. Steering always wins.
+        internal static class Shore
+        {
+            private static float next, retreatUntil;
+            private static bool swimming, known;
+            private static Vector3 safe, course;
+            internal static void Reset() { swimming=known=false; next=retreatUntil=0; course=Vector3.zero; }
+            internal static bool Risk(float depth,bool pursuit) => depth>(pursuit ? .45f : .12f);
+            private static float Depth(Vector3 p)
+            {
+                WaterVolume water=null;
+                float surface=Floating.GetWaterLevel(p,ref water);
+                if (surface < p.y-6) return -10;
+                if (!Physics.Raycast(p+Vector3.up*3,Vector3.down,out var hit,25,MountFit.Masks.Floor,QueryTriggerInteraction.Ignore)
+                    || hit.normal.y<.5f) return 100;
+                return surface-hit.point.y;
+            }
+            internal static bool Dry(Vector3 p) => !Risk(Depth(p),false);
+            internal static bool Steer(Character body,Character target,out Vector3 direction)
+            {
+                float now=Time.time;
+                bool wet=body.IsSwimming();
+                Vector3 pos=body.transform.position;
+                if (wet!=swimming) { swimming=wet; next=retreatUntil=0; }
+                if (now>=next && now>=retreatUntil)
+                {
+                    next=now+(wet ? .75f : .25f);
+                    if (wet)
+                    {
+                        Vector3 back=known ? safe-pos : -body.transform.forward;
+                        back.y=0;
+                        if (back.sqrMagnitude<.01f) back=Vector3.forward;
+                        course=back.normalized;
+                        float best=float.MaxValue;
+                        for(int ring=0;ring<4 && best>=100;ring++)
+                        {
+                            float r=2*(1<<ring);
+                            for(int i=0;i<8;i++)
+                            {
+                                var dir=Quaternion.Euler(0,i*45,0)*back.normalized;
+                                float depth=Depth(pos+dir*r);
+                                float score=depth<=0 ? r : 100+depth+r*.02f;
+                                if (score<best) { course=dir; best=score; }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        if (Depth(pos)<=0) { known=true; safe=pos; }
+                        var move=body.GetMoveDir();
+                        move.y=0;
+                        if (move.sqrMagnitude>.01f && Risk(Depth(pos+move.normalized*1.8f),target!=null))
+                        {
+                            course=-move.normalized;
+                            if (!Dry(pos+course)) course=Vector3.zero;
+                            retreatUntil=now+.65f;
+                            changeAt=0;
+                        }
+                    }
+                }
+                direction=course;
+                return wet || now<retreatUntil;
+            }
         }
         private static Vector3 center;
         private static float lastIdle=-1f, resumeAt, outsideSince;
@@ -337,6 +401,7 @@ namespace Kratyr.Taming
             restoreManual=false;
             RideTraining.Interrupt();
 			Automatic=!Automatic;
+            MountedControls.ModeChanged(active,Automatic);
             lastIdle=-1f;
             MountRuntime.Message(Automatic ? "Riding: Auto" : "Riding: Manual");
         }
@@ -357,7 +422,19 @@ namespace Kratyr.Taming
                 }
                 if (restoreManual && !Unruly && active?.Brain==__instance && OwnsRide()) Toggle();
                 int mode=Control(__instance);
-                if (mode==0) return true;
+                if (mode==0)
+                {
+                    if (active?.Brain!=__instance || !Automatic || !OwnsRide() || active.Body.IsFlying() ||
+                        !Shore.Steer(active.Body,___m_targetCreature,out var direction)) return true;
+                    __result=PassiveBrain.tick(__instance,__0);
+                    if (__result)
+                    {
+                        active.Body.SetRun(false);
+                        active.Body.SetMoveDir(direction);
+                        MountedControls.TravelCost(active,__0);
+                    }
+                    return false;
+                }
                 __result=PassiveBrain.tick(__instance,__0);
                 if (!__result) return false;
                 if (!Automatic)
@@ -398,6 +475,16 @@ namespace Kratyr.Taming
                     {
                         __state=(true,__instance.m_runStaminaDrain,__instance.m_swimStaminaDrain);
                         __instance.m_runStaminaDrain=__instance.m_swimStaminaDrain=0;
+                    }
+                    else if (moving && active.Body.IsSwimming())
+                    {
+                        float multiplier=RideMobility.SwimRates(__instance).Drain;
+                        if (multiplier>1f)
+                        {
+                            // Native UpdateRiding chooses exactly one travel cost. Keep its skill discounts.
+                            __state=(true,__instance.m_runStaminaDrain,__instance.m_swimStaminaDrain);
+                            __instance.m_swimStaminaDrain*=multiplier;
+                        }
                     }
                     return true;
                 }
@@ -475,11 +562,34 @@ namespace Kratyr.Taming
 			internal Vector3 Before;
             internal float Jog,Run,Turn,RunTurn,Acceleration;
         }
+        internal static float BearSwingScale(float squared,float sprint)
+        {
+            const float animationRate=55f;
+            float step=Math.Max(10f,1.2f*sprint)/animationRate;
+            if (!(squared>=0f) || float.IsInfinity(squared)) return 0f;
+            return squared<=step*step ? 1f : step/(float)Math.Sqrt(squared);
+        }
+
         [HarmonyPatch(typeof(Character),"UpdateWalking",typeof(float))]
         // The animator consumes metres per second, but a larger mesh covers
         // more ground per stride. Leave simulation velocities and turn rates alone.
         private static class Walk
         {
+            private static float nextReport;
+            private static void GuardBearSwing(Character c, ref Vector3 motion)
+            {
+                // ApplyRootMotion turns accumulated Animator displacement into velocity.
+                // Bound that contribution alone, before walking, gravity and impacts are combined.
+                float speed=stats.Sprint.Value;
+                float factor=BearSwingScale(motion.sqrMagnitude,speed);
+                if (factor==1f) return;
+                if (Time.unscaledTime>=nextReport)
+                {
+                    nextReport=Time.unscaledTime+10f;
+                    Plugin.Log.LogWarning($"Limited mounted bear attack motion on {c.name}: {motion} at {c.GetVelocity()} m/s.");
+                }
+                motion=factor>0f ? motion*factor : Vector3.zero;
+            }
 			private static Character airborne;
 			private static float Stride(float speed,Character c,int channel)
 			{
@@ -521,7 +631,7 @@ namespace Kratyr.Taming
 					yield return op;
 				}
 			}
-            private static void Prefix(Character __instance,float __0,out Saved __state)
+            private static void Prefix(Character __instance,float __0,out Saved __state,ref Vector3 ___m_rootMotion)
             {
                 __state=default;
                 var c=__instance;
@@ -536,6 +646,8 @@ namespace Kratyr.Taming
 					if (c.GetMoveDir().sqrMagnitude>.01f) c.m_acceleration*=Mathf.Sqrt(bag);
 					return;
 				}
+				if (active.Species=="Bjorn" && !Automatic && ___m_rootMotion.sqrMagnitude!=0f)
+                    GuardBearSwing(c,ref ___m_rootMotion);
 				if (RideBridge.Rules.PreserveMomentum && !RideMobility.External && !Landings.Supported(c))
 				{
 					// Walking otherwise uses the ground grace period and voluntary air control on walk-offs.

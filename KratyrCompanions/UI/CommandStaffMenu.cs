@@ -328,7 +328,7 @@ namespace Kratyr.Companions
 					wake ? "Wake selected companions" : "Sleep while safe", workers: marked);
 				bool resumeHold = LeadershipAbilities.ShouldResumeHold(playerData, staffAvailable.Where(data => Array.IndexOf(marked, data.m_uid) >= 0 && Available(data)));
 				Leadership(CompanionAbility.Hold, (int)CompanionAbility.Hold, CompanionAbilities.Name(CompanionAbility.Hold), resumeHold,
-					resumeHold ? "Resume following" : "Stay here during portal and dungeon travel", workers: marked);
+					resumeHold ? "Release hold" : "Stay here during portal and dungeon travel", workers: marked);
 				Leadership(CompanionAbility.Enrage, (int)CompanionAbility.Enrage, "Enrage", false, "Rampage for 2 minutes", "May attack allies and players");
 				Leadership(CompanionAbility.Guardian, (int)CompanionAbility.Guardian, "Guardian", false, "Draw attacks away from the marked friendly, or taunt nearby enemies");
 				Resize(-3,LeadershipAbilities.SizeMode.Normal,LeadershipAbilities.ResizeUnlocked);

@@ -14,10 +14,12 @@ namespace Kratyr.Taming
 		private const string Departure="KT.PortalDeparture.v1";
 		private static CustomRPC rpc;
 		[ThreadStatic] private static int scope;
-		private static Trip pending;
+		private static Trip pending,arriving;
+        private static float nextCheck;
 		internal sealed class Trip
 		{
 			internal ZDOID Mount, Cargo, Player;
+            internal bool Automatic, Requested;
 			internal long Stamp, Epoch, Gear;
 			internal Vector3 Origin, Start, Target;
 			internal float Radius, Height, Deadline;
@@ -27,6 +29,9 @@ namespace Kratyr.Taming
 		{
 			rpc=NetworkManager.Instance.AddRPC("KT_MountedPortal1",Receive,Reply);
 			h.PatchAll(typeof(Arrival));
+            h.Patch(AccessTools.DeclaredMethod(typeof(Teleport),nameof(Teleport.Interact),new[]{typeof(Humanoid),typeof(bool),typeof(bool)}),
+                prefix:new HarmonyMethod(typeof(MountedPortal),nameof(EnterDungeon)){priority=Priority.First},
+                finalizer:new HarmonyMethod(typeof(MountedPortal),nameof(Leave)));
 			h.Patch(AccessTools.DeclaredMethod(typeof(TeleportWorld),"Teleport",new[]{typeof(Player)}),
 				prefix:new HarmonyMethod(typeof(MountedPortal),nameof(EnterNative)){priority=Priority.First},
 				finalizer:new HarmonyMethod(typeof(MountedPortal),nameof(Leave)));
@@ -42,7 +47,32 @@ namespace Kratyr.Taming
 		private static void EnterNative(bool ___m_allowAllItems,out int __state) { __state=scope; scope=___m_allowAllItems ? 2 : 1; }
 		private static void Enter(out int __state) { __state=scope; scope=1; }
 		private static void Leave(int __state) => scope=__state;
-		internal static void Clear() => pending=null;
+		private static void EnterDungeon(out int __state) { __state=scope; scope=2; }
+        internal static void Clear() => pending=arriving=null;
+        internal static void Remount()
+        {
+            var t=arriving;
+            if (t==null || Time.unscaledTime<nextCheck) return;
+            nextCheck=Time.unscaledTime+.2f;
+            var p=Player.m_localPlayer;
+            if (!p || p.IsDead() || p.IsTeleporting() || p.GetZDOID()!=t.Player || Time.unscaledTime>t.Deadline ||
+                (p.transform.position-t.Target).sqrMagnitude>16) { arriving=null; return; }
+            if (RideHandling.Current is GroundMount riding)
+            {
+                if (riding.Data?.m_uid==t.Mount && RideHandling.OwnsRide() && t.Automatic && !RideHandling.Automatic) RideHandling.Toggle();
+                arriving=null;
+                return;
+            }
+            if (t.Requested || !ZNetScene.instance || p.IsAttached() || p.GetDoodadController()!=null) return;
+            var obj=ZNetScene.instance.FindInstance(t.Mount);
+            if (!obj || !obj.TryGetComponent<Character>(out var body)) return;
+            var m=MountRuntime.Bind(body);
+            var d=m?.Data;
+            if (d==null || d.GetLong(GroundMount.Epoch)!=t.Epoch || d.GetLong(Departure)!=0 || d.GetLong(GroundMount.EquipmentRevision)!=t.Gear ||
+                !m.Near(p) || m.Occupied || !m.CanRide(p)) return;
+            t.Requested=true;
+            MountRuntime.ResumeAtExit(m);
+        }
         internal static void KeeperTravel(Player player,Vector3 point)
         {
             if(!Plugin.Ready || !MountRuntime.Policy.Enabled || pending!=null || player!=Player.m_localPlayer || MountRuntime.Riding(player)==null)
@@ -70,20 +100,25 @@ namespace Kratyr.Taming
 				return Refuse("Wait for control of your mount before travelling.");
 			var d=m.Data;
 			var size=m.Body.GetCollider().bounds.size;
-			var t=new Trip { Mount=d.m_uid,Player=p.GetZDOID(),Start=p.transform.position,Origin=m.Body.transform.position,Target=destination,
+			var t=new Trip { Automatic=RideHandling.Automatic,Mount=d.m_uid,Player=p.GetZDOID(),Start=p.transform.position,Origin=m.Body.transform.position,Target=destination,
 				Stamp=ZNet.instance.GetTime().Ticks,Epoch=d.GetLong(GroundMount.Epoch),Gear=d.GetLong(GroundMount.EquipmentRevision),
 				Radius=Mathf.Max(.35f,Mathf.Max(size.x,size.z)*.5f),Height=size.y,Deadline=Time.unscaledTime+45f };
 			string token=d.GetString(MountCargo.Token);
+			if (RidingItems.Bags(d.GetString(GroundMount.Bags)) && token.Length==0)
+			{
+				if (CreatureCargo.Busy(d)) return Refuse("Close the saddlebags first.");
+				try
+				{
+					if (d.GetInt(CreatureCargo.Count)>0 && !CreatureCargo.Decode(CreatureCargo.Bytes(d),CreatureCargo.Rows(d)).IsTeleportable(scope==2))
+						return Refuse("Your saddlebags contain items that cannot pass through this portal.");
+				}
+				catch { return Refuse("Check saddlebag contents before travelling."); }
+			}
 			if (RidingItems.Bags(d.GetString(GroundMount.Bags)) && token.Length!=0)
 			{
-				var bags=MountCargo.Find(token);
-				if (!bags || !bags.Chest || bags.Chest.IsInUse() || (bags.transform.position-t.Origin).sqrMagnitude>144f)
-					return Refuse("Close the saddlebags and wait for them to be nearby.");
-				if (!bags.Chest.GetInventory().IsTeleportable(scope==2))
-					return Refuse("Your saddlebags contain items that cannot pass through this portal.");
-				t.Cargo=bags.GetComponent<ZNetView>().GetZDO().m_uid;
-			}
-			p.StopDoodadControl();
+				return Refuse("Open the saddlebags once to import their contents before travelling.");
+            }
+            p.StopDoodadControl();
 			if (p.GetDoodadController()!=null) return false;
 			trip=t;
 			return true;
@@ -119,7 +154,10 @@ namespace Kratyr.Taming
 				if (!Plugin.Ready || __instance.IsDead() || __instance.GetZDOID()!=t.Player || Time.unscaledTime>t.Deadline ||
 					!Arrived((here-t.Start).sqrMagnitude,(here-t.Target).sqrMagnitude)) return;
 				if (!Landing(here,t,out var point)) { Refuse("No clear ground for your mount at this portal."); return; }
-				var packet=ArrivalPacket(t,point);
+				t.Target=here;
+                t.Deadline=Time.unscaledTime+10f;
+                arriving=t;
+                var packet=ArrivalPacket(t,point);
 				if (ZNet.instance.IsServer()) Apply(ZNet.GetUID(),packet);
 				else if (ZNet.instance.GetServerPeer() is ZNetPeer peer)
 				{
@@ -143,9 +181,9 @@ namespace Kratyr.Taming
 			float r=t.Radius,h=Mathf.Max(2*r,t.Height);
 			for(int i=0;i<32;i++)
 			{
-				float distance=Mathf.Min(10f,r+1.8f+(i/8)*2);
+				float distance=Mathf.Min(10f,r+1.1f+(i/8)*.55f);
 				var offset=Quaternion.Euler(0,90+i*45+(i/8)*11,0)*Vector3.forward*distance;
-				if (!Physics.Raycast(here+offset+Vector3.up*2.5f,Vector3.down,out var hit,5f,floor,QueryTriggerInteraction.Ignore) ||
+				if (!Physics.Raycast(here+offset+Vector3.up*1.2f,Vector3.down,out var hit,3.7f,floor,QueryTriggerInteraction.Ignore) ||
 					hit.normal.y<.72f) continue;
 				point=hit.point+Vector3.up*.15f;
 				if (!Physics.CheckCapsule(point+Vector3.up*r,point+Vector3.up*(h-r),r,obstacles,QueryTriggerInteraction.Ignore)) return true;
@@ -219,7 +257,7 @@ namespace Kratyr.Taming
 			else if (token.Length!=0 && RidingItems.Bags(d.GetString(GroundMount.Bags))) return false;
 			if (!d.IsOwner()) d.SetOwner(ZNet.GetUID());
 			d.Set(Departure,0L);
-			if (delivered) point=d.GetPosition();
+			if (delivered && (d.GetPosition()-here).sqrMagnitude<=6.25f) point=d.GetPosition();
 			else
 			{
 				Relocate(d,point);

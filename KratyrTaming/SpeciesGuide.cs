@@ -34,7 +34,7 @@ namespace Kratyr.Taming
             var move=RideMobility.Species(id);
             if((v?.HopHigh??move.JumpHeight)>0) flags|=64;
             if((v?.Swim??move.SwimSpeed)>0) flags|=8|128;
-            result[4]=flags.ToString();
+            result[4]=doc.Riding.Effects?(flags|RideBridge.FlightFlags(id)).ToString():"0";
             var text=(native?"Native saddle":fit.Posture+" seat")+"   /   Ungeared, neutral rolls";
             string Pair(float? start,float? end)=>end.HasValue?$"{start:0.##} to {end:0.##}":$"{start:0.##}";
             text+=$"\nJog   {Pair(s.Jog,v?.JogEnd)} m/s     Sprint   {Pair(s.Sprint,v?.SprintEnd)} m/s";

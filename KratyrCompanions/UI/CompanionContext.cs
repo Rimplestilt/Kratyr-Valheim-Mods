@@ -95,7 +95,9 @@ namespace Kratyr.Companions
 				result.Add(activity ?? (!creature ? "Activity unknown" : creature.GetVelocity().sqrMagnitude > .04f ? "Moving" : "Idle"), "#FFFFFF");
 			if ((effects.Care & CareStatus.Soulbond) != 0 || SummonAuras.Bond(data).x > 0f) result.Add("Soul-bonded", Purple);
 			if ((effects.Care & CareStatus.Conduit) != 0) result.Add("Conduit", Sky);
-			if (SummonLifetime.View(id).Sustained) result.Add(SummonLifetime.SustainingLabel, SummonLifetime.SustainingHex);
+			var lifetime = SummonLifetime.View(id);
+			if (lifetime.Sustained) result.Add(SummonLifetime.SustainingLabel, SummonLifetime.SustainingHex);
+			else if (lifetime.OfflinePaused) result.Add("Handler offline", Cream);
 			return result;
 		}
 	}

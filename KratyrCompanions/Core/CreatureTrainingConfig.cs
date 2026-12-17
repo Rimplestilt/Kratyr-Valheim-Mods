@@ -79,8 +79,14 @@ namespace Kratyr.Companions
 			tameTraits = Toggle(traits, "NaturalTameTraits", true, "Reveal personality for natural tames, offspring, and eligible dev-command tames.");
 			summonTraits = Toggle(traits, "SummonTraits", true, "Reveal personality for managed summons.");
 			speciesPerks=Toggle(traits,"SpeciesPerks",false,"Host: allow adult Boars and Necks to have a bonus species trait outside the normal slots.");
-			expansion=Toggle(traits,"ExpandedTraits",false,"Use the first trait and construct Aspect expansion. Off restores legacy balance without rerolling.");
+			expansion=Toggle(traits,"ExpandedTraits",false,"Enable expanded traits, rare flight traits and construct Aspects. Off restores legacy balance without rerolling.");
 			expansionIds=config.Bind(traits,"ExpandedTraitIdsV1",CreatureTraits.DefaultIds,"Host: comma-separated new IDs eligible for new rolls and TP choices. Retained rolls are preserved.");
+			var migrated=Toggle(traits,"FlightTraitIdsMigrated",false,"Records the one-time upgrade of the default expanded trait list.");
+			if (!migrated.Value)
+			{
+				if (expansionIds.Value==CreatureTraits.PreviousIds) expansionIds.Value=CreatureTraits.DefaultIds;
+				migrated.Value=true;
+			}
 			tamePool = Integer(traits, "NaturalTraitMask", 1023, 0, 1023, "Allowed legacy trait bits in the order listed in the playtest notes.");
 			summonPool = Integer(traits, "SummonTraitMask", 255, 0, 1023, "Allowed trait bits in the order listed in the playtest notes.");
 			mountTraits = Toggle(traits, "MobilityTraits", true, "Include jump and swim traits in eligible tame and offspring pools.");

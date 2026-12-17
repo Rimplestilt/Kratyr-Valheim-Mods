@@ -106,6 +106,12 @@ namespace Kratyr.Taming
 			catch(Exception e) { notice=error=e.GetBaseException().Message; }
 			if (print!=null) foreach(var s in notice.Split('\n')) print(s);
 		}
+		private void LateUpdate()
+		{
+			if (session==null) return;
+			foreach (var rig in live.Values) rig.SyncRider();
+		}
+
 		private void Catalog()
 		{
 			roster.Clear(); sources.Clear(); searchCache=null; ReadFits();
@@ -124,6 +130,8 @@ namespace Kratyr.Taming
 				if (!obj.TryGetComponent<Character>(out var c)) continue;
 				SpeciesRegistry.TryGet(id.GetStableHashCode(),out var policy);
 				string why=SpeciesRegistry.ValidateCreature(obj,policy?.Rules.PassiveAnimal==true);
+				// Preview only. Keep summon exclusions in the taming registry.
+				if (why=="starts tamed / summon" && id=="BMP_BjornFriendly") why=null;
 				var tame=obj.GetComponent<Tameable>();
 				roster[id]=obj.GetComponent<Growup>()?"juvenile":why??(!RideFlight.Supported(id) && (c.m_flying || obj.GetComponent<BaseAI>().m_randomFly)?"flight":
 					policy?.Rules.Policy=="deny"?"denied":(!tame && policy?.Rules.Policy!="enable")?"wild only":
@@ -227,6 +235,17 @@ namespace Kratyr.Taming
 		// Local mannequin only. No native saddle, cargo inventory or host policy changes.
 		private MountPlacement PreviewPlacement(GameObject source,string id)
 		{
+			if (id=="BMP_BjornFriendly" && MountSettings.Current.Species.TryGetValue(
+				MountIdentity.Counterpart(id,id,MountSettings.Current),out var bear))
+			{
+				var copy=MountDocument.Decode(MountDocument.Encode(bear));
+				if (copy.Bone.Contains("/") && !MountFit.Resolve(source.transform,copy.Bone))
+				{
+					var alias="@"+copy.Bone.Substring(copy.Bone.LastIndexOf('/')+1);
+					if (MountFit.Resolve(source.transform,alias)) copy.Bone=alias;
+				}
+				return copy;
+			}
 			string posture=Standalone.Posture(id)??"Horizontal";
 			try { return PackReview.FitBody(source,posture,roster[id]=="native saddle"); }
 			catch (FormatException)

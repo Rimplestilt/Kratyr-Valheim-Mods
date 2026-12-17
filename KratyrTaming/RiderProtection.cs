@@ -5,8 +5,8 @@ namespace Kratyr.Taming
 {
     internal readonly struct RiderProtection
     {
-        internal readonly float Minimum, Maximum, Base, Individual, Value;
-        internal RiderProtection(string id, string family, RideStats stats, RidingPolicy policy, float roll, float guard=0)
+        internal readonly float Minimum, Maximum, Base, Individual, GuardBonus, FortitudeBonus, IngenuityBonus, Value;
+        internal RiderProtection(string id, string family, RideStats stats, RidingPolicy policy, float roll, float guard=0, float fortitude=0, float ingenuity=0)
         {
             var limits = id switch
             {
@@ -27,12 +27,17 @@ namespace Kratyr.Taming
             Minimum=Math.Max(low,Base-spread);
             Maximum=Math.Min(high,Base+spread);
             Individual=Math.Max(Minimum,Math.Min(Maximum,Base+roll*spread));
-			Value=guard>0 ? 1-(1-Individual)*(1-guard) : Individual;
+			float guarded=guard>0 ? 1-(1-Individual)*(1-guard) : Individual;
+            GuardBonus=guarded-Individual;
+            // Both attributes reduce the same remaining hit, independently of gear quality.
+            FortitudeBonus=(1-guarded)*(Math.Min(200f,Math.Max(0f,fortitude))*.001f);
+            IngenuityBonus=(1-guarded)*(Math.Min(200f,Math.Max(0f,ingenuity))*.0005f);
+            Value=guarded+FortitudeBonus+IngenuityBonus;
         }
 
         internal string[] Row() => new[]{"Protection",$"{Minimum:0.#%} - {Maximum:0.#%}",
 			Individual.ToString("0.##%"),Value.ToString("0.##%"),
-			$"Guard adds {(Value-Individual)*100:0.##} percentage points. A 100 damage hit after blocking and armor deals {(1-Value)*100:0.##} to the rider. Excludes drowning, self damage and the world edge."};
+			$"Added protection in percentage points\nGuard +{GuardBonus*100:0.##}   Fortitude +{FortitudeBonus*100:0.##}   Ingenuity +{IngenuityBonus*100:0.##}\nA 100 damage hit after blocking and armor deals {(1-Value)*100:0.##} to the rider. Excludes drowning, self damage and the world edge."};
     }
 
     // Apply once on the rider's damage authority, after armor and blocking.
@@ -43,14 +48,18 @@ namespace Kratyr.Taming
         internal static bool Eligible(HitData.HitType type) =>
             type != HitData.HitType.Drowning && type != HitData.HitType.Self && type != HitData.HitType.EdgeOfWorld;
 
+        internal static float Current(Player p) =>
+            p && p==Player.m_localPlayer && RideHandling.OwnsRide() && p.IsAttached() &&
+            !RideHandling.Current.Body.IsDead() && RideTraining.Result is RidingResult result
+                ? result.Protection.Value : 0f;
+
         private static void Prefix(Character __instance,ref HitData __0)
         {
-            if (__instance is not Player p || p!=Player.m_localPlayer || __0==null ||
-                !Eligible(__0.m_hitType) || !RideHandling.OwnsRide() || !p.IsAttached() ||
-                RideHandling.Current.Body.IsDead() || RideTraining.Result is not RidingResult result ||
-                !(result.Protection.Value>0)) return;
+            if (__instance is not Player p || __0==null || !Eligible(__0.m_hitType)) return;
+            float cover=Current(p);
+            if (!(cover>0)) return;
             __0=__0.Clone();
-            __0.m_damage.Modify(1f-result.Protection.Value);
+            __0.m_damage.Modify(1f-cover);
         }
     }
 }

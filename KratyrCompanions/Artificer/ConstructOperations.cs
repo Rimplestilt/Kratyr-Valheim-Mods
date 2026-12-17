@@ -18,7 +18,14 @@ namespace Kratyr.Companions
 		internal static bool PoweredOverdrive(ZDO data) => ModeFor(data)==CompanionAbility.Overdrive && data.GetLong(FuelUntil)>Clock;
 		internal static CompanionAbility ModeFor(ZDO data) => (CompanionAbility)(data?.GetInt(ModeKey, (int)CompanionAbility.NormalMode) ?? (int)CompanionAbility.NormalMode);
 		private int ModeRank => Mathf.Clamp(Data.GetInt(RankKey, 1), 1, 21);
-		internal float ModeMovement => ActiveMode switch { CompanionAbility.SpeedMode => 1.20f + .02f * Mechanist, CompanionAbility.Overdrive => 1.05f, CompanionAbility.DefenseMode => DefenseMovement(ModeRank), _ => 1f };
+		internal float ModeMovement => MovementFor(Data);
+		internal static float MovementFor(ZDO data) => ModeFor(data) switch
+		{
+			CompanionAbility.SpeedMode => 1.20f + .02f * Beastmaster.Strength(CompanionNetwork.HandlingActor(data,false),Subclass.Mechanist),
+			CompanionAbility.Overdrive => 1.05f,
+			CompanionAbility.DefenseMode => DefenseMovement(data.GetInt(RankKey,1)),
+			_ => 1f
+		};
 		internal float ModeAttackSpeed => ActiveMode switch { CompanionAbility.Overdrive => 1.05f, CompanionAbility.DefenseMode => DefenseSpeed(ModeRank), _ => 1f };
 		internal float ModeDamage => ActiveMode switch { CompanionAbility.AttackMode => 1.25f + .025f * Mechanist, CompanionAbility.SpeedMode => 0.9f, CompanionAbility.Overdrive => 1.05f, _ => 1f };
 		internal float ModeIncoming => ActiveMode switch { CompanionAbility.AttackMode => 1.5f, CompanionAbility.SpeedMode => 1.15f, CompanionAbility.Overdrive => 1.1f, CompanionAbility.DefenseMode => 1f - (1f - DefenseIncoming(ModeRank)) * (1f + .1f * Mechanist), _ => 1f };

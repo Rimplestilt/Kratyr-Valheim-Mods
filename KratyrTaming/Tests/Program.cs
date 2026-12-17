@@ -606,6 +606,19 @@ internal static class Program
 		Check(FeedingTrough.Columns==4 && FeedingTrough.Rows==2 && FeedingTrough.Wood==12,"trough capacity and cost");
         Check(Calls("Container","OnDestroyed").Contains("Container.DropAllItems") &&
             Calls("Tameable","OnConsumedItem").Contains("Tameable.ResetFeedingTimer"),"trough destruction and feeding callbacks");
+        Check(RideHud.BarLift(1,118,184,220,1440)==0 && RideHud.BarLift(1,160,120,164,1080)==80 &&
+            RideHud.BarLift(1.5f,160,145,210,1080)==155,"fixed mount HUD lifts overlapping player bars");
+        Check(RideMobility.Wade(.6f,.55f,.8f) && !RideMobility.Wade(2,.55f,.8f) &&
+            !RideMobility.Wade(.3f,.55f,.2f),"shore needs shallow walkable footing");
+        Check(RideMobility.SwimFactors(true,true,1)==(1.3f,2f) &&
+            RideMobility.SwimFactors(true,false,1)==(1f,1f) &&
+            RideMobility.SwimFactors(false,true,1)==(1f,1f) &&
+            RideMobility.SwimFactors(true,true,0)==(1f,1f),"mounted swim sprint requires steering, sprint and stamina");
+        Check(RideHandling.BearSwingScale(.01f,10f)==1f &&
+            Math.Abs(RideHandling.BearSwingScale(4f,10f)*110f-12f)<.0001f &&
+            Math.Abs(RideHandling.BearSwingScale(4f,15f)*110f-18f)<.0001f &&
+            RideHandling.BearSwingScale(float.NaN,10f)==0 && RideHandling.BearSwingScale(float.PositiveInfinity,10f)==0,
+            "bear attack motion preserves small lunges and limits animation spikes");
         Check(RideHandling.DrakeWalk(0,1)==0 && RideHandling.DrakeWalk(.1f,1)==0 &&
             RideHandling.DrakeWalk(2,.8f)==4.5f && RideHandling.DrakeWalk(6,1)==6,"Drake walk blend and idle");
         Check(RideFlight.DescentLimit(0)==1 && RideFlight.DescentLimit(.8f)==2 &&
@@ -613,6 +626,9 @@ internal static class Program
         Check(RideHandling.StrideFactor(.5f)==1 && RideHandling.StrideFactor(1)==1 &&
             RideHandling.StrideFactor(2)<1 && RideHandling.StrideFactor(4)>.55f &&
             RideHandling.StrideFactor(float.NaN)==1,"visual stride compensation only for oversized mounts");
+        Check(RideView.RemoteMatch(41,41,41,true) && !RideView.RemoteMatch(0,0,0,true) &&
+            !RideView.RemoteMatch(41,42,41,true) && !RideView.RemoteMatch(41,41,42,true) &&
+            !RideView.RemoteMatch(41,41,41,false),"observer requires matching rider, seat and attachment");
         Check(RideView.Correctable(.01f) && !RideView.Correctable(0) && !RideView.Correctable(float.NaN) &&
             !RideView.Correctable(1f),"rider compensation ignores tiny movements and discontinuities");
         Check(RideView.Permitted(ItemDrop.ItemData.ItemType.Bow,Attack.AttackType.Projectile,true,Skills.SkillType.Bows) &&
@@ -630,7 +646,10 @@ internal static class Program
         Check(Calls("Player","FindHoverObject").Contains("Physics.RaycastNonAlloc"),"mounted hover uses the native nonallocating ray");
         Check(Calls("Player","AutoPickup").Contains("Physics.OverlapSphereNonAlloc") && Calls("Player","AutoPickup").Contains("Vector3.get_up"),"mounted pickup keeps native overlap and origin");
         Check(RideView.Permitted(ItemDrop.ItemData.ItemType.Bow,Attack.AttackType.Projectile,false,Skills.SkillType.Crossbows),"rider crossbow primary");
-        var follow=Calls("Player","UpdateAttach");
+        Check(Calls("EnemyHud","UpdateHuds").Contains("Player.GetHoverCreature") &&
+			typeof(Player).GetField("m_hoveringCreature",BindingFlags.NonPublic|BindingFlags.Instance)?.FieldType==typeof(Character),
+			"mounted hover restores the creature reference used by health bars");
+		var follow=Calls("Player","UpdateAttach");
 		Check(follow.Contains("Transform.set_position") && follow.Contains("Transform.set_rotation") &&
 			!follow.Contains("Transform.SetParent") && !follow.Contains("Transform.set_localScale"),"native seat preserves rider scale");
 		Check(Calls("Player","AttachStop").Contains("Transform.TransformPoint"),"native exit uses seat-local coordinates");
@@ -799,6 +818,13 @@ internal static class Program
 			var values=new float[12]; values[0]=v.Item2;
 			var rider=new RiderProfile(1,v.Item1,v.Item3,v.Item4,1,1,"test");
 			var sample=new RidingResult(wolfBase,wolfMovement,policy,new float[RidingPolicy.Axes.Length],values,null,false,"Wolf",rider);
+			foreach (float mode in new[]{.70f,.90f,1.05f,1.20f,1.22f})
+			{
+				var adjusted=new RidingResult(wolfBase,wolfMovement,policy,new float[RidingPolicy.Axes.Length],values,null,true,"Wolf",rider,modeSpeed:mode);
+				Check(CloseTo(adjusted.Ground.Jog,sample.Ground.Jog.Value*mode) && CloseTo(adjusted.Ground.Sprint,sample.Ground.Sprint.Value*mode) &&
+					CloseTo(adjusted.Motion.SwimSpeed,sample.Motion.SwimSpeed*mode) && adjusted.Motion.JumpHeight==sample.Motion.JumpHeight,
+					"golem mode applies once to travel speed only");
+			}
 			Check(CloseTo(sample.Ground.Jog,v.Item5) && CloseTo(sample.Ground.Sprint,v.Item6),"signed skill Wolf calibration");
 		}
 		{
@@ -925,17 +951,17 @@ internal static class Program
 			float Number(int index)=>float.Parse(f[index],System.Globalization.CultureInfo.InvariantCulture);
 			string id=f[0];
 			var stats=RideStats.Resolve(next,id,"Horizontal");
-			var values=new float[15];
+			var values=new float[20];
 			var rolls=new float[11];
 			RidingResult Sim(string gear=null, float skill=0,float penalty=1) => new(stats,default,next.Riding,rolls,values,gear,true,id,new RiderProfile(1,skill,penalty,penalty,penalty,penalty,"test"));
 			var start=Sim();
 			if (id=="Neck")
 			{
-				Check(CloseTo(start.AttackCost,.4f) && CloseTo(start.AttackPower,1f),"manual attack baseline");
+				Check(CloseTo(start.AttackFactor,1f) && CloseTo(start.AttackPower,1f),"manual attack baseline");
 				var combatRanks=new float[19];
 				combatRanks[2]=combatRanks[17]=combatRanks[18]=1;
 				var combat=new RidingResult(stats,default,next.Riding,rolls,combatRanks,null,false,id,RiderProfile.Neutral);
-				Check(CloseTo(combat.AttackCost,.3f) && CloseTo(combat.AttackPower,1.25f),"manual attack attributes");
+				Check(CloseTo(combat.AttackFactor,.75f) && CloseTo(combat.AttackPower,1f),"manual attack attributes");
 				Check(RidingResult.AttackScale(0,40)==0 && RidingResult.AttackScale(20,40)==.5f &&
 					RidingResult.AttackScale(80,40)==1,"manual attack exhaustion and partial power");
 			}
@@ -973,7 +999,22 @@ internal static class Program
 				Check(CloseTo(Sim().Motion.JumpHeight,1.45f) && CloseTo(Sim().JumpSpend(1),.05f),"midpoints without innate effects");
 				next.Riding.Innate=true; rolls[6]=rolls[9]=0;
 			}
-			if (id=="Greydwarf_Elite") Check(CloseTo(WithGuard("Iron").Protection.Value,.468f),"Brute iron residual");
+			if (id=="Greydwarf_Elite")
+			{
+				var baseCover=WithGuard("Iron").Protection;
+				Check(CloseTo(baseCover.Value,.468f),"Brute iron residual");
+				values[14]=100;
+				Check(CloseTo(Sim().Protection.Value,1-(1-start.Protection.Individual)*.9f),"Fortitude without a guard");
+				values[19]=100;
+				var trainedCover=WithGuard("Iron").Protection;
+				Check(CloseTo(trainedCover.Value,.5478f) && CloseTo(trainedCover.GuardBonus,baseCover.GuardBonus) &&
+					CloseTo(trainedCover.FortitudeBonus,.0532f) && CloseTo(trainedCover.IngenuityBonus,.0266f),"guard and attribute breakdown");
+				values[14]=values[19]=125;
+				Check(CloseTo(WithGuard("Iron").Protection.Value,1-.532f*.8125f),"extra TP protection");
+				values[14]=values[19]=500;
+				Check(CloseTo(WithGuard("Iron").Protection.Value,.6276f),"attribute ceilings allow total cover above 60 percent");
+				values[14]=values[19]=0;
+			}
 			if (id=="StoneGolem")
 			{
 				rolls[10]=1;
@@ -1126,6 +1167,14 @@ internal static class Program
 				Check(Math.Abs(fitted.x-(5+size*.2f))<.0001f && Math.Abs(fitted.y-(10+size*.45f))<.0001f,"repeat absolute fit "+rig+"/"+size);
 			}
 		}
+		var sideways=new UnityEngine.Vector3(1,.08f,0);
+		var upAxis=UnityEngine.Vector3.up;
+		var forwardAxis=UnityEngine.Vector3.forward;
+		Check(!MountFit.LiveAxes(sideways,upAxis,forwardAxis,false) && MountFit.LiveAxes(sideways,upAxis,forwardAxis,true)
+			&& !MountFit.LiveAxes(sideways,sideways,forwardAxis,true) && !MountFit.LiveAxes(sideways,upAxis,new UnityEngine.Vector3(0,0,-1),true)
+			&& !MountFit.LiveAxes(sideways,upAxis,new UnityEngine.Vector3(),true),"animated bear permits mild spine stretch only");
+		Check(MountFit.ReachLimit(2,1,2,true)==3 && MountFit.ReachLimit(2,1,2,false)==1.5f &&
+			MountFit.ReachLimit(2,2,2,true)==3,"bear seat reach follows visual scale once");
 		var gear=new ItemDrop.ItemData {m_stack=1,m_quality=2,m_crafterID=42,m_crafterName="Crafter"};
 		gear.m_customData["fit-note"]="one item";
 		for(int variant=0;variant<20;variant++)
@@ -1323,12 +1372,61 @@ internal static class Program
 		foreach (var input in new[] {openBag, new ZPackage(openBag.GetArray())})
 			Check(input.GetPos()==0 && input.ReadZDOID()==mountId && input.ReadString()==bagToken &&
 				input.GetPos()==input.Size(), "direct host and network cargo readers receive the same full request");
-		Check(MountCargo.CanRecall(MountEquipment.Makeshift,5,5,3,0,7,false) &&
-			MountCargo.CanRecall(MountEquipment.Carrier,5,0,5,7,7,false),"legacy seat may reconnect owner cargo");
-		Check(MountCargo.CanRecall(MountEquipment.Makeshift,5,5,5,0,7,false) &&
-			!MountCargo.CanRecall(MountEquipment.Makeshift,5,6,5,0,7,false) &&
-			!MountCargo.CanRecall(MountEquipment.Makeshift,5,5,5,6,7,false) &&
-			!MountCargo.CanRecall(MountEquipment.Makeshift,5,5,5,7,7,true),"recover matching gear but never foreign or open cargo");
+		Check(MountCargo.InRange(100,0,42) && !MountCargo.InRange(100.1f,0,42) &&
+			MountCargo.InRange(144,42,42) && !MountCargo.InRange(0,42,43),"cargo follows creature range and rider");
+		Check(RideHandling.Shore.Risk(.25f,false) && !RideHandling.Shore.Risk(.25f,true) &&
+            RideHandling.Shore.Risk(.6f,true) && !RideHandling.Shore.Risk(-1,false),"dry wander, limited pursuit");
+        Check(MountedControls.HitEstimate(62.5f,1f)==63 &&
+            MountedControls.HitEstimate(62.5f,.5f)==31 &&
+            MountedControls.HitEstimate(62.5f,0)==0 &&
+            MountedControls.HitEstimate(-1,1)==-1,"mounted hit preview rounding, power, fatigue and missing value");
+        Check(MountedControls.AttackId("claw",false,"attack")!=MountedControls.AttackId("claw",true,"attack") &&
+            MountedControls.AttackId("claw",false,"attack")!=MountedControls.AttackId("bite",false,"attack"),"persistent attack identity");
+        bool CloseTo(float x,float y)=>Math.Abs(x-y)<.0001f;
+        MovePrice Price(string id,string item,string anim="attack",bool air=false)=>new MovePrice(id,id,item,false,anim,air,new RidingPolicy());
+        var punch=Price("Troll","troll_punch");
+        var slam=Price("Troll","troll_groundslam");
+        var combo=Price("BMP_BjornFriendly","bjorn_swipe_combo","double");
+        Check(CloseTo(punch.Quote(null,100,1),50) && CloseTo(slam.Quote(null,100,1),60) &&
+            CloseTo(slam.Power(50,60),5f/6) && CloseTo(punch.Power(40,50),.8f) && CloseTo(slam.Power(40,60),2f/3) &&
+            CloseTo(combo.Quote(null,100,1),50) && CloseTo(combo.Power(10,50),.2f),"per start prices and partial power");
+        Check(Price("GoblinBrute","GoblinBrute_Taunt").Power(14,15)==0 && Price("Troll","unknown").Base==.50f &&
+            Price("unknown","unknown").Base==.24f && Price("Wolf","Wolf_Attack2").Base==.18f,"utility and price fallback");
+        var attributes=new float[20];
+        attributes[17]=attributes[18]=1;
+        foreach (float strength in new[]{0f,.5f,1f})
+        {
+            attributes[2]=strength;
+            var trainedTroll=new RidingResult(RideStats.Resolve(new MountDocument(),"Troll","Vertical"),default,new RidingPolicy(),
+                new float[11],attributes,null,false,"Troll",RiderProfile.Neutral);
+            Check(trainedTroll.AttackPower==1 && CloseTo(slam.Quote(trainedTroll,100,1),45) &&
+                CloseTo(slam.Quote(trainedTroll,100,.8f),36) && CloseTo(slam.Power(30,60),.5f),"Strength independent, stacked discounts once");
+        }
+        Check(slam.Power(1,60)>0 && slam.Power(0,60)==0 && slam.Power(1,slam.Quote(null,100,float.NaN))==0,"partial, exhausted and invalid");
+        var free=new MovePrice("Wolf","Wolf","Wolf_Attack1",false,"attack",false,new RidingPolicy{FreeMountAttacks=true});
+        Check(free.Quote(null,100,1)==0 && free.Power(1,0)==1 && free.Power(0,0)==0,"explicit server free mode");
+        RideBridge.SourceWeapon=key=>key=="KC_Construct_Wolf_Melee_2"?"Wolf_Attack3":key;
+        Check(Price("KC_Construct_Wolf","KC_Construct_Wolf_Melee_2").Base==.22f,"clone metadata");
+        RideBridge.SourceWeapon=null;
+        using (var file=new System.IO.StreamReader(typeof(MovePrice).Assembly.GetManifestResourceStream("KratyrTaming.AttackCosts.csv")))
+        {
+            while(file.ReadLine() is string line)
+            {
+                string[] row=line.Split(',');
+                if(row[0]=="Unmapped") continue;
+                bool airborne=row[0]=="Hatchling" || row[1]=="attack_flyingslam";
+                var price=Price(row[0],row[1],row[1].Length==0?row[2].Replace(" ","_"):row[1],airborne);
+                Check(CloseTo(price.Base*100,float.Parse(row[3],System.Globalization.CultureInfo.InvariantCulture)),line);
+            }
+        }
+        var overrideRules=new RidingPolicy();
+        overrideRules.AttackPrices[slam.Key]=31;
+        Check(overrideRules.Valid() && new MovePrice("Troll","Troll","troll_groundslam",false,"attack",false,overrideRules).Base==.31f,"exact host attack price");
+        overrideRules.AttackPrices[slam.Key]=float.NaN;
+        Check(!overrideRules.Valid(),"invalid attack price");
+        Check(CreatureCargo.Same(new byte[]{1,2},new byte[]{1,2}) && !CreatureCargo.Same(new byte[]{1,2},new byte[]{1,3}),"spill confirmation compares inventory contents");
+        Check(CreatureCargo.Confirmed(true,true,true,1) && !CreatureCargo.Confirmed(true,false,true,1) &&
+			!CreatureCargo.Confirmed(true,true,true,0) && !CreatureCargo.Confirmed(false,true,true,1),"spill needs fresh confirmation");
 		Check(MountCargo.Conflicts(false,false,true,false) && MountCargo.Conflicts(false,false,false,true) &&
 			!MountCargo.Conflicts(true,false,false,true) && !MountCargo.Conflicts(false,true,true,false),"reject duplicate vault or source");
 		Check(MountCargo.ReleaseProblem(false,true,0)==null && MountCargo.ReleaseProblem(true,true,0)!=null &&
@@ -1340,6 +1438,26 @@ internal static class Program
 		Check(!MountRuntime.CanDrop(true,false,true) && !MountRuntime.CanDrop(false,true,false) &&
             !MountRuntime.CanDrop(false,true,true),"fading and remote copies cannot release equipment");
         Check(MountRuntime.CanDrop(true,true,true) && MountRuntime.CanDrop(true,true,false),"post-fading and normal final death release equipment");
+        static bool NearRatio(float a,float b)=>Math.Abs(a-b)<.0001f;
+        Check(NearRatio(MountFit.BearRatio(.15f,.2f),.75f) && NearRatio(MountFit.BearRatio(.2f,.2f),1f)
+			&& NearRatio(MountFit.BearRatio(.3f,.2f),1.5f) && MountFit.BearRatio(0,.2f)==1f
+			&& MountFit.BearRatio(.2f,0)==1f,"summon base fit tracks relative spine length, independent of live scale");
+        var bearDoc=MountDocument.Parse("schemaVersion: 1\nspecies:\n  Bjorn:\n    bone: Spine\n");
+        var bearFit=MountIdentity.BearPlacement();
+        const string friendly=MountIdentity.BearSummon;
+        Check(MountIdentity.FitKey(friendly,"Bjorn",bearDoc)=="Bjorn","bear geometry fallback");
+        string mergedBear=MountSettings.MergeLab(MountDocument.Encode(bearDoc),new Dictionary<string,MountPlacement>{{friendly,bearFit}});
+        var applied=MountDocument.Parse(mergedBear);
+        Check(MountIdentity.FitKey(friendly,"Bjorn",applied)==friendly &&
+            MountIdentity.FitKey("Bjorn","Bjorn",applied)=="Bjorn" &&
+            MountIdentity.FitKey(friendly,"Wolf",applied)=="Wolf" &&
+            MountIdentity.Counterpart(friendly,friendly,applied)=="Bjorn" &&
+            MountIdentity.Counterpart(friendly,"Bjorn",applied)=="Bjorn" &&
+            applied.Species["Bjorn"].Bone=="Spine" &&
+            applied.Species[friendly].Bone=="Visual/Armature/Root/CoG" &&
+            applied.Species[friendly].Saddle[1]==.67f && applied.Species[friendly].Seat[1]==.8607848f &&
+            applied.Species[friendly].SeatRotation[0]==-7f && applied.Species[friendly].Scale[0]==1.6f,
+            "lab applies summon placement without affecting ordinary bears or handling");
         var aliases=MountDocument.Parse("schemaVersion: 1\nsummonSources: {CustomBear: Bjorn}\nspecies: {}");
         Check(MountIdentity.Counterpart("BMP_BjornFriendly","BMP_BjornFriendly",aliases)=="Bjorn" &&
             MountIdentity.Counterpart("CustomBear","CustomBear",aliases)=="Bjorn","managed summon source and host addition");
@@ -1404,7 +1522,23 @@ internal static class Program
             Check(AirStats("Seeker").FlightRoll==originalFlight[8]*.06f && AirStats("Hatchling").FlightRoll==originalFlight[8]*.06f &&
                 AirStats("Wolf").FlightRoll==0,"flight roll applies to mounted flyers only");
             Check(flightRules.FlightStaminaDrain && AirStats("Hatchling").FlightCost>0 &&
-                AirStats("Hatchling").AttackPoints(100,.1f)<1 && AirStats("Seeker").AttackPoints(100,1)==40,"base stamina attack cost and floor");
+                Price("Hatchling","cold","attack_spit",true).Quote(AirStats("Hatchling"),100,.1f)<1 && Price("Seeker","slam","attack_flyingslam",true).Quote(AirStats("Seeker"),100,1)==40,"base stamina attack cost and floor");
+            var wingEffects=new[]{.04f,0f,0f,.06f,0f,0f,0f,-.08f,0f};
+            RidingResult WithWings(string species,float[] mods)=>new RidingResult(RideStats.Resolve(new MountDocument(),species,"Horizontal"),
+                RideMobility.GroundJump(species,default),flightRules,new float[11],new float[19],null,false,species,RiderProfile.Neutral,wings:mods);
+            var sky=WithWings("Seeker",wingEffects);
+            var neutralAir=WithWings("Seeker",null).Air;
+            Check(CloseTo(Price("Seeker","slam","attack_flyingslam",true).Quote(sky,100,1),36.8f) &&
+                CloseTo(Price("Seeker","seeker_groundslam").Quote(sky,100,1),35) &&
+                CloseTo(Price("Hatchling","cold","attack_spit",true).Quote(WithWings("Hatchling",wingEffects),100,1),6.9f),"Skyhunter attack scope");
+            Check(CloseTo(sky.Air.Turn,1.06f) && CloseTo(sky.Air.Rate(AirMode.Cruise,100,100,1),7.28f) &&
+                CloseTo(sky.Air.Rate(AirMode.Hover,100,100,1),5) && CloseTo(sky.Air.Rate(AirMode.Glide,100,100,1),4) &&
+                CloseTo(sky.Air.Rate(AirMode.Descend,100,100,1,true),5),"Skyhunter powered movement only");
+            var wind=WithWings("Seeker",new[]{0f,.08f,-.04f,0f,0f,0f,0f,0f,0f}).Air;
+            Check(CloseTo(wind.Power,neutralAir.Power*1.08f) && CloseTo(wind.Brake,.96f),"Windrider power and braking");
+            var windDrake=WithWings("Hatchling",new[]{0f,0f,-.04f,0f,0f,0f,0f,0f,-.08f}).Air;
+            Check(CloseTo(windDrake.Rate(AirMode.Boost,100,100,1),1.84f) && CloseTo(windDrake.Rate(AirMode.Cruise,100,100,1),.92f) &&
+                CloseTo(windDrake.Rate(AirMode.Climb,100,100,1),1.35f) && CloseTo(windDrake.Rate(AirMode.Hover,100,100,1),.1f),"Drake cruise and boost only");
             flightRules.FlightStaminaDrain=false;
             Check(AirStats("Seeker").FlightCost==0 && AirStats("Hatchling").FlightCost==0,"passive drain opt out");
             flightRules.Innate=false;

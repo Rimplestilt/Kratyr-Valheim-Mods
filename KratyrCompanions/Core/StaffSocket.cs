@@ -22,9 +22,10 @@ namespace Kratyr.Companions
         private static string shortcutLabel;
         private static int tileClickFrame=-1;
         private static bool ShiftHeld => BepInEx.UnityInput.Current.GetKey(KeyCode.LeftShift) || BepInEx.UnityInput.Current.GetKey(KeyCode.RightShift);
+        private static bool ShowSocket => InventoryGui.instance && InventoryGui.IsVisible() && !InventoryGui.instance.IsContainerOpen();
         private static bool AllowDrop(InventoryGui __instance)
         {
-            if(!owner || slot==null || !InventoryGui.IsVisible() || CompanionMenu.IsOpen) return true;
+            if(!owner || slot==null || !ShowSocket || CompanionMenu.IsOpen) return true;
             var mouse=Input.mousePosition;
             var point=new Vector2(mouse.x,Screen.height-mouse.y);
             // The underlying inventory receives pointer-up too. Only the world
@@ -209,7 +210,7 @@ namespace Kratyr.Companions
             if(owner!=p) Load(p);
             UpdateStaffHud();
             if(slot==null) return;
-            if(!InventoryGui.IsVisible()) {editing=picker=false;status="";tile=default;}
+            if(!ShowSocket) {editing=picker=false;status="";tile=default;}
             else if(!CompanionMenu.IsOpen && !Menu.IsVisible() && !global::Console.IsVisible() &&
                 BepInEx.UnityInput.Current.GetKeyDown(KeyCode.Mouse0))
             {
@@ -239,7 +240,7 @@ namespace Kratyr.Companions
         internal static void Draw()
         {
             if(!owner || owner!=Player.m_localPlayer || slot==null || owner.IsDead() || CompanionMenu.IsOpen || global::Console.IsVisible() || Menu.IsVisible()) return;
-            bool inventory=InventoryGui.IsVisible();
+            bool inventory=ShowSocket;
             if(!inventory) return;
             float x=12,y=Screen.height-290;
             var gui=InventoryGui.instance;

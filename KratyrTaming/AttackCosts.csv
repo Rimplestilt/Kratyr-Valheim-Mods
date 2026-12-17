@@ -1,0 +1,150 @@
+Abomination,Abomination_attack1,source move 1,36.0
+Abomination,Abomination_attack2,source move 2,44.0
+Abomination,Abomination_attack3,source move 3,52.0
+Asksvin,,bite,26.0
+Asksvin,,charge,35.0
+Asksvin,,slam,42.0
+BMP_BjornFriendly,bjorn_bite,bite,30.0
+BMP_BjornFriendly,bjorn_claws,claws,40.0
+BMP_BjornFriendly,bjorn_swipe_combo,swipe_combo,50.0
+BMP_BjornFriendly,bjorn_swipe_l,swipe_l,34.0
+BMP_BjornFriendly,bjorn_swipe_r,swipe_r,36.0
+Barka,,heavy,28.0
+Barka,,light,18.0
+Bjorn,bjorn_bite,bite,30.0
+Bjorn,bjorn_claws,claws,40.0
+Bjorn,bjorn_swipe_combo,swipe_combo,50.0
+Bjorn,bjorn_swipe_l,swipe_l,34.0
+Bjorn,bjorn_swipe_r,swipe_r,36.0
+Bjorn_spiritcaller,bjorn_swipe_l,swipe_l,34.0
+Bjorn_spiritcaller,spiritbjorn_bite,bite,30.0
+Bjorn_spiritcaller,spiritbjorn_claws,claws,40.0
+Bjorn_spiritcaller,spiritbjorn_swipe_combo,swipe_combo,50.0
+Bjorn_spiritcaller,spiritbjorn_swipe_r,swipe_r,36.0
+Blob,,burst,22.0
+BlobLava,,burst,30.0
+Boar,boar_base_attack,source move 1,14.0
+Charred_Archer,charred_bow,source move 1,24.0
+Charred_Archer,charred_bow_volley,source move 2,42.0
+Charred_Mage,charred_magestaff_fire,source move 1,32.0
+Charred_Melee,charred_greatsword_swing,source move 1,32.0
+Charred_Melee,charred_greatsword_thrust,source move 2,26.0
+Draugr,,shot,22.0
+Draugr,draugr_axe,source move 1,20.0
+Draugr_Elite,draugr_sword,source move 1,30.0
+Draugr_Ranged,,shot,22.0
+Dverger,DvergerArbalest_shoot,source move 1,28.0
+Dverger,Dverger_melee,source move 2,17.0
+DvergerMageFire,DvergerStaffFire_fireball,source move 1,36.0
+DvergerMageFire,Dverger_melee,source move 2,18.0
+DvergerMageIce,DvergerStaffIce_icebolt,source move 1,25.0
+DvergerMageIce,Dverger_melee,source move 2,18.0
+DvergerMageSupport,DvergerStaffIce_icebolt,source move 1,25.0
+Elaking,Elaking_AttackClaw,source move 1,38.0
+Elaking,Elaking_AttackJump,source move 2,50.0
+ElakingMole,ElakingMole_AttackClaw,source move 1,26.0
+ElakingMole,ElakingMole_AttackClaw2,source move 2,34.0
+Fenring,Fenring_attack_claw,source move 1,22.0
+Fenring,Fenring_attack_jump,source move 2,34.0
+FenringMage_TW,TMMonsterItemFenringMage_AoESlam,verify move and utility,42.0
+FenringMage_TW,TMMonsterItemFenringMage_ClawAttack,verify move and utility,22.0
+FenringMage_TW,TMMonsterItemFenringMage_FreezeCone_TW,verify move and utility,34.0
+FenringMage_TW,TMMonsterItemFenringMage_HealSpell,verify move and utility,45.0
+Fox_TW,TMMonsterItem_fox_attack1,verify move and utility,10.0
+Fox_TW,TMMonsterItem_fox_attack2,verify move and utility,13.0
+Goblin,,club,23.0
+Goblin,,spear,21.0
+Goblin,,throw,26.0
+Goblin,GoblinSword,source move 1,20.0
+GoblinArcher,,shot,22.0
+GoblinBrute,GoblinBrute_Attack,verify move and utility,35.0
+GoblinBrute,GoblinBrute_RageAttack,verify move and utility,52.0
+GoblinBrute,GoblinBrute_Taunt,verify move and utility,15.0
+GoblinShaman,GoblinShaman_attack_fireball,source move 1,30.0
+GoblinShaman,GoblinShaman_attack_poke,source move 2,16.0
+Greydwarf,,throw,16.0
+Greydwarf,Greydwarf_attack,source move 1,14.0
+Greydwarf_Elite,Greydwarf_elite_attack,source move 1,25.0
+Greydwarf_Shaman,,heal,35.0
+Greydwarf_Shaman,,spray,24.0
+Greydwarf_Shaman,Greydwarf_shaman_attack,source move 1,16.0
+Greyling,Greyling_attack,source move 1,10.0
+GrizzlyBear_TW,TMMonsterItemBear_attack1,verify move and utility,30.0
+GrizzlyBear_TW,TMMonsterItemBear_attack2,verify move and utility,34.0
+GrizzlyBear_TW,TMMonsterItemBear_attack3,verify move and utility,38.0
+GrizzlyBear_TW,TMMonsterItemBear_attack4,verify move and utility,44.0
+GrizzlyBear_TW,TMMonsterItemBear_attack5,verify move and utility,50.0
+GrizzlyBear_TW,TMMonsterItemBear_taunt,verify move and utility,15.0
+Hatchling,,frost volley,7.5
+JotunWarrior,JotunWarrior2HSword_attack_charge,source move 3,52.0
+JotunWarrior,JotunWarrior2HSword_attack_cleave,source move 2,46.0
+JotunWarrior,JotunWarrior2HSword_attack_slash,source move 1,36.0
+JotunWitch,JotunWitch_attack_lightningbolt,source move 1,34.0
+JotunWitch,JotunWitch_attack_magicblast,source move 2,44.0
+Lox,lox_bite,source move 1,34.0
+Lox,lox_stomp,source move 2,48.0
+Moose,,charge,32.0
+Moose,,gore,23.0
+Morgen,Morgen_bite,source move 1,30.0
+Morgen,Morgen_bodyslam,source move 4,52.0
+Morgen,Morgen_roll_left,source move 5,40.0
+Morgen,Morgen_roll_right,source move 6,40.0
+Morgen,Morgen_swipe_1,source move 2,34.0
+Morgen,Morgen_swipe_2,source move 3,36.0
+Neck,Neck_BiteAttack,source move 1,10.0
+ObsidianGolem_TW,TMMonsterItem_obsidiangolem_attack_doublesmash,verify move and utility,58.0
+ObsidianGolem_TW,TMMonsterItem_obsidiangolem_attack_left_groundslam,verify move and utility,50.0
+ObsidianGolem_TW,TMMonsterItem_obsidiangolem_attack_spike,verify move and utility,35.0
+ObsidianGolem_TW,TMMonsterItem_obsidiangolem_attack_spikesweep,verify move and utility,42.0
+ObsidianGolem_TW,TMMonsterItem_obsidiangolem_throw,verify move and utility,38.0
+RottingElk_TW,TMMonsterItemElk_attack1,verify move and utility,23.0
+RottingElk_TW,TMMonsterItemElk_attack2,verify move and utility,30.0
+RottingElk_TW,TMMonsterItemElk_attack3,verify move and utility,37.0
+SA_Crocodile,Attack_Crocodile01_marinelife,verify move and utility,18.0
+SA_Crocodile,Attack_Crocodile02_marinelife,verify move and utility,23.0
+SA_Crocodile,Attack_Crocodile03_marinelife,verify move and utility,30.0
+SA_Crocodile,Attack_Crocodile04_marinelife,verify move and utility,38.0
+Seal,,bite,12.0
+Seeker,attack_flyingslam,attack_flyingslam,40.0
+Seeker,seeker_claw_left,source move 2,20.0
+Seeker,seeker_claw_right,source move 3,22.0
+Seeker,seeker_groundslam,source move 4,35.0
+Seeker,seeker_pincers,source move 1,25.0
+SeekerBrute,SeekerBrute_Taunt,verify move and utility,16.0
+SeekerBrute,SeekerBrute_bite,source move 1,32.0
+SeekerBrute,SeekerBrute_groundslam,source move 3,50.0
+SeekerBrute,SeekerBrute_ram,source move 2,42.0
+Serpent,,bite,36.0
+Shark_TW,TMMonsterItem_sharkbite_TW,verify move and utility,25.0
+Shark_TW,TMMonsterItem_sharkjumpbite_TW,verify move and utility,36.0
+Sheep_TW,TMMonsterItem_Sheep_base_attack,verify move and utility,12.0
+Sheep_TW,TMMonsterItem_Sheep_charge_attack,verify move and utility,19.0
+Skeleton,,shot,16.0
+Skeleton,skeleton_sword,source move 1,14.0
+StoneGolem,,double smash,55.0
+StoneGolem,,sweep,41.0
+StoneGolem,stonegolem_attack1_spike,spike,32.0
+StoneGolem,stonegolem_attack2_left_groundslam,source move 1,48.0
+Surtling,imp_fireball_attack,source move 1,18.0
+Tick,,bite,10.0
+Troll,troll_groundslam,source move 2,60.0
+Troll,troll_log_swing_h,verify move and utility,60.0
+Troll,troll_log_swing_v,verify move and utility,50.0
+Troll,troll_punch,source move 1,50.0
+Troll,troll_throw,source move 3,50.0
+Ulv,Ulv_attack1_bite,bite,20.0
+Ulv,Ulv_attack2_slash,slash,25.0
+Unbjorn,unbjorn_bite,bite,35.0
+Unbjorn,unbjorn_claws,claws,45.0
+Unbjorn,unbjorn_swipe_combo,swipe_combo,55.0
+Unbjorn,unbjorn_swipe_l,swipe_l,38.0
+Unbjorn,unbjorn_swipe_r,swipe_r,40.0
+Unmapped,,area or full combo,42.0
+Unmapped,,heavy,34.0
+Unmapped,,quick,16.0
+Unmapped,,shot,23.0
+Unmapped,,standard,24.0
+Unmapped,,utility,15.0
+Wolf,Wolf_Attack1,source move 1,15.0
+Wolf,Wolf_Attack2,source move 2,18.0
+Wolf,Wolf_Attack3,source move 3,22.0

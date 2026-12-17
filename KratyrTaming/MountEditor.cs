@@ -22,7 +22,7 @@ namespace Kratyr.Taming
 		internal static readonly string[] labels = { "Saddle", "Saddle rotation", "Model scale", "Rider seat", "Rider rotation", "Interaction", "Interaction bounds", "Dismount", "Cargo" };
 		private static readonly string[] scalars = { "Exit radius", "Minimum height", "Maximum height" };
 		private int group;
-		private bool species, dirty, invalid, admin, inputLocked;
+		private bool speciesOnly, species, dirty, invalid, admin, inputLocked;
 		private float refreshAt;
 		private Rect window;
 		private CursorLockMode priorLock;
@@ -30,8 +30,13 @@ namespace Kratyr.Taming
 		internal static void Open(GroundMount m)
 		{
 			if (MountLab.Busy) throw new InvalidOperationException("End the fitting lab first.");
-			if (m == null || !m.Profile(out _) || !m.Allowed(Player.m_localPlayer) || m.Occupied)
-				throw new InvalidOperationException("Look at an eligible, unridden tame within reach.");
+			if (m == null || !m.Profile(out _)) throw new InvalidOperationException("Aim at a supported mount.");
+			if (m.Occupied) throw new InvalidOperationException("Dismount before adjusting the seat.");
+			if (!m.Near(Player.m_localPlayer)) throw new InvalidOperationException("Move within 3 m of the creature.");
+			bool sharedOnly=!m.Allowed(Player.m_localPlayer);
+			if (sharedOnly && !(m.FitId==MountIdentity.BearSummon && ZNet.instance.LocalPlayerIsAdminOrHost() &&
+				!m.Body.IsDead() && MountIdentity.Managed(m.Data)))
+				throw new InvalidOperationException("Only the creature's handler can edit its individual placement.");
 			Close();
 			var editor = new GameObject("KT Mount Placement").AddComponent<MountEditor>();
 			active = editor;
@@ -51,7 +56,8 @@ namespace Kratyr.Taming
 					}
 				editor.paths = bones.ToArray();
 				editor.admin = ZNet.instance.LocalPlayerIsAdminOrHost();
-				editor.species = !MountRuntime.Policy.IndividualOverrides;
+				editor.speciesOnly=sharedOnly;
+				editor.species = sharedOnly || !MountRuntime.Policy.IndividualOverrides;
 				if (editor.species && !editor.admin)
 					throw new InvalidOperationException("Individual overrides are disabled by the host.");
 				editor.window = new Rect(28, 55, 650, 465);
@@ -71,7 +77,7 @@ namespace Kratyr.Taming
 			reference = MountDocument.Encode(species ? basic : mount.Effective(basic));
 			stamp = species ? MountSettings.Signature(MountDocument.Encode(basic)) : MountSettings.IndividualStamp(mount, basic);
 			var shipped = MountDocument.Parse(MountDocument.Defaults());
-			baseline = species && shipped.Species.TryGetValue(mount.Species, out var original) ? original : basic;
+			baseline = species && shipped.Species.TryGetValue(mount.FitId, out var original) ? original : species && mount.FitId==MountIdentity.BearSummon ? MountIdentity.BearPlacement() : basic;
 			SetDraft(MountDocument.Decode(reference));
 		}
 		private void SetDraft(MountPlacement p)
@@ -151,12 +157,12 @@ namespace Kratyr.Taming
 		{
 			if (active != this)
 				return;
-			window = GUI.Window(GetInstanceID(), window, Draw, "Mount placement  ·  " + mount.Species);
+			window = GUI.Window(GetInstanceID(), window, Draw, "Mount placement  ·  " + mount.FitId);
 		}
 		private void Draw(int id)
 		{
 			bool was = species;
-			GUI.enabled = MountRuntime.Policy.IndividualOverrides;
+			GUI.enabled = !speciesOnly && MountRuntime.Policy.IndividualOverrides;
 			if (GUI.Toggle(new Rect(16, 30, 115, 24), !species, "Individual", "Button"))
 				species = false;
 			GUI.enabled = admin;
@@ -165,6 +171,8 @@ namespace Kratyr.Taming
 			GUI.enabled = true;
 			if (was != species)
 				LoadDraft();
+			if (species && mount.FitId==MountIdentity.BearSummon)
+				GUI.Label(new Rect(260,30,375,24),"Shared placement for summoned bears only");
 			GUI.Label(new Rect(16, 70, 100, 24), "Bone or path");
 			string bone = GUI.TextField(new Rect(123, 68, 289, 25), boneInput, 180);
 			if (bone != boneInput)
@@ -275,7 +283,7 @@ namespace Kratyr.Taming
 		{
 			try
 			{
-				string file = Path.Combine(Plugin.DirectoryPath, "Placement-" + mount.Species + ".yaml");
+				string file = Path.Combine(Plugin.DirectoryPath, "Placement-" + mount.FitId + ".yaml");
 				if (export)
 				{
 					draft.Validate();
@@ -298,7 +306,7 @@ namespace Kratyr.Taming
 				Preview();
 				string raw = MountDocument.Encode(draft);
 				if (species)
-					MountSettings.SaveSpecies(mount.Species, stamp, raw);
+					MountSettings.SaveSpecies(mount.FitId, stamp, raw);
 				else
 					mount.View.InvokeRPC("KT_SetFit1", stamp, raw == MountDocument.Encode(basic) ? "" : raw);
 				Close();

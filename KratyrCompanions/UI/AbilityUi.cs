@@ -1090,7 +1090,7 @@ namespace Kratyr.Companions
 					$"Recover {Percent(AbilityProgression.SubsumeFraction(rank) * power, AbilityProgression.SubsumeFraction(previous) * power)} of the summon’s remaining HP · {AbilityProgression.EssencePercent(rank)}% eligible Soul Essence  ·  "
 					+ $"{Seconds(AbilityProgression.SubsumeCooldown(rank) * castTime, AbilityProgression.SubsumeCooldown(previous) * castTime)} cooldown",
 				CompanionAbility.Stockpile => "Deposit available cargo into a player-built chest.",
-				CompanionAbility.Hold => "Keep the follower’s slot and return it to the marked position.",
+				CompanionAbility.Hold => "Hold position without changing whether this companion uses a follower slot.",
 				CompanionAbility.SpiritRecall => $"Recover {AbilityProgression.RecallPercent(rank)}% of eligible Soul Essence",
 				CompanionAbility.Regroup => $"+{15+rank-1}% catch-up speed for {20+rank-1}s",
 				CompanionAbility.Target => "Free at Leadership 10. Priority lasts 12s, or ends after 5s without progress.",

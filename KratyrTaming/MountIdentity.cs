@@ -11,10 +11,25 @@ namespace Kratyr.Taming
     // growth, food or taming by treating a construct or summon as a wild animal.
     internal static class MountIdentity
     {
+        internal const string BearSummon="BMP_BjornFriendly";
+
+        // Only the equipment geometry differs. Keep Bjorn for handling, rolls and training.
+        internal static string FitKey(string prefab,string species,MountDocument policy) =>
+            prefab==BearSummon && species=="Bjorn" && policy?.Species.ContainsKey(BearSummon)==true
+                ? BearSummon : species;
+
+        internal static MountPlacement BearPlacement() => new MountPlacement {
+            Bone="Visual/Armature/Root/CoG", Pose="native",
+            Saddle=new[]{0f,.67f,.1800005f}, Rotation=new[]{-7f,0f,0f},
+            Scale=new[]{1.6f,1f,1.2f}, Seat=new[]{0f,.8607848f,.6260745f},
+            SeatRotation=new[]{-7f,0f,0f}, Exit=new[]{2.2f,0f,0f}
+        };
+
         internal static string Counterpart(string prefab,string source,MountDocument policy)
         {
             if (source==null) return prefab;
             if (source.Length==0) return "";
+            if (prefab==BearSummon && source=="Bjorn") return source;
             if (source!=prefab) return policy?.Species.ContainsKey(prefab)==true ? prefab : source;
             if (policy?.SummonSources!=null && policy.SummonSources.TryGetValue(prefab,out var exact)) return exact;
             return prefab switch

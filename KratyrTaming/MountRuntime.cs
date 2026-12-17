@@ -63,10 +63,19 @@ namespace Kratyr.Taming
 				}
 				a.Context.AddString(m.Species + "  gear=" + m.Data.GetString(GroundMount.Gear) + "  bags=" + m.Data.GetString(GroundMount.Bags) +
 					"  height=" + m.Body.GetCollider().bounds.size.y.ToString("0.00") + " m  rider=" + m.Data.GetLong(ZDOVars.s_user));
+				if (m.FitId==MountIdentity.BearSummon)
+				{
+					var d=m.Data;
+					var visual=m.Body.transform.Find("Visual");
+					var mode=d.GetBool("KratyrCompanions.NormalSize") ? (d.GetBool("KratyrCompanions.HalfSize")?"half":"normal"):"true";
+					string report=$"Fit {m.FitId}, size {mode}, body {m.Body.transform.localScale}, visual {visual?.lossyScale}, SLS {d.GetVec3("SLS_SIZE",Vector3.zero)}, individual {d.GetString(GroundMount.Override).Length>0}";
+					a.Context.AddString(report);
+					Plugin.Log.LogInfo(report);
+				}
 				if (m.Profile(out var profile))
 					a.Context.AddString(RideStats.Resolve(Policy,m.Species,profile.Posture).ToString());
 				if (m.Fit != null)
-					a.Context.AddString("Bone " + m.Fit.Path + "  seat " + m.Fit.Seat.position + "  safe dimensions=" + m.Fit.Safe(m.Body));
+					a.Context.AddString("Bone " + m.Fit.Path + "  base fit x" + m.Fit.BaseFitScale.ToString("0.###") + "  seat " + m.Fit.Seat.position + "  live scale " + m.Fit.Frame.lossyScale + "  " + (m.Fit.SeatProblem(m.Body) ?? "Fit OK"));
 			});
 			new Terminal.ConsoleCommand("kt_unfit", "Return the targeted creature's bags or saddle to your inventory", a =>
 			{
@@ -86,14 +95,14 @@ namespace Kratyr.Taming
 		}
 		internal static GroundMount Known(Character c) => c && mounts.TryGetValue(c, out var m) ? m : null;
 		internal static void RequestCargoOwnership(GroundMount m) => Begin(m, "cargo", null);
-		internal static GroundMount Target()
+		internal static GroundMount Target(float range=15f)
 		{
 			var hover = Player.m_localPlayer ? Player.m_localPlayer.GetHoverObject() : null;
 			var c = hover ? hover.GetComponentInParent<Character>() : null;
 			if (!c && Camera.main && Player.m_localPlayer)
 			{
 				var camera = Camera.main.transform;
-				var hits = Physics.RaycastAll(camera.position, camera.forward, 15f, LayerMask.GetMask("character", "character_net", "Default", "piece", "terrain"), QueryTriggerInteraction.Ignore);
+				var hits = Physics.RaycastAll(camera.position, camera.forward, range, LayerMask.GetMask("character", "character_net", "Default", "piece", "terrain"), QueryTriggerInteraction.Ignore);
 				Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
 				foreach (var hit in hits)
 				{
@@ -127,7 +136,7 @@ namespace Kratyr.Taming
 			bool lox=prefab.name=="Lox" && tame && tame.m_saddle && (MountSettings.CustomLox || d.GetString(GroundMount.Gear).Length>0);
 			if ((!lox && ((!tame ? !MountIdentity.Managed(d) : tame.m_saddle) || c.GetComponentInChildren<Sadle>(true))) || LegacyGuard.Gear(d) || !c.GetComponent<MonsterAI>() || c.GetComponent<Growup>() || !MountIdentity.Safe(c, d))
 				return null;
-			m = new GroundMount(c, tame, v, species,lox);
+			m = new GroundMount(c, tame, v, species,lox,prefab.name);
 			if (!tame || !tame.enabled) independent.Add(m);
 			mounts.Add(c, m);
 			RideBridge.Ensure(c,false);
@@ -139,15 +148,15 @@ namespace Kratyr.Taming
 		}
 		internal static bool OccupiedSpecies(string id)
 		{
-			foreach (var m in mounts.Values) if (m.Species==id && m.Occupied) return true;
+			foreach (var m in mounts.Values) if (m.FitId==id && m.Occupied) return true;
 			return false;
 		}
 		internal static void CheckGearChange(Dictionary<string,MountPlacement> edits)
 		{
 			foreach (var m in mounts.Values)
 			{
-				if (!edits.TryGetValue(m.Species,out var fit) && (!MountSettings.Inherits(m.Species) ||
-					!edits.TryGetValue(Standalone.FitParent(m.Species),out fit))) continue;
+				if (!edits.TryGetValue(m.FitId,out var fit) && (!MountSettings.Inherits(m.FitId) ||
+					!edits.TryGetValue(Standalone.FitParent(m.FitId),out fit))) continue;
 				if (!m.Profile(out var current) || fit.Posture==current.Posture || m.Data is not ZDO d) continue;
 				if (d.GetString(GroundMount.Gear).Length>0)
 					throw new InvalidOperationException("Remove riding gear from "+m.Species+" before changing its gear style.");
@@ -168,7 +177,7 @@ namespace Kratyr.Taming
 			foreach (var c in Character.GetAllCharacters())
 				Bind(c);
 			foreach (var m in mounts.Values)
-			if (global || species.Contains(m.Species))
+			if (global || species.Contains(m.FitId))
 				m.Refresh();
 		}
 		internal static void Clear()
@@ -202,16 +211,19 @@ namespace Kratyr.Taming
 			operation = nonce = null;
 			pendingItem = null;
 		}
-		private static void Begin(GroundMount m, string op, ItemDrop.ItemData item)
+		internal static void ResumeAtExit(GroundMount m) => Begin(m,"ride",null);
+        private static void Begin(GroundMount m, string op, ItemDrop.ItemData item)
 		{
 			var p = Player.m_localPlayer;
-			if (pending != null || !m.Allowed(p) || m.Occupied || p.IsAttached())
+			if (pending != null || !(op=="cargo" ? m.CargoAllowed(p) : m.Allowed(p)) || m.Occupied || p.IsAttached())
 			{
 				Message("Mount is busy or unavailable.");
 				return;
 			}
 			if (op == "ride" && m.RideProblem(p) is string reason)
 			{
+				if (m.Fit!=null && m.Species=="Bjorn" && m.Fit.SeatProblem(m.Body)!=null)
+					Plugin.Log.LogWarning($"Bear ride refused on {m.Body.name}: {reason} Bone {m.Fit.Path}, base fit {m.Fit.BaseFitScale:0.###}, live scale {m.Fit.Frame?.lossyScale}, body {m.Body.GetCollider()?.bounds.size}");
 				Message(reason);
 				return;
 			}
@@ -224,12 +236,13 @@ namespace Kratyr.Taming
 			if (op == "ride")
 				m.View.InvokeRPC("KT_Ride1", nonce, m.Data.GetLong(GroundMount.Epoch));
 			else if (!m.Data.IsOwner())
-				m.View.InvokeRPC("KT_EquipmentOwner1");
+				m.View.InvokeRPC(op=="cargo" ? "KT_CargoOwner2" : "KT_EquipmentOwner1");
 			Tick();
 		}
 		internal static void Tick()
 		{
 			RideTraining.Tick();
+            MountedPortal.Remount();
 			if (independent.Count!=0 && Time.unscaledTime>=nextSync)
 			{
 				nextSync=Time.unscaledTime+.5f;
@@ -249,7 +262,7 @@ namespace Kratyr.Taming
 				return;
 			var m = pending;
 			var p = Player.m_localPlayer;
-			if (!p || !m.Body || m.Data == null || !m.Near(p) || Time.unscaledTime > expires)
+			if (!p || !m.Body || m.Data == null || !(operation=="cargo" ? m.CargoAllowed(p) : m.Near(p)) || Time.unscaledTime > expires)
 			{
 				Cancel();
 				Message("Mount request expired.");

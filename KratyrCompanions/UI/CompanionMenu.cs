@@ -155,7 +155,9 @@ namespace Kratyr.Companions
 		private static int heldMouseButtons;
 		private static Texture2D panelTexture, buttonTexture, highlightTexture, pressedTexture, dividerTexture;
 		private static readonly List<Texture2D> rosterTextures = new List<Texture2D>();
-		private static GUIStyle windowStyle, headingStyle, titleStyle, labelStyle, buttonStyle, activeButtonStyle, insetStyle, rowStyle, activeRowStyle;
+		private static GUIStyle packSlot;
+        internal static GUIStyle PackSlot => packSlot ??= WardenCargoUi.InventorySlotStyle(buttonStyle);
+        private static GUIStyle windowStyle, headingStyle, titleStyle, labelStyle, buttonStyle, activeButtonStyle, insetStyle, rowStyle, activeRowStyle;
 		private static readonly GUIStyle[,] rosterStyles = new GUIStyle[SpecializationRules.KindCount, 2];
 		private static readonly GUIStyle[,] classButtons = new GUIStyle[SpecializationRules.KindCount, 3];
 		private static GUIStyle navigationTab, activeNavigationTab;
@@ -170,7 +172,7 @@ namespace Kratyr.Companions
 		internal static bool BlocksRenameKeys => compendiumOpen ? guideTyping : HallEditing || CapturesRenameInput || ShowsSettings && (typingProfile || numberEdit!=null) || renameClosedFrame == Time.frameCount;
 		internal static bool GuideOpen => compendiumOpen;
 		internal static bool BlocksMovement => EditingHud || BlocksRenameKeys || IsOpen && monument != ZDOID.None || ConstructWorkbench.BlocksMovement;
-		internal static bool BlocksMouseButtons => !MountInventory && BlockInput || heldMouseButtons != 0 || AbilityUi.BlockMouse;
+		internal static bool BlocksMouseButtons => !NativeMountInventory && BlockInput || heldMouseButtons != 0 || AbilityUi.BlockMouse;
 		internal static bool EditingHud => ShowsSettings && settingsGroup==0 && Plugin.Settings.Presentation.Enabled.Value;
 		private static bool ShowsSettings => IsOpen && !compendiumOpen && !targeted && !commanding && monument == ZDOID.None && tab == Tab.Settings;
 		internal static bool WantsTemperamentDetail => IsOpen && !compendiumOpen && !commanding && !ShowsSettings && !ShowsPlayer && monument==ZDOID.None && Plugin.Settings.Presentation.Enabled.Value && (creatureTab is CreatureTab.Temperament or CreatureTab.Overview || creatureTab==CreatureTab.History && historySheet==4);
@@ -1213,7 +1215,7 @@ namespace Kratyr.Companions
 			Array.Clear(classButtons, 0, classButtons.Length);
 			Array.Clear(creaturePageStyles, 0, creaturePageStyles.Length);
 			overviewLeft = overviewCenter = overviewRight = null;
-			windowStyle = headingStyle = titleStyle = labelStyle = buttonStyle = activeButtonStyle = insetStyle = rowStyle = activeRowStyle = loyaltyStyle = sectionStyle = conditionHeadingStyle = attributeStyle = attributeEffectStyle = null;
+			packSlot = windowStyle = headingStyle = titleStyle = labelStyle = buttonStyle = activeButtonStyle = insetStyle = rowStyle = activeRowStyle = loyaltyStyle = sectionStyle = conditionHeadingStyle = attributeStyle = attributeEffectStyle = null;
 			modeCountStyle = closeHeaderStyle = footerHeadingStyle = null;
 			lostLabelStyle = null;
 			rosterNameStyle = selectedRosterNameStyle = rosterTimeStyle = rosterLowTimeStyle = rosterFadingStyle = fadingTitleStyle = restingStatusStyle = summonLifetimeStyle = null;
@@ -1787,7 +1789,7 @@ namespace Kratyr.Companions
 					else if (row.Holding && CompanionAbilities.LocalRank(CompanionAbility.Hold) > 0)
 					{
 						GUILayout.Label("Holding position", insetStyle);
-						if (GUILayout.Button("Resume following", buttonStyle))
+						if (GUILayout.Button("Release hold", buttonStyle))
 							queuedAction = () => LeadershipAbilities.RequestOrder(CompanionAbility.Hold, row.Id, resumeFromRoster: true);
 					}
 					else if (row.Creature && Loyalty.RogueSummon(GameAccess.Data(row.Creature)))
@@ -2045,7 +2047,7 @@ namespace Kratyr.Companions
 			if (time.IsLow) remaining = FadingPatches.RedName(remaining);
 			string maximum = time.MaximumLabel;
 			string label = time.Sustained ? SummonLifetime.SustainingLabel : "Summon lifetime remaining";
-			string paused = time.Running || time.Sustained ? "" : " paused";
+			string paused = time.PauseSuffix;
 			GUILayout.Label($"{label}  ·  {remaining}{(maximum == null ? "" : " / " + maximum)}{paused}", summonLifetimeStyle, SliderWidth);
 		}
 
@@ -2444,7 +2446,7 @@ namespace Kratyr.Companions
 				bool resume = LeadershipAbilities.Holding(data, actor);
 				string blocked = !CompanionNetwork.CanUseAbilities ? "Abilities unavailable"
 					: LeadershipAbilities.BlockOrder(GameAccess.Data(Player.m_localPlayer), data, CompanionAbility.Hold, resume);
-				if (FixedButton(other, resume ? "Resume following" : CompanionAbilities.Name(CompanionAbility.Hold), options.Control && blocked == null, theme.Button, blocked ?? (resume ? "Resume following" : "Stay here during portal and dungeon travel")))
+				if (FixedButton(other, resume ? "Release hold" : CompanionAbilities.Name(CompanionAbility.Hold), options.Control && blocked == null, theme.Button, blocked ?? (resume ? "Release hold" : "Stay here during portal and dungeon travel")))
 					queuedAction = () => LeadershipAbilities.RequestOrder(CompanionAbility.Hold, data.m_uid, resume);
 				if (!options.Reassure && !options.CanTransfer) return;
 				GUILayout.Space(ButtonGap);

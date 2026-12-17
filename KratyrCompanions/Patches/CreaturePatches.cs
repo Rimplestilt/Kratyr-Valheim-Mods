@@ -473,7 +473,7 @@ namespace Kratyr.Companions
 		private static bool ChatInputPrefix() => !CompanionMenu.BlocksRenameKeys;
 		private static bool ScrollPrefix(ref float __result)
 		{
-			if (CompanionMenu.MountInventory || !CompanionMenu.BlockInput) return true;
+			if (CompanionMenu.NativeMountInventory || !CompanionMenu.BlockInput) return true;
 			__result = 0; return false;
 		}
 	}

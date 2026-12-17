@@ -77,13 +77,17 @@ namespace Kratyr.Taming
 			if (!Enabled || InheritedFits==null) return;
 			foreach (var id in InheritedFits)
 				{
-				if (Species.ContainsKey(id) || !Species.TryGetValue(Standalone.FitParent(id),out var fit)) continue;
-				if (fit.Posture is "Horizontal" or "Vertical" && compatible(id,fit)) Species.Add(id,fit);
-				else if (id=="Greydwarf_Elite")
+				if (Species.ContainsKey(id)) continue;
+				// Older hosts listed the Brute as an inherited Greydwarf.
+				if (id=="Greydwarf_Elite")
 				{
-					var fallback=Parse(Defaults()).Species[id];
-					if (compatible(id,fallback)) Species.Add(id,fallback);
+					var brute=Standalone.SavedFit(id);
+					if (compatible(id,brute)) Species.Add(id,brute);
+					continue;
 				}
+				var parent=Standalone.FitParent(id);
+				if (parent!=null && Species.TryGetValue(parent,out var fit) &&
+					fit.Posture is "Horizontal" or "Vertical" && compatible(id,fit)) Species.Add(id,fit);
 			}
 		}
 		public Dictionary<string, RideStats> Handling { get; set; }
@@ -114,7 +118,7 @@ namespace Kratyr.Taming
 			if (d?.SchemaVersion != 1 || d.Species == null || d.Species.Count > 256)
 				throw new FormatException("Invalid mount profile schema.");
 			if (d.InheritedFits!=null && (d.InheritedFits.Length>1024 || d.InheritedFits.Any(id=>
-				string.IsNullOrEmpty(id) || id.Length>100 || Standalone.FitParent(id)==null)))
+				string.IsNullOrEmpty(id) || id.Length>100 || (id!="Greydwarf_Elite" && Standalone.FitParent(id)==null))))
 				throw new FormatException("Invalid inherited mount list.");
 			if (d.Riding == null || !d.Riding.Valid()) throw new FormatException("Invalid riding policy.");
 			if (d.SummonSources==null || d.SummonSources.Count>256 ||

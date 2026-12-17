@@ -156,9 +156,10 @@ namespace Kratyr.Taming
 		internal static void Reset()
 		{
 			ride=null;
+			swimSprint=false;
 			surfaceVolume=null;
 			surface=-10000;
-			nextSurface=0;
+			nextSurface=nextFooting=0; wading=false;
 			autoSprint=false;
 			sprintFrame=-1;
 			leap=default;
@@ -172,6 +173,12 @@ namespace Kratyr.Taming
 			Reset();
 			return false;
 		}
+		private static bool swimSprint;
+		internal static (float Speed,float Drain) SwimFactors(bool steering,bool sprint,float stamina) =>
+			steering && sprint && stamina>0 ? (1.3f,2f) : (1f,1f);
+		internal static (float Speed,float Drain) SwimRates(Sadle saddle) =>
+			ride!=null && ride.Controller==saddle && swimSprint
+				? SwimFactors(RideHandling.Steering,true,saddle.GetStamina()) : (1f,1f);
 		internal static bool External => external;
 		internal static bool AutoSprint => autoSprint;
 		internal static (float Bonus,float Bond,float Cap) JumpInfo(ZDO data,long rider) => paired ? jumpMods(data,rider) : default;
@@ -235,6 +242,7 @@ namespace Kratyr.Taming
 		}
 		internal static void Sprint(Player rider,ref bool run)
 		{
+			swimSprint=false;
 			if (ride==null || !Owns(ride.Body) || !MountedControls.Movement() ||
 				rider.IsDead() || rider.IsTeleporting()) return;
 			if (!MountAccess.InputBlocked && !InventoryGui.IsVisible() && sprintFrame!=Time.frameCount && (paired ? sprint() : ZInput.GetKeyDown(KeyCode.R)))
@@ -242,6 +250,8 @@ namespace Kratyr.Taming
 				sprintFrame=Time.frameCount;
 				autoSprint=!autoSprint;
 			}
+			// Read the player's sprint binding before applying the land auto-sprint toggle.
+			swimSprint=run;
 			run|=autoSprint;
 		}
 
@@ -342,6 +352,20 @@ namespace Kratyr.Taming
 		}
 
 		private const float DrakeDepth=.55f;
+        internal static bool Wade(float waterDepth,float swimDepth,float normal) =>
+            normal>=.6f && waterDepth<=Mathf.Clamp(swimDepth+.18f,.4f,1.15f);
+        private static float nextFooting;
+        private static bool wading;
+        private static bool HasFooting(Character c)
+        {
+            if (Time.time<nextFooting) return wading;
+            nextFooting=Time.time+.1f;
+            var pos=c.transform.position;
+            float level=c.InWater() ? c.GetLiquidLevel() : surface;
+            wading=level>-500 && Physics.Raycast(pos+Vector3.up*.35f,Vector3.down,out var hit,.65f,
+                MountFit.Masks.Floor,QueryTriggerInteraction.Ignore) && Wade(level-hit.point.y,c.m_swimDepth,hit.normal.y);
+            return wading;
+        }
 		private static WaterVolume surfaceVolume;
 		private static float surface=-10000, nextSurface;
 		// A flight rig can miss liquid trigger contact while falling. Only probe the ridden
@@ -382,7 +406,14 @@ namespace Kratyr.Taming
 				__state=(false,__instance.m_swimDepth);
 				__instance.m_canSwim=true;
 			}
-			private static void Finalizer(Character __instance,(bool Enabled,float Depth)? __state)
+			private static void Postfix(Character __instance,ref float ___m_swimTimer)
+            {
+                if (ride==null || !ReferenceEquals(ride.Body,__instance) || ___m_swimTimer>=.5f ||
+                    !Owns(__instance) || __instance.IsFlying() || __instance.InLava()) return;
+                // Release the swimming latch as soon as there is walkable ground beneath the animal.
+                if (HasFooting(__instance)) ___m_swimTimer=.51f;
+            }
+            private static void Finalizer(Character __instance,(bool Enabled,float Depth)? __state)
 			{
 				if (!__state.HasValue) return;
 				__instance.m_canSwim=__state.Value.Enabled;
@@ -415,10 +446,15 @@ namespace Kratyr.Taming
 				__state=(true,__instance.m_swimSpeed,__instance.m_swimAcceleration,__instance.m_swimDepth,___m_liquidLevel);
 				float load=Landings.Motion(__instance,ride.LoadFactor).Swim(RideTraining.Result?.V3?.Family=="Neck");
 				bool tired=(RideTraining.Result?.V3!=null || RideFlight.Supported(ride.Species)) && ride.Controller.GetStamina()<=0;
-				__instance.m_swimSpeed=result.Speed*load*(tired ? .4f : 1f);
-				if (ride.Species=="Hatchling")
-				{
-					__instance.m_swimDepth=DrakeDepth;
+				__instance.m_swimSpeed=result.Speed*load*(tired ? .4f : SwimRates(ride.Controller).Speed);
+				if (tired && __instance.GetMoveDir().sqrMagnitude>.01f)
+                {
+                    __instance.m_swimSpeed=Math.Max(__instance.m_swimSpeed,Math.Min(result.Speed*load,1f));
+                    __instance.m_swimAcceleration=Math.Max(.5f,__instance.m_swimAcceleration);
+                }
+                if (ride.Species=="Hatchling")
+                {
+                    __instance.m_swimDepth=DrakeDepth;
 					___m_liquidLevel=Math.Max(___m_liquidLevel,surface);
 					__instance.m_swimAcceleration=Math.Max(.1f,__instance.m_swimAcceleration);
 					// Arrest a dive on water entry. Native swimming steers and follows waves.

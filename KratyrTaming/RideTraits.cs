@@ -8,7 +8,7 @@ namespace Kratyr.Taming
 		// Versioned capabilities shared with KC TraitBody. Origin and wear belong to KC.
 		private const int Ground=1,Cargo=2,Fall=4,Swim=8,Steps=16,Fed=32,Jump=64,Drown=128,Momentum=2048;
 		internal static int TraitRevision;
-		private static Action<ZDO,float[]> readExtra;
+		private static Action<ZDO,float[]> readExtra,readFlight;
 		private static Func<ZDO,bool> grantsSwim;
 		internal static bool SwimPermission(ZDO d,bool legacy)=>grantsSwim?.Invoke(d)??legacy;
 		private static void BindTraits(Type bridge)
@@ -16,10 +16,13 @@ namespace Kratyr.Taming
 			bridge.GetMethod("RegisterKeeperTravel")?.Invoke(null,new object[]{new Action<Player,UnityEngine.Vector3>(MountedPortal.KeeperTravel)});
             var register=bridge.GetMethod("RegisterTraitsV2");
 			if (register==null) return;
+			readFlight=bridge.GetMethod("GetFlightTraitsV3")?.CreateDelegate(typeof(Action<ZDO,float[]>)) as Action<ZDO,float[]>;
 			readExtra=(Action<ZDO,float[]>)bridge.GetMethod("GetTraitEffectsV2").CreateDelegate(typeof(Action<ZDO,float[]>));
 			grantsSwim=(Func<ZDO,bool>)bridge.GetMethod("GrantsSwimV2").CreateDelegate(typeof(Func<ZDO,bool>));
 			register.Invoke(null,new object[]{new Func<ZDO,int>(Capabilities),new Func<int>(()=>TraitRevision)});
 		}
+		internal static int FlightFlags(string id) => readFlight!=null && RideFlight.Supported(id) && !RideMobility.External && RideMobility.Linked
+			? 8192|(id=="Hatchling"?16384:0) : 0;
 		private static int Capabilities(ZDO d)
 		{
 			var policy=MountRuntime.Policy;
@@ -42,6 +45,7 @@ namespace Kratyr.Taming
 			if (RideStats.Resolve(policy,id,fit?.Posture??"Horizontal").Steps>0) flags|=Steps;
 			if (tame) flags|=Fed;
 			if (RideMobility.External || !RideMobility.Linked) return flags;
+			if (RideFlight.Supported(id) && !MountIdentity.Managed(d)) flags|=FlightFlags(id);
 			if (Rules.PreserveMomentum) flags|=Momentum;
 			var movement=RideMobility.Species(id);
 			var v=Rules.Reviewed(id);
@@ -63,6 +67,11 @@ namespace Kratyr.Taming
 			{
 				Array.Clear(v,0,v.Length);
 				readExtra(d,v);
+				if (cache.Wings!=null)
+				{
+					Array.Clear(cache.Wings,0,9);
+					readFlight?.Invoke(d,cache.Wings);
+				}
 				cache.TraitPolicy=MountRuntime.Policy; cache.TraitRevision=rev;
 			}
 			return v[0]==1?v:null;

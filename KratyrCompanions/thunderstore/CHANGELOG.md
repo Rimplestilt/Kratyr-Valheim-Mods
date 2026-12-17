@@ -1,10 +1,17 @@
 # Changelog
 
+## 0.33.9
+
+- Expanded Traits adds Windrider and Skyhunter for rideable Drakes and Seekers. Hollow-Boned improves flight but increases combat damage and knockback taken.
+- Mount damage previews include companion bonuses. Strength keeps its ordinary benefits without a second mounted damage bonus. Fortitude and Ingenuity improve protection, and golem modes affect riding speed.
+- Open saddlebags beside your inventory in the Creature Book. Rearrange items, transfer stacks or empty bags on the ground. The staff slot hides while using storage.
+- Use Hold on claimed companions even when they aren't following. Summons resume after login unless deliberately sustained. Restored natural proportions for older summoned Bjorns.
+
 ## 0.33.1
 
 - Leadership 10 unlocks Target for marked followers and enemies. Focus Fire boosts speed and damage and prevents disobedience during the order.
 - Direct ridden companions with staff orders and abilities. Beasts can rest while stationary. Stance and temperament affect retaliation and disobedience.
-- Endurance adds 50% mount stamina at rank 100 and scales beyond it. Strength improves attack power. Focus and Discipline reduce attack costs.
+- Endurance adds 50% mount stamina at rank 100 and scales beyond it. Focus and Discipline reduce attack costs.
 - Keep Creature Book subpages when switching companions. With Kratyr Taming, check Mount > Flight for costs and range, and the Compendium for flight training, water takeoffs and Mount Lab commands.
 
 ## 0.33.0

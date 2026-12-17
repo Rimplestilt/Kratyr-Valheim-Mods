@@ -7,6 +7,11 @@ namespace Kratyr.Companions
 	{
 		internal static Func<ZDO,int> TraitSupport;
 		internal static Func<int> TraitRevision;
+		public static void GetFlightTraitsV3(ZDO data,float[] output)
+		{
+			if (output.Length!=9 || !CreatureTraining.Settings.Expansion) return;
+			CreatureTraining.CopyFlight(data,output);
+		}
 		public static void RegisterTraitsV2(Func<ZDO,int> support,Func<int> revision)
 		{
 			TraitSupport=support; TraitRevision=revision;
@@ -38,6 +43,11 @@ namespace Kratyr.Companions
 		}
 		internal static float WearTrait(ZDO data,TraitEffect key)=>Settings.Expansion ?
 			Math.Max(.60f,Math.Min(1.20f,1+TraitBonus(data,key))) : 1;
+		internal static void CopyFlight(ZDO data,float[] output)
+		{
+			var values=Effects(data)?.TraitEffects;
+			if (values!=null) Array.Copy(values,(int)TraitEffect.AirDrain,output,0,9);
+		}
 		internal static void CopyTraits(ZDO data,float[] result)
 		{
 			var values=Effects(data)?.TraitEffects;
@@ -49,7 +59,7 @@ namespace Kratyr.Companions
 
 		internal static string TraitText(TraitDefinition def,int rank,TraitBody body)
 		{
-			if (def.Needs!=0 && (body&def.Needs)!=def.Needs)
+			if (!CreatureTraits.Supported(def,body))
 			{
 				var missing=def.Needs&~body;
 				return (missing&TraitBody.Expansion)!=0?"Inactive. Host uses legacy balance.":

@@ -58,7 +58,7 @@ namespace Kratyr.Taming
 					else selection=null;
 				}
 				if (operation=="cargo" && pending?.Body==c) Cancel();
-				if (c) MountCargo.CancelOpen(Known(c));
+				MountCargo.CancelOpen(Known(c));
 				return "";
 			}
 			if (receipt!=null && ticket==receipt) return outcome;
@@ -67,8 +67,15 @@ namespace Kratyr.Taming
 			var m=Known(c);
 			var p=Player.m_localPlayer;
 			if (m==null && action=="removeGear" && Guid.TryParseExact(ticket,"N",out _)) return RemoveNative(c,p);
+			if (action=="open" || action=="openBook" || action=="emptyBags")
+			{
+				if (m==null || !m.CargoAllowed(p) || m.Data.GetLong(GroundMount.EquipmentRevision)!=revision)
+					return "Move within 10 m of the creature and check permissions.";
+				if (action=="emptyBags") return CreatureCargo.EmptyBook(m);
+                if (action=="openBook") CreatureCargo.BeginBook(m);
+                MountCargo.Open(m); return "";
+			}
 			if (!ReadyForBook(m,p,revision)) return "Move closer and dismount. Check permissions and gear.";
-			if (action=="open") { MountCargo.Open(m); return ""; }
 			if (!Guid.TryParseExact(ticket,"N",out _)) return "Invalid equipment session.";
 			var d=m.Data;
 			int variant=-1;
@@ -80,12 +87,12 @@ namespace Kratyr.Taming
 			{
 				bool incoming=action=="select";
 				string id=incoming && item?.m_dropPrefab ? item.m_dropPrefab.name : "";
-				if (incoming && (!MountEquipment.Item(id) || !MountEquipment.Fits(id,Policy.Species[m.Species].Posture)))
+				if (incoming && (!MountEquipment.Item(id) || !MountEquipment.Fits(id,Policy.Species[m.FitId].Posture)))
 					return "Choose gear compatible with this posture.";
 				if (incoming && RidingGear.RequiresV3(id) && Policy.Riding.BalanceVersion!=3) return "Requires riding balance v3 on the host.";
 				string slot=(incoming ? RidingGear.Accessory(id) : action=="removeBags") ? GroundMount.Bags : GroundMount.Gear;
 				if (slot==GroundMount.Bags && d.GetString(GroundMount.Gear).Length==0) return "Fit a saddle or carrier first.";
-				if (incoming && RidingItems.Bags(id) && Policy.Species[m.Species].CargoRows==0) return "Saddlebags disabled for this species.";
+				if (incoming && RidingItems.Bags(id) && Policy.Species[m.FitId].CargoRows==0) return "Saddlebags disabled for this species.";
 				selection=new Selection { Player=p,Mount=m,World=ZNet.instance.GetWorldUID(),Revision=revision,
 					Variant=variant,Slot=slot,Item=item,Id=id,Ticket=ticket,Token=d.GetString(MountCargo.Token),
 					Gear=d.GetString(GroundMount.Gear),Bags=d.GetString(GroundMount.Bags),
@@ -135,15 +142,8 @@ namespace Kratyr.Taming
 			}
 			bool bags=s.Slot==GroundMount.Bags;
 			if (s.Item==null && !bags && s.Bags.Length!=0) return "Remove the accessory first.";
-			if (s.Token.Length!=0)
-			{
-				var vault=MountCargo.Find(s.Token);
-				if (!vault || MountCargo.Animal(s.Token)!=m || !vault.Allows(player))
-					return "Open bags beside the creature to reconnect the inventory.";
-				if (bags && vault.RemovalProblem(player) is string issue) return issue;
-				if (vault.Chest.IsInUse()) return "Close the bags first.";
-			}
-			string prior=d.GetString(s.Slot);
+			if (s.Token.Length!=0) return "Open the bags once to import their contents first.";
+            string prior=d.GetString(s.Slot);
 			var inventory=player.GetInventory();
 			var input=s.Item;
 			var outgoing=RideBridge.ReadItem(d,s.Slot);
@@ -157,13 +157,17 @@ namespace Kratyr.Taming
 				return result;
 			}
 			var pos=s.Position;
-			var profile=Policy.Species[m.Species];
+			var profile=Policy.Species[m.FitId];
 			if (RidingGear.RequiresV3(s.Id) && Policy.Riding.BalanceVersion!=3) return "Requires riding balance v3 on the host.";
 			if (s.Bytes.Length==0 || !MountEquipment.Item(s.Id)) return "Invalid item.";
 			if (input.m_stack!=1 || input.m_equipped || input.m_dropPrefab!=MountEquipment.Item(s.Id)?.gameObject ||
 				!MountEquipment.Fits(s.Id,profile.Posture) || inventory.GetItemAt(pos.x,pos.y)!=input ||
 				s.Bytes.Length>16384 || GroundMount.EncodeEquipment(input)!=s.Bytes)
 				return "Selected item changed. Select it again.";
+			if (bags && (CreatureCargo.Busy(d) || d.GetInt(CreatureCargo.Count)>0))
+				return "Remove the loaded bags first to drop their contents.";
+			if (bags && input.m_customData.ContainsKey(CreatureCargo.Packed) && outgoing!=null)
+				return "Remove the current accessory before fitting recovered cargo.";
 			string token="";
 			if (RidingItems.Bags(s.Id))
 			{
@@ -172,9 +176,6 @@ namespace Kratyr.Taming
 				{
 					if (!MountCargo.Valid(incoming) || !input.m_customData.TryGetValue("KT.CargoWorld.v1",out string world) ||
 						world!=s.World.ToString() || MountCargo.Attached(incoming)) return "Invalid, foreign or already attached bags.";
-					var vault=MountCargo.Find(incoming);
-					if (!vault || vault.Chest.IsInUse() || !vault.GetComponent<ZNetView>().IsOwner() || vault.Chest.GetInventory().NrOfItems()!=0)
-						return "Move near the original closed, empty bags.";
 					token=incoming;
 				}
 			}
@@ -191,11 +192,12 @@ namespace Kratyr.Taming
 				m.Equip(player,input,s.Id,out string message);
 				return message;
 			}
-			if (bags && s.Token.Length!=0)
-			{
-				outgoing.m_customData[MountCargo.Token]=s.Token;
-				outgoing.m_customData["KT.CargoWorld.v1"]=s.World.ToString();
-			}
+			if (bags)
+            {
+                outgoing.m_customData.Remove(MountCargo.Token);
+                outgoing.m_customData.Remove("KT.CargoWorld.v1");
+            }
+
 			var list=inventory.GetAllItems();
 			int index=list.IndexOf(input);
 			if (index<0 || pos.x<0 || pos.y<0 || pos.x>=inventory.GetWidth() || pos.y>=inventory.GetHeight()) return "No legal return slot.";
@@ -204,7 +206,7 @@ namespace Kratyr.Taming
 			try
 			{
 				list[index]=outgoing;
-				if (bags) d.Set(MountCargo.Token,token);
+				if (bags) { CreatureCargo.Clear(d); d.Set(MountCargo.Token,token); }
 				d.Set(s.Slot+".item",s.Bytes);
 				d.Set(s.Slot,s.Id);
 				d.Set(GroundMount.EquipmentRevision,s.Revision+1);

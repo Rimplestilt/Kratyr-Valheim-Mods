@@ -1,11 +1,20 @@
 # Changelog
 
+## 0.9.12
+
+- Mounted attacks now cost stamina per move. The HUD shows estimated damage, cost, available power and rider protection. A partial payment weakens the attack. Hosts can inspect prices with kt_attack_dump.
+- Saddlebags travel with the mount. Open them within 10 m, recover older contents or empty them on the ground. Removing loaded bags requires confirmation.
+- Sprint in water for 30% more speed at twice the drain. Auto favors dry paths and seeks shore. Exhausted mounts can recover in shallows and dismount more easily.
+- Mounts remember ground and air attacks separately. Portal and dungeon travel tries to bring your mount and reseat you.
+- Golem modes affect mounted speed. Fortitude and Ingenuity improve protection. Updated flight traits work with Companions.
+- Improved multiplayer rider alignment, HUD placement, Bjorn lunges and saddle fits for summoned bears and Greydwarf Brutes.
+
 ## 0.9.1
 
 - Fly Drakes and Seekers with double-tap Space. Hold Space to climb, Ctrl to descend and Shift to boost. Aim Drake shots with the crosshair. Seekers glide after a powered burst or land with Flying Slam.
 - Active flight trains rider and mount. At 5% stamina, steer down to land. Hard falls can hurt. Board in water and launch for one jump cost. Drakes can rest on the surface.
 - In Manual with a Command Staff, hold Q to attack while moving and Alt + Q to cycle attacks. Attacks cost base stamina and weaken when short on energy. Auto now wanders near your last stop.
-- Retuned enemy jumps and raised Neck jumps to 0.42 m. Compatible variants inherit family stats. Saddlebags reconnect after long moves.
+- Retuned enemy jumps and raised Neck jumps to 0.42 m. Compatible variants inherit family stats.
 - Local hosts can toggle Mount Lab with `ktf enable` and `ktf disable` without restarting.
 
 ## 0.9.0

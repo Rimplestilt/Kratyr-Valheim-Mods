@@ -59,7 +59,7 @@ namespace Kratyr.Companions
 			parent.x = Mathf.Min(safe.xMax-parent.width,Mathf.Max(parent.x,safe.xMin+panel.width+WardenCargoUi.PanelGap));
 			panel.x = parent.x - WardenCargoUi.PanelGap - panel.width;
 			panel.y = Mathf.Max(safe.yMin,parent.y);
-			var theme = CompanionPalette.For(CompanionKind.Construct);
+			var theme = CompanionPalette.Menu;
 			slotStyle ??= WardenCargoUi.InventorySlotStyle(button);
 			countStyle ??= WardenCargoUi.InventoryCountStyle(count);
 			var input = Event.current;
@@ -127,7 +127,14 @@ namespace Kratyr.Companions
 					|| repaint && dragFrame != Time.frameCount && !UnityInput.Current.GetMouseButton(0);
 				if (!released) return;
 				var point = GUIUtility.GUIToScreenPoint(input.mousePosition);
-				if (viewport.Contains(point))
+				int x=Mathf.FloorToInt((input.mousePosition.x-panel.x-WardenCargoUi.PanelPadding)/(side+Gap));
+                int y=Mathf.FloorToInt((input.mousePosition.y-panel.y-WardenCargoUi.PanelHeader)/(side+Gap));
+                if ((uint)x<columns && (uint)y<rows && pack.GetAllItems().Contains(held))
+                {
+                    WardenCargo.MovePlayerItem(held,held.m_gridPos.y*columns+held.m_gridPos.x,y*columns+x);
+                    if (input.type==EventType.MouseUp) input.Use();
+                }
+                else if (viewport.Contains(point))
 				{
 					if (ConstructModules.ItemKind(held) != ModuleKind.Empty)
 					{
@@ -144,12 +151,16 @@ namespace Kratyr.Companions
 
 			void Cell(Rect rect, ItemDrop.ItemData item, bool over)
 			{
-				if (repaint) WardenCargoUi.DrawInventoryItem(rect,item == held ? null : item,slotStyle,countStyle);
+				if (repaint) WardenCargoUi.DrawInventoryItem(rect,item == held ? null : item,CompanionMenu.PackSlot,countStyle);
 				bool clicked = start && over && rect.Contains(input.mousePosition);
 				if (item == null || !repaint && !clicked) return;
 				var kind = ConstructModules.ItemKind(item);
 				var part = ConstructAssembly.PartType(item);
-				if (kind == ModuleKind.Empty && !part.HasValue) return;
+				if (clicked && !input.control && pack.GetAllItems().Contains(item) && !ConstructRepairSupplies.Pending)
+                {
+                    held=item; dragFrame=Time.frameCount; input.Use(); return;
+                }
+                if (kind == ModuleKind.Empty && !part.HasValue) return;
 				if (repaint && held == null && over && rect.Contains(input.mousePosition)) CompanionMenu.BookItemHint(item);
 				if (ConstructRepairSupplies.Pending) return;
 				if (part.HasValue && !creature.Replacement(ConstructRepairSupplies.Source(player,item),part.Value,item,out _)) return;
@@ -165,7 +176,7 @@ namespace Kratyr.Companions
 				var kind = ConstructModules.ItemKind(item);
 				if (kind == ModuleKind.Empty)
 				{
-					if (ConstructAssembly.PartType(item) is ConstructPart part)
+					if (ConstructAssembly.PartType(item) is ConstructPart part && creature.Replacement(ConstructRepairSupplies.Source(player,item),part,item,out _))
 						queue(() => replacements[(int)part] = item);
 					return;
 				}
@@ -195,7 +206,7 @@ namespace Kratyr.Companions
 			GUI.depth = depth - 2;
 			try
 			{
-				WardenCargoUi.DrawInventoryItem(new Rect(pointer.x + 8f, pointer.y + 8f, 44f, 44f), held, slotStyle, countStyle);
+				WardenCargoUi.DrawInventoryItem(new Rect(pointer.x + 8f, pointer.y + 8f, 44f, 44f), held, CompanionMenu.PackSlot, countStyle);
 			}
 			finally { GUI.depth = depth; }
 		}

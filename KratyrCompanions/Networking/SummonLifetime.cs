@@ -51,7 +51,6 @@ namespace Kratyr.Companions
 			internal double NextSoulweaverPulse;
 		}
 
-		internal enum SustainState : byte { None, Active, Offline, SoulAnchor }
 
 		internal readonly struct Display
 		{
@@ -66,12 +65,13 @@ namespace Kratyr.Companions
 				Maximum = maximum;
 			}
 			internal bool Anchored => sustain == SustainState.SoulAnchor;
-			internal bool Sustained => sustain is SustainState.Active or SustainState.Offline;
+			internal bool Sustained => ActivelySustained;
 			internal bool ActivelySustained => sustain == SustainState.Active;
 			internal bool OfflinePaused => sustain == SustainState.Offline;
 			internal int Seconds => !Managed ? -1 : WholeSeconds(Running ? (untilOrRemaining - Now) * (Anchored ? 2d : 1d) : untilOrRemaining);
 			internal bool IsLow => Seconds is >= 0 and <= 120;
 			internal string Countdown => Managed ? FormatTime(Seconds) : null;
+			internal string PauseSuffix => OfflinePaused ? " paused (handler offline)" : Running || Sustained ? "" : " paused";
 			internal string MaximumLabel => Maximum > 0 ? FormatTime(Maximum) : null;
 			internal string Label
 			{
@@ -81,7 +81,7 @@ namespace Kratyr.Companions
 					int seconds = Seconds;
 					if (seconds == 0) return "Expired";
 					string time = FormatTime(seconds);
-					return Running || Sustained ? time : time + " paused";
+					return time + PauseSuffix;
 				}
 			}
 			private static string FormatTime(int seconds) => seconds >= 3600
@@ -203,14 +203,13 @@ namespace Kratyr.Companions
 						&& CompanionNetwork.CanUseAbilities && CompanionFading.Enabled
 						&& FadingRules.CanRevive(record.AnchorCaster, original, state.Borrower)
 						? CompanionAbilities.Rank(Specializations.PlayerRecord(record.AnchorCaster), CompanionAbility.SoulAnchor) : 0;
+					sustain = SummonLifetimeRules.PauseReason(handler, handlerOnline, anchorRank > 0,
+						handlerOnline && anchorRank == 0 && RestingNear(record, handler, data, now));
 					if (anchorRank > 0)
 					{
-						sustain = SustainState.SoulAnchor;
 						float radius = AnchorRadius(anchorRank);
 						anchors.Add((data.GetPosition(), radius * radius));
 					}
-					else if (handlerOnline && RestingNear(record, handler, data, now)) sustain = SustainState.Active;
-					else if (!handlerOnline && handler != 0L) sustain = SustainState.Offline;
 				}
 				if (record.Sustain != sustain)
 				{

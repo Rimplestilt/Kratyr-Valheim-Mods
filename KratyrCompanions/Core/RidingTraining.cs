@@ -37,6 +37,11 @@ namespace Kratyr.Companions
 		internal static Func<Character,string,List<string[]>> MountRows;
 		internal static Func<Character,string,ItemDrop.ItemData,long,string,string> MountAction;
 		internal static Func<ZDO,int,int> MountPolicy;
+        internal static Func<Character,Inventory> BagView;
+        public static float MountHitV1(Humanoid creature,ZDO data,ItemDrop.ItemData weapon,Attack attack) =>
+            CreatureAttackPreview.Mounted(creature,data,weapon,attack);
+
+        public static void RegisterBagViewV1(Func<Character,Inventory> view) => BagView=view;
 
 		public static void RegisterMountV1(Func<Character,string,List<string[]>> rows,
 			Func<Character,string,ItemDrop.ItemData,long,string,string> action,
@@ -49,7 +54,11 @@ namespace Kratyr.Companions
 		}
 
 		public static float MountRecoveryV1(Sadle saddle,float rate) => SpecializationPatches.ScaleMountRecovery(rate,saddle);
-		public static int RidingRevisionV1(ZDO data) => unchecked((CreatureTraining.Read(data)?.Revision ?? -1)*397 ^ CreatureTraining.RidingVersion);
+		internal static readonly Dictionary<string,string> AttackSources=new(StringComparer.OrdinalIgnoreCase);
+		public static string MountAttackSourceV1(string weapon) => AttackSources.TryGetValue(weapon,out var source)?source:weapon;
+		public static float MountModeSpeedV1(ZDO data) => Construct.Valid(data) ? Construct.MovementFor(data) : 1f;
+		public static int RidingRevisionV1(ZDO data) => unchecked((CreatureTraining.Read(data)?.Revision ?? -1)*397 ^
+			CreatureTraining.RidingVersion ^ (MountModeSpeedV1(data)-1f).GetHashCode());
 		internal static Func<HitData,bool> IsImpact;
 		public static void RegisterImpactV1(Func<HitData,bool> check) => IsImpact=check;
 		public static void GetImpactEffectsV1(ZDO data,float[] effects) => CreatureTraining.ImpactEffects(data,effects);
@@ -167,6 +176,8 @@ namespace Kratyr.Companions
 					e[13]=CreatureTrainingRecord.Effective(record.Attributes[(int)CreatureAttribute.Endurance],Settings.Overflow,Settings.OverflowFactor);
 					e[14]=CreatureTrainingRecord.Effective(record.Attributes[(int)CreatureAttribute.Fortitude],Settings.Overflow,Settings.OverflowFactor);
 				}
+				if (e.Length>=20)
+					e[19]=CreatureTrainingRecord.Effective(record.Attributes[(int)CreatureAttribute.Ingenuity],Settings.Overflow,Settings.OverflowFactor);
 				e[4]=Rank(CreatureAttribute.Recovery);
 				if (e.Length>=19)
 				{

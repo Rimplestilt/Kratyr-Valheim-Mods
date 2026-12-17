@@ -46,6 +46,19 @@ namespace Kratyr.Companions
 		internal readonly float Fraction;
 		internal readonly string HealthText;
 
+		internal static float OutgoingFactor(ZDO data, BookSection bonuses=null)
+		{
+			float commanded = 1f+.05f*Warden.Commanded(data);
+			float hunt = 1f+.05f*Beastmaster.Benefits(data,Subclass.Huntmaster);
+			float conjurer = GameAccess.IsPlayerSummon(data) ? SubclassProgress.Factor(Specializations.PlayerRecord(GameAccess.SummonerId(data)),Subclass.Conjurer,.05f) : 1f;
+			float dealt = LeadershipAbilities.DamageFactor(data,null);
+			if (commanded!=1) bonuses?.Factor("Commander attack",commanded);
+			if (hunt!=1) bonuses?.Factor("Huntmaster attack",hunt);
+			if (conjurer!=1) bonuses?.Factor("Conjurer attack",conjurer);
+			if (dealt!=1) bonuses?.Factor("Order · outgoing",dealt);
+			return dealt*commanded*hunt*conjurer;
+		}
+
 		internal CreatureBookStats(Character body,ZDO data,Construct golem,bool wild,long viewer)
 		{
 			float hp = body.GetHealth(), max = body.GetMaxHealth();
@@ -67,15 +80,7 @@ namespace Kratyr.Companions
 			{
 				Specializations.ReadHandling(data,Handler);
 				float protection = SummonAuras.Bond(data).y;
-				float commanded = 1f+.05f*Warden.Commanded(data);
-				float hunt = 1f+.05f*Beastmaster.Benefits(data,Subclass.Huntmaster);
-				float conjurer = GameAccess.IsPlayerSummon(data) ? SubclassProgress.Factor(Specializations.PlayerRecord(GameAccess.SummonerId(data)),Subclass.Conjurer,.05f) : 1f;
-				float dealt = LeadershipAbilities.DamageFactor(data,null);
-				CombatFactor = dealt*commanded*hunt*conjurer;
-				if (commanded!=1) Bonuses.Factor("Commander attack",commanded);
-				if (hunt!=1) Bonuses.Factor("Huntmaster attack",hunt);
-				if (conjurer!=1) Bonuses.Factor("Conjurer attack",conjurer);
-				if (dealt!=1) Bonuses.Factor("Order · outgoing",dealt);
+				CombatFactor = OutgoingFactor(data, Bonuses);
 				if (CombatFactor!=1) Damage.Factor("Orders and subclass",CombatFactor);
 				if (protection>0) Bonuses.Rate("Soulbond reduction",protection);
 				float order = LeadershipAbilities.DamageFactor(null,data);

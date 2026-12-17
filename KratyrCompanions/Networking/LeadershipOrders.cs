@@ -93,7 +93,10 @@ namespace Kratyr.Companions
 			return bounded;
 		}
 		internal static bool Holding(ZDO data, long actor) => actor != 0L && data?.GetLong(HoldKey, 0L) == actor
-			&& (data.GetLong(CompanionState.ControllerKey, 0L)==actor || UnclaimedCommand(data,actor));
+			&& (data.GetLong(CompanionState.ControllerKey, 0L)==actor ||
+				Rules.ParkedByOwner(actor,OrderOwner(data),data.GetLong(CompanionState.ControllerKey),data.GetLong(CompanionState.BorrowerKey)) ||
+				UnclaimedCommand(data,actor));
+		private static long OrderOwner(ZDO data) => GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey);
 		internal static bool Holding(ZDO data) => Holding(data, data?.GetLong(HoldKey, 0L) ?? 0L);
 		internal static bool HoldingForTravel(ZDO data)
 			=> data.GetLong(HoldKey, 0L) != 0L || holdTravelGuards.TryGetValue(data.m_uid, out float until) && Time.unscaledTime < until;
@@ -145,8 +148,7 @@ namespace Kratyr.Companions
 		internal static void ResumeHoldAfterDamage(Character character, ZDO data)
 		{
 			if (!ResumesHoldOnDamage(data) || !Holding(data) || data.IsOwner() != true) return;
-			ClearHold(data);
-			CompanionNetwork.ClearStaffGroundOrder(data);
+			ApplyHold(data,data.GetLong(HoldKey),true);
 			var handler = GameAccess.FindPlayer(data.GetLong(CompanionState.ControllerKey, 0L));
 			if (handler && !CompanionFading.Blocking(data) && !Loyalty.RefusesFollow(data)
 				&& character.GetBaseAI() is MonsterAI ai && GameAccess.Tame(ai) is Tameable tame && tame)
@@ -194,7 +196,7 @@ namespace Kratyr.Companions
 			long actor = GameAccess.PlayerId(player);
 			if (!(Construct.Valid(data) || GameAccess.Eligible(data) || CompanionAbilities.FreeOrder(ability) && GameAccess.IsPlayerSummon(data)) || actor == 0L || data.GetBool(ZDOVars.s_dead, false)
 				|| CompanionFading.Blocking(data) || data.GetLong(CompanionState.LostKey, 0L) != 0L) return "Select a living companion";
-			long owner = GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey, 0L);
+			long owner = OrderOwner(data);
 			bool unclaimedOrder = ability is CompanionAbility.Hold or CompanionAbility.Sleep && UnclaimedCommand(data,actor);
 			bool personal = owner == actor && data.GetLong(CompanionState.BorrowerKey) == 0L;
 			if(personal && ability is (CompanionAbility.Hold or CompanionAbility.Sleep) && OtherFollower(data,actor)) return "Following another player";
@@ -202,7 +204,8 @@ namespace Kratyr.Companions
 				return "Requires your own companion outside a loan";
 			if (ability == CompanionAbility.Hold)
 			{
-				if (!unclaimedOrder && data.GetLong(CompanionState.ControllerKey, 0L) != actor) return "Requires a follower";
+				// Personal orders already reject loans and other players' followers.
+				if (!resume && data.GetLong(CompanionState.AwaitingSlotKey)!=0) return "Waiting for a follower slot";
 				if (resume && !Holding(data,actor)) return "Already released";
 				if (resume && !unclaimedOrder) return null;
 				if (!resume && Holding(data)) return "Already holding";

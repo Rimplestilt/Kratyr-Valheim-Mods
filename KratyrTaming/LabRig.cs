@@ -111,6 +111,8 @@ namespace Kratyr.Taming
 			}
 			if (meshes==0) throw new FormatException("No supported visible skin.");
 			var src=source.GetComponentInChildren<Animator>(true);
+			if (source.TryGetComponent<Player>(out _))
+				src=source.GetComponentsInChildren<Animator>(true).FirstOrDefault(a=>a.runtimeAnimatorController && a.isHuman) ?? src;
 			if (!src || !src.runtimeAnimatorController) return null;
 			var anim=Bone(src.transform).gameObject.AddComponent<Animator>();
 			anim.fireEvents=false;
@@ -159,17 +161,18 @@ namespace Kratyr.Taming
 						addon!="" && !candidate.Accessory) throw new FormatException("Missing gear model.");
 				}
 				var frame=candidate.Frame;
-				if (!candidate.HasBone || !MountFit.BindAxes(frame.localToWorldMatrix,out _,out _,out _))
+				var world=frame.localToWorldMatrix;
+				if (!candidate.HasBone || !MountFit.LiveAxes(world.MultiplyVector(Vector3.right),
+					world.MultiplyVector(Vector3.up),world.MultiplyVector(Vector3.forward),Source.name==MountIdentity.BearSummon))
 					throw new FormatException("Invalid attachment axes.");
-				var point=frame.TransformPoint(MountPlacement.Vec(p.Seat));
+				candidate.Apply(p);
+				var point=candidate.Seat.position;
 				var local=Quaternion.Inverse(Root.transform.rotation)*(point-Root.transform.position);
 				if (Bounds.SqrDistance(local)>Mathf.Pow(Mathf.Max(1.5f,Bounds.size.y*.65f),2) ||
 					Physics.CheckCapsule(point+Vector3.up*.3f,point+Vector3.up*1.55f,.29f,Solid|Floor,QueryTriggerInteraction.Ignore))
 					throw new FormatException("Seat outside body reach or obstructed.");
-				candidate.Apply(p);
 				if (replace)
 				{
-					if (Rider) Rider.transform.SetParent(candidate.Seat,false);
 					Fit?.Dispose(); Fit=candidate; equipment=key;
 					if (candidate.Accessory)
 					{
@@ -181,12 +184,18 @@ namespace Kratyr.Taming
 			}
 			catch { if (replace) candidate.Dispose(); throw; }
 		}
+		// Match the game rider: follow the world pose without inheriting a scaled skeleton.
+		internal void SyncRider()
+		{
+			if (Rider && Fit?.Seat)
+				Rider.transform.SetPositionAndRotation(Fit.Seat.position,Fit.Seat.rotation);
+		}
 		internal void Sit(string pose)
 		{
 			Off();
 			Rider=new GameObject("KT rider mannequin");
-			Rider.transform.SetParent(Fit.Seat,false);
-			Rider.transform.localScale=Fit.Seat.InverseTransformVector(Fit.Seat.rotation*Vector3.one);
+			Rider.hideFlags=HideFlags.DontSave;
+			SyncRider();
 			try
 			{
 				var anim=Visual(Player.m_localPlayer.gameObject,Rider);
@@ -217,6 +226,7 @@ namespace Kratyr.Taming
 		}
 		public void Dispose()
 		{
+			Off();
 			if (Root) { Root.SetActive(false); Object.Destroy(Root); }
 		}
 	}

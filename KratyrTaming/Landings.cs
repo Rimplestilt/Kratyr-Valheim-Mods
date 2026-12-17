@@ -54,7 +54,11 @@ namespace Kratyr.Taming
 			weight=0;
 			string token=d.GetString(MountCargo.Token);
 			// A pair has no chest until its first open. Unloaded linked chests retain their last valid mass.
-			if (token.Length==0) return true;
+			if (token.Length==0)
+			{
+				if (d.GetInt(CreatureCargo.Count)==0) return true;
+				token="inline";
+			}
 			if (token!=d.GetString(Token) || bag!=d.GetString(Bag)) return false;
 			float w=d.GetFloat(Value,-1);
 			if (!(w>=0 && w<float.MaxValue)) return false;
@@ -65,10 +69,13 @@ namespace Kratyr.Taming
 		{
 			var d=mount.Data;
 			if (inventory==null || d==null || !d.IsOwner() || MountCargo.Animal(token)!=mount || token!=d.GetString(MountCargo.Token)) return;
+			Store(d,token,inventory.GetTotalWeight());
+		}
+		internal static void Store(ZDO d,string token,float w)
+		{
 			string bag=d.GetString(GroundMount.Bags);
 			if (!RidingItems.Bags(bag)) return;
-			float w=inventory.GetTotalWeight();
-			if (!(w>=0 && w<float.MaxValue) || Read(d,bag,out float last) && w==last) return;
+			if (!(w>=0 && w<float.MaxValue) || token==d.GetString(Token) && bag==d.GetString(Bag) && d.GetFloat(Value,-1)==w) return;
 			d.Set(Token,token); d.Set(Bag,bag); d.Set(Value,w);
 			d.Set(Revision,unchecked(d.GetInt(Revision)+1));
 		}

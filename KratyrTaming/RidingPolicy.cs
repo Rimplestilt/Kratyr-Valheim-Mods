@@ -13,6 +13,9 @@ namespace Kratyr.Taming
 
 	public sealed class RidingPolicy
 	{
+		// Exact keys are exported by kt_attack_dump. Values are percentages of original SP.
+		public Dictionary<string,float> AttackPrices { get; set; } = new();
+		public bool FreeMountAttacks { get; set; }
 		public float FlightPracticeMetres { get; set; } = 20;
 		public bool FlightStaminaDrain { get; set; } = true;
 		public bool PreserveMomentum { get; set; } = true;
@@ -43,6 +46,9 @@ namespace Kratyr.Taming
 		internal static readonly RidingPolicy Default = new();
 		internal bool Valid()
 		{
+			if (AttackPrices==null || AttackPrices.Count>1024) return false;
+			foreach (var pair in AttackPrices)
+				if (!MovePrice.ValidKey(pair.Key) || !(pair.Value>0 && pair.Value<=1000)) return false;
 			if (!(FallReferenceHP>=1 && FallReferenceHP<=10000) || ImpactRanges==null || ImpactRanges.Count>1024) return false;
 			if (BalanceVersion!=0 && (BalanceVersion!=3 || RidingV3.Count!=155)) return false;
 			if (Legacy is not ("GenerateOnce" or "Neutral") || Metres < 1 || Metres > 1000 ||
@@ -111,13 +117,10 @@ namespace Kratyr.Taming
 	internal sealed class RidingResult
 	{
 		internal readonly RidingV3 V3;
-		internal readonly float AttackCost,AttackPower,AttackRoll,FlightRoll,FlightSeconds,FlightCost;
+		internal readonly float AttackFactor,AttackPower,AttackRoll,FlightRoll,FlightSeconds,FlightCost,Volley;
 		internal static float DrakeCost(float efficiency,float focus,float discipline) =>
 			(.075f-.025f*(float)Math.Tanh(efficiency/.06f))*(1-.1f*(focus+discipline));
 		internal readonly FlightStats Air;
-		internal readonly float AttackBase;
-		internal float AttackFraction(float discount) => AttackCost*discount;
-		internal float AttackPoints(float basis,float discount) => basis*AttackFraction(discount);
 		internal static float AttackScale(float available,float required) =>
 			required>0 ? Math.Max(0,Math.Min(1,available/required)) : 0;
 		internal readonly float JumpBase,JumpTraining;
@@ -145,7 +148,7 @@ namespace Kratyr.Taming
 		internal readonly RiderProtection Protection;
 		internal readonly float EnduranceRoll, JumpEfficiency, JumpFraction, JumpAgility;
 
-		internal RidingResult(RideStats b,MountProfile p,RidingPolicy policy,float[] rolls,float[] e,string item,bool inspect,string id,RiderProfile rider,string accessory=null,float[] extra=null,float flightSeconds=RideFlight.Average,float[] air=null)
+		internal RidingResult(RideStats b,MountProfile p,RidingPolicy policy,float[] rolls,float[] e,string item,bool inspect,string id,RiderProfile rider,string accessory=null,float[] extra=null,float flightSeconds=RideFlight.Average,float[] air=null,float modeSpeed=1f,float[] wings=null)
 		{
 			Base=b;
 			V3=policy.Reviewed(id);
@@ -177,17 +180,18 @@ namespace Kratyr.Taming
 			float focus=e.Length>=19 ? Norm(e[17]) : 0, discipline=e.Length>=19 ? Norm(e[18]) : 0;
 			if (RideFlight.Supported(id))
             {
-                Air=new FlightStats(id,policy,air,Axis(8),Axis(7),flightSeconds,rider,Norm(e[0]),a,strength,endurance,discipline,seat?.Tier,guard,e[11],e[7]);
+                Air=new FlightStats(id,policy,air,Axis(8),Axis(7),flightSeconds,rider,Norm(e[0]),a,strength,endurance,discipline,seat?.Tier,guard,e[11],e[7],modeSpeed,wings);
                 FlightSeconds=Air.Power;
                 FlightRoll=Air.SpeedRoll;
             }
-            AttackBase=id=="Hatchling" ? .075f : .40f;
-            AttackRoll=id=="Hatchling" ? DrakeCost(Air.Attack,0,0)/AttackBase-1 : 0;
-            AttackCost=id=="Hatchling" ? DrakeCost(Air.Attack,focus,discipline) : .40f*(1-.125f*(focus+discipline));
-            AttackPower=1+.25f*strength;
+            AttackFactor=1-.125f*(focus+discipline);
+            Volley=id=="Hatchling" ? DrakeCost(Air.Attack,focus,discipline) : 0;
+            AttackRoll=id=="Hatchling" ? DrakeCost(Air.Attack,0,0)/.075f-1 : 0;
+            AttackPower=1f;
 			float rank=Norm(e[0]), response=gear?.Response ?? 0, brake=gear?.Brake ?? 0;
 			Curve=new GroundCurve(id,b,policy,rider,rank);
-			Protection=new RiderProtection(id,Curve.Family,b,policy,rolls[RidingPolicy.ProtectionAxis],guard?.Guard ?? 0);
+			Protection=new RiderProtection(id,Curve.Family,b,policy,rolls[RidingPolicy.ProtectionAxis],guard?.Guard ?? 0,
+				e.Length>=15 ? e[14] : 0, e.Length>=20 ? e[19] : 0);
 			bool trial=Curve.Active;
 			float Stat(string name,string unit,float start,float innate,float add,float lo,float hi,string source,
 				float bound=.30f,bool flat=false)
@@ -243,6 +247,12 @@ namespace Kratyr.Taming
 				if (guard!=null && (name=="Jog" || name=="Sprint")) result*=1-guard.Drag;
 				if (inspect && result!=capped) source=$"Equipment x{result/capped:0.###}. "+source;
 				result=Math.Max(start>0?lo:0,result*scale);
+				// Apply after equipment and training caps. Native swimming already includes the mode.
+				if (modeSpeed!=1f && name is "Jog" or "Sprint" or "Swim speed")
+				{
+					result*=modeSpeed;
+					if (inspect) source=$"Golem mode x{modeSpeed:0.###}. "+source;
+				}
 				if (Rows!=null && start>0)
 				{
 					string Signed(float n) => flat ? n.ToString("+0.##;-0.##;0")+" deg" : n.ToString("+0.##%;-0.##%;0%");

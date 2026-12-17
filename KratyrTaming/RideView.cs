@@ -16,7 +16,7 @@ namespace Kratyr.Taming
         private static Sprite icon;
         private static RenderTexture portrait;
         private static Material material;
-        private static GUIStyle text;
+        private static RideHud panel;
         private static readonly Color cream=new Color32(255,240,211,255), gold=new Color32(226,192,121,255),
             baseColor=new Color32(32,29,25,246), line=new Color32(118,106,84,255),
             dark=new Color32(20,18,17,255), hp=new Color32(166,56,46,255), energy=new Color32(167,126,46,255);
@@ -53,37 +53,69 @@ namespace Kratyr.Taming
         internal static bool StabilizeRider;
         internal static bool Correctable(float squared) => squared>0.000001f && squared<=0.64f;
 
+        internal static bool RemoteMatch(long peer,long occupant,long owner,bool attached) =>
+            peer!=0 && peer==occupant && peer==owner && attached;
+
+        private static RiderVisual localVisual;
         // Player.UpdateAttach samples the seat in FixedUpdate. The animated rig can move
-        // again before rendering. Correct the local visual for the main camera only.
-        private static class RiderVisual
+        // again before rendering. Correct each rider visual for the main camera only.
+        internal sealed class RiderVisual
         {
             private static readonly AccessTools.FieldRef<Character,GameObject> Visual =
                 AccessTools.FieldRefAccess<Character,GameObject>("m_visual");
-            private static Transform model;
-            private static Camera camera;
-            private static Vector3 prior,filtered;
-            private static bool initialized;
-            private static bool shifted;
+            private readonly GroundMount mount;
+            private readonly Player rider;
+            private readonly ZNetView remoteView;
+            private readonly long user;
+            private readonly Transform model;
+            private Camera camera;
+            private Vector3 prior,filtered;
+            private bool initialized;
+            private bool shifted;
 
-            internal static void Start(Player rider)
+            private RiderVisual(Player rider, GroundMount mount, Transform model, long user)
             {
-                var visual=Visual(rider);
-                if (!visual || visual==rider.gameObject || !visual.transform.IsChildOf(rider.transform)) return;
-                model=visual.transform;
+                this.rider=rider;
+                this.mount=mount;
+                this.model=model;
+                this.user=user;
+                if (user!=0) remoteView=rider.GetComponent<ZNetView>();
                 camera=Camera.main;
                 Camera.onPreCull+=Align;
                 Camera.onPostRender+=Finish;
             }
-            private static void Align(Camera current)
+
+            internal bool Tracks(long peer) => user==peer && rider && model && remoteView;
+            internal static RiderVisual Start(Player rider, GroundMount mount, long user=0)
+            {
+                if (!rider) return null;
+                var visual=Visual(rider);
+                if (!visual || visual==rider.gameObject || !visual.transform.IsChildOf(rider.transform)) return null;
+                return new RiderVisual(rider,mount,visual.transform,user);
+            }
+            private void Align(Camera current)
             {
                 if (!camera) camera=Camera.main;
                 if (current!=camera) return;
                 Restore();
-                var rider=Player.m_localPlayer;
-                if (!model || !RideHandling.Mounted || !rider.IsAttached() || rider.IsDead() || rider.IsTeleporting()) return;
-                var seat=RideHandling.Current.Controller.m_attachPoint;
+                if (!model || !rider || !mount.Body || !mount.Controller || rider.IsDead() || rider.IsTeleporting()) return;
+                if (user==0)
+                {
+                    if (!RideHandling.Mounted || mount!=RideHandling.Current || !rider.IsAttached()) return;
+                }
+                else
+                {
+                    // The saddle user and the player's replicated attachment arrive independently.
+                    // Never pull a nearby player onto a stale seat during handoff or dismount.
+                    var data=mount.Data;
+                    var playerData=remoteView ? remoteView.GetZDO() : null;
+                    if (data==null || playerData==null || rider==Player.m_localPlayer ||
+                        !RemoteMatch(user,data.GetLong(ZDOVars.s_user),playerData.GetOwner(),
+                            playerData.GetConnectionZDOID(ZDOExtraData.ConnectionType.SyncTransform)==data.m_uid))
+                    { initialized=false; return; }
+                }
+                var seat=mount.Controller.m_attachPoint;
                 if (!seat) return;
-                var mount=RideHandling.Current;
                 float size=mount.Fit?.VisualSize??1;
                 var delta=seat.position-rider.transform.position;
                 float limit=Mathf.Clamp(size,1,3);
@@ -105,29 +137,29 @@ namespace Kratyr.Taming
                 shifted=true;
                 model.position+=delta;
             }
-            private static void Finish(Camera current)
+            private void Finish(Camera current)
             {
                 if (current==camera) Restore();
             }
-            private static void Restore()
+            private void Restore()
             {
                 if (shifted && model) model.localPosition=prior;
                 shifted=false;
             }
-            internal static void Stop()
+            internal void Stop()
             {
                 Camera.onPreCull-=Align;
                 Camera.onPostRender-=Finish;
                 Restore();
                 initialized=false;
-                model=null;
                 camera=null;
             }
         }
 
         internal static void Begin(GroundMount m)
         {
-            if (StabilizeRider && Player.m_localPlayer) RiderVisual.Start(Player.m_localPlayer);
+            localVisual?.Stop();
+            localVisual=StabilizeRider ? RiderVisual.Start(Player.m_localPlayer,m) : null;
             anchorY=m.Body.transform.position.y;
             var seat=m.Controller.m_attachPoint;
             seatHeight=(seat ? seat.position.y : Player.m_localPlayer.transform.position.y)-anchorY;
@@ -150,7 +182,10 @@ namespace Kratyr.Taming
         }
         internal static void Reset()
         {
-            if (StabilizeRider) RiderVisual.Stop();
+            localVisual?.Stop();
+            localVisual=null;
+            panel?.Dispose();
+            panel=null;
             icon=null;
             readyUntil=0; combatPose=false;
             if (portrait) Object.Destroy(portrait);
@@ -166,11 +201,15 @@ namespace Kratyr.Taming
         {
             private delegate void Find(Player p, out GameObject target, out Character creature);
             private static readonly Find find = AccessTools.MethodDelegate<Find>(AccessTools.DeclaredMethod(typeof(Player),"FindHoverObject"));
-            private static void Postfix(Player __instance,ref GameObject ___m_hovering)
+            private static void Postfix(Player __instance,ref GameObject ___m_hovering,ref Character ___m_hoveringCreature)
             {
                 if (!RideHandling.Mounted || __instance!=Player.m_localPlayer || __instance.IsDead() ||
-                    __instance.InPlaceMode() || MountAccess.InputBlocked || !MountedControls.TakeInput()) return;
-                find(__instance,out var target,out _);
+                    MountAccess.InputBlocked || !MountedControls.TakeInput()) return;
+                find(__instance,out var target,out var creature);
+                // EnemyHud reads this independently of whether E can interact.
+                if (creature && creature!=__instance && creature!=RideHandling.Current.Body)
+                    ___m_hoveringCreature=creature;
+                if (__instance.InPlaceMode()) return;
                 // Don't replace the active controller with a saddle, chair or ship.
                 if (!target || target.GetComponentInParent<Interactable>() is not Component use ||
                     use is IDoodadController || use is Chair || use is Bed ||
@@ -266,7 +305,22 @@ namespace Kratyr.Taming
             private static bool Down(string key)
             {
                 if (!ZInput.GetButtonDown(key)) return false;
-                if (!RideHandling.Mounted) return true;
+                if (!RideHandling.Mounted)
+                {
+                    var p=Player.m_localPlayer;
+                    if ((MountedControls.Control || MountedControls.Alt) && p && Plugin.Ready && !MountAccess.InputBlocked &&
+                        !p.GetHoverObject() && !p.IsAttached() && !p.InAttack() && !p.InDodge() && Camera.main)
+                    {
+                        var m=MountRuntime.Target(Vector3.Distance(p.transform.position,Camera.main.transform.position)+11);
+                        if (m?.CargoAllowed(p)==true)
+                        {
+                            useFrame=Time.frameCount;
+                            MountCargo.Open(m);
+                            return false;
+                        }
+                    }
+                    return true;
+                }
                 if (useFrame==Time.frameCount || MountAccess.InputBlocked) return false;
                 useFrame=Time.frameCount;
                 switch(Shortcut(MountedControls.Control,
@@ -478,75 +532,59 @@ namespace Kratyr.Taming
             }
         }
 
-        private static void Fill(Rect rect,Color color)
+        internal static void HideHud() => panel?.Hide();
+
+        internal static void Draw(GroundMount m,string actions,float scale,int hit,float quote,float power)
         {
-            GUI.color=color;
-            GUI.DrawTexture(rect,Texture2D.whiteTexture);
-        }
-        private static void Label(Rect rect,string value,int size,Color color,TextAnchor align=TextAnchor.MiddleLeft)
-        {
-            GUI.color=Color.white;
-            text.fontSize=size;
-            text.normal.textColor=color;
-            text.alignment=align;
-            GUI.Label(rect,value,text);
-        }
-        private static void Bar(float y,string title,float value,float max,Color tint)
-        {
-            Label(new Rect(92,y,76,20),title,12,gold);
-            Fill(new Rect(165,y,319,20),dark);
-            Fill(new Rect(167,y+2,315*Mathf.Clamp01(value/Mathf.Max(1,max)),16),tint);
-            Label(new Rect(165,y,319,20),$"{Mathf.CeilToInt(value)} / {Mathf.CeilToInt(max)}",13,cream,TextAnchor.MiddleCenter);
-        }
-        internal static void Draw(GroundMount m,string actions,float scale)
-        {
-            if (Event.current.type!=EventType.Repaint || !m.Body || !m.Controller || Screen.width<40 || Screen.height<40) return;
-            text ??= new GUIStyle(GUI.skin.label) { fontStyle=FontStyle.Bold,wordWrap=false,clipping=TextClipping.Clip,padding=new RectOffset() };
+            if (!m.Body || !m.Controller || Screen.width<40 || Screen.height<40) { HideHud(); return; }
+            if (panel==null || !panel.Canvas) panel=new RideHud();
             float s=Mathf.Min(scale,(Screen.width-20f)/500f,Screen.height/360f);
-            var matrix=GUI.matrix;
-            var old=GUI.color;
-            try
+            string flight=RideFlight.Hint(m);
+            float pricing=power>=0 ? 19 : 0;
+            float extra=pricing+(string.IsNullOrEmpty(actions) ? 0 : 21)+(flight==null ? 0 : 21);
+            float h=118+extra;
+            panel.Begin(s,h);
+            panel.Image(new Rect(0,0,500,h),line);
+            panel.Image(new Rect(1,1,498,h-2),baseColor);
+            panel.Image(new Rect(1,1,498,30+extra),dark);
+            bool staff=MountAccess.Staff?.Invoke(m.Body,false)==true;
+            string keys=(Player.m_localPlayer.GetHoverObject() || !staff ? "E  Interact     " : "E  Mark / unmark     ")+"Shift+E  Switch mode     Ctrl+E  Dismount";
+            bool second=!string.IsNullOrEmpty(actions);
+            panel.Label(new Rect(6,4,second ? 488 : 408,22),keys,second ? 14 : 12,cream,TextAnchor.MiddleCenter);
+            if (second)
             {
-                string flight=RideFlight.Hint(m);
-                float extra=(string.IsNullOrEmpty(actions) ? 0 : 21)+(flight==null ? 0 : 21);
-                float h=121+extra;
-                GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-500*s)/2,Screen.height-(h+24)*s,0),
-                    Quaternion.identity,new Vector3(s,s,1));
-                Fill(new Rect(0,0,500,h),line);
-                Fill(new Rect(1,1,498,h-2),baseColor);
-                Fill(new Rect(1,1,498,30+extra),dark);
-                bool staff=MountAccess.Staff?.Invoke(m.Body,false)==true;
-                string keys=(Player.m_localPlayer.GetHoverObject() || !staff ? "E  Interact     " : "E  Mark / unmark     ")+"Shift+E  Switch mode     Ctrl+E  Dismount";
-                Label(new Rect(6,4,488,22),keys,14,cream,TextAnchor.MiddleCenter);
-                if(!string.IsNullOrEmpty(actions)) Label(new Rect(6,25,488,20),actions,13,gold,TextAnchor.MiddleCenter);
-                if(flight!=null) Label(new Rect(6,4+extra,488,20),flight,13,cream,TextAnchor.MiddleCenter);
-                float y=38+extra;
-                Fill(new Rect(11,y,71,71),line);
-                Fill(new Rect(12,y+1,69,69),dark);
-                GUI.color=Color.white;
-                if (icon)
-                {
-                    if (!portrait || !portrait.IsCreated())
-                    {
-                        if (portrait) Object.Destroy(portrait);
-                        if (material) Object.Destroy(material);
-                        material=new Material(Canvas.GetDefaultCanvasMaterial()){mainTexture=icon.texture};
-                        portrait=new RenderTexture(96,96,0);
-                        RidePortrait.Render(icon,portrait,material);
-                    }
-                    GUI.DrawTexture(new Rect(13,y+2,67,67),portrait);
-                }
-                else Label(new Rect(12,y,69,71),m.Species.Substring(0,1).ToUpperInvariant(),32,gold,TextAnchor.MiddleCenter);
-                string name=Localization.instance.Localize(m.Body.GetHoverName());
-                int stars=Mathf.Max(0,m.Body.GetLevel()-1);
-                Label(new Rect(92,y-2,250,24),name,17,cream);
-                Label(new Rect(342,y-2,55,24),stars+" \u2605",15,gold,TextAnchor.MiddleCenter);
-                Fill(new Rect(399,y,85,21),RideHandling.Automatic ? new Color32(52,92,64,255) : new Color32(58,79,105,255));
-                Label(new Rect(399,y,85,21),RideHandling.Unruly ? "UNRULY" : RideHandling.Automatic ? "AUTO" : "MANUAL",13,cream,TextAnchor.MiddleCenter);
-                Bar(y+26,"HP",m.Body.GetHealth(),m.Body.GetMaxHealth(),hp);
-                Bar(y+51,"STAMINA",m.Controller.GetStamina(),m.Controller.GetMaxStamina(),energy);
+                bool sword=staff && hit>=0;
+                if (sword) panel.Hit(hit,gold);
+                panel.Label(sword ? new Rect(81,25,333,20) : new Rect(6,25,408,20),actions,12,gold,TextAnchor.MiddleCenter,true);
             }
-            finally { GUI.matrix=matrix; GUI.color=old; }
+            if(pricing>0) panel.Price(quote,power,gold);
+            if(flight!=null) panel.Label(new Rect(6,4+extra,488,20),flight,13,cream,TextAnchor.MiddleCenter);
+            float y=38+extra;
+            panel.Image(new Rect(11,y,71,71),line);
+            panel.Image(new Rect(12,y+1,69,69),dark);
+            if (icon)
+            {
+                if (!portrait || !portrait.IsCreated())
+                {
+                    if (portrait) Object.Destroy(portrait);
+                    if (material) Object.Destroy(material);
+                    material=new Material(Canvas.GetDefaultCanvasMaterial()){mainTexture=icon.texture};
+                    portrait=new RenderTexture(96,96,0);
+                    RidePortrait.Render(icon,portrait,material);
+                }
+                panel.Image(new Rect(13,y+2,67,67),Color.white,portrait);
+            }
+            else panel.Label(new Rect(12,y,69,71),m.Species.Substring(0,1).ToUpperInvariant(),32,gold,TextAnchor.MiddleCenter);
+            string name=Localization.instance.Localize(m.Body.GetHoverName());
+            int stars=Mathf.Max(0,m.Body.GetLevel()-1);
+            panel.Label(new Rect(92,y-2,250,24),name,17,cream);
+            panel.Label(new Rect(342,y-2,55,24),stars+" \u2605",15,gold,TextAnchor.MiddleCenter);
+            panel.Image(new Rect(399,y,85,21),RideHandling.Automatic ? new Color32(52,92,64,255) : new Color32(58,79,105,255));
+            panel.Label(new Rect(399,y,85,21),RideHandling.Unruly ? "UNRULY" : RideHandling.Automatic ? "AUTO" : "MANUAL",13,cream,TextAnchor.MiddleCenter);
+            panel.Bar(y+26,"HP",m.Body.GetHealth(),m.Body.GetMaxHealth(),hp,gold,dark,cream);
+            panel.Bar(y+51,"STAMINA",m.Controller.GetStamina(),m.Controller.GetMaxStamina(),energy,gold,dark,cream);
+            panel.Protection(second ? 25 : 5,RiderDamage.Current(Player.m_localPlayer),gold);
+            panel.End();
         }
     }
 }

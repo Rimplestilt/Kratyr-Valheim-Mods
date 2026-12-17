@@ -154,13 +154,13 @@ namespace Kratyr.Taming
 			if (at>0 && Roles.Contains(id.Substring(at+9)))
 			{
 				var root=id.Substring(0,at);
-				if (root is "Goblin" or "GoblinBrute" or "GoblinShaman" or "Greydwarf" or "Greydwarf_Shaman") return root;
+				if (root is "Goblin" or "GoblinBrute" or "GoblinShaman" or "Greydwarf" or "Greydwarf_Elite" or "Greydwarf_Shaman") return root;
 			}
 			return id switch
 			{
 				"GoblinDeepNorth"=>"Goblin",
 				"GoblinMage_TW"=>"GoblinShaman",
-				"Greydwarf_Elite" or "Greydwarf_Frozen" or "ECP_GreydwarfSlinger"=>"Greydwarf",
+				"Greydwarf_Frozen" or "ECP_GreydwarfSlinger"=>"Greydwarf",
 				"Greydwarf_Shaman_Frozen" or "GreydwarfMage_TW"=>"Greydwarf_Shaman",
 				"SA_BlueShark" or "SA_HammerHeadShark" or "SA_TigerShark" or "SA_WhiteShark" or "SA_WhaleShark"=>"Shark_TW",
 				"TrollFrost"=>"Troll",
@@ -214,7 +214,7 @@ namespace Kratyr.Taming
 	    internal static string LibraryPosture(string id)=>id switch
 		{
 			"Hatchling" or "Abomination" or "Bjorn" or "Blob" or "BlobLava" or "Boar" or "Deer" or "GrizzlyBear_TW" or "Lox" or "Moose" or "SA_Crocodile" or "Seal" or "Seeker" or "SeekerBrute" or "Serpent" or "Shark_TW" or "Tick" or "Ulv" or "Unbjorn" or "Wolf"=> "Horizontal",
-			"Barka" or "Draugr" or "Elaking" or "ElakingMole" or "Fenring" or "Goblin" or "GoblinBrute" or "GoblinShaman" or "Greydwarf" or "Greydwarf_Shaman" or "Greyling" or "Neck" or "Skeleton" or "StoneGolem" or "Surtling" or "Troll"=> "Vertical",
+			"Barka" or "Draugr" or "Elaking" or "ElakingMole" or "Fenring" or "Goblin" or "GoblinBrute" or "GoblinShaman" or "Greydwarf" or "Greydwarf_Shaman" or "Greydwarf_Elite" or "Greyling" or "Neck" or "Skeleton" or "StoneGolem" or "Surtling" or "Troll"=> "Vertical",
 			_=>null
 		};
 		internal static MountPlacement SavedFit(string id,bool previous=false)
@@ -239,7 +239,7 @@ namespace Kratyr.Taming
 	        var inherited=new List<string>();
 			// Only enumerate registered prefabs. Resolve every base before any of its variants.
 			var candidates=names.Select(id=>(id,parent:prior?PriorParent(id):FitParent(id)))
-				.Where(x=>!doc.Species.ContainsKey(x.id) || !prior && (x.id=="Greydwarf_Elite" || LibraryPosture(x.id)!=null))
+				.Where(x=>!doc.Species.ContainsKey(x.id) || !prior && LibraryPosture(x.id)!=null)
 				.Select(x=>(x.id,x.parent,style:prior?PriorPosture(x.id):LibraryPosture(x.parent??x.id)??PriorPosture(x.id)))
 				.Where(x=>x.style!=null).OrderBy(x=>!prior && x.parent!=null).ThenBy(x=>x.id,StringComparer.Ordinal);
 			foreach (var candidate in candidates)
@@ -263,8 +263,6 @@ namespace Kratyr.Taming
 					{
 						if (basis.Posture is "Horizontal" or "Vertical")
 						{
-							// Only the untouched old Elite default can reach this branch.
-							if (id=="Greydwarf_Elite") doc.Species.Remove(id);
 							inherited.Add(id);
 						}
 						continue;

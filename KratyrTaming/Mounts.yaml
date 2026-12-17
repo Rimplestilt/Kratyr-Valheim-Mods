@@ -6,6 +6,9 @@ individualOverrides: true
 # summonSources: {MyMod_BearSummon: Bjorn}
 # Omitted fields use these defaults. Changes rescale permanent rolls without rerolling.
 riding:
+  # Exact key from kt_attack_dump, price as a percentage of original stamina.
+  # attackPrices: {"Troll/P/troll_groundslam/attack/ground": 60}
+  # freeMountAttacks: false
   # 3 selects reviewed family stats. Omit or set 0 for legacy tuning.
   balanceVersion: 3
   # New generation aptitude multipliers (0 disables, 1 default, 2 maximum).

@@ -93,6 +93,7 @@ namespace Kratyr.Companions
                 ("Taming", "kt_gear", "Inspect riding gear and recipes."),
                 ("Taming", "kt_mount", "Open placement controls for the aimed creature."),
                 ("Taming", "kt_mountinfo", "Check equipment, seat and physical size."),
+                ("Taming", "kt_attack_dump", "Host only. Export mount moves and costs. Observed spending goes to the log. Append session for inspected rides."),
                 ("Taming", "kt_flight_debug", "Host only. Inspect flight costs and Riding practice while mounted."),
                 ("Taming", "kt_mobility", "Inspect mobility."),
                 ("Taming", "kt_cargo", "Open saddlebags."),

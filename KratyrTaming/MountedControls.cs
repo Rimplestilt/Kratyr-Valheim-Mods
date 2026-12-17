@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace Kratyr.Taming
 {
-	internal sealed class MountedControls : MonoBehaviour
+	internal sealed partial class MountedControls : MonoBehaviour
 	{
 		private static readonly Func<Player, bool> takeInput = AccessTools.MethodDelegate<Func<Player, bool>>(AccessTools.DeclaredMethod(typeof(Player), "TakeInput"));
 		private static readonly Func<BaseAI, ItemDrop.ItemData, bool> usable = AccessTools.MethodDelegate<Func<BaseAI, ItemDrop.ItemData, bool>>(AccessTools.DeclaredMethod(typeof(BaseAI), "CanUseAttack"));
@@ -22,7 +22,8 @@ namespace Kratyr.Taming
 		private Humanoid beast;
 		private Attack aimedShot;
 		private Animator animator;
-		private bool visible,showAttack;
+		private bool showAttack;
+		private float predictedHit=-1, predictedCost;
 		private float next;
 		private string caption;
 		internal static void Install(Plugin plugin, Harmony harmony)
@@ -36,6 +37,12 @@ namespace Kratyr.Taming
 			hud = cfg.Bind("Riding", "Show controls", true, "Show a compact control panel while riding.");
 			scale = cfg.Bind("Riding", "Controls scale", 1f, new ConfigDescription("Mounted control panel scale.", new AcceptableValueRange<float>(.65f, 2f)));
 			instance = plugin.gameObject.AddComponent<MountedControls>();
+			new Terminal.ConsoleCommand("kt_attack_dump","Host only. Export mounted attack data [session]",args=>
+			{
+				if (!ZNet.instance || !ZNet.instance.IsServer()) { args.Context.AddString("Host only."); return; }
+				try { args.Context.AddString(instance.Dump(args.Args.Length>1 && args.Args[1]=="session")); }
+				catch (Exception ex) { args.Context.AddString("Attack export failed. "+ex.Message); }
+			});
 			instance.enabled = false;
 			harmony.PatchAll(typeof(AttackInput));
 			harmony.PatchAll(typeof(DrakeAim));
@@ -91,7 +98,7 @@ namespace Kratyr.Taming
 			instance.beast = m.Body as Humanoid;
 			instance.animator = m.Body.GetComponentInChildren<Animator>();
 			instance.Resolve();
-			instance.suppressUntilRelease=instance.showAttack=instance.visible=false;
+			instance.suppressUntilRelease=instance.showAttack=false;
 			instance.retryAt=0;
 			instance.caption = "";
 			instance.next = 0;
@@ -103,6 +110,8 @@ namespace Kratyr.Taming
 			RideHandling.Stop();
 			instance.enabled = false;
 			instance.mount = null;
+			instance.prices.Clear();
+			instance.predicted=null;
 			instance.beast = null;
 			instance.aimedShot=null;
 			instance.ground.Clear();
@@ -128,7 +137,8 @@ namespace Kratyr.Taming
 			set { if (flying) airIndex=value; else groundIndex=value; }
 		}
 
-		internal static bool Available(string species,string trigger,bool inFlight)
+		internal static bool Bear(string species) => species=="Bjorn" || species==MountIdentity.BearSummon;
+        internal static bool Available(string species,string trigger,bool inFlight)
 		{
 			if (species=="Hatchling") return inFlight;
 			if (species!="Seeker") return !inFlight;
@@ -155,8 +165,28 @@ namespace Kratyr.Taming
 		private static readonly AccessTools.FieldRef<Humanoid,Attack> currentAttack =
 			AccessTools.FieldRefAccess<Humanoid,Attack>("m_currentAttack");
 
-		private void Resolve()
+		internal static string SelectionKey(bool airborne) => airborne ? "KT.AirAttack.v1" : "KT.GroundAttack.v1";
+        internal static string AttackId(string prefab,bool alternate,string trigger) =>
+            (alternate ? "S/" : "P/") + prefab + "/" + trigger;
+        internal static string AttackId((ItemDrop.ItemData Item,bool Secondary) choice)
+        {
+            var data=choice.Item.m_shared;
+            return AttackId(choice.Item.m_dropPrefab?.name ?? data.m_name,choice.Secondary,
+                (choice.Secondary ? data.m_secondaryAttack : data.m_attack).m_attackAnimation);
+        }
+        private int RestoreAttack(bool airborne)
+        {
+            var choices=airborne ? air : ground;
+            if (choices.Count<2) return 0;
+            string id=mount.Data?.GetString(SelectionKey(airborne));
+            if (!string.IsNullOrEmpty(id))
+                for (int i=0;i<choices.Count;i++) if (AttackId(choices[i])==id) return i;
+            return 0;
+        }
+
+        private void Resolve(Dictionary<string,string> report=null)
 		{
+			prices.Clear();
 			ground.Clear();
 			air.Clear();
 			flying=Flying;
@@ -168,10 +198,23 @@ namespace Kratyr.Taming
 			bool Supported(Attack a) => a!=null && HasAnimation(a.m_attackAnimation,a.m_attackChainLevels,a.m_attackRandomAnimations,triggers);
 			void Add(ItemDrop.ItemData item)
 			{
-				if (item?.m_shared==null || !item.IsWeapon() || item.m_shared.m_aiTargetType!=ItemDrop.ItemData.AiTarget.Enemy) return;
+				if (item?.m_shared==null || !item.IsWeapon()) return;
+				bool enemy=item.m_shared.m_aiTargetType==ItemDrop.ItemData.AiTarget.Enemy;
+				if (!enemy && report==null) return;
 				void Register(Attack attack,bool alternate)
 				{
-					if (!Supported(attack)) return;
+					if (attack==null) return;
+					bool supported=enemy && Supported(attack);
+					if (report!=null)
+					{
+						foreach (bool airborne in new[]{false,true})
+						{
+							string reason=!enemy?"non-enemy target":!supported?"missing animator trigger":!Available(mount.Species,attack.m_attackAnimation,airborne)?"state blocked":
+								airborne==flying && !CanUse(item)?"current environment":"enabled";
+							Record(report,item,alternate,attack,airborne,reason);
+						}
+					}
+					if (!supported) return;
 					if (Available(mount.Species,attack.m_attackAnimation,false)) ground.Add((item,alternate));
 					if (Available(mount.Species,attack.m_attackAnimation,true)) air.Add((item,alternate));
 				}
@@ -181,6 +224,9 @@ namespace Kratyr.Taming
 			var equipped=beast.GetCurrentWeapon();
 			Add(equipped);
 			foreach (var item in beast.GetInventory().GetAllItems()) if (item!=equipped) Add(item);
+            // Equipped weapon and inventory order can change between rides.
+            groundIndex=RestoreAttack(false);
+            airIndex=RestoreAttack(true);
 		}
 
 		private bool Manual => !RideFlight.Slamming && attacks.Count>0 && mount!=null && !RideFlight.Locked(mount) && !RideHandling.Automatic &&
@@ -204,6 +250,53 @@ namespace Kratyr.Taming
 			return name.Length>18 ? name.Substring(0,18) : name;
 		}
 
+		private readonly Dictionary<(ItemDrop.ItemData,bool,bool),MovePrice> prices=new();
+		private RidingPolicy pricing;
+		private MovePrice predicted;
+		private MovePrice Price(ItemDrop.ItemData item,bool secondary,bool airborne)
+		{
+			if (pricing!=RideBridge.Rules) { prices.Clear(); pricing=RideBridge.Rules; }
+			var key=(item,secondary,airborne);
+			if (!prices.TryGetValue(key,out var price))
+				prices[key]=price=MovePrice.From(mount,item,secondary,airborne);
+			return price;
+		}
+
+		internal static MovePrice Selected(GroundMount ride,bool airborne)
+		{
+			if (!instance || ride==null || instance.mount!=ride) return null;
+			var list=airborne?instance.air:instance.ground;
+			if (list.Count==0) return null;
+			var choice=list[airborne?instance.airIndex:instance.groundIndex];
+			return instance.Price(choice.Item,choice.Secondary,airborne);
+		}
+
+		private static readonly AccessTools.FieldRef<Attack,ItemDrop.ItemData> activeWeapon =
+			AccessTools.FieldRefAccess<Attack,ItemDrop.ItemData>("m_weapon");
+		private static readonly AccessTools.FieldRef<Humanoid,bool> activeSecondary =
+			AccessTools.FieldRefAccess<Humanoid,bool>("m_currentAttackIsSecondary");
+
+		private static void Commit(GroundMount ride,Attack swing,MovePrice move,float quote,float discount,bool auto)
+		{
+			var saddle=ride.Controller;
+			float before=saddle.GetStamina();
+			float power=move.Power(before,quote);
+			if (swing!=null && power<1 && activeWeapon(swing)?.m_shared is {} shared &&
+				!ReferenceEquals(shared.m_attack,swing) && !ReferenceEquals(shared.m_secondaryAttack,swing))
+				swing.m_damageMultiplier*=power;
+			// KC applies the rider factor inside UseStamina.
+			if (!move.Free && quote>0 && discount>0) spend(saddle,Math.Min(before,quote)/discount);
+			if (observed.ContainsKey(move.Key))
+				Plugin.Log.LogInfo(FormattableString.Invariant($"Mount commit {move.Key} auto={auto} quote={quote:0.###} paid={before-saddle.GetStamina():0.###} power={power:P2}"));
+		}
+
+		internal static int HitEstimate(float hit,float power)
+		{
+			if (!(hit>=0)) return -1;
+			double value=hit*power;
+			return value>=0 && value<int.MaxValue ? (int)Math.Round(value,MidpointRounding.AwayFromZero) : -1;
+		}
+
 		private void RefreshCaption(bool manual)
 		{
 			caption=manual ? Label(primary.Value)+"  Attack ("+AttackName()+")" : "";
@@ -211,6 +304,21 @@ namespace Kratyr.Taming
 			if (!mount.Native && RidingItems.Bags(mount.Data.GetString(GroundMount.Bags)))
 				caption+="     "+Label(cargo.Value)+"  Bags";
 			showAttack=manual;
+			predictedHit=-1;
+			if (!manual || !CustomHud) return;
+			// Refresh the expensive portion with the caption. Stamina changes every frame.
+			var choice=attacks[selectedAttack];
+			var weapon=choice.Item;
+			var selected=choice.Secondary ? weapon.m_shared.m_secondaryAttack : weapon.m_shared.m_attack;
+			var saddle=mount.Controller;
+			predicted=Price(weapon,choice.Secondary,flying);
+			predictedCost=predicted.Quote(RideTraining.Result,RideTraining.BaseStamina(saddle),RideMobility.Cost(saddle,1));
+			try
+			{
+				predictedHit=RideBridge.HitPreview?.Invoke(beast,mount.Data,weapon,selected)
+					?? weapon.GetDamage().GetTotalDamage()*selected.m_damageMultiplier*(1f+.5f*Math.Max(0,beast.GetLevel()-1));
+			}
+			catch (Exception) { predictedHit=-1; } // Unsupported modded attack. Keep the controls usable.
 		}
 
 		private bool Session(Player p)
@@ -255,7 +363,6 @@ namespace Kratyr.Taming
 			}
 			mount.Recovered();
 			bool input = takeInput(p) && !MountAccess.InputBlocked;
-			visible = hud.Value && input;
 			bool inFlight=Flying;
 			if (inFlight!=flying)
 			{
@@ -263,7 +370,7 @@ namespace Kratyr.Taming
 				RefreshCaption(Manual);
 			}
 			bool manual=Manual;
-			if (Time.unscaledTime>=next || manual!=showAttack)
+			if (Time.unscaledTime>=next || manual!=showAttack || manual && pricing!=RideBridge.Rules)
 			{
 				next=Time.unscaledTime+.35f;
 				if (!mount.Native && (!mount.Profile(out _) || !mount.Allowed(p))) { MountRuntime.ForceEnd(mount,"profile, access or proximity changed"); return; }
@@ -281,6 +388,7 @@ namespace Kratyr.Taming
 			{
 				suppressUntilRelease=true;
 				selectedAttack=(selectedAttack+1)%attacks.Count;
+                if (attacks.Count>1) mount.Data.Set(SelectionKey(flying),AttackId(attacks[selectedAttack]));
 				RefreshCaption(true);
 				MountRuntime.Message(attacks.Count==1 ? "Only one mount attack available." : "Mount attack: "+AttackName());
 				return;
@@ -291,14 +399,10 @@ namespace Kratyr.Taming
 			var choice=attacks[selectedAttack];
 			var weapon=choice.Item;
 			var saddle=mount.Controller;
-			var stats=RideTraining.Result;
-			float basis=RideTraining.BaseStamina(saddle);
+			var move=Price(weapon,choice.Secondary,flying);
 			float discount=RideMobility.Cost(saddle,1);
-			if (!(discount>0) || !(basis>0)) return;
-			float debit=stats?.AttackPoints(basis,discount) ?? basis*.4f*discount;
-			float cost=Math.Min(saddle.GetStamina(),debit)/discount;
-			float fraction=RidingResult.AttackScale(saddle.GetStamina(),debit);
-			if (fraction<=0)
+			float quote=move.Quote(RideTraining.Result,RideTraining.BaseStamina(saddle),discount);
+			if (move.Power(saddle.GetStamina(),quote)<=0)
 			{
 				if (Pressed(primary.Value)) MountRuntime.Message("Mount needs stamina to attack.");
 				return;
@@ -327,11 +431,11 @@ namespace Kratyr.Taming
 				// Valheim clones the attack for this swing. Never edit the shared prefab.
 				var swing=currentAttack(beast);
 				aimedShot=flying && mount.Species=="Hatchling" ? swing : null;
-				if (swing!=null) swing.m_damageMultiplier*=fraction*(stats?.AttackPower ?? 1);
+				if (mount==null || dispatch!=mount || RideHandling.Current!=mount || !RideHandling.OwnsRide()) return;
+				Commit(mount,swing,move,quote,discount,false);
 				attackTimer(mount.Brain)=0;
 				// Guard the animation startup frame. InAttack owns the rest of the swing.
 				retryAt=Time.time+.15f;
-				spend(saddle,cost);
                 if(flying) RideFlight.Reserve(mount);
 				if (flying && mount.Species=="Seeker") RideFlight.Slam();
 			}
@@ -376,25 +480,46 @@ namespace Kratyr.Taming
 					___m_staminaRegenTimer=Mathf.Max(___m_staminaRegenTimer,__0+.01f);
 			}
 		}
-		private void OnGUI()
+		private void LateUpdate()
 		{
-			if (visible && CustomHud && !MountAccess.InputBlocked) RideView.Draw(mount,caption,scale.Value);
+			if (CustomHud && Hud.instance && !Hud.IsUserHidden() && !Player.m_localPlayer.IsDead())
+			{
+				float power=showAttack && predicted!=null && mount?.Controller ? predicted.Power(mount.Controller.GetStamina(),predictedCost) : -1;
+				int hit=power>=0 && !predicted.Utility ? HitEstimate(predictedHit,power) : -1;
+				RideView.Draw(mount,caption,scale.Value,hit,predictedCost,power);
+			}
+			else RideView.HideHud();
 		}
 		[HarmonyPatch(typeof(Humanoid), nameof(Humanoid.StartAttack), typeof(Character), typeof(bool))]
 		private static class AttackInput
 		{
-			private static bool Prefix(Humanoid __instance,bool __1,out float __state)
+			private readonly struct Pending
+			{
+				internal readonly GroundMount Ride;
+				internal readonly MovePrice Move;
+				internal readonly float Quote, Discount;
+				internal Pending(GroundMount ride,MovePrice move,float quote,float discount)
+					=> (Ride,Move,Quote,Discount)=(ride,move,quote,discount);
+			}
+			private static bool Prefix(Humanoid __instance,bool __1,out Pending __state)
             {
-                __state=0;
+                __state=default;
                 var ride=RideHandling.Current;
-                if(ride?.Body==__instance && RideFlight.Supported(ride.Species))
+                if(ride?.Body==__instance && (RideFlight.Supported(ride.Species) || Bear(ride.Species)))
                 {
-                    if(RideFlight.Locked(ride)) return false;
-                    if(RideHandling.Automatic && dispatch==null && RideHandling.OwnsRide())
+                    if(!Bear(ride.Species) && RideFlight.Locked(ride)) return false;
+                    if(RideHandling.Automatic && dispatch==null)
                     {
-                        if(ride.Controller.GetStamina()<=0 || __instance.InAttack()) return false;
-                        __state=RideTraining.Result.AttackPoints(RideTraining.BaseStamina(ride.Controller),1);
-                        return __state>0;
+                        if(!RideHandling.OwnsRide() || __instance.InAttack()) return false;
+                        var weapon=__instance.GetCurrentWeapon();
+                        var attack=__1?weapon?.m_shared?.m_secondaryAttack:weapon?.m_shared?.m_attack;
+                        if (attack==null || instance.mount!=ride) return false;
+                        var move=instance.Price(weapon,__1,__instance.IsFlying());
+                        float discount=RideMobility.Cost(ride.Controller,1);
+                        float quote=move.Quote(RideTraining.Result,RideTraining.BaseStamina(ride.Controller),discount);
+                        if (move.Power(ride.Controller.GetStamina(),quote)<=0) return false;
+                        __state=new Pending(ride,move,quote,discount);
+                        return true;
                     }
                 }
                 if (__instance is Player p) return p!=Player.m_localPlayer || !RideHandling.Mounted || !__1 && RideView.CanStrike(p);
@@ -403,16 +528,15 @@ namespace Kratyr.Taming
 				var m = MountRuntime.Known(__instance);
 				return m == null || !m.Occupied || !m.Controller || !m.Controller.HaveValidUser() || dispatch == m;
             }
-            private static void Postfix(Humanoid __instance,bool __result,float __state)
+            private static void Postfix(Humanoid __instance,bool __result,Pending __state)
             {
-                var ride=RideHandling.Current;
-                if(!__result || __state<=0 || ride?.Body!=__instance || !RideHandling.OwnsRide()) return;
-                var saddle=ride.Controller;
-                float factor=RideMobility.Cost(saddle,1);
-                float fraction=RidingResult.AttackScale(saddle.GetStamina(),__state*factor);
+                var ride=__state.Ride;
+                if(!__result || ride==null || ride!=RideHandling.Current || ride.Body!=__instance || !RideHandling.OwnsRide()) return;
                 var swing=currentAttack(__instance);
-                if(swing!=null) swing.m_damageMultiplier*=fraction*RideTraining.Result.AttackPower;
-                spend(saddle,__state*fraction);
+                var move=swing!=null && activeWeapon(swing) is {} weapon
+                    ? instance.Price(weapon,activeSecondary(__instance),__instance.IsFlying()) : __state.Move;
+                float quote=move==__state.Move ? __state.Quote : move.Quote(RideTraining.Result,RideTraining.BaseStamina(ride.Controller),__state.Discount);
+                Commit(ride,swing,move,quote,__state.Discount,true);
                 if(__instance.IsFlying())
                 {
                     RideFlight.Reserve(ride);

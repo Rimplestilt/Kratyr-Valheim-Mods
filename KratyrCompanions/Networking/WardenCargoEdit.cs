@@ -92,8 +92,12 @@ namespace Kratyr.Companions
 
 		internal static bool MovePlayerItem(ItemDrop.ItemData item, int from, int to, int amount = 0)
 		{
-			var inv = Player.m_localPlayer.GetInventory();
-			if (from == to || PlayerSlot(inv, from) != item || item == null || !MoveStack(inv, item, to, amount)) return false;
+			return MoveInventoryItem(Player.m_localPlayer.GetInventory(),item,from,to,amount);
+        }
+
+        internal static bool MoveInventoryItem(Inventory inv, ItemDrop.ItemData item, int from, int to, int amount = 0)
+        {
+            if (from == to || PlayerSlot(inv, from) != item || item == null || !MoveStack(inv, item, to, amount)) return false;
 			InventoryChanged(inv, true, false);
 			return true;
 		}

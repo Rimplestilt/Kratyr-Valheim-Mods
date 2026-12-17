@@ -363,6 +363,33 @@ internal static class Program
 		var allowed=CreatureTraits.ParseIds(CreatureTraits.DefaultIds);
 		const TraitBody ground=TraitBody.Expansion|TraitBody.Ride|TraitBody.Jump|TraitBody.Momentum|TraitBody.Steps|TraitBody.Cargo;
 		const TraitBody tame=ground|TraitBody.Tame|TraitBody.Fall|TraitBody.Fed|TraitBody.Swim|TraitBody.Drown;
+		foreach (string flyer in new[]{"Hatchling","Seeker"})
+		for (int slots=1;slots<=3;slots++)
+		{
+			var body=(tame&~TraitBody.Fall)|TraitBody.Flight|(flyer=="Hatchling"?TraitBody.Drake:0);
+			var profile=MountProfiles.For(flyer);
+			int wind=0,sky=0;
+			for(int n=0;n<100000;n++)
+			{
+				var rolls=CreatureTraits.Roll(unchecked(n*486187739),1023,slots,flyer,profile,true,body:body,allowed:allowed);
+				bool a=rolls.Contains(CreatureTrait.Windrider), b=rolls.Contains(CreatureTrait.Skyhunter);
+				Check(!(a&&b) && rolls.Length==slots,"exclusive flight roll");
+				if(a) wind++;
+				if(b) sky++;
+			}
+			Console.WriteLine($"{flyer} {slots}: {wind} Windrider, {sky} Skyhunter");
+			Check(Math.Abs(wind-3000)<200 && Math.Abs(sky-2000)<200,"flight gate");
+			var inheritedWing=new[]{CreatureTrait.Skyhunter};
+			var flightRecord=new CreatureTrainingRecord { Traits=inheritedWing,TraitRanks=new byte[]{1} };
+			Check(CreatureTrainingRecord.Decode(flightRecord.Encode()).Traits.Single()==CreatureTrait.Skyhunter &&
+				!CreatureTraits.Live(CreatureTraits.Find(CreatureTrait.Skyhunter),1,tame).Any(),"flight persistence and dormancy");
+			Check(CreatureTraits.Roll(3,1023,0,flyer,profile,true,inheritedWing,1,body:body,allowed:allowed).Length==0 &&
+				!CreatureTraits.Roll(3,1023,1,flyer,profile,true,inheritedWing,1,body:tame,allowed:allowed).Contains(CreatureTrait.Skyhunter),"zero slot and ground inheritance");
+			Check(CreatureTraits.Roll(1,1023,1,flyer,profile,true,inheritedWing,1,body:body,allowed:allowed).Single()==CreatureTrait.Skyhunter &&
+				CreatureTraits.Reroll(0,flyer,profile,false,false,inheritedWing,-1,new Random(3),0,body,1UL<<40)==null,"flight inheritance and conflict");
+			var hollow=CreatureTraits.Live(CreatureTraits.Find(CreatureTrait.HollowBoned),1,body).ToDictionary(x=>x.Item1,x=>x.Item2);
+			Check(hollow[TraitEffect.Fragility]==.08f && hollow[TraitEffect.Knockback]==.20f && !hollow.ContainsKey(TraitEffect.Landing) && hollow[TraitEffect.AirClimb]==.06f,"flight without landing support");
+		}
 		var seen=new HashSet<CreatureTrait>();
 		int inherited=0,coincidence=0,trials=0;
 		foreach(string name in new[]{"Neck","Wolf","Deer","Lox","Troll","Seeker","Draugr","Summon","KC_Construct_Neck","KC_Construct_Troll","KC_Construct_Seeker"})
@@ -538,6 +565,9 @@ internal static class Program
 		var state = new CompanionState { Owner = 1, Controller = 1, Revision = 1 };
 		Check(Rules.CanGiveTacticalOrder(1, state, 0) && !Rules.CanGiveTacticalOrder(2, state, 0), "a current follower accepts only its controller");
 		state.Controller = 0;
+		Check(Rules.ParkedByOwner(1,1,0,0) && !Rules.ParkedByOwner(2,1,0,0)
+			&& !Rules.ParkedByOwner(1,1,2,0) && !Rules.ParkedByOwner(1,1,0,2)
+			&& !Rules.ParkedByOwner(0,0,0,0),"only the owner retains Hold on an idle claimed companion outside a loan");
 		Check(Rules.CanGiveTacticalOrder(1, state, 1) && !Rules.CanGiveTacticalOrder(1, state, 0), "Hold retains eligibility while unassigned animals stay out");
 		state.Borrower = 2;
 		Check(!Rules.CanGiveTacticalOrder(1, state, 1) && Rules.CanGiveTacticalOrder(2, state, 2), "loan rules apply to stationed followers");
@@ -2145,6 +2175,11 @@ internal static class Program
 		reloaded.Change(22000d, true);
 		Check(reloaded.At(22020d) == 449.875d && SummonClock.FromSnapshot(0L).At(22000d) == 0d,
 			"rejoining resumes from the saved balance and an expired snapshot never refills");
+		Check(SummonLifetimeRules.PauseReason(41, false, false, false) == SustainState.Offline &&
+			SummonLifetimeRules.PauseReason(41, true, false, false) == SustainState.None &&
+			SummonLifetimeRules.PauseReason(41, true, false, true) == SustainState.Active &&
+			SummonLifetimeRules.PauseReason(41, true, true, true) == SustainState.SoulAnchor,
+			"offline pause ends on rejoin independently of deliberate sustain or anchor");
 		var firstRest = new SummonRestMark();
 		var secondRest = new SummonRestMark();
 		Check(firstRest.Sustains(1, 41, 7) && secondRest.Sustains(1, 41, 13), "one cast can sustain multiple summons");

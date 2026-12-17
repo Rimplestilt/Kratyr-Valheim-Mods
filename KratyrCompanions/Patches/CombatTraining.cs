@@ -45,6 +45,7 @@ namespace Kratyr.Companions
 			internal long Handler;
 			internal bool CombatHit;
 			internal HitData Altered;
+			internal float OriginalPush;
 			internal HitData.DamageTypes Original;
 			internal ZDO Injured, Crippler;
 			internal float BeforeStrike;
@@ -128,6 +129,13 @@ namespace Kratyr.Companions
 			if (__0.m_hitType == HitData.HitType.Fall) orderFactor *= 1f - .05f * Beastmaster.Benefits(data, Subclass.Ranger);
 			if (GameAccess.IsPlayerSummon(attackData)) orderFactor *= SubclassProgress.Factor(Specializations.PlayerRecord(GameAccess.SummonerId(attackData)), Subclass.Conjurer, .05f);
 			orderFactor *= 1f - SummonAuras.Bond(data).y;
+			__state.OriginalPush=__0.m_pushForce;
+			if (attacker && attacker!=__instance && !__instance.IsPlayer() && GameAccess.Tamed(data) &&
+				__0.m_hitType is HitData.HitType.EnemyHit or HitData.HitType.PlayerHit or HitData.HitType.Undefined)
+			{
+				orderFactor*=1f+CreatureTraining.TraitBonus(data,TraitEffect.Fragility);
+				__0.m_pushForce*=1f+CreatureTraining.TraitBonus(data,TraitEffect.Knockback);
+			}
 			float spirit = attacker && BehaviorPatches.IsWildCombatTarget(__instance, data) ? SummonAuras.Bond(attackData).x : 0f;
 			if (orderFactor != 1f || spirit > 0f)
 			{
@@ -188,7 +196,7 @@ namespace Kratyr.Companions
 		private static void RestoreDamage(Hit __state)
 		{
 			if (__state.Scoped) current=__state.Previous;
-			if (__state.Altered != null) __state.Altered.m_damage = __state.Original;
+			if (__state.Altered != null) { __state.Altered.m_damage = __state.Original; __state.Altered.m_pushForce=__state.OriginalPush; }
 		}
 		private static bool EligibleAttacker(Character attacker, Character enemy, bool trainsCreatures, bool specialization, out long handler)
 		{

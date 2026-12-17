@@ -173,23 +173,15 @@ The model and markers in preview have no colliders or network identity. Reset on
 
 ## Mounted combat and saddlebags
 
-In an active test world, ride a fitted ground mount and aim at a visible enemy within the creature's native reach. The HUD shows the available attacks for the equipped creature weapon. The riding panel combines shortcuts, mode, name, stars, HP and stamina. It uses the trophy portrait when available and an initial otherwise. Disable Show controls for the original display. The Creature Book overview shows fitted gear and nearby bag occupancy for an authorized viewer.
+Equip a command staff in Manual mode. Hold Q to attack and use Alt + Q to cycle. Each mount remembers its ground and air selections separately. Regular and summoned Bjorns spend two attacks worth of stamina for a double attack. The shield in the shortcut area shows current rider protection.
 
-| Default control | Action |
-|---|---|
-| Left Alt + Y | Primary creature attack |
-| Left Alt + U | Secondary attack when the weapon and animator support it |
-| Alt + E | Open the mounted creature's fitted bags |
-| `kt_cargo` | Open bags on the creature under the crosshair, or on your current ride |
-| `kt_cargo_recover` | Aim at stranded physical bags and request a 30-second recovery window from the host. Then interact with them. |
+Auto prefers dry paths, tolerates some shallows during pursuit and seeks shore while swimming. Steer to override it. Portal and dungeon travel checks for a clear landing and tries to put you back on your mount.
 
-The local BepInEx **Riding** settings control the three shortcuts, panel visibility and scale. The shortcut handler yields to native menus, KC's wheel and book, and rejects overlapping riding shortcuts and native use, jump, inventory or numbered hotbar inputs. The creature needs an enemy, line of sight, valid native attack conditions, a fitted rider session and an attack animation on its current rig. A missing trigger in any random or chained variant hides that attack. A successful attack spends five native saddle stamina and uses the game's weapon and species cooldowns. Native movement handles sprint drain, recovery and exhaustion. Player-weapon attacks on KT-controlled mounts are deferred.
+**Saddlebags.** Use Alt + E while riding or targeting an authorized mount within 10 m. On foot Ctrl + E also works. The inventory is saved on the animal. Makeshift, Wayfarer and Mistbound hold 8, 12 and 20 slots. KC Haul and Forage remain separate.
 
-**Cargo persistence.** A species' `cargoRows` in the host's `Mounts.yaml` accepts zero through five. Zero disables new bags. Positive values allow Makeshift, Wayfarer and Mistbound bags with 8, 12 and 20 slots respectively. The host records capacity on first use and existing bags retain it after config edits. One persistent `Kratyr_SaddlebagCargo` container holds each issued bag inventory. Its native item serialization retains stack, durability, quality and custom data. The equipment item carries only its identity and originating world. KC Haul and Forage keep their own inventories.
+Open older bags once before travelling or removing them to import their contents. Keep the original world's Cargo receipts. If an import fails, restore any missing item mods and check the log before retrying. Only orphaned legacy containers use kt_cargo_recover.
 
-The host writes a world-scoped receipt under `config/KratyrTaming/Cargo` before activating the container. Subsequent requests locate that container. A missing reserved object requires recovery. Nearby equipment follows ordinary mount movement while the chest is closed. A jump in position over 12 metres leaves the chest at its last physical location. Opening it from the mount is distance-limited. After a portal or storage transition, `kt_cargo` can report its world coordinates. At the bags, the host checks the current KC owner, or the recorded keeper for an orphan, before granting recovery. Standalone recovery belongs to the player who commissioned the bags. On a living paired mount, ordinary KC owner and loan checks still apply.
-
-Close and empty the bags before voluntary removal, and open them locally first to take native container ownership. Death leaves the native chest in the world and returns the equipment item through the existing drop path. Transfers, stacking and Take All run inside the open native inventory. The former container owner must acknowledge the request, and the UI waits for local ownership and reloads the container before displaying it.
+Dismount and choose Remove on the Mount page. If the bags contain items, confirm within 12 seconds to drop the contents at the creature and return the bags to your inventory.
 
 **Verification.** The 0.6.0 build passed 181 offline checks against the installed assemblies. Live attack animation and timing, grants between two peers, forced disconnect during transfer, recovery after death and save/reload, KC portal/storage behavior, and HUD alignment at different scales still need copied-world playtesting. The [migration guide](MIGRATION.md) covers legacy discovery, the copied-policy timer import and rollback.
 

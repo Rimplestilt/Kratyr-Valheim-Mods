@@ -92,8 +92,16 @@ namespace Kratyr.Companions
 		}
 	}
 
+	internal enum SustainState : byte { None, Active, Offline, SoulAnchor }
+
 	internal static class SummonLifetimeRules
 	{
+		internal static SustainState PauseReason(long handler, bool online, bool anchor, bool cast)
+		{
+			if (!online) return handler == 0L ? SustainState.None : SustainState.Offline;
+			return anchor ? SustainState.SoulAnchor : cast ? SustainState.Active : SustainState.None;
+		}
+
 		internal static bool HasRestFuel(bool infinite, float fuel, float secondsPerFuel, double elapsed)
 			=> infinite || fuel > 0f && (secondsPerFuel <= 0f || fuel * (double)secondsPerFuel > elapsed);
 		internal static float PositiveLevel(float raw) => float.IsNaN(raw) || float.IsInfinity(raw) ? 0f : Math.Max(0f, raw);

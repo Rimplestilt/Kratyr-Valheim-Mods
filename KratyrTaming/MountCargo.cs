@@ -15,13 +15,12 @@ namespace Kratyr.Taming
 		{
 			occupied = slots = 0;
 			var m = MountRuntime.Known(animal);
-			if (m == null || !m.Allowed(viewer) || !RidingItems.Bags(m.Data.GetString(GroundMount.Bags))) return false;
+			if (m == null || !m.CargoAllowed(viewer) || !RidingItems.Bags(m.Data.GetString(GroundMount.Bags))) return false;
 			string id = m.Data.GetString(MountCargo.Token);
-			// Only unused bags have a known empty inventory before the first open.
-			// Never report a missing or unloaded physical container as empty.
-			if (id.Length == 0 && m.Profile(out var profile) && profile.CargoRows > 0)
+			if (id.Length == 0)
 			{
-				slots = MountCargo.Columns * RidingItems.Rows(m.Data.GetString(GroundMount.Bags));
+				slots = MountCargo.Columns * CreatureCargo.Rows(m.Data);
+				occupied=m.Data.GetInt(CreatureCargo.Count);
 				return true;
 			}
 			var bag = MountCargo.Find(id);
@@ -47,6 +46,9 @@ namespace Kratyr.Taming
 		internal static void Install(Harmony harmony)
 		{
 			rpc = NetworkManager.Instance.AddRPC("KratyrCargo1", Server, Client);
+			harmony.PatchAll(typeof(CreatureCargo.Range));
+			harmony.PatchAll(typeof(CreatureCargo.Use));
+			harmony.PatchAll(typeof(CreatureCargo.Stack));
 			harmony.PatchAll(typeof(Dimensions));
 			harmony.PatchAll(typeof(Interact));
 			harmony.PatchAll(typeof(OpenRequest));
@@ -113,24 +115,28 @@ namespace Kratyr.Taming
 		internal static bool Attached(string id) => mounts.ContainsKey(id);
 		internal static void CancelOpen(GroundMount m)
 		{
-			if (pending==m) pending=null;
+			CreatureCargo.CancelBook(m);
+            if (pending==m || m==null) pending=null;
 			var chest=Find(m?.Data?.GetString(Token));
 			if (chest) chest.CancelOpen();
 		}
 		internal static GroundMount Animal(string id) => Unique(mounts,id);
-		internal static void Clear() { pending = null; loaded.Clear(); mounts.Clear(); CargoRecovery.Clear(); }
+		internal static bool InRange(float distanceSquared,long rider,long peer) =>
+			peer!=0 && (rider==0 ? distanceSquared<=100f : rider==peer);
+		internal static void Clear() { CreatureCargo.Close(); CreatureCargo.Cancel(); pending = null; loaded.Clear(); mounts.Clear(); CargoRecovery.Clear(); }
 		internal static void Open(GroundMount m)
 		{
 			var p = Player.m_localPlayer;
-			if (m == null || !m.Allowed(p) || !m.Profile(out var profile) || !RidingItems.Bags(m.Data.GetString(GroundMount.Bags)) ||
-				m.Occupied && MountRuntime.Riding(p) != m) { MountRuntime.Message("Target an available tame with fitted saddlebags."); return; }
-			string id = m.Data.GetString(Token);
-			var chest = Find(id);
-			if (chest && chest.Allows(p)) { chest.Open(p); return; }
-			if (profile.CargoRows == 0 && id.Length == 0) { MountRuntime.Message("Saddlebags are disabled for this species."); return; }
-			// Issuing a token needs the same ownership handoff as fitting. Existing tokens never rotate on retry.
-			if (id.Length == 0 && !m.Data.IsOwner()) { MountRuntime.RequestCargoOwnership(m); return; }
-			if (id.Length == 0) { id = Guid.NewGuid().ToString("N"); m.Data.Set(Token,id); m.TrackCargo(); }
+			if (m==null || !m.CargoAllowed(p) || !m.Profile(out var profile))
+			{ MountRuntime.Message("Move within 10 m of an authorized creature with saddlebags."); return; }
+			if (!m.Data.IsOwner()) { MountRuntime.RequestCargoOwnership(m); return; }
+			string id=m.Data.GetString(Token);
+			if (id.Length==0)
+			{
+				if (profile.CargoRows==0 && m.Data.GetInt(CreatureCargo.Count)==0) { MountRuntime.Message("Saddlebags disabled."); return; }
+				CreatureCargo.Show(m);
+				return;
+			}
 			if (!Valid(id)) { MountRuntime.Message("The saved bag identity needs recovery."); return; }
 			pending = m;
 			expires = Time.unscaledTime + 8;
@@ -155,14 +161,13 @@ namespace Kratyr.Taming
 		}
 		internal static void Tick()
 		{
-			if (pending == null || Time.unscaledTime < next) return;
-			next = Time.unscaledTime + .25f;
-			var m = pending;
-			if (!m.Body || m.Data == null || Time.unscaledTime > expires || !m.Allowed(Player.m_localPlayer))
-			{ pending = null; MountRuntime.Message("Cargo unavailable here. A detached bag remains at its last world position."); return; }
-			var chest = Find(m.Data.GetString(Token));
-			if (chest && chest.Allows(Player.m_localPlayer)) { pending = null; chest.Open(Player.m_localPlayer); }
-			else if (Time.unscaledTime >= retry) Request(m,m.Data.GetString(Token));
+			CreatureCargo.Tick();
+			if (pending==null || Time.unscaledTime<next) return;
+			next=Time.unscaledTime+.25f;
+			var m=pending;
+			if (!m.CargoAllowed(Player.m_localPlayer) || !m.Data.IsOwner() || Time.unscaledTime>expires)
+			{ pending=null; MountRuntime.Message("Bag transfer interrupted. Open the bags again to retry."); return; }
+			if (Time.unscaledTime>=retry) Request(m,m.Data.GetString(Token));
 		}
 		private static IEnumerator Server(long sender, ZPackage packet)
 		{
@@ -172,39 +177,84 @@ namespace Kratyr.Taming
 		}
 		private static IEnumerator Client(long sender, ZPackage packet)
 		{
-			if (pending != null && ZNet.instance?.GetServerPeer()?.m_uid == sender && packet.Size() < 512)
+			if (ZNet.instance?.GetServerPeer()?.m_uid!=sender || packet.Size()>1024*1024) yield break;
+			string id=packet.ReadString();
+			if (!Valid(id)) yield break;
+			if (packet.ReadBool())
 			{
-				string token = packet.ReadString();
-				if (pending.Data?.GetString(Token) == token) { pending = null; MountRuntime.Message(packet.ReadString()); }
+				var vault=ZDOMan.instance.GetZDO(packet.ReadZDOID());
+				if (vault!=null && vault.IsOwner() && vault.GetPrefab()==Prefab.GetStableHashCode() &&
+					vault.GetString(Token)==id && !BusyVault(vault,id)) vault.SetOwner(sender);
 			}
+			else Accept(id,packet.ReadInt(),packet.ReadByteArray());
 			yield break;
 		}
-		// Only an explicit, already authorized Open bags request can recall an old vault.
-		// Never mint a second inventory or take control from another player.
-		internal static bool Conflicts(bool sameSource,bool sameVault,bool cargo,bool hasBags) =>
-			!sameSource && !sameVault && (cargo || hasBags);
-		internal static bool CanRecall(string gear,long actor,long owner,long keeper,long writer,long server,bool inUse) =>
-			gear.Length>0 && !inUse && (writer==0 || writer==server) &&
-			CargoRecovery.Permitted(1,owner,keeper,actor);
-		private static bool Recall(ZDO source,ZDO vault,string id,long actor)
+		private static void Accept(string id,int rows,byte[] bytes)
+		{
+			var m=pending;
+			if (m==null || m.Data?.GetString(Token)!=id || !m.Data.IsOwner() || !m.CargoAllowed(Player.m_localPlayer)) return;
+			pending=null;
+			try
+			{
+				var inv=CreatureCargo.Decode(bytes,SavedRows(rows));
+				CreatureCargo.Save(m.Data,inv);
+				m.Data.Set(Token,"");
+				m.TrackCargo();
+				ZDOMan.instance.ForceSendZDO(m.Data.m_uid);
+				CreatureCargo.Show(m);
+			}
+			catch(Exception e) { Plugin.Log.LogWarning(e.Message); MountRuntime.Message("Saddlebag import paused. Original data retained."); }
+		}
+		private static readonly int Backup="KT.CargoBackup.v2".GetStableHashCode();
+        internal const string Archived="KT.CargoArchive.v2";
+		private static bool BusyVault(ZDO vault,string id)
 		{
 			var loadedBag=Find(id);
-			if (!CanRecall(source.GetString(GroundMount.Gear),actor,source.GetLong("KratyrCompanions.Owner"),
-				vault.GetLong(Keeper),vault.GetOwner(),ZNet.GetUID(),loadedBag && loadedBag.Chest.IsInUse())) return false;
-			if (loadedBag && loadedBag.GetComponent<ZNetView>().GetZDO()?.m_uid!=vault.m_uid) return false;
-			// Rare recovery only. Require a unique world record for both sides of the link.
-			foreach(var row in CargoRecovery.Records(ZDOMan.instance).Values)
+			return loadedBag ? loadedBag.Chest.IsInUse() : vault.HasOwner() && ZNet.instance.GetPeer(vault.GetOwner())?.IsReady()==true && vault.GetInt(ZDOVars.s_inUse)!=0;
+		}
+		internal static bool Conflicts(bool sameSource,bool sameVault,bool cargo,bool hasBags) =>
+			!sameSource && !sameVault && (cargo || hasBags);
+		// A legacy inventory is frozen once, with a durable copy for interrupted transfers.
+		// The server is the only importer. A client can only receive its own pending animal.
+		private static void Migrate(long sender,ZDO source,string id,ZDO vault)
+		{
+			int rows=RidingItems.Rows(source.GetString(GroundMount.Bags));
+			byte[] bytes=Array.Empty<byte>();
+			if (vault!=null)
 			{
-				if (row.GetString(Token)!=id) continue;
-				if (Conflicts(row.m_uid==source.m_uid,row.m_uid==vault.m_uid,
-					row.GetPrefab()==Prefab.GetStableHashCode(),RidingItems.Bags(row.GetString(GroundMount.Bags)))) return false;
+				long writer=vault.GetOwner();
+				if (writer!=0 && writer!=ZNet.GetUID() && ZNet.instance.GetPeer(writer)?.IsReady()==true)
+				{
+					var release=new ZPackage();
+					release.Write(id); release.Write(true); release.Write(vault.m_uid);
+					rpc.SendPackage(writer,release);
+					return;
+				}
+				if (BusyVault(vault,id)) return;
+				if (!vault.IsOwner()) vault.SetOwner(ZNet.GetUID());
+				rows=SavedRows(vault.GetInt(Rows,2));
+				string bound=vault.GetString(Archived);
+				if (bound.Length>0 && bound!=source.m_uid.ToString()) throw new InvalidDataException("Cargo already assigned.");
+				bytes=vault.GetByteArray(Backup) ?? vault.GetByteArray(ZDOVars.s_items) ?? Array.Empty<byte>();
+				if (bound.Length==0)
+				{
+					// A retry may only read the backup for this animal. Retire the old chest.
+                    var empty=new ZPackage();
+                    new Inventory("Saddlebags",null,Columns,rows).Save(empty);
+                    vault.Set(Backup,bytes);
+                    vault.Set(Archived,source.m_uid.ToString());
+                    vault.Set(ZDOVars.s_items,empty.GetArray());
+                    Find(id)?.Retire();
+					ZDOMan.instance.ForceSendZDO(vault.m_uid);
+				}
 			}
-			var position=source.GetPosition()+Vector3.up*.4f;
-			if (vault.GetOwner()==0) vault.SetOwner(ZNet.GetUID());
-			vault.SetPosition(position);
-			if (loadedBag) loadedBag.transform.position=position;
-			ZDOMan.instance.ForceSendZDO(vault.m_uid);
-			return true;
+			if (sender==ZNet.GetUID()) Accept(id,rows,bytes);
+			else
+			{
+				var reply=new ZPackage();
+				reply.Write(id); reply.Write(false); reply.Write(rows); reply.Write(bytes);
+				rpc.SendPackage(sender,reply);
+			}
 		}
 		private static void Commission(long sender, ZPackage packet)
 		{
@@ -218,56 +268,42 @@ namespace Kratyr.Taming
 					!RidingItems.Bags(source.GetString(GroundMount.Bags)) || !MountIdentity.Domesticated(source) ||
 					source.GetFloat(ZDOVars.s_health, 1) <= 0) return;
 				var prefab = ZNetScene.instance.GetPrefab(source.GetPrefab());
-				if (!prefab || !MountRuntime.Policy.Species.TryGetValue(MountIdentity.Species(prefab.name,source),out var profile)) return;
+				if (!prefab || !MountRuntime.Policy.Species.TryGetValue(MountIdentity.FitKey(prefab.name,MountIdentity.Species(prefab.name,source),MountRuntime.Policy),out var profile)) return;
 				var user = ZNet.instance.GetAllCharacterZDOS().Find(x => x.m_uid.UserID == sender && x.GetOwner() == sender);
-				if (user == null || Vector3.Distance(user.GetPosition(),source.GetPosition()) > profile.MaxHeight + 4) return;
-				long actor = user.GetLong(ZDOVars.s_playerID);
-				if (actor == 0 || !MountAccess.Allows(source,actor)) return;
-				string path = Path.Combine(Plugin.DirectoryPath,"Cargo",ZNet.instance.GetWorldUID().ToString(),id + ".receipt");
-				if (File.Exists(path))
+				if (user==null || source.GetOwner()!=sender || !InRange((user.GetPosition()-source.GetPosition()).sqrMagnitude,
+					source.GetLong(ZDOVars.s_user),sender)) return;
+				long actor=user.GetLong(ZDOVars.s_playerID);
+				if (!MountAccess.Allows(source,actor)) return;
+				string path=Path.Combine(Plugin.DirectoryPath,"Cargo",ZNet.instance.GetWorldUID().ToString(),id+".receipt");
+				ZDO vault=null;
+                bool receipt=File.Exists(path);
+                if (receipt)
+                {
+                    var issued=BirthLedger.Lookup(path,null,id);
+                    if (issued==ZDOID.None) throw new InvalidDataException("Invalid cargo receipt.");
+                    vault=ZDOMan.instance.GetZDO(issued);
+                    if (vault!=null && (vault.GetPrefab()!=Prefab.GetStableHashCode() || vault.GetString(Token)!=id)) vault=null;
+                }
+                // Old worlds can remap object IDs on reload. Only a unique matching bag token is safe.
+                if (vault==null) foreach (var candidate in CargoRecovery.Records(ZDOMan.instance).Values)
 				{
-					var receipt = BirthLedger.Lookup(path,null,id);
-					if (receipt == ZDOID.None) throw new InvalidDataException("Cargo receipt identity mismatch.");
-					var existing = ZDOMan.instance.GetZDO(receipt);
-					if (existing?.GetString(Token) != id || existing.GetPrefab() != Prefab.GetStableHashCode())
-					{
-						existing = null;
-						foreach (var candidate in CargoRecovery.Records(ZDOMan.instance).Values)
-						{
-							if (candidate.GetPrefab() != Prefab.GetStableHashCode() || candidate.GetString(Token) != id) continue;
-							if (existing != null) throw new InvalidDataException("Multiple saved cargo objects share this identity.");
-							existing = candidate;
-						}
-					}
-					if (existing?.GetPrefab() == Prefab.GetStableHashCode() && existing.GetString(Token) == id &&
-						(Vector3.Distance(existing.GetPosition(), source.GetPosition()) < 5 ||
-						Recall(source,existing,id,actor))) return;
-					string message = existing?.GetString(Token) == id ? "Retrieve your saddlebags at " + existing.GetPosition().ToString("F0") :
-						"Existing cargo reserved. Visit the original bags or review the world backup.";
-					if (sender == ZNet.GetUID()) { pending = null; MountRuntime.Message(message); }
-					else { var reply = new ZPackage(); reply.Write(id); reply.Write(message); rpc.SendPackage(sender,reply); }
-					return;
+					if (candidate.GetString(Token)!=id || candidate.m_uid==source.m_uid) continue;
+					if (candidate.GetPrefab()==Prefab.GetStableHashCode() && vault==null) vault=candidate;
+					else if (candidate.GetPrefab()==Prefab.GetStableHashCode() || RidingItems.Bags(candidate.GetString(GroundMount.Bags)))
+						throw new InvalidDataException("Multiple objects share this cargo identity.");
 				}
-				if (profile.CargoRows == 0 || !ZNetScene.instance.GetPrefab(Prefab)) return;
-				// A restored world can contain the original vault even when its receipt directory is missing.
-				foreach (var prior in CargoRecovery.Records(ZDOMan.instance).Values)
-					if (prior.GetPrefab()==Prefab.GetStableHashCode() && prior.GetString(Token)==id)
-					{
-						BirthLedger.Reserve(path,source.m_uid,prior.m_uid,id);
-						return;
-					}
-				var d = ZDOMan.instance.CreateNewZDO(source.GetPosition() + Vector3.up * .4f,0);
-				try
-				{
-					BirthLedger.Reserve(path,source.m_uid,d.m_uid,id);
-					d.Set(Token,id); d.Set(Rows,RidingItems.Rows(source.GetString(GroundMount.Bags)));
-					long owner = source.GetLong("KratyrCompanions.Owner");
-					d.Set(Keeper,owner != 0 ? owner : actor);
-					d.SetPrefab(Prefab.GetStableHashCode()); d.Persistent = true;
-				}
-				finally { if (!d.Persistent && d.IsOwner()) ZDOMan.instance.DestroyZDO(d); }
+				if (receipt && vault==null) throw new InvalidDataException("Original cargo not found. Import held.");
+                Migrate(sender,source,id,vault);
 			}
-			catch (Exception e) { Plugin.Log.LogWarning("Cargo request held: " + e.GetBaseException().Message); }
+			catch (Exception e)
+            {
+                Plugin.Log.LogWarning("Cargo request held: "+e.GetBaseException().Message);
+                if (sender==ZNet.GetUID())
+                {
+                    pending=null;
+                    MountRuntime.Message("Could not verify old saddlebags. Original inventory preserved.");
+                }
+            }
 		}
 		private static bool Request(Container chest, long sender, long actor)
 		{
@@ -379,15 +415,9 @@ namespace Kratyr.Taming
 		internal bool Allows(Player player)
 		{
 			if (!Plugin.Ready || !player || player.IsDead() || player.IsTeleporting() || !view || !view.IsValid() ||
-				MountCargo.Find(token) != this) return false;
+				MountCargo.Find(token) != this || view.GetZDO().GetString(MountCargo.Archived).Length!=0) return false;
 			var m = MountCargo.Animal(token);
-			if (Attached(m,out var anchor))
-			{
-				// A tall rider can be over five metres above the bags. Check proximity
-				// to the animal and its cargo anchor, not the rider's head.
-				if (!m.Allowed(player) || m.Occupied && m.Data.GetLong(ZDOVars.s_user)!=player.GetZDOID().UserID) return false;
-				return (anchor-transform.position).sqrMagnitude<=25f || (m.Body.transform.position-transform.position).sqrMagnitude<=25f;
-			}
+			if (Attached(m,out _) || MountCargo.Attached(token)) return false;
 			if (Vector3.Distance(player.transform.position,transform.position)>5f) return false;
 			return CargoRecovery.Allows(view.GetZDO().m_uid,player.GetPlayerID());
 		}
@@ -396,9 +426,21 @@ namespace Kratyr.Taming
 			if (Allows(player)) Chest.Interact(player,false,false);
 			else MountRuntime.Message("You must be authorized and near the physical saddlebags.");
 		}
-		private void UpdatePosition()
+		internal void Retire()
+        {
+            if (Chest) refresh(Chest);
+            if (hitbox) hitbox.enabled=false;
+            if (model) model.gameObject.SetActive(false);
+            CancelInvoke(nameof(UpdatePosition));
+        }
+        private void UpdatePosition()
 		{
 			if (!view || !view.IsValid()) return;
+			if (view.GetZDO().GetString(MountCargo.Archived).Length!=0)
+			{
+				Retire();
+				return;
+			}
 			if (InventoryGui.instance && current(InventoryGui.instance) == Chest && !Allows(Player.m_localPlayer)) InventoryGui.instance.Hide();
 			var d = view.GetZDO();
 			if (granted && (Time.unscaledTime>openUntil || !Allows(Player.m_localPlayer))) granted=false;

@@ -12,6 +12,28 @@ namespace Kratyr.Taming
     {
         internal const string Id = "blacks7ar.MagicPlugin";
 
+        // MagicPlugin rolls three independent axes locally for this clone.
+        // Use the midpoint of its 0.5-0.8 range before any instances or size caches exist.
+        internal static void InstallBearScale(Harmony harmony)
+        {
+            if (!Chainloader.PluginInfos.TryGetValue(Id, out var plugin)) return;
+            try
+            {
+                var helper = plugin.Instance.GetType().Assembly.GetType("MagicPlugin.Functions.SummonHelper");
+                var vector = typeof(UnityEngine.Vector3);
+                var create = helper?.GetMethod("Create", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+                    null, new[] { typeof(ZNetScene), typeof(string), typeof(string), typeof(string), typeof(float), vector, vector }, null);
+                if (create == null) throw new MissingMethodException("SummonHelper.Create");
+                harmony.Patch(create, prefix: new HarmonyMethod(typeof(MagicRiding), nameof(BearScale)));
+            }
+            catch (Exception ex) { Plugin.Log.LogWarning("Summoned bear proportions unavailable: " + ex.Message); }
+        }
+
+        private static void BearScale(string __1, string __2, ref UnityEngine.Vector3 __5)
+        {
+            if (__1 == "Bjorn" && __2 == MountIdentity.BearSummon) __5 = UnityEngine.Vector3.one * .65f;
+        }
+
         internal static void Install(Harmony harmony)
         {
             if (!Chainloader.PluginInfos.TryGetValue(Id, out var plugin)) return;

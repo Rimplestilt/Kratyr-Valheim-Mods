@@ -281,7 +281,8 @@ namespace Kratyr.Companions
 						(player || cargoViewport.Contains(cursorScreen))) CompanionMenu.BookItemHint(item);
 				}
 				bool source = held != null && held == item && heldFromPlayer == player && heldSlot == i;
-				DrawItem(bounds, source && splitAmount == 0 ? null : item, source && splitAmount > 0 ? sourceCount - splitAmount : -1);
+				DrawInventoryItem(bounds, source && splitAmount == 0 ? null : item,
+                    player ? CompanionMenu.PackSlot : slotStyle, countStyle, source && splitAmount > 0 ? sourceCount - splitAmount : -1);
 			}
 		}
 

@@ -109,7 +109,7 @@ internal static class StandaloneTests
 		bookmark.Index=1;
 		check(!bookmark.ReturnToList,"regular queue advances");
 		var packaged=typeof(Standalone).Assembly.GetManifestResourceNames().Where(n=>n.StartsWith("KratyrTaming.Fits.")).Select(n=>n.Split('.')[2]).ToArray();
-		check(packaged.Length==36 && packaged.All(id=>Standalone.SavedFit(id).Posture==Standalone.Posture(id)),"all bundled placements decode");
+		check(packaged.Length==37 && packaged.All(id=>Standalone.SavedFit(id).Posture==Standalone.Posture(id)),"all bundled placements decode");
 		var contact=new float[3];
 		var surface=new MountPlacement{Saddle=new float[3],Scale=new[]{1f,2f,3f}};
 		LabRider.SeatContact(surface,contact);
@@ -138,9 +138,13 @@ internal static class StandaloneTests
 		check(missing==baseFile,"absent mods cause no lookup or warning");
 		var sharks=Standalone.ExpandMounts(baseFile,new[]{"SA_TigerShark"},(id,p)=>id=="SA_TigerShark"?Standalone.SavedFit("Shark_TW"):throw new Exception(id),null);
 		check(MountDocument.Parse(sharks).Species.ContainsKey("SA_TigerShark"),"installed shark does not require source mod");
-		var children=new[]{"Greydwarf_Elite","Goblin_Variant_Warrior","GoblinShaman_Variant_Cleric","Greydwarf_Frozen","GreydwarfMage_TW","ObsidianGolem_TW","TrollFrost","SA_TigerShark","Skeleton_Meadows"};
+		var oldBrute=MountDocument.Parse("schemaVersion: 1\nenabled: true\ninheritedFits: [Greydwarf_Elite]\nspecies: {}");
+		oldBrute.ExpandFits((id,p)=>true);
+		check(oldBrute.Species["Greydwarf_Elite"].Saddle[1]==.79f,"old inherited Brute resolves dedicated placement");
+		var children=new[]{"Greydwarf_Elite_Variant_Warrior","Goblin_Variant_Warrior","GoblinShaman_Variant_Cleric","Greydwarf_Frozen","GreydwarfMage_TW","ObsidianGolem_TW","TrollFrost","SA_TigerShark","Skeleton_Meadows"};
 		var batch=MountDocument.Parse(Standalone.ExpandMounts(baseFile,packaged.Concat(children),(id,p)=>Standalone.SavedFit(id),m=>throw new Exception(m)));
 		batch.ExpandFits((id,p)=>true);
+		check(batch.Species["Greydwarf_Elite"].Saddle[1]==.79f && batch.Species["Greydwarf_Elite"].Seat[1]==.34f,"dedicated Brute fit");
 		check(children.All(id=>ReferenceEquals(batch.Species[id],batch.Species[Standalone.FitParent(id)])) && batch.Species["Neck"].Posture=="Vertical","family order and vertical Neck");
 		check(MountDocument.Encode(batch.Species["Wolf"])==MountDocument.Encode(Standalone.SavedFit("Wolf")),"stock Wolf upgraded");
 		plain.Species["Wolf"].Seat[1]=.823f;

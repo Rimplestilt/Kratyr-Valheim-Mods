@@ -17,6 +17,7 @@ namespace Kratyr.Companions
 		private static bool showColors;
 		private static bool mountVisible,showPack,mountPending,cargoSeen;
 		internal static bool MountInventory {get;private set;}
+        internal static bool NativeMountInventory => MountInventory && KratyrTamingIntegration.BagView==null;
 		private static float cargoUntil;
 		private static long mountRevision;
 		private static string saddleIconId,bagsIconId;
@@ -68,7 +69,9 @@ namespace Kratyr.Companions
 				KratyrTamingIntegration.MountAction?.Invoke(selected,"cancel",null,mountRevision,mountTicket);
 			mountTicket=mountPreview=null;
 			mountHeld=mountCandidate=null;
-			showColors=mountPending=showPack=MountInventory=cargoSeen=placeGear=false;
+			emptyRequested=closeAfterEmpty=false;
+            bagHeld=null; bagSource=null;
+            showColors=mountPending=showPack=MountInventory=cargoSeen=placeGear=false;
 			mountNotice=null;
 			requestedSlot=-1;
 		}
@@ -129,7 +132,7 @@ namespace Kratyr.Companions
 						long rev=long.Parse(h[7]);
 						bool ownDye=showColors && h.Length>14 && h[2]==saddleIconId && h[4]==bagsIconId &&
 							rev==mountRevision+1 && int.TryParse(h[13],out int applied) && applied==colorChoice;
-						if (!mountPending && (mountTicket!=null || showPack || showColors) && (rev!=mountRevision && !ownDye || h[6]!="1"))
+						if (!mountPending && (mountTicket!=null || showPack || showColors) && (rev!=mountRevision && !ownDye || (MountInventory ? h[10] : h[6])!="1"))
 						{
 							CancelMountAction();
 							mountNotice="Mount changed. Review equipment.";
@@ -214,7 +217,9 @@ namespace Kratyr.Companions
 					GUI.DrawTexture(new Rect(image.x+6,image.y+6,34,34),carrierBagsPreview,ScaleMode.ScaleToFit);
 				}
 				else WardenCargoUi.DrawInventoryItem(image,equipment[slot],gearStyle,gearCount);
-				var target=new Rect(row.x,row.y,row.width-245,50);
+				bool hasBags=bag && RidingItems.Bags(h[4]);
+                bool canEmpty=hasBags && KratyrTamingIntegration.BagView!=null;
+                var target=new Rect(row.x,row.y,row.width-(canEmpty ? 341 : 245),50);
 				if (Event.current.type==EventType.Repaint)
 				{
 					mountTargets[index]=WardenCargoUi.ToScreen(target);
@@ -232,11 +237,21 @@ namespace Kratyr.Companions
 				BookText(new Rect(row.x+55,row.y+23,target.width-56,24),description,theme.Note);
 				if (!bag && seatColors!=null && FixedButton(new Rect(row.xMax-242,row.y+12,86,26),"Colors",edit || showColors,showColors?theme.Selected:theme.Button))
 					queuedAction=ToggleSeatColors;
-				if (bag && RidingItems.Bags(h[4]) && FixedButton(new Rect(row.xMax-242,row.y+12,86,26),"Open bags",h[10]=="1" && !mountPending && !MountInventory,theme.Button))
-					queuedAction=OpenMountBags;
+				if (canEmpty && FixedButton(new Rect(row.xMax-338,row.y+12,92,26),"Empty bags",
+                    h[10]=="1" && !mountPending && !emptyRequested && bagHeld==null && (!MountInventory || cargoSeen),theme.Button,"Drop all contents at the mount\u2019s feet. The bags stay equipped."))
+                {
+                    if (MountInventory) emptyRequested=true;
+                    else queuedAction=()=>{ OpenMountBags(); emptyRequested=closeAfterEmpty=MountInventory; };
+                }
+                if (hasBags && FixedButton(new Rect(row.xMax-242,row.y+12,86,26),MountInventory?"Close bags":"Open bags",
+                    MountInventory || h[10]=="1" && !mountPending,MountInventory?theme.Selected:theme.Button))
+                {
+                    if (MountInventory) CancelMountAction();
+                    else queuedAction=OpenMountBags;
+                }
 				if (FixedButton(new Rect(row.xMax-152,row.y+12,72,26),filled?"Swap":"Equip",edit && (!bag || h[2].Length>0),theme.Button))
 					queuedAction=()=>OpenPack(index);
-				if (FixedButton(new Rect(row.xMax-76,row.y+12,74,26),"Remove",edit && filled || !bag && h.Length>12 && h[12]=="1" && !mountPending && !MountInventory,theme.Button))
+				if (FixedButton(new Rect(row.xMax-76,row.y+12,74,26),bag && mountNotice?.StartsWith("Remove again")==true ? "Confirm" : "Remove",edit && filled || !bag && h.Length>12 && h[12]=="1" && !mountPending && !MountInventory,theme.Button))
 					queuedAction=()=>RemoveGear(index);
 			}
 			if (showColors && seatColors!=null)
@@ -251,7 +266,7 @@ namespace Kratyr.Companions
 				if (FixedButton(new Rect(preview.xMax-158,preview.y,78,26),"Confirm",edit,theme.Button)) queuedAction=ConfirmGear;
 				if (FixedButton(new Rect(preview.xMax-76,preview.y,76,26),"Cancel",true,theme.Button)) queuedAction=CancelMountAction;
 			}
-			var notice=mountPending?"Waiting for equipment ownership...":MountInventory?"Opening bags...":mountNotice;
+			var notice=mountPending?"Waiting for equipment ownership...":MountInventory ? (cargoSeen ? "Shift-click to transfer, or drag an item to a slot. Esc closes bags." : "Opening bags...") : mountNotice;
 			if (!string.IsNullOrEmpty(notice)) BookText(BookLine(20),notice,theme.Note);
 			if (ridingProgress!=null)
 			{

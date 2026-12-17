@@ -213,6 +213,12 @@ namespace Kratyr.Companions
 			return false;
 		}
 
+		private static readonly int SummonedBear = "BMP_BjornFriendly".GetStableHashCode();
+		// Old summon snapshots can contain independent random width and length. Preserve their height.
+		private static Vector3 BearProportions(ZDO data, Vector3 scale) =>
+			(scale.x != scale.y || scale.z != scale.y) && scale.y > 0f && !float.IsInfinity(scale.y)
+				&& data?.GetPrefab() == SummonedBear ? Vector3.one * scale.y : scale;
+
 		private static void SetNaturalScale(Transform transform, Vector3 scale)
 		{
 			var creature = transform.GetComponent<Character>();
@@ -225,6 +231,7 @@ namespace Kratyr.Companions
 				transform.localScale = saved.Normal;
 				return;
 			}
+			if (creature && (scale.x != scale.y || scale.z != scale.y)) scale = BearProportions(GameAccess.Data(creature), scale);
 			if (!creature || !scales.TryGetValue(creature, out var state)) { transform.localScale = scale; return; }
 			var data = GameAccess.Data(creature);
 			if (!IsNormalSize(data)) { transform.localScale = scale; return; }
@@ -240,14 +247,14 @@ namespace Kratyr.Companions
 			{
 				// A late scale packet may still carry the old normal size after the toggle was restored.
 				if (creature && data?.GetVec3(TrueScaleKey, Vector3.zero) != Vector3.zero && TryStarScale(creature, data, out var trueScale)) scale = trueScale;
-				transform.localScale = scale;
+				transform.localScale = BearProportions(data, scale);
 			}
 		}
 		private static bool TryStarScale(Character creature, ZDO data, out Vector3 scale)
 		{
 			scale = data?.GetVec3("SLS_SIZE", Vector3.zero) ?? Vector3.zero;
 			if (starWorldScale == null || scale == Vector3.zero) return false;
-			scale *= starWorldScale(creature.transform.position);
+			scale = BearProportions(data, scale) * starWorldScale(creature.transform.position);
 			return true;
 		}
 		// Zephyrfit positions both the model and the seat from scaled bones in LateUpdate.
@@ -442,7 +449,7 @@ namespace Kratyr.Companions
 						var native = hasStars ? trueScale : data.GetVec3(BodyBaseKey, fallback);
 						receiveBodyScale.Invoke(body,new object[]{native});
 					}
-					else creature.transform.localScale = hasStars ? trueScale : previous.True;
+					else creature.transform.localScale = hasStars ? trueScale : BearProportions(data, previous.True);
 					RestoreVisuals(previous);
 					scales.Remove(creature);
 					if (GameAccess.Tamed(data)) RefitMount(creature);
@@ -454,10 +461,10 @@ namespace Kratyr.Companions
 			{
 				var prefab = GameAccess.Prefab(data);
 				if (!prefab) return;
-				Vector3 standard = prefab.transform.localScale;
+				Vector3 standard = BearProportions(data, prefab.transform.localScale);
 				Vector3 current = creature.transform.localScale;
 				Vector3 natural = TryStarScale(creature, data, out var fromStars) ? fromStars
-					: data.GetVec3(TrueScaleKey, current);
+					: BearProportions(data, data.GetVec3(TrueScaleKey, current));
 				state = new ScaleState { Normal = standard, True = natural };
 				foreach (var visual in creature.GetComponentsInChildren<LevelEffects>(true))
 				{
