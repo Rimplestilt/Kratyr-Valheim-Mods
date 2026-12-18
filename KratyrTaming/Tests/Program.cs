@@ -655,6 +655,15 @@ internal static class Program
             !RideView.Permitted(ItemDrop.ItemData.ItemType.OneHandedWeapon,Attack.AttackType.Projectile,false,Skills.SkillType.Spears) &&
             RideView.Permitted(ItemDrop.ItemData.ItemType.TwoHandedWeapon,Attack.AttackType.Area,false,Skills.SkillType.Clubs),"allow heavy primary attacks but exclude thrown attacks");
         Check(Calls("Sadle","UpdateDrown").Count(x=>x=="Mathf.Ceil")==1 && Calls("Sadle","UpdateDrown").Contains("Character.Damage"),"single native saddle drowning calculation");
+        var recovery=game.MainModule.GetType("Sadle").Methods.Single(m=>m.Name=="UpdateStamina").Body.Instructions;
+        foreach(var field in new[]{"m_staminaRegen","m_staminaRegenHungry"})
+            Check(recovery.Count(op=>op.OpCode.Code==Mono.Cecil.Cil.Code.Ldfld && op.Operand is Mono.Cecil.FieldReference f &&
+                f.DeclaringType.Name=="Sadle" && f.Name==field)==1,"single recovery read for "+field);
+        Check(RideHandling.WalkRecovery(false,true,false,4)==.8f,"manual walking");
+        Check(RideHandling.WalkRecovery(true,true,false,4)==.8f,"steering overrides Auto");
+        Check(RideHandling.WalkRecovery(true,false,false,4)==1f,"creature-controlled Auto");
+        Check(RideHandling.WalkRecovery(false,false,false,0)==1f && RideHandling.WalkRecovery(false,true,false,.001f)==1f,"rest and stationary jitter");
+        Check(RideHandling.WalkRecovery(false,true,true,16)==1f,"preserve sprint rules");
         Check(Calls("Sadle","UpdateStamina").Contains("Tameable.IsHungry") &&
             Calls("Sadle","FixedUpdate").Contains("Character.IsTamed") && Calls("Sadle","UpdateRiding").Contains("Character.IsTamed"),
             "construct saddle adapts hunger and riding without adding tame biology");

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection.Emit;
 using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
@@ -472,6 +473,23 @@ namespace Kratyr.Taming
 		[HarmonyPatch(typeof(Sadle),"UpdateStamina",typeof(float))]
 		private static class AttackRecovery
 		{
+			// Scale only the rate read by Valheim. Leave the cooldown, hunger choice,
+			// low-stamina bonus and the saddle's trained fields intact.
+			private static float ScaleRecovery(float rate,Sadle saddle) => rate*RideHandling.RecoveryFactor(saddle);
+			private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+			{
+				var fed=AccessTools.Field(typeof(Sadle),nameof(Sadle.m_staminaRegen));
+				var hungry=AccessTools.Field(typeof(Sadle),nameof(Sadle.m_staminaRegenHungry));
+				var scale=AccessTools.Method(typeof(AttackRecovery),nameof(ScaleRecovery));
+				foreach (var op in instructions)
+				{
+					yield return op;
+					if (op.opcode!=OpCodes.Ldfld || !(Equals(op.operand,fed) || Equals(op.operand,hungry))) continue;
+					yield return new CodeInstruction(OpCodes.Ldarg_0);
+					yield return new CodeInstruction(OpCodes.Call,scale);
+				}
+			}
+
 			private static void Prefix(Sadle __instance,float __0,ref float ___m_staminaRegenTimer)
 			{
 				var ride=RideHandling.Current;

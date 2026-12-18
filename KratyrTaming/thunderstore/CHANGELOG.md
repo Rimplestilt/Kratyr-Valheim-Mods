@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.18
+
+- Mounts recover stamina at 80% of their usual rate while you steer them at a walk. Standing still or letting the creature drive in Auto keeps the full recovery rate.
+
 ## 0.9.17
 
 - Riders on smaller back carriers now sit farther forward to keep their hips inside the backrest. Full-size mounts and horizontal saddles keep their existing fit.

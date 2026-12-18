@@ -280,7 +280,8 @@ namespace Kratyr.Taming
 				float max=maximum;
 				float Rate(float v) => RideMobility.Cost(saddle,v)*riderCost;
 				float airborne=RideFlight.Recovery(species,actual && c.IsFlying());
-				float Recover(float v) => (Recovery?.Invoke(saddle,v) ?? v)*result.Regen*airborne;
+				float gait=actual ? RideHandling.RecoveryFactor(saddle) : 1f;
+				float Recover(float v) => (Recovery?.Invoke(saddle,v) ?? v)*result.Regen*airborne*gait;
 				Add("Stamina",$"{saddle.GetStamina():0.#} / {max:0.#}",(tame && tame.IsHungry()?"Hungry":"Fed")+
 					$". Base {RideTraining.BaseStamina(saddle):0.#} before capacity bonuses. Manual attacks always use this base.");
 				if (result.Motion.JumpHeight>0 && !RideMobility.External && max>0)
@@ -289,7 +290,7 @@ namespace Kratyr.Taming
 				rows.Add(new[]{"Sprint cost",rates.Run.ToString("0.##"),(-result.EnduranceRoll).ToString("+0.##%;-0.##%;0%"),
 					$"{Rate(rates.Run*result.Run):0.00}/s",$"Lower is better. Efficiency, Riding, Endurance, Strength and traits x{result.Run:0.###}, rider x{riderCost:0.##}, KC handling x{cost:0.##}."});
 				Add("Swim cost",swimText,swimTip);
-				Add("Recovery",$"{Recover(rates.Fed)*result.Fed:0.00}/s",$"Hungry {Recover(rates.Hungry):0.00}/s, fed delay {RegenDelay*result.Delay:0.##}s, hungry delay {RegenDelay:0.##}s, Recovery {result.Regen-1:P2}."+
+				Add("Recovery",$"{Recover(rates.Fed)*result.Fed:0.00}/s",$"Hungry {Recover(rates.Hungry):0.00}/s, fed delay {RegenDelay*result.Delay:0.##}s, hungry delay {RegenDelay:0.##}s, Recovery {result.Regen-1:P2}. Walking under rider control: 80%. Standing or creature-controlled Auto: 100%."+
 					(RideFlight.Supported(species) ? " No recovery in flight or gliding." : ""));
 			}
 			else Add("Stamina","Unavailable","Fit a saddle to inspect stamina and costs.");
