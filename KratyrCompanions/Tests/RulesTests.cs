@@ -565,6 +565,10 @@ internal static class Program
 		var state = new CompanionState { Owner = 1, Controller = 1, Revision = 1 };
 		Check(Rules.CanGiveTacticalOrder(1, state, 0) && !Rules.CanGiveTacticalOrder(2, state, 0), "a current follower accepts only its controller");
 		state.Controller = 0;
+		Check(Rules.ConfirmedRide(true,true,7,7), "confirmed rider can release Hold regardless of handler");
+		Check(!Rules.ConfirmedRide(false,true,7,7) && !Rules.ConfirmedRide(true,false,7,7)
+			&& !Rules.ConfirmedRide(true,true,7,8) && !Rules.ConfirmedRide(true,true,0,0),
+			"reservations, pending ownership, other riders and empty seats cannot release Hold");
 		Check(Rules.ParkedByOwner(1,1,0,0) && !Rules.ParkedByOwner(2,1,0,0)
 			&& !Rules.ParkedByOwner(1,1,2,0) && !Rules.ParkedByOwner(1,1,0,2)
 			&& !Rules.ParkedByOwner(0,0,0,0),"only the owner retains Hold on an idle claimed companion outside a loan");

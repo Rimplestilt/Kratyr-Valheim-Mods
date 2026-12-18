@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.33.12
+
+- Mounting a companion clears Hold, including when an allowed guest rides. Dismounting leaves Hold off.
+
 ## 0.33.11
 
 - Troll golems have an equal chance of using their fists and thrown rocks or a log with two swings. Their attacks can break trees and rocks like the original Troll. Built structures keep their protection.

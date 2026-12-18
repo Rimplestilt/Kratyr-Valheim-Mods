@@ -56,6 +56,7 @@ namespace Kratyr.Companions
 			rpc.Register<ZDOID, bool>(HoldMoveRequest, (sender, id, value) => ReceiveHoldOption(sender, id, value, true));
 			rpc.Register<ZDOID, long, bool>(HoldMoveApply, (sender, id, actor, value) => ApplyHoldOption(sender, id, actor, value, HoldMoveKey));
 			pendingOrders.Clear(); cooldowns.Clear();
+			mountedSaddle = null;
 			holdTravelGuards.Clear(); expiredHoldGuards.Clear();
 			orderSequence = DateTime.UtcNow.Ticks;
 		}
@@ -145,6 +146,32 @@ namespace Kratyr.Companions
 			data.Set(key, enable);
 			ZDOMan.instance.ForceSendZDO(id);
 		}
+		private static Sadle mountedSaddle;
+		internal static void CheckMountedHold()
+		{
+			var player = Player.m_localPlayer;
+			if (!player || player.GetDoodadController() is not Sadle saddle || !saddle || !player.IsAttached())
+			{
+				mountedSaddle = null;
+				return;
+			}
+			if (mountedSaddle == saddle) return;
+			var mount = saddle.GetCharacter();
+			if (!mount || mount.IsDead()) return;
+			var data = GameAccess.Data(mount);
+			// Ownership can arrive after attachment. Retry until this rider owns the mount ZDO.
+			if (data == null || !Rules.ConfirmedRide(player.IsAttached(), data.IsOwner(),
+				player.GetZDOID().UserID, data.GetLong(ZDOVars.s_user))) return;
+			mountedSaddle = saddle;
+			var holder = data.GetLong(HoldKey);
+			if (holder == 0L) return;
+			holdTravelGuards.Remove(data.m_uid);
+			// A guest may release Hold without taking over the handler's follow order.
+			ApplyHold(data, holder, resume: true);
+			if (IsPermanentTame(data)) mount.GetBaseAI()?.ResetPatrolPoint();
+			ZDOMan.instance.ForceSendZDO(data.m_uid);
+		}
+
 		internal static void ResumeHoldAfterDamage(Character character, ZDO data)
 		{
 			if (!ResumesHoldOnDamage(data) || !Holding(data) || data.IsOwner() != true) return;

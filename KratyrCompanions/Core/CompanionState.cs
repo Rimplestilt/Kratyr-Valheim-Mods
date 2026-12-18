@@ -197,6 +197,8 @@ namespace Kratyr.Companions
 			float range = (baseRange + bonus * fraction) * (1f + Math.Max(0f, creatureBonus));
 			return float.IsNaN(range) ? 0f : Math.Max(0f, Math.Min(maximum, range));
 		}
+		internal static bool ConfirmedRide(bool attached, bool ownsMountData, long riderPeer, long saddleUser)
+			=> attached && ownsMountData && riderPeer != 0L && riderPeer == saddleUser;
 		internal static bool ParkedByOwner(long actor,long owner,long controller,long borrower)
 			=> actor!=0 && actor==owner && controller==0 && borrower==0;
 		internal static bool CanGiveTacticalOrder(long actor, CompanionState state, long stationedBy)
