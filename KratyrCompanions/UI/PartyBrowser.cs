@@ -11,7 +11,6 @@ namespace Kratyr.Companions
 		private static Vector2 previewScroll, savedPartyScroll;
 		private static string partySummary;
 		private static ZDOID dragRecruit;
-		private static int partyPage;
 		private static readonly HashSet<ZDOID> staying = new HashSet<ZDOID>();
 		private static List<CompanionNetwork.RosterEntry> displayedParty;
 		private static readonly List<PartyCard> partyCards = new List<PartyCard>();
@@ -20,7 +19,7 @@ namespace Kratyr.Companions
 		{
 			internal CompanionNetwork.RosterEntry Entry;
 			internal HallSnapshot Portrait;
-			internal string Label, Price, Condition;
+			internal string Label, Price, Condition, Cost;
 			internal float Health=-1;
 		}
 		private static Tab MainTab(Tab value) => value == Tab.Summons ? Tab.Claimed : value;
@@ -32,7 +31,7 @@ namespace Kratyr.Companions
 		private static void ResetParty()
 		{
 			bookFocus = showPartyOrders = planning = haveUsage = false;
-			partyPage = stayCursor = 0;
+			stayCursor = 0;
 			ResetWide();
 			dragRecruit = ZDOID.None;
 			previewScroll = Vector2.zero;
@@ -50,7 +49,6 @@ namespace Kratyr.Companions
 			if (row.Id == ZDOID.None || GuardEdit()) return;
 			if (selectedRosterId != row.Id) Select(row.Creature, row.Id);
 			bookFocus=false;
-			RevealPartyMember(row.Id);
 			planning = false;
 			staying.Clear();
 			previewScroll = Vector2.zero;
@@ -82,7 +80,7 @@ namespace Kratyr.Companions
 				string name = member.Name;
 				if (Localization.instance != null && name.StartsWith("$",StringComparison.Ordinal)) name = Localization.instance.Localize(name);
 				partyCards.Add(new PartyCard { Entry = member, Portrait = PartyPortrait(member.Prefab,member.Summon),
-					Label = name, Price = member.Units < 0 ? "Pending" : (member.Stars<0?"?":member.Stars.ToString())+"\u2605   "+Amount(member.Units)+" pt" });
+					Label = name, Cost = member.Units<0 ? "?" : Amount(member.Units)+" pt", Price = member.Units < 0 ? "Pending" : (member.Stars<0?"?":member.Stars.ToString())+"\u2605   "+Amount(member.Units)+" pt" });
 			}
 			UpdateCardHealth();
 		}

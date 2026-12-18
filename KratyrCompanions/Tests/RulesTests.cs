@@ -854,7 +854,14 @@ internal static class Program
 				}
 		Check(MenuMetrics.Scale(0,0,true,100,true,1.25)==1.25 && MenuMetrics.Valid(301)==100,"invalid viewport or percentage");
 		Check(MenuMetrics.Scale(1640,950,false,300,false,1)==1 && MenuMetrics.Auto(990)==90,"essential bounds and interpolation");
-		Check(MenuMetrics.Pages(8,8)==1 && MenuMetrics.Pages(8,-1)==2 && MenuMetrics.Pages(9,0)==2,"page count");
+		long rail=MenuMetrics.RailUnits(55,45,5,false);
+		Check(rail==55 && Math.Abs(MenuMetrics.Meter(35,rail)-MenuMetrics.Meter(20,rail)-3d/11)<.00001
+			&& Math.Abs(1-MenuMetrics.Meter(45,rail)-2d/11)<.00001,"three-slot Seeker and two open slots");
+		Check(MenuMetrics.RailUnits(55,65,6,false)==65 && MenuMetrics.RailUnits(100,0,0,false)==100
+			&& MenuMetrics.RailUnits(0,0,0,false)==0,"overflow, empty party and zero budget");
+		Check(MenuMetrics.RailUnits(-1,50,10,false)==55 && MenuMetrics.RailUnits(55,10,3,true)==15,
+			"unlimited shows add space and unknown ranks show bodies only");
+		Check(MenuMetrics.RailStep(100)==5 && 500000L/MenuMetrics.RailStep(500000)<=80,"bounded slot drawing");
 		long spent=0;
 		foreach (int price in new[]{1,1,2,2}) spent+=CommandCosts.Units(price,0,StarPricing.Off);
 		long wolf=CommandCosts.Units(2,0,StarPricing.Off);

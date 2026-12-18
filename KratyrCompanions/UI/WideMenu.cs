@@ -10,7 +10,7 @@ namespace Kratyr.Companions
 		private static readonly Color Earth=new Color32(38,36,31,255), PanelInk=new Color32(48,45,39,255),
 			Raised=new Color32(59,55,47,255), Gold=new Color32(219,180,111,255), Chosen=new Color32(96,77,50,255),
 			Parchment=new Color32(241,230,204,255), Muted=new Color32(208,196,169,255);
-		private static GUIStyle wideTitle,wideName,wideLabel,wideSmall,wideButton,wideSection;
+		private static GUIStyle wideTitle,wideName,wideLabel,wideSmall,wideButton,wideSection,wideSlot,wideSlotInk;
 		private static Tab lastScope;
 		private static Vector2 playerScroll;
 		private static string query="",metresText;
@@ -35,6 +35,8 @@ namespace Kratyr.Companions
 			wideSmall=WideText(15,Muted);
 			wideSection=WideText(20,Parchment,true);
 			wideButton=WideText(16,Parchment,true,true);
+			wideSlot=WideText(14,Parchment,true,true);
+			wideSlotInk=WideText(14,Earth,true,true);
 		}
 		private static bool WideButton(Rect r,string text,bool active=false,bool enabled=true,string tip=null)
 		{
@@ -206,22 +208,17 @@ namespace Kratyr.Companions
 			DrawBookHint();
 			GUI.DragWindow(new Rect(550,16,540,48));
 		}
-		private static void RevealPartyMember(ZDOID id)
+		private static readonly string[] slotLabels=SlotLabels();
+		private static string[] SlotLabels()
 		{
-			for (int i=0;i<partyCards.Count;i++) if (partyCards[i].Entry.Id==id) { partyPage=i/8; break; }
+			var labels=new string[80];
+			for(int i=0;i<labels.Length;i++) labels[i]=(i+1).ToString();
+			return labels;
 		}
 		private static void DrawWideRail()
 		{
 			using var timing=PerformanceTrace.Measure("Party rail");
 			var e=Event.current;
-			int pages=MenuMetrics.Pages(partyCards.Count,usage.FollowerLimit);
-			partyPage=Mathf.Clamp(partyPage,0,pages-1);
-			if (pages>1)
-			{
-				if(WideButton(new Rect(1306,72,40,32),"<")) partyPage=(partyPage+pages-1)%pages;
-				GUI.Label(new Rect(1350,72,76,32),$"{partyPage+1}/{pages}",wideSmall);
-				if(WideButton(new Rect(1430,72,40,32),">")) partyPage=(partyPage+1)%pages;
-			}
 			if(WideButton(new Rect(1480,72,144,32),"Orders",showPartyOrders))
 				queuedAction=()=>{showPartyOrders=!showPartyOrders; planning=stanceOpen=false;};
 			if (!haveUsage)
@@ -231,22 +228,29 @@ namespace Kratyr.Companions
 			}
 			else
 				BookText(new Rect(16,72,850,32),partySummary,wideLabel,partySummary);
-			var bar=new Rect(16,178,1608,10);
-			long scale=usage.Budget<0 ? Math.Max(5,usage.Spent) : Math.Max(usage.Spent,usage.Budget);
-			FillChronicle(bar,Raised);
-			for (int i=0;i<8;i++)
+			var bar=new Rect(16,170,1608,18);
+			bool pending=usage.PendingRank;
+			long scale=MenuMetrics.RailUnits(usage.Budget,usage.Spent,partyCards.Count,pending);
+			if (scale<=0)
 			{
-				int index=partyPage*8+i;
-				var r=new Rect(16+i*202,108,194,64);
-				if (index>=partyCards.Count)
-				{
-					if ((usage.FollowerLimit<0||index<usage.FollowerLimit) && WideButton(r,"+ Nearby",tip:"Check available creatures and their costs"))
-						queuedAction=()=>SelectRosterPage(Tab.Nearby);
-					continue;
-				}
-				var card=partyCards[index];
+				GUI.Label(new Rect(16,108,1608,64),pending?"Waiting for ranks...":"No command slots available",wideLabel);
+				if(e.rawType==EventType.MouseUp) dragRecruit=ZDOID.None;
+				hoverId=ZDOID.None;
+				return;
+			}
+			float X(long units)=>bar.x+bar.width*MenuMetrics.Meter(units,scale);
+			FillChronicle(bar,Raised);
+			long running=0;
+			foreach (var card in partyCards)
+			{
+				float left=X(running);
+				running+=pending ? MenuMetrics.Point : Math.Max(0,card.Entry.Units);
+				float right=X(running);
+				float gap=Math.Min(3,(right-left)*.04f);
+				var r=new Rect(left+gap,108,right-left-2*gap,59);
+				if (r.width<=0) continue;
 				var item=card.Entry;
-				if (r.Contains(e.mousePosition))
+				if (new Rect(left,108,right-left,80).Contains(e.mousePosition))
 				{
 					hoverId=item.Id;
 					if (haveUsage && e.rawType==EventType.MouseUp && dragRecruit!=ZDOID.None && CanStay(item.Id))
@@ -255,50 +259,80 @@ namespace Kratyr.Companions
 						if (row.Creature && CanPlan(row.Creature)) queuedAction=()=>{if(GuardEdit())return; PickPartyRow(row); planning=true; staying.Add(item.Id);};
 					}
 				}
-				if (GUI.Button(r,GUIContent.none,GUIStyle.none)) queuedAction=()=>SelectPartyMember(item.Id);
+				if (GUI.Button(new Rect(left,108,right-left,80),GUIContent.none,GUIStyle.none)) queuedAction=()=>SelectPartyMember(item.Id);
 				if (e.type!=EventType.Repaint) continue;
 				bool active=item.Id==selectedRosterId||item.Id==hoverId;
 				FillChronicle(r,active?Chosen:PanelInk);
 				var accent=creaturePageStyles[card.Portrait.Branch].Accent;
-				FillChronicle(new Rect(r.x,r.y,3,64),accent);
-				HallPortrait(new Rect(r.x+7,r.y+6,48,48),card.Portrait,card.Portrait.Branch);
-				BookText(new Rect(r.x+59,r.y+2,132,22),card.Label,wideLabel,card.Label);
-				BookText(new Rect(r.x+59,r.y+24,132,20),card.Price,wideSmall);
-				BookText(new Rect(r.x+59,r.y+42,132,17),card.Condition,wideSmall);
-				if (card.Health>=0) FillChronicle(new Rect(r.x+5,r.yMax-4,184*card.Health,3),accent);
+				FillChronicle(new Rect(left,bar.y,right-left,bar.height),active?Gold:accent);
+				if (r.width>=112)
+				{
+					float icon=r.width>=174?46:36;
+					float contentX=r.x+Math.Max(0,(r.width-240)/2);
+					HallPortrait(new Rect(contentX+6,r.y+(54-icon)/2,icon,icon),card.Portrait,card.Portrait.Branch);
+					float x=contentX+icon+11, width=r.xMax-x-3;
+					bool full=r.width>=174;
+					BookText(new Rect(x,r.y+(full?0:5),width,21),card.Label,wideLabel,card.Label);
+					BookText(new Rect(x,r.y+(full?19:28),width,18),full?card.Price:card.Cost,wideSmall);
+					if (full) BookText(new Rect(x,r.y+36,width,18),card.Condition,wideSmall);
+				}
+				else if(r.width>=24)
+				{
+					float icon=Math.Min(34,r.width-4);
+					HallPortrait(new Rect(r.center.x-icon/2,r.y+2,icon,icon),card.Portrait,card.Portrait.Branch);
+					if(r.width>=44) BookText(new Rect(r.x,r.y+36,r.width,18),card.Cost,wideSlot);
+				}
+				if (card.Health>=0 && r.width>8) FillChronicle(new Rect(r.x+3,r.yMax-4,(r.width-6)*card.Health,3),accent);
 				if(active) CompanionPalette.Outline(r,Gold);
+				if(hoverId==item.Id) BookText(new Rect(875,72,595,32),card.Label+"   "+card.Price+"   "+card.Condition,wideLabel);
 			}
 			if(e.rawType==EventType.MouseUp) dragRecruit=ZDOID.None;
-			long running=0;
-			foreach (var card in partyCards)
+			float start=pending?bar.xMax:X(usage.Spent);
+			if (start<bar.xMax)
 			{
-				float left=bar.x+bar.width*MenuMetrics.Meter(running,scale);
-				running+=Math.Max(0,card.Entry.Units);
-				float right=bar.x+bar.width*MenuMetrics.Meter(running,scale);
-				var span=new Rect(left,bar.y,Math.Max(0,right-left),10);
-				bool hot=span.Contains(e.mousePosition);
-				if(hot) hoverId=card.Entry.Id;
-				FillChronicle(span,hot||selectedRosterId==card.Entry.Id||hoverId==card.Entry.Id?Gold:creaturePageStyles[card.Portrait.Branch].Accent);
-				FillChronicle(new Rect(left,bar.y,1,10),Earth);
-				if (hot) BookText(new Rect(875,72,420,32),card.Label+"  "+card.Price,wideLabel);
-				if(GUI.Button(span,GUIContent.none,GUIStyle.none)) queuedAction=()=>SelectPartyMember(card.Entry.Id);
+				var free=new Rect(start,108,bar.xMax-start,80);
+				FillChronicle(new Rect(start,108,free.width,59),PanelInk);
+				if(GUI.Button(free,GUIContent.none,GUIStyle.none)) queuedAction=()=>SelectRosterPage(Tab.Nearby);
+				if(free.Contains(e.mousePosition)) bookHint="Browse nearby creatures";
 			}
-			float start=bar.x+bar.width*MenuMetrics.Meter(usage.Spent,scale);
-			if (usage.Budget!=0 && start<bar.xMax && GUI.Button(new Rect(start,bar.y,bar.xMax-start,10),GUIContent.none,GUIStyle.none))
-				queuedAction=()=>SelectRosterPage(Tab.Nearby);
-			long interval=Math.Max(5,((scale+399)/400)*5);
-			for(long tick=interval;tick<scale;tick+=interval)
-				FillChronicle(new Rect(bar.x+bar.width*MenuMetrics.Meter(tick,scale),bar.y,1,4),Earth);
+			if(!pending && usage.Budget>=0 && usage.Spent>usage.Budget)
+			{
+				float limit=X(usage.Budget);
+				var over=new Color32(195,75,60,255);
+				FillChronicle(new Rect(limit,bar.y,bar.xMax-limit,bar.height),over);
+				FillChronicle(new Rect(limit,108,2,80),over);
+			}
 			var candidate=hoverId==ZDOID.None?selectedRosterId:hoverId;
 			if (haveUsage && !usage.PendingRank && rowMeta.TryGetValue(candidate,out var meta) && meta.Available && meta.Units>=0)
 			{
 				long total=usage.Spent+meta.Units;
-				float end=bar.x+bar.width*MenuMetrics.Meter(total,scale);
-				for(float x=start;x<end;x+=6) FillChronicle(new Rect(x,bar.y,Math.Min(3,end-x),10),Gold);
+				float end=X(total);
+				for(float x=start;x<end;x+=6) FillChronicle(new Rect(x,bar.y,Math.Min(3,end-x),5),Gold);
 				string projection=$"Projected {Amount(total)}/{(usage.Budget<0?"Unlimited":Amount(usage.Budget))}";
 				if (usage.Budget>=0 && total>usage.Budget) projection+=$"   Need {Amount(total-usage.Budget)} more";
 				if (Rules.Full(usage.Followers,usage.FollowerLimit)) projection+="   Body limit";
 				BookText(new Rect(875,72,420,32),projection,wideLabel);
+			}
+			if (!pending && e.type==EventType.Repaint)
+			{
+				long step=MenuMetrics.RailStep(scale);
+				for(long unit=0;unit<scale;unit+=step)
+				{
+					float x=X(unit),w=X(unit+step)-x;
+					if(unit>0) FillChronicle(new Rect(x-1,bar.y,2,bar.height),Earth);
+					bool empty=unit>=usage.Spent;
+					if(!empty && unit>0 && unit<usage.Spent)
+						FillChronicle(new Rect(x-1,108,2,6),Earth);
+					if(empty)
+					{
+						if(unit>0) FillChronicle(new Rect(x-2,108,4,59),Earth);
+						if(w>=24) GUI.Label(new Rect(x,108,w,59),"+",wideButton);
+					}
+					else if(x<start && start<x+w && x+w-start>=24)
+						GUI.Label(new Rect(start,108,x+w-start,59),"+",wideButton);
+					if(step==MenuMetrics.Point && w>=30 && unit+step<=scale && usage.Budget>=0)
+						GUI.Label(new Rect(x,bar.y,w,bar.height),slotLabels[unit/MenuMetrics.Point],empty?wideSlot:wideSlotInk);
+				}
 			}
 			hoverId=ZDOID.None;
 		}

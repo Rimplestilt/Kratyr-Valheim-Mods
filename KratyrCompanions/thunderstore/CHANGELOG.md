@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.6
+
+- The party strip shows the entire command budget in one row. Each companion spans its point cost. Empty slots open Nearby, and red marks points over budget. The active creature limit remains separate.
+
 ## 0.34.5
 
 - The wide companion menu now opens in a fixed frame sized to your display to prevent it collapsing into the top corner.
