@@ -10,6 +10,12 @@ For the full experience, we **highly recommend** [Kratyr Taming](https://thunder
 - Open **Nearby** and select a creature to check whether you can claim it or ask it to follow. The **Creature Book** shows its abilities, temperament and training.
 - Craft a **Shepherd's Command Staff** at a workbench with 6 Wood and 2 Leather Scraps. Equip it, left-click a follower to mark it and right-click to choose an order. Shift-click the staff in your inventory to put it in the dedicated slot. Press **Z** to draw or stow it.
 
+## Party controls
+
+Open the roster to see points, active followers and claims. Select a portrait or open Nearby. Under Claimed, choose Your summons to see staff and lifetime information. Select Creature Book to inspect, train or equip a companion. Escape returns to the party. A swap preview shows what would fit. Stop each outgoing follower separately, then add the new one.
+
+New hosts start with weighted parties. Leadership starts at one point, reaches 14 at level 100 and stops at 20 at 500. The separate body limit defaults to eight. A mount needs to follow before riding. With the optional PerStar policy, a one-star Neck needs 1.2 points, so start with a zero-star Neck at level zero. Hosts can set WeightedFollowers to false for classic slots. All peers need matching builds.
+
 ## Grow your party
 
 Develop Leadership and specialize as a **Summoner**, **Beastmaster**, **Warden** or **Artificer**. Train attributes through practice, choose where to invest points and learn which traits suit each role.

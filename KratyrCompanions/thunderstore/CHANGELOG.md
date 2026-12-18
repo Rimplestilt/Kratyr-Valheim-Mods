@@ -4,7 +4,7 @@
 
 - New profiles use weighted parties, starting at one point and reaching 14 at Leadership 100 and 20 at 500. Existing settings are preserved.
 - Revised 20 late-game prices. Registered creature variants inherit a recognized base price unless priced separately.
-
+- Browse your party above Following, Claimed and Nearby. Find your summons under Claimed, preview replacements, and open the full Creature Book from a companion. Stop and add followers separately.
 - Hosts can optionally charge 0.2 points per star or one per complete group of five stars per creature. Star costs start off.
 
 ## 0.34.0

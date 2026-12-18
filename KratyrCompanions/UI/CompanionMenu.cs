@@ -9,10 +9,11 @@ namespace Kratyr.Companions
 	internal static partial class CompanionMenu
 	{
 		private enum Tab { Following, Claimed, Nearby, Summons, Player, Settings }
+		private static readonly Tab[] PartyTabs = { Tab.Following, Tab.Claimed, Tab.Nearby, Tab.Player };
 		private enum Group { Followers, Claimed, Unclaimed, Others }
 		private enum Shortcut { None, Roster, Overview, Inspect, Commands, Follow, Claim }
 		private const string RosterTabKey = "Kratyr.LastRosterTab";
-		private static readonly GUIContent[] Tabs = { new GUIContent("Following"), new GUIContent("Claimed"), new GUIContent("Nearby"), new GUIContent("Summons"), new GUIContent("Player") };
+		private static readonly GUIContent[] Tabs = { new GUIContent("Following"), new GUIContent("Claimed"), new GUIContent("Nearby"), new GUIContent("Player") };
 		private static readonly string[] Groups = { "Followers", "Claimed & summoned", "Unclaimed", "Others" };
 		private static readonly string[] SummonGroups = { "Following", "Lost", "Not following", "Loaned" };
 		private static readonly string[] CreatureTabs = { "Overview", "Stats", "Ability", "Attributes", "Traits/Modifiers", "History", "Repair/Modify", "Modification", "Temperament", "Mount" };
@@ -55,7 +56,7 @@ namespace Kratyr.Companions
 			internal Group Group;
 			internal SummonGroup SummonGroup;
 			internal CompanionKind Kind;
-			internal bool Lost, CanRemove, Holding;
+			internal bool Lost, CanRemove, Holding, Eligible;
 		}
 		// Positive entries are roster indices. A complemented index denotes its group heading.
 		private static readonly List<int> rosterLines = new List<int>();
@@ -184,7 +185,7 @@ namespace Kratyr.Companions
 		internal static bool ShowsNearby => IsOpen && !targeted && !commanding && monument == ZDOID.None && tab == Tab.Nearby;
 		internal static ZDOID LifetimeInspection => IsOpen && !compendiumOpen && !ShowsSettings && !commanding && monument == ZDOID.None
 			? GameAccess.Data(selected)?.m_uid ?? selectedRosterId : ZDOID.None;
-		internal static bool RequestsRoster => monument == ZDOID.None && (ShowsSlots || ShowsSummons);
+		internal static bool RequestsRoster => monument == ZDOID.None && (ShowsSlots || ShowsSummons || ShowsNearby);
 		internal static bool IsOpen { get; private set; }
 		internal static string Status = "";
 
@@ -321,6 +322,13 @@ namespace Kratyr.Companions
 					return;
 				}
 				if (BlocksRenameKeys) return;
+				if (partyBook && !targeted && (UnityInput.Current.GetKeyDown(KeyCode.Escape) || UnityInput.Current.GetKeyDown(KeyCode.JoystickButton1)))
+				{
+					BackToParty();
+					UnlockCursor();
+					return;
+				}
+				if (PartyKeys()) { UnlockCursor(); return; }
 				if (menuEnabled && !commanding && monument == ZDOID.None && !FollowerHud.Moving
 					&& !choosingFollowerColor && queuedAction == null && !editingEssence)
 				{
@@ -338,17 +346,17 @@ namespace Kratyr.Companions
 							// DrawChronicle clamps against the current filtered grid before drawing.
 							page=Math.Max(0,page+step);
 						}
-						else if ((!shift || targeted) && !ShowsPlayer && !ShowsSettings && details != null
+						else if ((partyBook || targeted) && !ShowsPlayer && !ShowsSettings && details != null
 							&& !details.State.Lost && !CompanionFading.Inspect(LifetimeInspection).Blocked)
 						{
 							var order = BookOrder(details);
 							ChooseBookPage(MenuCycle.Book(order, creatureTab, step, ShowTemperament(details)));
 							RefreshDetails(player);
 						}
-						else if (!targeted)
+						else if (!targeted && !partyBook)
 						{
-							int current = (int)(ShowsSettings ? previousRosterTab : tab);
-							SelectRosterPage((Tab)MenuCycle.Next(current, step, Tabs.Length));
+							int current = Array.IndexOf(PartyTabs, MainTab(ShowsSettings ? previousRosterTab : tab));
+							SelectRosterPage(PartyTabs[MenuCycle.Next(current, step, Tabs.Length)]);
 							if (!ShowsPlayer) { RefreshRoster(player); RefreshDetails(player); }
 						}
 						UnlockCursor();
@@ -486,11 +494,13 @@ namespace Kratyr.Companions
 			if(tab==Tab.Settings) tab=previousRosterTab;
 			if (!single && !commands && recallMonument == ZDOID.None && Player.m_localPlayer
 				&& Player.m_localPlayer.m_customData.TryGetValue(RosterTabKey, out string savedTab)
-				&& Enum.TryParse(savedTab, out Tab saved) && (uint)saved < (uint)Tabs.Length) tab = saved;
+				&& Enum.TryParse(savedTab, out Tab saved) && (uint)saved <= (uint)Tab.Player) tab = saved;
 			Status = "";
 			rosterScroll = Vector2.zero;
 			nextRosterRefresh = nextSlotRefresh = 0;
 			SizeMenu(true);
+			ResetParty();
+			if (!single && !commands) CompanionNetwork.RequestSustainSync();
 			Select(creature);
 			if (monument == ZDOID.None && !commands)
 			{
@@ -582,6 +592,7 @@ namespace Kratyr.Companions
 			AbilityUi.StopEditingMenus();
 			FollowerHud.EndMove(false);
 			IsOpen = false;
+			ResetParty();
 			CompanionInspection.Inspect(null);
 			closedFrame = Time.frameCount;
 			for (int i = 0; i < 7; i++)
@@ -639,7 +650,7 @@ namespace Kratyr.Companions
 			if (RequestsRoster && Time.unscaledTime >= nextSlotRefresh)
 			{
 				haveUsage = CompanionNetwork.TryRosterUsage(player, ActiveRosterView, out usage, out worldRoster);
-				nextSlotRefresh = Time.unscaledTime + 2f;
+				nextSlotRefresh = Time.unscaledTime + (CompanionNetwork.IsHost ? 2f : 0.5f);
 			}
 			roster.Clear();
 			rosterLines.Clear();
@@ -665,7 +676,7 @@ namespace Kratyr.Companions
 							: tab != Tab.Nearby ? "" : ownership.Owner == 0L ? "[U] " : ownership.Loanable && ownership.Borrower == 0L ? "[L] " : "";
 						roster.Add(new RosterRow
 						{
-							Creature = character, Id = data.m_uid, Name = CompanionNetwork.PriceLabel(usage.Quote(data)) + prefix + construct.GetHoverName()
+							Creature = character, Id = data.m_uid, Eligible = inRange && !follows && ownership.CanFollow(actor, Plugin.Settings.UnclaimedFollow.Value), Name = PartyPrice(data) + prefix + construct.GetHoverName()
 								+ (Construct.TrainedLevel(data) > 1 ? $"  ·  {Construct.TrainedLevel(data) - 1}★" : ""),
 							Distance = constructDistance, Group = follows ? Group.Followers : claimed ? Group.Claimed
 								: ownership.Owner == 0L ? Group.Unclaimed : Group.Others, Kind = CompanionKind.Construct,
@@ -705,7 +716,9 @@ namespace Kratyr.Companions
 				roster.Add(new RosterRow
 				{
 					Creature = character, Id = data.m_uid,
-					Name = CompanionNetwork.PriceLabel(usage.Quote(data)) + $"{markers}{character.GetHoverName()}  ·  {Mathf.Max(0, character.GetLevel() - 1)}★",
+					Eligible = tab == Tab.Nearby && nearby && !following && !state.AwaitingSlot && state.CanFollow(actor,Plugin.Settings.UnclaimedFollow.Value)
+						&& GameAccess.AllowsCommands(tame,state,nativeFollow,actor) && !Loyalty.RefusesFollow(data) && !CompanionFading.Blocking(data),
+					Name = PartyPrice(data) + (tab == Tab.Nearby ? $"{Mathf.Sqrt(distance):0}m " : "") + $"{markers}{character.GetHoverName()}  ·  {Mathf.Max(0, character.GetLevel() - 1)}★",
 					Distance = distance, Group = group, SummonGroup = Rules.GroupSummon(state, actor),
 					Kind = GameAccess.Kind(data, state.IsSummon, character),
 					Lost = state.Lost, CanRemove = following && state.Lost, Holding = LeadershipAbilities.Holding(data, actor),
@@ -732,12 +745,13 @@ namespace Kratyr.Companions
 				foreach (var row in roster) summonCounts[(int)row.SummonGroup]++;
 			roster.Sort((a, b) =>
 			{
+				if (tab == Tab.Nearby && a.Eligible != b.Eligible) return a.Eligible ? -1 : 1;
 				int group = tab == Tab.Summons ? a.SummonGroup.CompareTo(b.SummonGroup) : a.Group.CompareTo(b.Group);
 				return group == 0 ? a.Distance.CompareTo(b.Distance) : group;
 			});
 			for (int i = 0; i < roster.Count; i++)
 			{
-				if (tab == Tab.Nearby && (i == 0 || roster[i].Group != roster[i - 1].Group)
+				if (tab == Tab.Nearby && (i == 0 || roster[i].Eligible != roster[i - 1].Eligible || roster[i].Group != roster[i - 1].Group)
 					|| tab == Tab.Summons && (i == 0 || roster[i].SummonGroup != roster[i - 1].SummonGroup))
 					rosterLines.Add(~i);
 				rosterLines.Add(i);
@@ -745,10 +759,21 @@ namespace Kratyr.Companions
 			if (selectedRosterId != ZDOID.None)
 			{
 				var row = roster.Find(entry => entry.Id == selectedRosterId);
-				if (row.Id == ZDOID.None) Select(null);
+				if (row.Id == ZDOID.None && (haveUsage || tab == Tab.Nearby))
+				{
+					Status = "That companion is no longer in this list.";
+					partyBook = false;
+					Select(null);
+				}
 				else if (row.Creature && row.Creature != selected) Select(row.Creature, row.Id);
 				else if (!row.Creature && selected) Select(null, row.Id);
 			}
+			if (roster.Count > 0 && selectedRosterId == ZDOID.None)
+			{
+				var first = roster[0];
+				Select(first.Creature, first.Id);
+			}
+			RefreshPartyCards();
 		}
 
 		private static void RefreshDetails(Player player)
@@ -1381,6 +1406,8 @@ namespace Kratyr.Companions
 
 		private static void SelectRosterPage(Tab choice)
 		{
+			ResetParty();
+			CompanionNetwork.RequestSustainSync();
 			HallBack();
 			historyReturn=ZDOID.None;
 			AbilityUi.StopEditingMenus();
@@ -1447,12 +1474,24 @@ namespace Kratyr.Companions
 					GUI.color=ink;
 					if(fullLabel) GUI.Label(new Rect(guide.x+30,guide.y+1,guide.width-32,guide.height), "Compendium",labelStyle);
 				}
+				if (partyBook)
+				{
+					if (GUILayout.Button("Back to party", buttonStyle)) queuedAction = BackToParty;
+					DrawDivider(major:true);
+					return;
+				}
+				if (RequestsRoster) DrawPartyRail();
+				if (restorePartyFocus && Event.current.type == EventType.Repaint)
+				{
+					GUI.FocusControl(savedPartyFocus);
+					restorePartyFocus = false;
+				}
 				var navigation = GUILayoutUtility.GetRect(0f, height, SliderWidth);
 				for (int i = 0; i < Tabs.Length; i++)
 				{
-					var choice = (Tab)i;
+					var choice = PartyTabs[i];
 					var rect = GridCell(navigation, i, Tabs.Length);
-					if (GUI.Button(rect, Tabs[i], tab == choice ? activeNavigationTab : navigationTab) && tab != choice)
+					if (GUI.Button(rect, Tabs[i], MainTab(tab) == choice ? activeNavigationTab : navigationTab) && MainTab(tab) != choice)
 						queuedAction = () => SelectRosterPage(choice);
 					if(choice==Tab.Player) UnreadDiamond(rect);
 				}
@@ -1494,7 +1533,7 @@ namespace Kratyr.Companions
 					if (index < 0)
 					{
 						int group = (int)entry.SummonGroup;
-						GUI.Label(new Rect(0, y, width, rowHeight), tab == Tab.Nearby ? Groups[(int)entry.Group]
+						GUI.Label(new Rect(0, y, width, rowHeight), tab == Tab.Nearby ? (entry.Eligible ? "Available ? " : "") + Groups[(int)entry.Group]
 							: $"{SummonGroups[group]} ({summonCounts[group]})", sectionStyle);
 						continue;
 					}
@@ -1505,8 +1544,14 @@ namespace Kratyr.Companions
 					string badge = !fading.Blocked && entry.Lost ? "LOST" : fading.Stage == FadingStage.Cooldown ? fading.ShortLabel : null;
 					float badgeWidth = badge == null ? 0f : Mathf.Min(85f, width * 0.24f);
 					var button = new Rect(0, y + 1f, Mathf.Max(1f, width - 2 * column - badgeWidth), rowHeight - 2f);
+					if (button.Contains(Event.current.mousePosition))
+					{
+						if (Event.current.type == EventType.MouseDown && Event.current.button == 0) dragRecruit = entry.Id;
+						if (Event.current.type == EventType.Repaint && !partyBook) HoverQuote(entry);
+					}
+					if (active) GUI.SetNextControlName("PartySelection");
 					if (GUI.Button(button, status == null ? entry.Name : "", rosterStyles[(int)entry.Kind, active ? 1 : 0]))
-						queuedAction = () => Select(entry.Creature, entry.Id);
+						queuedAction = () => PickPartyRow(entry);
 					if (Event.current.type == EventType.Repaint)
 					{
 						if (status != null) DrawRosterLabelWithStatus(button, entry.Name, status,
@@ -1569,17 +1614,34 @@ namespace Kratyr.Companions
 				return;
 			}
 			GUILayout.BeginHorizontal(Grow);
-			if (!targeted)
+			if (partyBook && !targeted)
 			{
 				GUILayout.BeginVertical(rosterWidth, Grow);
-				if (ShowsSlots) DrawSlots();
+				DrawBookPartySummary();
+				GUILayout.EndVertical();
+				GUILayout.Space(2 * ButtonGap + MajorDividerSize);
+			}
+			else if (!targeted)
+			{
+				GUILayout.BeginVertical(rosterWidth, Grow);
+				if (tab == Tab.Claimed || tab == Tab.Summons)
+				{
+					GUILayout.BeginHorizontal();
+					if (GUILayout.Button("Owned", tab == Tab.Claimed ? activeButtonStyle : buttonStyle) && tab != Tab.Claimed)
+						queuedAction = () => SelectRosterPage(Tab.Claimed);
+					if (GUILayout.Button("Your summons", tab == Tab.Summons ? activeButtonStyle : buttonStyle) && tab != Tab.Summons)
+						queuedAction = () => SelectRosterPage(Tab.Summons);
+					GUILayout.EndHorizontal();
+				}
 				if (tab == Tab.Claimed) GUILayout.Label("[N] Nearby   [F] Following", labelStyle);
 				if (tab == Tab.Nearby) GUILayout.Label("[U] Unclaimed   [L] Loanable", labelStyle);
 				DrawRosterList();
 				if (tab == Tab.Following)
 				{
 					DrawDivider();
-					DrawFollowerOrders();
+					if (GUILayout.Button(showPartyOrders ? "Hide orders" : "Orders", buttonStyle))
+						queuedAction = () => showPartyOrders = !showPartyOrders;
+					if (showPartyOrders) DrawFollowerOrders();
 				}
 				GUILayout.EndVertical();
 				GUILayout.Space(ButtonGap);
@@ -1587,7 +1649,8 @@ namespace Kratyr.Companions
 				GUILayout.Space(ButtonGap);
 			}
 			bookHint=null;
-			DrawCreaturePage();
+			if (targeted || partyBook) DrawCreaturePage();
+			else DrawPartyPreview();
 			GUILayout.EndHorizontal();
 			if (Status.Length != 0)
 			{
@@ -1708,38 +1771,6 @@ namespace Kratyr.Companions
 				else if (recallSelection.Count < RecallRules.MaxBatch) recallSelection.Add(row.Id);
 			}
 		}
-		private static void DrawSlots()
-		{
-			if (!haveUsage)
-			{
-				GUILayout.Label("Waiting for host slot counts…", labelStyle);
-				return;
-			}
-			bool following = tab == Tab.Following;
-			if (usage.Costs != null)
-			{
-				string Count(int value, int max) => max < 0 ? $"{value}/Unlimited" : $"{value}/{max}";
-				GUILayout.Label($"Command {CommandCosts.Format(usage.Spent)}/{(usage.Budget < 0 ? "Unlimited" : CommandCosts.Format(usage.Budget))}   Active {Count(usage.Followers, usage.FollowerLimit)}   Claimed {Count(usage.Claims, usage.ClaimLimit)}", labelStyle);
-				return;
-			}
-			int used = following ? usage.Followers : usage.Claims;
-			int limit = following ? usage.FollowerLimit : usage.ClaimLimit;
-			GUILayout.Label(limit < 0 ? $"{used} used · Unlimited" : $"{used} / {limit} slots used", labelStyle);
-			if (limit <= 0) return;
-			var rect = GUILayoutUtility.GetRect(0, 9, SliderWidth);
-			if (Event.current.type != EventType.Repaint) return;
-			if (limit > 24)
-			{
-				GUI.DrawTexture(rect, buttonTexture);
-				GUI.DrawTexture(new Rect(rect.x, rect.y, rect.width * Mathf.Clamp01((float)used / limit), rect.height), highlightTexture);
-				return;
-			}
-			float step = rect.width / limit;
-			for (int i = 0; i < limit; i++)
-				GUI.DrawTexture(new Rect(rect.x + step * i, rect.y, Mathf.Max(1, step - 3), rect.height),
-					i < used ? highlightTexture : buttonTexture);
-		}
-
 		private static void DrawFollowerOrders()
 		{
 			GUILayout.Label("Followers in command range", footerHeadingStyle, SliderWidth);
