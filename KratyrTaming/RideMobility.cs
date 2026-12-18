@@ -174,8 +174,9 @@ namespace Kratyr.Taming
 			return false;
 		}
 		private static bool swimSprint;
+		internal const float SwimSprintSpeed=1.3f, SwimSprintDrain=1.5f;
 		internal static (float Speed,float Drain) SwimFactors(bool steering,bool sprint,float stamina) =>
-			steering && sprint && stamina>0 ? (1.3f,2f) : (1f,1f);
+			steering && sprint && stamina>0 ? (SwimSprintSpeed,SwimSprintDrain) : (1f,1f);
 		internal static (float Speed,float Drain) SwimRates(Sadle saddle) =>
 			ride!=null && ride.Controller==saddle && swimSprint
 				? SwimFactors(RideHandling.Steering,true,saddle.GetStamina()) : (1f,1f);

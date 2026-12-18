@@ -222,7 +222,7 @@ namespace Kratyr.Taming
 			string swimText=measured ? $"{swimCost:0.00}/s" : $"{result.Swim:P0} of base";
 			string swimTip=$"Stamina per second while swimming. Endurance {result.SwimEndurance:0.#} and creature Riding {result.SwimRiding:0.#} save {1-RidingResult.SwimFactor(result.SwimEndurance,result.SwimRiding):P1} together (50% cap). Total with traits, rolls and gear x{result.Swim:0.###}. "+
 				(measured ? $"Rider x{riderCost:0.##}, handling x{cost:0.##}." : "Fit a saddle to see stamina per second.");
-			if(!RideMobility.External) swimTip+=" Hold sprint while swimming for 30% more speed at twice the stamina cost.";
+			if(!RideMobility.External) swimTip+=" Hold Sprint (default Shift) while steering to swim 30% faster using 50% more stamina per second.";
 			if(species=="Hatchling") swimTip+=" Resting on the surface costs no swim stamina. At zero, drowning still applies.";
             rows.Add(new[]{"Swim stamina",measured ? $"{baseSwim:0.##}/s" : "100%","-",swimText,swimTip});
 			if (v!=null && !RideMobility.External)
@@ -230,7 +230,7 @@ namespace Kratyr.Taming
 				float seconds=measured && swimCost>0 ? maximum/swimCost : v.SwimSeconds/result.Swim;
 				float swimSpeed=(preview ? result.Motion.SwimSpeed : RideMobility.SwimmingInfo(result.Motion,c.m_swimSpeed,d,result.WaterAcceleration).Speed)*mass.Swim(neck);
 				rows.Add(new[]{"Swim range",$"{v.SwimSeconds:0.#} s","-", $"{seconds:0.#} s / {seconds*swimSpeed*.75f:0.#} m safe",
-					$"Estimated full bar {seconds*swimSpeed:0.#} m in still water. Safe distance reserves 25% stamina."+(measured ? "" : " Assumes base stamina and no rider discounts.")});
+					$"Estimated full bar {seconds*swimSpeed:0.#} m in still water. Safe distance reserves 25% stamina. Fast swim safe distance {seconds*swimSpeed*.75f*RideMobility.SwimSprintSpeed/RideMobility.SwimSprintDrain:0.#} m."+(measured ? "" : " Assumes base stamina and no rider discounts.")});
 			}
 			float drownBase=RideMobility.DrowningReady && v!=null ? maxHealth*v.Drown : Mathf.Ceil(maxHealth/20f);
 			rows.Add(new[]{"Drowning",DrowningDisplay.Tick(drownBase,maxHealth),"-",DrowningDisplay.Tick(RideMobility.DrowningReady ? result.Tick(maxHealth) : drownBase,maxHealth),
@@ -280,7 +280,8 @@ namespace Kratyr.Taming
 				float max=maximum;
 				float Rate(float v) => RideMobility.Cost(saddle,v)*riderCost;
 				float airborne=RideFlight.Recovery(species,actual && c.IsFlying());
-				float Recover(float v) => (Recovery?.Invoke(saddle,v) ?? v)*result.Regen*airborne;
+				float gait=actual ? RideHandling.RecoveryFactor(saddle) : 1f;
+				float Recover(float v) => (Recovery?.Invoke(saddle,v) ?? v)*result.Regen*airborne*gait;
 				Add("Stamina",$"{saddle.GetStamina():0.#} / {max:0.#}",(tame && tame.IsHungry()?"Hungry":"Fed")+
 					$". Base {RideTraining.BaseStamina(saddle):0.#} before capacity bonuses. Manual attacks always use this base.");
 				if (result.Motion.JumpHeight>0 && !RideMobility.External && max>0)
@@ -289,7 +290,7 @@ namespace Kratyr.Taming
 				rows.Add(new[]{"Sprint cost",rates.Run.ToString("0.##"),(-result.EnduranceRoll).ToString("+0.##%;-0.##%;0%"),
 					$"{Rate(rates.Run*result.Run):0.00}/s",$"Lower is better. Efficiency, Riding, Endurance, Strength and traits x{result.Run:0.###}, rider x{riderCost:0.##}, KC handling x{cost:0.##}."});
 				Add("Swim cost",swimText,swimTip);
-				Add("Recovery",$"{Recover(rates.Fed)*result.Fed:0.00}/s",$"Hungry {Recover(rates.Hungry):0.00}/s, fed delay {RegenDelay*result.Delay:0.##}s, hungry delay {RegenDelay:0.##}s, Recovery {result.Regen-1:P2}."+
+				Add("Recovery",$"{Recover(rates.Fed)*result.Fed:0.00}/s",$"Hungry {Recover(rates.Hungry):0.00}/s, fed delay {RegenDelay*result.Delay:0.##}s, hungry delay {RegenDelay:0.##}s, Recovery {result.Regen-1:P2}. Walking under rider control: 80%. Standing or creature-controlled Auto: 100%."+
 					(RideFlight.Supported(species) ? " No recovery in flight or gliding." : ""));
 			}
 			else Add("Stamina","Unavailable","Fit a saddle to inspect stamina and costs.");

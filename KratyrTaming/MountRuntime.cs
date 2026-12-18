@@ -215,7 +215,7 @@ namespace Kratyr.Taming
         private static void Begin(GroundMount m, string op, ItemDrop.ItemData item)
 		{
 			var p = Player.m_localPlayer;
-			if (pending != null || !(op=="cargo" ? m.CargoAllowed(p) : m.Allowed(p)) || m.Occupied || p.IsAttached())
+			if (pending != null || !(op=="cargo" ? m.CargoAllowed(p) : op=="ride" ? m.RideAllowed(p) : m.Allowed(p)) || m.Occupied || p.IsAttached())
 			{
 				Message("Mount is busy or unavailable.");
 				return;
@@ -490,9 +490,9 @@ namespace Kratyr.Taming
 			private static void Postfix(Tameable __instance, ref string __result)
 			{
 				if (!__instance.m_saddle || !__instance.m_saddle.isActiveAndEnabled || RideHandling.Mounted) return;
-				if (Controllers.TryGetValue(__instance.m_saddle,out var m) && (m.Occupied || !m.Allowed(Player.m_localPlayer))) return;
+				if (Controllers.TryGetValue(__instance.m_saddle,out var m) && (m.Occupied || !m.RideAllowed(Player.m_localPlayer))) return;
 				if (__instance.HaveRider() || !__instance.IsTamed()) return;
-				if (RidingItems.Bags(m?.Data?.GetString(GroundMount.Bags)))
+				if (RidingItems.Bags(m?.Data?.GetString(GroundMount.Bags)) && m.CargoAllowed(Player.m_localPlayer))
 					__result+=Localization.instance.Localize("\n[<color=yellow>Ctrl / Alt + $KEY_Use</color>] Open saddlebags");
 				if (SmallSaddle(__instance.m_saddle)) return;
 				__result += Localization.instance.Localize("\n[<color=yellow>Shift + $KEY_Use</color>] Mount");

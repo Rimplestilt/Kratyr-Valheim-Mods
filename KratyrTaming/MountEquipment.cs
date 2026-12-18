@@ -131,12 +131,13 @@ namespace Kratyr.Taming
 		internal static GameObject Model(Transform parent, string id, bool centered = false)
 		{
 			if (RidingGear.IsGuard(id)) return TackArt.GuardPair(parent,id,false);
+			string equipped=id;
 			id=RidingGear.Geometry(id);
 			var root = new GameObject(id + " visual");
 			root.layer = parent.gameObject.layer;
 			root.transform.SetParent(parent, false);
 			if (TackArt.Supports(id))
-				TackArt.Attach(root, id, centered);
+				TackArt.Attach(root, equipped, centered);
 			else
 			{
 				Block(root.transform, Vector3.zero, new Vector3(.55f, .12f, .57f), false);

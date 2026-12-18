@@ -5,6 +5,14 @@ namespace Kratyr.Companions
 {
 	public static partial class KratyrTamingIntegration
 	{
+		// Only the baked prefab multiplier. The live bone already includes growth and size commands.
+		public static float MountChassisScaleV1(string prefab)
+		{
+			foreach (var chassis in ConstructChassis.All)
+				if (chassis.Prefab == prefab) return chassis.Scale;
+			return 1f;
+		}
+
 		public static Dictionary<string,string> MountChassisV1()
 		{
 			var forms=new Dictionary<string,string>();
@@ -24,8 +32,23 @@ namespace Kratyr.Companions
 
 		// Admission is separate from access to bags, equipment and portal recovery.
 		public static bool MountAdmissionV1(ZDO data, long actor)
-			=> !Plugin.Active || !CompanionNetwork.WeightedFollowers ||
-				(data != null && actor != 0 && data.GetLong(CompanionState.ControllerKey) == actor);
+		{
+			if (!Plugin.Active || !CompanionNetwork.WeightedFollowers) return true;
+			if (data==null || actor==0) return false;
+			long controller=data.GetLong(CompanionState.ControllerKey);
+			if (controller==actor) return true;
+			return Rules.SharedMountSlot(controller,data.GetLong(CompanionState.GuestRidingKey),MountSharingOwnerV1(data));
+		}
+
+		// Null request reads the synchronized setting. Null result means no owner control here.
+		internal static Func<Character,bool?,bool?> GuestRiding;
+		public static void RegisterGuestRidingV1(Func<Character,bool?,bool?> access) => GuestRiding=access;
+		public static long MountSharingOwnerV1(ZDO data)
+		{
+			if (data==null || !Plugin.Active || CompanionFading.Blocking(data)) return 0;
+			if (Construct.IsPrefab(data)) return Construct.Valid(data) ? Construct.State(data).SharingOwner : 0;
+			return GameAccess.Tamed(data) ? CompanionState.Read(data,false).SharingOwner : 0;
+		}
 
 		public static bool MountHandlerV1(ZDO data,long actor)
 		{

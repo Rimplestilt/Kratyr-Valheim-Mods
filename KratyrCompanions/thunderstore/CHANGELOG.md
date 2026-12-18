@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.4
+
+- Either Troll Trophy works for a Troll golem. Each Troll rolls a stable choice of fists and rocks or a log. Attacks can break trees and rocks while retaining structure protection.
+- Mounting clears Hold. Owners can allow guests to ride from the Mount page. With weighted slots the mount must be following its owner and uses the owner's existing points. Gear and bags stay private.
+- Use Taming 0.9.20 for scaled golem seating, new riding gear models and revised stamina costs.
+
 ## 0.34.3
 
 - Follower Colors now opens over the current Settings page. Click its button again, click outside or press Escape to dismiss it without losing your place.

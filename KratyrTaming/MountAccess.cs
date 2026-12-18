@@ -12,9 +12,12 @@ namespace Kratyr.Taming
 		internal static Func<Character,bool,bool> Staff;
 		internal static Func<ZDO,string> ManagedSource;
 		internal static Func<System.Collections.Generic.Dictionary<string,string>> Chassis;
+		internal static Func<string,float> ChassisScale;
 		private static Func<ZDO,long,bool> managedHandler;
 		private static Func<ZDO,long,bool> admission;
 		internal static bool Admitted(ZDO data, long actor) => admission?.Invoke(data,actor) ?? true;
+
+		internal static Func<ZDO,long> SharingOwner;
 		private static Func<bool> bookInput;
 		private static Func<ZDO,int> mood;
 		private static Type moodType;
@@ -38,6 +41,14 @@ namespace Kratyr.Taming
 			var voluntary = ai == null ? null : AccessTools.DeclaredMethod(ai, "UpdatePostfix", new[] { typeof(MonsterAI), typeof(float), typeof(bool) });
 			var bridge=assembly.GetType("Kratyr.Companions.KratyrTamingIntegration");
 			RideMobility.Bind(bridge);
+			if (bridge?.GetMethod("MountSharingOwnerV1",new[]{typeof(ZDO)}) is MethodInfo owner &&
+				bridge.GetMethod("RegisterGuestRidingV1",new[]{typeof(Func<Character,bool?,bool?>)}) is MethodInfo register)
+			{
+				SharingOwner=(Func<ZDO,long>)owner.CreateDelegate(typeof(Func<ZDO,long>));
+				register.Invoke(null,new object[]{new Func<Character,bool?,bool?>(GroundMount.GuestRiding)});
+			}
+			if (bridge?.GetMethod("MountChassisScaleV1",new[]{typeof(string)}) is MethodInfo scale)
+				ChassisScale=(Func<string,float>)scale.CreateDelegate(typeof(Func<string,float>));
 			var source=bridge?.GetMethod("MountSourceV1",new[]{typeof(ZDO)});
 			var check=bridge?.GetMethod("MountAdmissionV1",new[]{typeof(ZDO),typeof(long)});
 			if (check!=null) admission=(Func<ZDO,long,bool>)check.CreateDelegate(typeof(Func<ZDO,long,bool>));

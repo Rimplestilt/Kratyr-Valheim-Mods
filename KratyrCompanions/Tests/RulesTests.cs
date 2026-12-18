@@ -581,6 +581,14 @@ internal static class Program
 		var state = new CompanionState { Owner = 1, Controller = 1, Revision = 1 };
 		Check(Rules.CanGiveTacticalOrder(1, state, 0) && !Rules.CanGiveTacticalOrder(2, state, 0), "a current follower accepts only its controller");
 		state.Controller = 0;
+		Check(Rules.SharedMountSlot(42,42,42) && !Rules.SharedMountSlot(0,42,42)
+			&& !Rules.SharedMountSlot(42,0,42) && !Rules.SharedMountSlot(42,42,0)
+			&& !Rules.SharedMountSlot(17,42,42) && !Rules.SharedMountSlot(0,0,0),
+			"guest riding requires a current grant and an active owner slot");
+		Check(Rules.ConfirmedRide(true,true,7,7), "confirmed rider can release Hold regardless of handler");
+		Check(!Rules.ConfirmedRide(false,true,7,7) && !Rules.ConfirmedRide(true,false,7,7)
+			&& !Rules.ConfirmedRide(true,true,7,8) && !Rules.ConfirmedRide(true,true,0,0),
+			"reservations, pending ownership, other riders and empty seats cannot release Hold");
 		Check(Rules.ParkedByOwner(1,1,0,0) && !Rules.ParkedByOwner(2,1,0,0)
 			&& !Rules.ParkedByOwner(1,1,2,0) && !Rules.ParkedByOwner(1,1,0,2)
 			&& !Rules.ParkedByOwner(0,0,0,0),"only the owner retains Hold on an idle claimed companion outside a loan");
@@ -954,6 +962,17 @@ internal static class Program
 		Check(!CommandCosts.Fits(2,8,6,8,3) && !CommandCosts.Fits(8,8,8,12,1), "independent ceilings");
 		Check(CommandCosts.Fits(7,8,7,8,1) && !CommandCosts.Fits(8,8,8,-1,1) && CommandCosts.Fits(9,-1,9,-1,4), "unlimited per limit");
 		Check(CommandCosts.Fits(1,8,4,8,3) && !CommandCosts.Fits(2,8,7,8,3), "reserved cost blocks second admission");
+
+		var trollForm = ConstructChassis.Find(11);
+		Check(trollForm.AttackSource=="troll_punch troll_groundslam troll_throw" &&
+			trollForm.AlternateAttacks=="troll_log_swing_h troll_log_swing_v" &&
+			ConstructChassis.All.Count(form=>form.AlternateAttacks!=null)==1,"Troll alone has two exclusive weapon sets");
+		Check(trollForm.CatalystCount == 1 && trollForm.SelectCatalyst(0,1,0,0) == "TrophyFrostTroll", "blue Troll Trophy");
+		Check(trollForm.SelectCatalyst(1,0,0,0) == "TrophyForestTroll" && trollForm.SelectCatalyst(1,1,0,0) == "TrophyForestTroll", "preserve forest preference");
+		Check(trollForm.SelectCatalyst(0,1,1,0) == "TrophyFrostTroll" && trollForm.SelectCatalyst(0,0,0,1) == "TrophyFrostTroll", "pack before nearby trophies");
+		Check(trollForm.SelectCatalyst(0,0,1,1) == "TrophyForestTroll" && trollForm.SelectCatalyst(0,0,0,0) == "TrophyForestTroll", "storage and empty fallback");
+		var frostBill = new System.Collections.Generic.Dictionary<string,int>{{"TrophyFrostTroll",1}};
+		Check(trollForm.BilledCatalyst(frostBill) == "TrophyFrostTroll" && ConstructChassis.Greydwarf.BilledCatalyst(frostBill) == "TrophyGreydwarf", "only Troll uses alternate trophy");
 		foreach (var (value,tier) in new[]{(4.99m,0),(5m,1),(8m,2),(10m,3),(15m,4),(20m,4),(20.01m,5)})
 		{
 			Check(MountHighlight.Tier("Sprint","+"+value+"%")==tier,"Mount bonus threshold "+value);
@@ -1813,6 +1832,18 @@ internal static class Program
 		Check(Decide(Command.Follow, 1, empty, out _, allowUnclaimed: false) != null, "unclaimed restriction");
 		Check(Decide(Command.Claim, 1, empty, out _, claiming: false) != null, "claim feature switch");
 		Check(Decide((Command)999, 1, empty, out _) != null, "invalid command");
+		var guestData = new ZDO();
+		var hostState = new CompanionState {Owner=42,Controller=42};
+		hostState.Write(guestData);
+		Check(hostState.SharingOwner==42 && guestData.GetLong(CompanionState.GuestRidingKey,0)==0,"guest riding defaults off");
+		guestData.Set(CompanionState.GuestRidingKey,42L);
+		hostState.Write(guestData);
+		Check(guestData.GetLong(CompanionState.GuestRidingKey,0)==42 && !hostState.CanControl(17),"ride sharing leaves command permissions intact");
+		hostState.Owner=17;
+		hostState.Write(guestData);
+		Check(guestData.GetLong(CompanionState.GuestRidingKey,0)==0,"transfer clears guest riding");
+		Check(new CompanionState {Owner=42,Borrower=17}.SharingOwner==0 && new CompanionState {Owner=42,Lost=true}.SharingOwner==0 &&
+			new CompanionState {Owner=42,AwaitingSlot=true}.SharingOwner==0 && default(CompanionState).SharingOwner==0,"loan, lost, pending and unclaimed mounts cannot share");
 		var zdo = new ZDO(); following.Write(zdo); var restored = CompanionState.Read(zdo);
 		Check(restored.Owner == following.Owner && restored.Controller == following.Controller && restored.Revision == following.Revision, "state round trip");
 		Check(Decide(Command.Passive, 1, following, out var passive) == null && passive.IsPassive && passive.Controller == 1, "passive preserves follow");

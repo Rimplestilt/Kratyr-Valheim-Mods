@@ -17,6 +17,8 @@ namespace Kratyr.Companions
 	internal enum FollowMovement { Hold, Approach, BackOff }
 	internal struct CompanionState
 	{
+		internal static readonly int GuestRidingKey = "KT.GuestRiding.Owner.v1".GetStableHashCode();
+		internal long SharingOwner => !AwaitingSlot && Borrower == 0 && CanControl(Owner) ? Owner : 0L;
 		internal static readonly int OwnerKey = "KratyrCompanions.Owner".GetStableHashCode();
 		internal static readonly int ControllerKey = "KratyrCompanions.Controller".GetStableHashCode();
 		internal static readonly int RevisionKey = "KratyrCompanions.Revision".GetStableHashCode();
@@ -69,6 +71,8 @@ namespace Kratyr.Companions
 		};
 		internal void Write(ZDO zdo)
 		{
+			long sharedBy = zdo.GetLong(GuestRidingKey, 0L);
+			if (sharedBy != 0 && (sharedBy != Owner || Borrower != 0)) zdo.Set(GuestRidingKey, 0L);
 			zdo.Set(OwnerKey, Owner);
 			zdo.Set(ControllerKey, Controller);
 			zdo.Set(CombatKey, Combat);
@@ -193,6 +197,11 @@ namespace Kratyr.Companions
 			float range = (baseRange + bonus * fraction) * (1f + Math.Max(0f, creatureBonus));
 			return float.IsNaN(range) ? 0f : Math.Max(0f, Math.Min(maximum, range));
 		}
+		// A guest borrows the ride only. The owner must still be spending the points.
+		internal static bool SharedMountSlot(long controller,long grantedBy,long eligibleOwner)
+			=> controller!=0 && controller==grantedBy && controller==eligibleOwner;
+		internal static bool ConfirmedRide(bool attached, bool ownsMountData, long riderPeer, long saddleUser)
+			=> attached && ownsMountData && riderPeer != 0L && riderPeer == saddleUser;
 		internal static bool ParkedByOwner(long actor,long owner,long controller,long borrower)
 			=> actor!=0 && actor==owner && controller==0 && borrower==0;
 		internal static bool CanGiveTacticalOrder(long actor, CompanionState state, long stationedBy)

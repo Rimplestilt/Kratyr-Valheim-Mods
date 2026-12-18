@@ -56,12 +56,13 @@ namespace Kratyr.Taming
 		}
 		// Sitting surfaces measured in the current seat meshes (+Y up, +Z forward).
 		// Transform the contact, not the player's root, with the fitted model.
-		internal static void SeatContact(MountPlacement p,float[] v)
+		internal static void SeatContact(MountPlacement p,float[] v,bool rearEdge=false)
 		{
 			bool carrier=p.Posture=="Vertical";
 			v[0]=0;
 			v[1]=(carrier ? .06f : .12f)*p.Scale[1];
-			v[2]=carrier ? .02f*p.Scale[2] : 0;
+			// The carrier cushion runs from -0.215 to +0.255 m in mesh space.
+			v[2]=carrier ? (rearEdge ? -.215f : .02f)*p.Scale[2] : 0;
 			ToFrame(p,v);
 		}
 		private static void ToFrame(MountPlacement p,float[] v)

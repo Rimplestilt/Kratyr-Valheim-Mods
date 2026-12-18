@@ -117,6 +117,17 @@ namespace Kratyr.Taming
         internal static bool OwnsRide() => Mounted && active.Data?.IsOwner()==true &&
             active.Data.GetLong(ZDOVars.s_user)==Player.m_localPlayer.GetZDOID().UserID &&
             (active.Native || active.LocalRide!=null && active.Data.GetString(GroundMount.Session)==active.LocalRide);
+        internal static float WalkRecovery(bool automatic,bool steering,bool running,float horizontalSpeedSquared) =>
+            Mode(automatic,steering)==2 && !running && horizontalSpeedSquared>.01f ? .8f : 1f;
+
+        internal static float RecoveryFactor(Sadle saddle)
+        {
+            if (active==null || active.Controller!=saddle || !moving || !active.Body || !OwnsRide()) return 1f;
+            var body=active.Body;
+            if (body.IsFlying() || !body.IsOnGround()) return 1f;
+            var v=body.GetVelocity();
+            return WalkRecovery(Automatic,moving,body.IsRunning(),v.x*v.x+v.z*v.z);
+        }
         internal static int Mode(bool automatic,bool input) => input ? 2 : automatic ? 0 : 1;
         internal static int Control(MonsterAI ai)
         {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection.Emit;
 using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
@@ -373,7 +374,7 @@ namespace Kratyr.Taming
 			if (Time.unscaledTime>=next || manual!=showAttack || manual && pricing!=RideBridge.Rules)
 			{
 				next=Time.unscaledTime+.35f;
-				if (!mount.Native && (!mount.Profile(out _) || !mount.Allowed(p))) { MountRuntime.ForceEnd(mount,"profile, access or proximity changed"); return; }
+				if (!mount.Native && (!mount.Profile(out _) || !mount.RideAllowed(p))) { MountRuntime.ForceEnd(mount,"profile, access or proximity changed"); return; }
 				RefreshCaption(manual);
 			}
 			if (!input) return;
@@ -395,7 +396,7 @@ namespace Kratyr.Taming
 			}
 			if (suppressUntilRelease || !AttackHeld(primary.Value) || Time.time<retryAt || beast.InAttack()) return;
 			retryAt=Time.time+.12f;
-			if (!mount.Native && (!mount.Allowed(p) || !mount.Profile(out _))) return;
+			if (!mount.Native && (!mount.RideAllowed(p) || !mount.Profile(out _))) return;
 			var choice=attacks[selectedAttack];
 			var weapon=choice.Item;
 			var saddle=mount.Controller;
@@ -472,6 +473,23 @@ namespace Kratyr.Taming
 		[HarmonyPatch(typeof(Sadle),"UpdateStamina",typeof(float))]
 		private static class AttackRecovery
 		{
+			// Scale only the rate read by Valheim. Leave the cooldown, hunger choice,
+			// low-stamina bonus and the saddle's trained fields intact.
+			private static float ScaleRecovery(float rate,Sadle saddle) => rate*RideHandling.RecoveryFactor(saddle);
+			private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+			{
+				var fed=AccessTools.Field(typeof(Sadle),nameof(Sadle.m_staminaRegen));
+				var hungry=AccessTools.Field(typeof(Sadle),nameof(Sadle.m_staminaRegenHungry));
+				var scale=AccessTools.Method(typeof(AttackRecovery),nameof(ScaleRecovery));
+				foreach (var op in instructions)
+				{
+					yield return op;
+					if (op.opcode!=OpCodes.Ldfld || !(Equals(op.operand,fed) || Equals(op.operand,hungry))) continue;
+					yield return new CodeInstruction(OpCodes.Ldarg_0);
+					yield return new CodeInstruction(OpCodes.Call,scale);
+				}
+			}
+
 			private static void Prefix(Sadle __instance,float __0,ref float ___m_staminaRegenTimer)
 			{
 				var ride=RideHandling.Current;

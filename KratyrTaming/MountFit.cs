@@ -10,7 +10,7 @@ namespace Kratyr.Taming
 		private GameObject gearModel, accessoryModel;
 		private MountPlacement placement;
 		private Vector3 seatScale;
-		private readonly float[] seatContact=new float[3];
+		private readonly float[] seatContact=new float[3], smallSeatContact=new float[3];
 		private int shownVariant;
 		private string shownGear, shownPosture, shownAccessory;
 		private bool carrierRelative;
@@ -98,6 +98,11 @@ namespace Kratyr.Taming
 			return BearRatio(Spine(prefab),Spine(regular));
 		}
 
+		// A fit authored directly on a construct already uses its own metres. Only inherited
+		// animal profiles need the baked size restored after inverting the construct bone.
+		internal static float InheritedScale(float chassisScale,bool ownProfile) =>
+			!ownProfile && chassisScale > .01f && chassisScale < 100f ? chassisScale : 1f;
+
 		internal readonly float BaseFitScale;
 		internal MountFit(Transform model, GameObject prefab, MountPlacement p, bool preview, Character c=null)
 		{
@@ -129,7 +134,10 @@ namespace Kratyr.Taming
 				throw new FormatException("Invalid reference scale.");
 			Frame = Child(bone, preview ? "KT Preview Frame" : "KT Mount Frame");
 			Frame.localRotation = Quaternion.LookRotation(z, y);
-			BaseFitScale=BearScale(prefab);
+			float chassisScale=InheritedScale(MountAccess.ChassisScale?.Invoke(prefab.name) ?? 1f,
+				MountRuntime.Policy?.Species.ContainsKey(prefab.name)==true);
+			BaseFitScale=BearScale(prefab)*chassisScale;
+			referenceRootScale/=chassisScale;
 			Frame.localScale = new Vector3(x.magnitude, y.magnitude, z.magnitude)*BaseFitScale;
 			Seat = Child(Frame, "KT Rider");
 			Interaction = Child(body, "KT Interaction");
@@ -145,6 +153,7 @@ namespace Kratyr.Taming
 		{
 			placement = p;
 			LabRider.SeatContact(p,seatContact);
+			LabRider.SeatContact(p,smallSeatContact,rearEdge:true);
 			SyncSeatScale(true);
 			Seat.localRotation = Quaternion.Euler(MountPlacement.Vec(p.SeatRotation));
 			Interaction.localPosition = RootOffset(p.Interaction);
@@ -163,6 +172,11 @@ namespace Kratyr.Taming
 		internal static float SeatAxis(float contact,float seat,float scale) =>
 			scale==1f ? seat : contact+(seat-contact)/scale;
 
+		// A shrinking carrier moves the backrest toward the rider. Keep their
+		// clearance from that edge without changing the physical cushion or landing checks.
+		internal static float RiderAxis(float contact,float rear,float seat,float scale) =>
+			SeatAxis(scale<1f ? rear : contact,seat,scale);
+
 		internal float VisualSize=>seatScale.y;
 
 		internal void SyncSeatScale(bool force=false)
@@ -174,8 +188,9 @@ namespace Kratyr.Taming
 			seatScale=scale;
 			var contact=seatContact;
 			var seat=placement.Seat;
-			Seat.localPosition=new Vector3(SeatAxis(contact[0],seat[0],scale.x),
-				SeatAxis(contact[1],seat[1],scale.y),SeatAxis(contact[2],seat[2],scale.z));
+			Seat.localPosition=new Vector3(RiderAxis(contact[0],smallSeatContact[0],seat[0],scale.x),
+				RiderAxis(contact[1],smallSeatContact[1],seat[1],scale.y),
+				RiderAxis(contact[2],smallSeatContact[2],seat[2],scale.z));
 		}
 
 		private Vector3 RootOffset(float[] v) => new Vector3(v[0] / referenceRootScale.x, v[1] / referenceRootScale.y, v[2] / referenceRootScale.z);

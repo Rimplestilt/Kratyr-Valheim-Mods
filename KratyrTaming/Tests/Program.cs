@@ -148,6 +148,24 @@ internal static class Program
 	private static void CheckTack()
 	{
 		var assembly = typeof(MountEquipment).Assembly;
+		foreach (var (id,name,vertices,triangles,width,height,depth) in new[]{
+			("Kratyr_RidingSaddle","KT_WayfarerSaddle",766,300,.695,.623,.770),
+			("Kratyr_MistboundSaddle","KT_MistboundSaddle",756,300,.695,.644,.770),
+			("Kratyr_WayfarerBackCarrier","KT_WayfarerBackCarrier",554,264,.586,.5785,.5955),
+			("Kratyr_MistboundBackCarrier","KT_MistboundBackCarrier",586,284,.586,.6035,.6035)})
+		{
+			Check(TackArt.TierName(id)==name,"tier model "+id);
+			using var data=assembly.GetManifestResourceStream("KratyrTaming."+name+".meshes");
+			using var mesh=new BinaryReader(data);
+			Check(data.Length==4+32*vertices+6*triangles,"tier mesh size "+name);
+			CheckMesh(mesh,(triangles,width,height,depth),MountFit.UsesCarrierPair(id,"Vertical")?"carrier":"saddle");
+			Check(data.Position==data.Length,"one complete model "+name);
+		}
+		foreach (var item in RidingGear.All.Where(g=>g.Tier==RidingGear.Grade.Makeshift || RidingGear.Accessory(g.Id)))
+			Check(TackArt.TierName(item.Id)==null,"original art "+item.Id);
+		using (var image=new BinaryReader(assembly.GetManifestResourceStream("KratyrTaming.KT_TierTack.png")))
+			Check(image.ReadUInt32()==0x474E5089 && image.ReadBytes(12).Length==12 && image.ReadUInt32()==0x20000 &&
+				image.ReadUInt32()==0x10000,"512 x 256 tier atlas");
 		Check(TackArt.Names.Length==20 && TackArt.Names[0]=="Royal Blue" && TackArt.Names.Distinct().Count()==20 &&
 			!TackArt.ValidVariant(-1) && !TackArt.ValidVariant(20),"seat palette defaults and bounds");
 		Check(!TackArt.Dyeable(MountEquipment.Bags) && !TackArt.Dyeable("SaddleLox"),"exclude bags and native gear");
@@ -610,7 +628,9 @@ internal static class Program
             RideHud.BarLift(1.5f,160,145,210,1080)==155,"fixed mount HUD lifts overlapping player bars");
         Check(RideMobility.Wade(.6f,.55f,.8f) && !RideMobility.Wade(2,.55f,.8f) &&
             !RideMobility.Wade(.3f,.55f,.2f),"shore needs shallow walkable footing");
-        Check(RideMobility.SwimFactors(true,true,1)==(1.3f,2f) &&
+        var fastSwim=RideMobility.SwimFactors(true,true,1);
+        Check(Math.Abs(fastSwim.Speed/fastSwim.Drain-13f/15f)<.00001f,"fast swim range per stamina bar");
+        Check(fastSwim==(1.3f,1.5f) &&
             RideMobility.SwimFactors(true,false,1)==(1f,1f) &&
             RideMobility.SwimFactors(false,true,1)==(1f,1f) &&
             RideMobility.SwimFactors(true,true,0)==(1f,1f),"mounted swim sprint requires steering, sprint and stamina");
@@ -637,6 +657,15 @@ internal static class Program
             !RideView.Permitted(ItemDrop.ItemData.ItemType.OneHandedWeapon,Attack.AttackType.Projectile,false,Skills.SkillType.Spears) &&
             RideView.Permitted(ItemDrop.ItemData.ItemType.TwoHandedWeapon,Attack.AttackType.Area,false,Skills.SkillType.Clubs),"allow heavy primary attacks but exclude thrown attacks");
         Check(Calls("Sadle","UpdateDrown").Count(x=>x=="Mathf.Ceil")==1 && Calls("Sadle","UpdateDrown").Contains("Character.Damage"),"single native saddle drowning calculation");
+        var recovery=game.MainModule.GetType("Sadle").Methods.Single(m=>m.Name=="UpdateStamina").Body.Instructions;
+        foreach(var field in new[]{"m_staminaRegen","m_staminaRegenHungry"})
+            Check(recovery.Count(op=>op.OpCode.Code==Mono.Cecil.Cil.Code.Ldfld && op.Operand is Mono.Cecil.FieldReference f &&
+                f.DeclaringType.Name=="Sadle" && f.Name==field)==1,"single recovery read for "+field);
+        Check(RideHandling.WalkRecovery(false,true,false,4)==.8f,"manual walking");
+        Check(RideHandling.WalkRecovery(true,true,false,4)==.8f,"steering overrides Auto");
+        Check(RideHandling.WalkRecovery(true,false,false,4)==1f,"creature-controlled Auto");
+        Check(RideHandling.WalkRecovery(false,false,false,0)==1f && RideHandling.WalkRecovery(false,true,false,.001f)==1f,"rest and stationary jitter");
+        Check(RideHandling.WalkRecovery(false,true,true,16)==1f,"preserve sprint rules");
         Check(Calls("Sadle","UpdateStamina").Contains("Tameable.IsHungry") &&
             Calls("Sadle","FixedUpdate").Contains("Character.IsTamed") && Calls("Sadle","UpdateRiding").Contains("Character.IsTamed"),
             "construct saddle adapts hunger and riding without adding tame biology");
@@ -1149,6 +1178,9 @@ internal static class Program
 		Check(GroundMount.EquipmentSlot(MountEquipment.Riding,MountEquipment.Makeshift,"")==null &&
 			GroundMount.EquipmentSlot(MountEquipment.Bags,MountEquipment.Riding,MountEquipment.Bags)==null,"second equipment request preserves both slots");
 		string first=Guid.NewGuid().ToString("N"),second=Guid.NewGuid().ToString("N");
+		Check(GroundMount.MayShare(42,42,0,3,3) && !GroundMount.MayShare(0,0,0,3,3) &&
+			!GroundMount.MayShare(17,42,0,3,3) && !GroundMount.MayShare(42,42,17,3,3) &&
+			!GroundMount.MayShare(42,42,0,2,3),"only the owner can change guest riding on an empty current session");
 		Check(GroundMount.ValidRequest(first,0,0,0) && !GroundMount.ValidRequest(second,0,1,42) &&
 			!GroundMount.ValidRequest(first,0,1,0) && !GroundMount.ValidRequest("bad",0,0,0),"simultaneous mount and stale request");
 		Check(GroundMount.MayRelease(42,42,second,second) && !GroundMount.MayRelease(42,42,first,second) &&
@@ -1442,6 +1474,31 @@ internal static class Program
         Check(NearRatio(MountFit.BearRatio(.15f,.2f),.75f) && NearRatio(MountFit.BearRatio(.2f,.2f),1f)
 			&& NearRatio(MountFit.BearRatio(.3f,.2f),1.5f) && MountFit.BearRatio(0,.2f)==1f
 			&& MountFit.BearRatio(.2f,0)==1f,"summon base fit tracks relative spine length, independent of live scale");
+		Check(NearRatio(MountFit.InheritedScale(.5f,false)*-.85f,-.425f) &&
+			NearRatio(MountFit.InheritedScale(.5f,false)*.35f,.175f) &&
+			NearRatio(MountFit.InheritedScale(.8f,false),.8f),"Troll, Abomination and stone chassis inherit scaled offsets");
+		Check(MountFit.InheritedScale(.5f,true)==1f && MountFit.InheritedScale(1f,false)==1f &&
+			MountFit.InheritedScale(float.NaN,false)==1f,"explicit construct profiles and standard mounts stay unchanged");
+		var trollSeat=new MountPlacement { Posture="Vertical", Saddle=new[]{0f,0f,-.85f}, Seat=new[]{0f,.05f,-1.12f} };
+		var center=new float[3]; var rear=new float[3];
+		LabRider.SeatContact(trollSeat,center);
+		LabRider.SeatContact(trollSeat,rear,true);
+		foreach(float live in new[]{.5f,1f,1.25f,2f,3f})
+		{
+			float scale=MountFit.InheritedScale(.5f,false)*live;
+			float hip=MountFit.RiderAxis(center[2],rear[2],trollSeat.Seat[2],scale)*scale;
+			float oldHip=MountFit.SeatAxis(center[2],trollSeat.Seat[2],scale)*scale;
+			Check(scale<1f ? NearRatio(hip+1.065f*scale,-.055f) : hip==oldHip,"small carrier backrest clearance and original adult fit");
+			Check(scale!=.5f || NearRatio(hip-oldHip,.1175f),"half-size Troll sits 11.75 cm forward");
+			Check(center[1]==rear[1],"upright carrier preserves hip height");
+		}
+		trollSeat.Rotation[1]=90f;
+		LabRider.SeatContact(trollSeat,rear,true);
+		Check(NearRatio(rear[0],-.215f),"rear contact follows carrier rotation");
+		trollSeat.Posture="Horizontal";
+		LabRider.SeatContact(trollSeat,center);
+		LabRider.SeatContact(trollSeat,rear,true);
+		Check(center.SequenceEqual(rear),"horizontal saddle pivot unchanged");
         var bearDoc=MountDocument.Parse("schemaVersion: 1\nspecies:\n  Bjorn:\n    bone: Spine\n");
         var bearFit=MountIdentity.BearPlacement();
         const string friendly=MountIdentity.BearSummon;

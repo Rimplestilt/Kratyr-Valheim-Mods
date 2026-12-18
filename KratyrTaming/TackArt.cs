@@ -85,6 +85,7 @@ namespace Kratyr.Taming
 				var shader = saddle ? saddle.shader : null;
 				Plugin.Log.LogWarning($"KT_Hide visuals unavailable, shader {shader?.name}, supported {shader && shader.isSupported}. {e.Message}");
 			}
+			LoadTierArt();
 			LoadGuards();
 		}
 
@@ -94,17 +95,21 @@ namespace Kratyr.Taming
 
 		internal static void Attach(GameObject root, string id, bool centered)
 		{
-			var mesh = id == MountEquipment.Makeshift ? pad : id == MountEquipment.Carrier ? carrier : bags;
+			var shape = RidingGear.Geometry(id);
+			var original = shape == MountEquipment.Makeshift ? pad : shape == MountEquipment.Carrier ? carrier : bags;
+			var name = TierName(id);
+			var mesh = name != null && tierMaterial && tierMeshes.TryGetValue(name, out var tier) && tier ? tier : original;
 			if (!mesh || !hide) return;
-			if (centered && id != MountEquipment.Carrier)
+			if (centered && shape != MountEquipment.Carrier)
 			{
 				var child = new GameObject(mesh.name) { layer = root.layer };
 				child.transform.SetParent(root.transform, false);
-				child.transform.localPosition = -mesh.bounds.center;
+				// Keep the original dropped-item anchor even when the bolsters are taller.
+				child.transform.localPosition = -original.bounds.center;
 				root = child;
 			}
 			root.AddComponent<MeshFilter>().sharedMesh = mesh;
-			root.AddComponent<MeshRenderer>().sharedMaterial = hide;
+			root.AddComponent<MeshRenderer>().sharedMaterial = mesh == original ? hide : tierMaterial;
 		}
 
 		internal static GameObject CarrierPair(Transform parent)
@@ -122,6 +127,7 @@ namespace Kratyr.Taming
 		{
 			MountEquipment.artLoaded=false;
 			UnloadColors();
+			UnloadTierArt();
 			UnloadGuards();
 			foreach (var asset in new Object[] { padIcon, bagIcon, padTexture, bagTexture, pad, bags, carrier, carrierBags, carrierIcon, carrierTexture, hide, atlas })
 				if (asset) Object.Destroy(asset);

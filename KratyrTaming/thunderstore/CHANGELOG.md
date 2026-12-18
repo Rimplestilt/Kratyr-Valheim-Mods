@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.20
+
+- Wayfarer and Mistbound saddles and back carriers have distinct models and keep existing colors.
+- Inherited gear fits scale with golems. Riders sit farther forward on small carriers.
+- With Companions 0.34.4, owners can share rides without sharing equipment or cargo. A shared mount uses the owner's existing command points in weighted parties.
+- Stamina recovers at 80% while walking under rider control and 100% at rest or under creature control. Hold Sprint while swimming for 30% more speed at 50% higher stamina cost per second. Inspect Swim range for both estimates.
+
 ## 0.9.13
 
 - With Companions weighted slots enabled, mounts must follow you before riding. A mount already following you uses its existing points. Saddle and bag access stay separate.

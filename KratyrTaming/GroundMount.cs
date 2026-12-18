@@ -82,6 +82,7 @@ namespace Kratyr.Taming
 					if (r.enabled) { loxArt.Add(r); r.enabled=false; }
 				MountRuntime.Controllers.Add(Controller,this);
 			}
+			View.Register<long,bool>("KT_GuestRide1", ChangeGuestRiding);
 			View.Register<string, long>("KT_Ride1", RequestRide);
 			View.Register<string>("KT_Release1", Release);
 			View.Register<string>("KT_ResumeRide1", ResumeRide);
@@ -113,15 +114,56 @@ namespace Kratyr.Taming
 		internal bool CargoAllowed(Player p) => p && Body && Data!=null &&
 			MountCargo.InRange((p.transform.position-Body.transform.position).sqrMagnitude,Data.GetLong(ZDOVars.s_user),p.GetZDOID().UserID) &&
 			RidingItems.Bags(Data.GetString(Bags)) && Authorized(p);
-		private bool Authorized(Player p) => Data != null && MountAccess.Allows(Data, p) && !Body.IsDead() && (Body.IsTamed() || MountIdentity.Managed(Data)) && MountIdentity.Safe(Body, Data) && !Body.GetComponent<Growup>();
+		private const string SharedBy = "KT.GuestRiding.Owner.v1";
+		private bool EligibleBody(ZDO d) => !Body.IsDead() && (Body.IsTamed() || MountIdentity.Managed(d)) &&
+			MountIdentity.Safe(Body,d) && !Body.GetComponent<Growup>();
+		private bool Authorized(Player p) => Data != null && MountAccess.Allows(Data,p) && EligibleBody(Data);
+
+		// Riding is a separate permission. Never use this for equipment, cargo or portal transport.
+		internal bool RideAllowed(Player p)
+		{
+			if (!Near(p) || p.IsDead() || p.IsTeleporting() || Data is not ZDO d) return false;
+			if (MountAccess.Allows(d,p)) return EligibleBody(d);
+			long granted=d.GetLong(SharedBy);
+			return !Native && granted!=0 && p.GetPlayerID()!=0 && MountAccess.SharingOwner?.Invoke(d)==granted && EligibleBody(d);
+		}
+
+		internal static bool? GuestRiding(Character body,bool? enable)
+		{
+			var m=MountRuntime.Known(body);
+			var player=Player.m_localPlayer;
+			if (!Plugin.Ready || m==null || m.Native || !player || m.Data is not ZDO d || !m.Profile(out _)) return null;
+			long owner=MountAccess.SharingOwner?.Invoke(d) ?? 0;
+			if (owner==0 || owner!=player.GetPlayerID()) return null;
+			bool shared=d.GetLong(SharedBy)==owner;
+			if (enable.HasValue && enable.Value!=shared && MountRuntime.ReadyForBook(m,player,d.GetLong(EquipmentRevision)))
+				m.View.InvokeRPC("KT_GuestRide1",d.GetLong(Epoch),enable.Value);
+			return shared;
+		}
+
+		internal static bool MayShare(long actor,long owner,long occupant,long expected,long epoch) =>
+			actor!=0 && actor==owner && occupant==0 && expected==epoch && epoch<long.MaxValue;
+
+		private void ChangeGuestRiding(long sender,long expected,bool enable)
+		{
+			var d=Data;
+			if (!Plugin.Ready || Native || d==null || !d.IsOwner() || CreatureCargo.Busy(d)) return;
+			var player=MountAccess.Sender(sender);
+			long owner=MountAccess.SharingOwner?.Invoke(d) ?? 0;
+			if (!player || !MayShare(player.GetPlayerID(),owner,d.GetLong(ZDOVars.s_user),expected,d.GetLong(Epoch)) ||
+				!MountRuntime.ReadyForBook(this,player,d.GetLong(EquipmentRevision))) return;
+			d.Set(SharedBy,enable ? owner : 0L);
+			d.Set(Epoch,expected+1);
+			ZDOMan.instance.ForceSendZDO(d.m_uid);
+		}
 		internal static float NativeLoad(Character body) => body && body.GetCollider() ? MountFit.CarryFactor(body.GetCollider().bounds.size.y,.55f) : 0f;
 		internal bool TooSmall => Fit!=null && Fit.Capacity(Body)<=0;
 		internal float LoadFactor {get;private set;}=1f;
 		internal bool CanRide(Player p) => RideProblem(p)==null;
 		internal string RideProblem(Player p)
 		{
-			if (!Allowed(p) || !Profile(out _)) return "Move closer and check mount permissions.";
-			if (!MountAccess.Admitted(Data,p.GetPlayerID())) return "Ask this mount to follow you first. It needs command points.";
+			if (!RideAllowed(p) || !Profile(out _)) return "Move closer and check mount permissions.";
+			if (!MountAccess.Admitted(Data,p.GetPlayerID())) return "This mount must follow its handler first. Shared mounts use the owner's command points.";
 			if (Fit==null || !Controller || !Controller.gameObject.activeSelf) return "Fit a compatible saddle or back carrier.";
 			if (TooSmall) return MountRuntime.Small;
 			Fit.SyncSeatScale();
@@ -333,7 +375,7 @@ namespace Kratyr.Taming
 		internal bool RecoverControl(Player p)
 		{
 			float now=Time.unscaledTime;
-			if (!Recoverable(ownershipDeadline,now,AwaitingControl(p)) || !Allowed(p) || !Profile(out _)) return false;
+			if (!Recoverable(ownershipDeadline,now,AwaitingControl(p)) || !RideAllowed(p) || !Profile(out _)) return false;
 			if (ownershipDeadline==0) ownershipDeadline=now+3f;
 			if (now>=nextRequest)
 			{
@@ -348,7 +390,7 @@ namespace Kratyr.Taming
 			var d=Data;
 			if (d==null || !d.IsOwner() || sender==d.GetOwner() || !Profile(out _) ||
 				!MayRelease(sender,d.GetLong(ZDOVars.s_user),token,d.GetString(Session)) ||
-				!Allowed(MountAccess.Sender(sender))) return;
+				!RideAllowed(MountAccess.Sender(sender))) return;
 			// Return simulation only to the rider of the existing session. No new grant or equipment change.
 			missingSince=0;
 			d.SetOwner(sender);
@@ -383,7 +425,7 @@ namespace Kratyr.Taming
 				if (!d.IsOwner() && RecoverControl(local)) return;
 				string issue=!d.IsOwner() ? "ownership changed" : d.GetString(Session)!=LocalRide ? "ride session changed" :
 					Fit==null || !Fit.HasBone ? "seat missing" : !Profile(out _) ? "profile disabled" :
-					!Allowed(local) ? "access or proximity changed" : null;
+					!RideAllowed(local) ? "access or proximity changed" : null;
 				if (issue!=null) MountRuntime.ForceEnd(this,issue);
 				else
 				{
