@@ -829,7 +829,6 @@ internal static class Program
 		Check(Price("KC_Construct_Abomination") == 4, "command cost KC_Construct_Abomination");
 		Check(Price("KC_Construct_Boar") == 1, "command cost KC_Construct_Boar");
 		Check(Price("KC_Construct_Charred_Archer") == 3, "command cost KC_Construct_Charred_Archer");
-		Check(Price("KC_Construct_Charred_Mage") == 3, "command cost KC_Construct_Charred_Mage");
 		Check(Price("KC_Construct_Charred_Melee") == 3, "command cost KC_Construct_Charred_Melee");
 		Check(Price("KC_Construct_Draugr") == 2, "command cost KC_Construct_Draugr");
 		Check(Price("KC_Construct_Draugr_Elite") == 3, "command cost KC_Construct_Draugr_Elite");
@@ -838,27 +837,47 @@ internal static class Program
 		Check(Price("KC_Construct_DvergerMageIce") == 3, "command cost KC_Construct_DvergerMageIce");
 		Check(Price("KC_Construct_DvergerMageSupport") == 3, "command cost KC_Construct_DvergerMageSupport");
 		Check(Price("KC_Construct_Elaking") == 3, "command cost KC_Construct_Elaking");
-		Check(Price("KC_Construct_ElakingMole") == 4, "command cost KC_Construct_ElakingMole");
 		Check(Price("KC_Construct_Fenring") == 3, "command cost KC_Construct_Fenring");
 		Check(Price("KC_Construct_Goblin") == 3, "command cost KC_Construct_Goblin");
 		Check(Price("KC_Construct_GoblinBrute") == 4, "command cost KC_Construct_GoblinBrute");
-		Check(Price("KC_Construct_GoblinShaman") == 3, "command cost KC_Construct_GoblinShaman");
 		Check(Price("KC_Construct_Greydwarf_Elite") == 2, "command cost KC_Construct_Greydwarf_Elite");
 		Check(Price("KC_Construct_Greydwarf_Shaman") == 2, "command cost KC_Construct_Greydwarf_Shaman");
 		Check(Price("KC_Construct_Greydwarf_Wood") == 1, "command cost KC_Construct_Greydwarf_Wood");
 		Check(Price("KC_Construct_Greyling") == 1, "command cost KC_Construct_Greyling");
-		Check(Price("KC_Construct_JotunWarrior") == 4, "command cost KC_Construct_JotunWarrior");
-		Check(Price("KC_Construct_JotunWitch") == 3, "command cost KC_Construct_JotunWitch");
 		Check(Price("KC_Construct_Lox") == 4, "command cost KC_Construct_Lox");
-		Check(Price("KC_Construct_Morgen") == 4, "command cost KC_Construct_Morgen");
 		Check(Price("KC_Construct_Neck") == 1, "command cost KC_Construct_Neck");
 		Check(Price("KC_Construct_Seeker") == 3, "command cost KC_Construct_Seeker");
-		Check(Price("KC_Construct_SeekerBrute") == 4, "command cost KC_Construct_SeekerBrute");
 		Check(Price("KC_Construct_Skeleton") == 2, "command cost KC_Construct_Skeleton");
 		Check(Price("KC_Construct_StoneGolem") == 4, "command cost KC_Construct_StoneGolem");
 		Check(Price("KC_Construct_Surtling") == 2, "command cost KC_Construct_Surtling");
 		Check(Price("KC_Construct_Troll") == 4, "command cost KC_Construct_Troll");
 		Check(Price("KC_Construct_Wolf") == 2, "command cost KC_Construct_Wolf");
+		Check(Price("Charred_Mage") == 4, "command cost Charred_Mage");
+		Check(Price("GoblinShaman") == 4, "command cost GoblinShaman");
+		Check(Price("JotunWitch") == 4, "command cost JotunWitch");
+		Check(Price("KC_Construct_Charred_Mage") == 4, "command cost KC_Construct_Charred_Mage");
+		Check(Price("KC_Construct_GoblinShaman") == 4, "command cost KC_Construct_GoblinShaman");
+		Check(Price("KC_Construct_JotunWitch") == 4, "command cost KC_Construct_JotunWitch");
+		Check(Price("Barka") == 5, "command cost Barka");
+		Check(Price("BonemawSerpent") == 5, "command cost BonemawSerpent");
+		Check(Price("ElakingMole") == 5, "command cost ElakingMole");
+		Check(Price("FallenValkyrie") == 5, "command cost FallenValkyrie");
+		Check(Price("Gjall") == 5, "command cost Gjall");
+		Check(Price("JotunWarrior") == 5, "command cost JotunWarrior");
+		Check(Price("JotunWarriorDualWield") == 5, "command cost JotunWarriorDualWield");
+		Check(Price("KC_Construct_ElakingMole") == 5, "command cost KC_Construct_ElakingMole");
+		Check(Price("KC_Construct_JotunWarrior") == 5, "command cost KC_Construct_JotunWarrior");
+		Check(Price("KC_Construct_Morgen") == 5, "command cost KC_Construct_Morgen");
+		Check(Price("KC_Construct_SeekerBrute") == 5, "command cost KC_Construct_SeekerBrute");
+		Check(Price("Morgen") == 5, "command cost Morgen");
+		Check(Price("Morgen_NonSleeping") == 5, "command cost Morgen_NonSleeping");
+		Check(Price("SeekerBrute") == 5, "command cost SeekerBrute");
+		Check(commandPrices.Prices.Count == 141 && Enumerable.Range(1,5).Select(n => commandPrices.Prices.Values.Count(x => x == n)).SequenceEqual(new[] {24,39,42,22,14}), "base price distribution");
+		var variants = new CommandCosts(new[]{"Troll=5","Troll_Variant_B=2"});
+		variants.RegisterVariants(new[]{"Troll_Variant_A","Troll_Variant_B","FakeTroll_Variant_A"});
+		Check(variants.Get("Troll_Variant_A".GetStableHashCode()) == 5 && variants.Get("Troll_Variant_B".GetStableHashCode()) == 2 && variants.Get("FakeTroll_Variant_A".GetStableHashCode()) == 2, "exact overrides and recognized variants");
+		variants.RegisterVariants(Array.Empty<string>());
+		Check(variants.Get("Troll_Variant_A".GetStableHashCode()) == 2, "absent provider");
 		Check(Price("UnknownPrefab") == 2 && new CommandCosts(new[]{"Troll=5"}).Get("Troll".GetStableHashCode()) == 5, "fallback and override");
 		Check(CommandCosts.Fits(2,8,Price("Troll")+Price("Bjorn"),8,Price("Neck")), "mixed party fits");
 		Check(!CommandCosts.Fits(2,8,6,8,3) && !CommandCosts.Fits(8,8,8,12,1), "independent ceilings");
@@ -1884,15 +1903,14 @@ internal static class Program
 		Check((movementFlags & 1) != 0 && FollowRecovery.Unpack(movementFlags) == navigation
 			&& FollowRecovery.Unpack(1) == FollowNavigation.None && FollowRecovery.Pack(true, FollowNavigation.None) == 1,
 			"host navigation flags preserve Auto Fill and understand older hosts");
-		var milestones = new[] { 3, 6, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120 };
+		var milestones = new[] { 4, 8, 12, 16, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 120, 150, 200, 300, 400, 500 };
+		var partyTotals = new[] { 2, 3, 4, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 };
 		var progression = FollowerProgression.Default;
-		for (int i = 0; i < milestones.Length; i++)
+		for (int level = -1; level <= 501; level++)
 		{
-			Check(progression.Limit(milestones[i] - 1, 1) == i + 1, $"follower cap below level {milestones[i]}");
-			Check(progression.Limit(milestones[i], 1) == i + 2, $"follower cap at level {milestones[i]}");
+			int index = Array.FindLastIndex(milestones, x => x <= level);
+			Check(progression.Limit(level, 1) == (index < 0 ? 1 : partyTotals[index]), $"Leadership {level}");
 		}
-		Check(progression.Limit(-100, 1) == 1 && progression.Limit(0, 1) == 1, "zero and negative Leadership");
-		Check(progression.Limit(200, 1) == 15, "follower cap remains 15 beyond level 120");
 		var customProgression = FollowerProgression.Parse(" 5:4, 12:8 , 150:25 ");
 		Check(customProgression != null && customProgression.Limit(-20, 3) == 3
 			&& customProgression.Limit(11, 3) == 4 && customProgression.Limit(12, 3) == 8

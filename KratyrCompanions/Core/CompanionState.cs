@@ -108,7 +108,7 @@ namespace Kratyr.Companions
 	}
 	internal sealed class FollowerProgression
 	{
-		internal const string DefaultMilestones = "3:2, 6:3, 10:4, 15:5, 20:6, 30:7, 40:8, 50:9, 60:10, 70:11, 80:12, 90:13, 100:14, 120:15";
+		internal const string DefaultMilestones = "4:2, 8:3, 12:4, 16:4, 20:5, 25:6, 30:7, 40:8, 50:9, 60:10, 70:11, 80:12, 90:13, 100:14, 120:15, 150:16, 200:17, 300:18, 400:19, 500:20";
 		internal static readonly FollowerProgression Default = Parse(DefaultMilestones);
 		private readonly (int Level, int Slots)[] milestones;
 

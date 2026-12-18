@@ -113,7 +113,7 @@ namespace Kratyr.Companions
 				new ConfigDescription("Host: Staff of Recall health cost at Blood Magic 0.", new AcceptableValueRange<float>(0f, 250f)));
 			RecallEitrCost = config.Bind("Recall", "StaffBaseEitrCost", 40f,
 				new ConfigDescription("Host: Staff of Recall Eitr cost at Blood Magic 0.", new AcceptableValueRange<float>(0f, 250f)));
-			Weighted = config.Bind("Leadership", "WeightedFollowers", false,
+			Weighted = config.Bind("Leadership", "WeightedFollowers", true,
 				"Host: charge command points for active followers. BaseFollowerSlots, FollowerMilestones and MaxTameFollowers become point budgets. Restart after editing KratyrCompanions/CommandCosts.txt (one Prefab=points per line).");
 			BodyCap = config.Bind("Leadership", "MaxActiveBodies", 8, new ConfigDescription(
 				"Host: separate body limit in weighted mode. -1 unlimited.", new AcceptableValueRange<int>(-1, 10000)));
@@ -128,9 +128,9 @@ namespace Kratyr.Companions
 				Costs = new CommandCosts(Array.Empty<string>());
 			}
 			LeadershipEnabled = config.Bind("Leadership", "Enabled", true, "Host: enable Leadership XP and slot bonuses. Requires Jotunn for the Leadership skill.");
-			LeadershipBaseSlots = config.Bind("Leadership", "BaseFollowerSlots", 1, new ConfigDescription("Host: follower slots at level zero or below. -1 unlimited.", new AcceptableValueRange<int>(-1, 10000)));
+			LeadershipBaseSlots = config.Bind("Leadership", "BaseFollowerSlots", 1, new ConfigDescription("Host: starting points in weighted mode or followers in classic mode. -1 unlimited.", new AcceptableValueRange<int>(-1, 10000)));
 			var milestones = config.Bind("Leadership", "FollowerMilestones", FollowerProgression.DefaultMilestones,
-				"Host: comma-separated level:total-slots pairs, ordered by increasing positive level. An empty list uses the base cap at every level.");
+				"Host: comma-separated level:total-points (classic: total followers) pairs, ordered by increasing positive level. An empty list uses the base cap at every level.");
 			void UpdateMilestones()
 			{
 				var parsed = FollowerProgression.Parse(milestones.Value);

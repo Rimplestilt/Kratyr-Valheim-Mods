@@ -24,7 +24,7 @@ namespace Kratyr.Companions
 	[BepInDependency(FeedingTroughCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.34.0";
+		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.34.1";
 		internal static CompanionConfig Settings;
 		internal static ManualLogSource Log;
 		internal static bool Active;
@@ -44,6 +44,8 @@ namespace Kratyr.Companions
 			{
 				harmony = new Harmony(Guid);
 				CreaturePatches.Install(harmony);
+				harmony.Patch(AccessTools.DeclaredMethod(typeof(ZNetScene), "Awake"),
+					postfix: new HarmonyMethod(typeof(Plugin), nameof(RegisterPrices)) { priority = Priority.Last });
 				try { CompanionMenu.InstallPauseGuide(harmony); }
 				catch(Exception ex) { Logger.LogWarning("Pause menu Compendium unavailable. "+ex.Message); }
 				Chronicle.Install(harmony);
@@ -107,6 +109,13 @@ namespace Kratyr.Companions
 				try { TamedProgression.InstallOffspringRepair(); }
 				catch (Exception ex) { Logger.LogWarning("Offspring repair command unavailable: " + ex.Message); }
 			}
+		}
+		private static void RegisterPrices(ZNetScene __instance)
+		{
+			var names = new List<string>();
+			foreach (var prefab in __instance.m_prefabs)
+				if (prefab && prefab.name.Contains("_Variant_")) names.Add(prefab.name);
+			Settings.Costs.RegisterVariants(names);
 		}
 		private void Start() { if(Active) OriginRuntime.Probe(); }
 		private void Update()
