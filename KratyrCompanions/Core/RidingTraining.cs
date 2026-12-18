@@ -22,6 +22,16 @@ namespace Kratyr.Companions
 				? GameAccess.Prefab(data)?.name ?? "" : "";
 		}
 
+		// Null request reads the synchronized setting. Null result means no owner control here.
+		internal static Func<Character,bool?,bool?> GuestRiding;
+		public static void RegisterGuestRidingV1(Func<Character,bool?,bool?> access) => GuestRiding=access;
+		public static long MountSharingOwnerV1(ZDO data)
+		{
+			if (data==null || !Plugin.Active || CompanionFading.Blocking(data)) return 0;
+			if (Construct.IsPrefab(data)) return Construct.Valid(data) ? Construct.State(data).SharingOwner : 0;
+			return GameAccess.Tamed(data) ? CompanionState.Read(data,false).SharingOwner : 0;
+		}
+
 		public static bool MountHandlerV1(ZDO data,long actor)
 		{
 			if (actor==0 || CompanionFading.Blocking(data)) return false;

@@ -2,6 +2,8 @@
 
 ## 0.33.10
 
+- With Kratyr Taming 0.9.15, owners can allow other players to ride individual mounts from the Mount page. Guest riding starts off and does not grant equipment or cargo access.
+
 - Troll golem forms accept one blue Frost or brown Forest Troll trophy. The workbench shows which trophy it will use and prefers your inventory over nearby storage.
 
 ## 0.33.9

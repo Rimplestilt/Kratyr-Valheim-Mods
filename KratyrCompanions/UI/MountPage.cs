@@ -75,10 +75,14 @@ namespace Kratyr.Companions
 			mountNotice=null;
 			requestedSlot=-1;
 		}
+		private static bool? guestRiding;
+		private static float guestRequestUntil;
 		private static void ResetMount()
 		{
 			CancelMountAction();
 			mountVisible=false;
+			guestRiding=null;
+			guestRequestUntil=0;
 			mountRows=null;
 			jumpSource=jumpCostRow=null;
 			mountHighlights.Clear();
@@ -129,6 +133,7 @@ namespace Kratyr.Companions
 								if (tier!=0) mountHighlights[display]=tier;
 							}
 						var h=MountHeader;
+						guestRiding=creatureTab==CreatureTab.Mount ? KratyrTamingIntegration.GuestRiding?.Invoke(selected,null) : null;
 						long rev=long.Parse(h[7]);
 						bool ownDye=showColors && h.Length>14 && h[2]==saddleIconId && h[4]==bagsIconId &&
 							rev==mountRevision+1 && int.TryParse(h[13],out int applied) && applied==colorChoice;
@@ -204,6 +209,23 @@ namespace Kratyr.Companions
 			BookText(new Rect(bar.x,bar.y,bar.width-155,27),"Riding gear    /    "+h[0],theme.Caption);
 			if (FixedButton(new Rect(bar.xMax-150,bar.y,150,26),showPack?"Hide inventory":"Player inventory",edit,theme.Button))
 				queuedAction=()=>{ if (showPack) CancelMountAction(); else OpenPack(-1); };
+			if (guestRiding is bool shared)
+			{
+				var sharing=BookLine(28);
+				bool ready=edit && !showPack && !showColors && mountCandidate==null && Time.unscaledTime>=guestRequestUntil;
+				if (FixedButton(sharing,shared?"Allow other players to ride: On":"Allow other players to ride: Off",
+					ready,shared?theme.Selected:theme.Button,"Anyone can ride. Gear and bags stay private. Change beside an unoccupied mount."))
+				{
+					var targetMount=selected;
+					queuedAction=()=>
+					{
+						if (!targetMount || targetMount!=selected || creatureTab!=CreatureTab.Mount) return;
+						KratyrTamingIntegration.GuestRiding?.Invoke(targetMount,!shared);
+						guestRequestUntil=Time.unscaledTime+.75f;
+						nextDetailRefresh=0;
+					};
+				}
+			}
 			for(int slot=0;slot<2;slot++)
 			{
 				int index=slot;

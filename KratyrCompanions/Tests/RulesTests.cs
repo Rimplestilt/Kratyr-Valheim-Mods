@@ -1673,6 +1673,18 @@ internal static class Program
 		Check(Decide(Command.Follow, 1, empty, out _, allowUnclaimed: false) != null, "unclaimed restriction");
 		Check(Decide(Command.Claim, 1, empty, out _, claiming: false) != null, "claim feature switch");
 		Check(Decide((Command)999, 1, empty, out _) != null, "invalid command");
+		var guestData = new ZDO();
+		var hostState = new CompanionState {Owner=42,Controller=42};
+		hostState.Write(guestData);
+		Check(hostState.SharingOwner==42 && guestData.GetLong(CompanionState.GuestRidingKey,0)==0,"guest riding defaults off");
+		guestData.Set(CompanionState.GuestRidingKey,42L);
+		hostState.Write(guestData);
+		Check(guestData.GetLong(CompanionState.GuestRidingKey,0)==42 && !hostState.CanControl(17),"ride sharing leaves command permissions intact");
+		hostState.Owner=17;
+		hostState.Write(guestData);
+		Check(guestData.GetLong(CompanionState.GuestRidingKey,0)==0,"transfer clears guest riding");
+		Check(new CompanionState {Owner=42,Borrower=17}.SharingOwner==0 && new CompanionState {Owner=42,Lost=true}.SharingOwner==0 &&
+			new CompanionState {Owner=42,AwaitingSlot=true}.SharingOwner==0 && default(CompanionState).SharingOwner==0,"loan, lost, pending and unclaimed mounts cannot share");
 		var zdo = new ZDO(); following.Write(zdo); var restored = CompanionState.Read(zdo);
 		Check(restored.Owner == following.Owner && restored.Controller == following.Controller && restored.Revision == following.Revision, "state round trip");
 		Check(Decide(Command.Passive, 1, following, out var passive) == null && passive.IsPassive && passive.Controller == 1, "passive preserves follow");

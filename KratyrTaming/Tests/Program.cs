@@ -1167,6 +1167,9 @@ internal static class Program
 		Check(GroundMount.EquipmentSlot(MountEquipment.Riding,MountEquipment.Makeshift,"")==null &&
 			GroundMount.EquipmentSlot(MountEquipment.Bags,MountEquipment.Riding,MountEquipment.Bags)==null,"second equipment request preserves both slots");
 		string first=Guid.NewGuid().ToString("N"),second=Guid.NewGuid().ToString("N");
+		Check(GroundMount.MayShare(42,42,0,3,3) && !GroundMount.MayShare(0,0,0,3,3) &&
+			!GroundMount.MayShare(17,42,0,3,3) && !GroundMount.MayShare(42,42,17,3,3) &&
+			!GroundMount.MayShare(42,42,0,2,3),"only the owner can change guest riding on an empty current session");
 		Check(GroundMount.ValidRequest(first,0,0,0) && !GroundMount.ValidRequest(second,0,1,42) &&
 			!GroundMount.ValidRequest(first,0,1,0) && !GroundMount.ValidRequest("bad",0,0,0),"simultaneous mount and stale request");
 		Check(GroundMount.MayRelease(42,42,second,second) && !GroundMount.MayRelease(42,42,first,second) &&

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.15
+
+- With Kratyr Companions 0.33.10, owners can share a mount for riding without sharing its equipment or bags. Use the Mount page beside the unoccupied creature.
+
 ## 0.9.14
 
 - Wayfarer and Mistbound saddles and back carriers now have distinct models with painted colors. Existing items update automatically. Inventory icons and saved color choices are unchanged.

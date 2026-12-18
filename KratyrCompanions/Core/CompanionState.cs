@@ -17,6 +17,8 @@ namespace Kratyr.Companions
 	internal enum FollowMovement { Hold, Approach, BackOff }
 	internal struct CompanionState
 	{
+		internal static readonly int GuestRidingKey = "KT.GuestRiding.Owner.v1".GetStableHashCode();
+		internal long SharingOwner => !AwaitingSlot && Borrower == 0 && CanControl(Owner) ? Owner : 0L;
 		internal static readonly int OwnerKey = "KratyrCompanions.Owner".GetStableHashCode();
 		internal static readonly int ControllerKey = "KratyrCompanions.Controller".GetStableHashCode();
 		internal static readonly int RevisionKey = "KratyrCompanions.Revision".GetStableHashCode();
@@ -69,6 +71,8 @@ namespace Kratyr.Companions
 		};
 		internal void Write(ZDO zdo)
 		{
+			long sharedBy = zdo.GetLong(GuestRidingKey, 0L);
+			if (sharedBy != 0 && (sharedBy != Owner || Borrower != 0)) zdo.Set(GuestRidingKey, 0L);
 			zdo.Set(OwnerKey, Owner);
 			zdo.Set(ControllerKey, Controller);
 			zdo.Set(CombatKey, Combat);

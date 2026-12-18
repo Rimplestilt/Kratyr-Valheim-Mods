@@ -373,7 +373,7 @@ namespace Kratyr.Taming
 			if (Time.unscaledTime>=next || manual!=showAttack || manual && pricing!=RideBridge.Rules)
 			{
 				next=Time.unscaledTime+.35f;
-				if (!mount.Native && (!mount.Profile(out _) || !mount.Allowed(p))) { MountRuntime.ForceEnd(mount,"profile, access or proximity changed"); return; }
+				if (!mount.Native && (!mount.Profile(out _) || !mount.RideAllowed(p))) { MountRuntime.ForceEnd(mount,"profile, access or proximity changed"); return; }
 				RefreshCaption(manual);
 			}
 			if (!input) return;
@@ -395,7 +395,7 @@ namespace Kratyr.Taming
 			}
 			if (suppressUntilRelease || !AttackHeld(primary.Value) || Time.time<retryAt || beast.InAttack()) return;
 			retryAt=Time.time+.12f;
-			if (!mount.Native && (!mount.Allowed(p) || !mount.Profile(out _))) return;
+			if (!mount.Native && (!mount.RideAllowed(p) || !mount.Profile(out _))) return;
 			var choice=attacks[selectedAttack];
 			var weapon=choice.Item;
 			var saddle=mount.Controller;
