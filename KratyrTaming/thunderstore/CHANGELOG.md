@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.17
+
+- Riders on smaller back carriers now sit farther forward to keep their hips inside the backrest. Full-size mounts and horizontal saddles keep their existing fit.
+
 ## 0.9.16
 
 - With Companions 0.33.11, golems using their creature's saddle or back carrier placement now account for their smaller bodies. Custom golem profiles retain their own offsets.

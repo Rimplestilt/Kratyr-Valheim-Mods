@@ -1468,12 +1468,26 @@ internal static class Program
 			NearRatio(MountFit.InheritedScale(.8f,false),.8f),"Troll, Abomination and stone chassis inherit scaled offsets");
 		Check(MountFit.InheritedScale(.5f,true)==1f && MountFit.InheritedScale(1f,false)==1f &&
 			MountFit.InheritedScale(float.NaN,false)==1f,"explicit construct profiles and standard mounts stay unchanged");
-		foreach(float live in new[]{.5f,1f,1.25f})
+		var trollSeat=new MountPlacement { Posture="Vertical", Saddle=new[]{0f,0f,-.85f}, Seat=new[]{0f,.05f,-1.12f} };
+		var center=new float[3]; var rear=new float[3];
+		LabRider.SeatContact(trollSeat,center);
+		LabRider.SeatContact(trollSeat,rear,true);
+		foreach(float live in new[]{.5f,1f,1.25f,2f,3f})
 		{
 			float scale=MountFit.InheritedScale(.5f,false)*live;
-			float hip=MountFit.SeatAxis(-.83f,-1.12f,scale)*scale;
-			Check(NearRatio(hip-(-.83f*scale),-.29f),"rider hip offset remains in metres across live size changes");
+			float hip=MountFit.RiderAxis(center[2],rear[2],trollSeat.Seat[2],scale)*scale;
+			float oldHip=MountFit.SeatAxis(center[2],trollSeat.Seat[2],scale)*scale;
+			Check(scale<1f ? NearRatio(hip+1.065f*scale,-.055f) : hip==oldHip,"small carrier backrest clearance and original adult fit");
+			Check(scale!=.5f || NearRatio(hip-oldHip,.1175f),"half-size Troll sits 11.75 cm forward");
+			Check(center[1]==rear[1],"upright carrier preserves hip height");
 		}
+		trollSeat.Rotation[1]=90f;
+		LabRider.SeatContact(trollSeat,rear,true);
+		Check(NearRatio(rear[0],-.215f),"rear contact follows carrier rotation");
+		trollSeat.Posture="Horizontal";
+		LabRider.SeatContact(trollSeat,center);
+		LabRider.SeatContact(trollSeat,rear,true);
+		Check(center.SequenceEqual(rear),"horizontal saddle pivot unchanged");
         var bearDoc=MountDocument.Parse("schemaVersion: 1\nspecies:\n  Bjorn:\n    bone: Spine\n");
         var bearFit=MountIdentity.BearPlacement();
         const string friendly=MountIdentity.BearSummon;
