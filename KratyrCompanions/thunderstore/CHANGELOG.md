@@ -5,6 +5,8 @@
 - New profiles use weighted parties, starting at one point and reaching 14 at Leadership 100 and 20 at 500. Existing settings are preserved.
 - Revised 20 late-game prices. Registered creature variants inherit a recognized base price unless priced separately.
 
+- Hosts can optionally charge 0.2 points per star or one per complete group of five stars per creature. Star costs start off.
+
 ## 0.34.0
 
 - Hosts can enable weighted follower slots. The roster shows command points, active bodies and claims separately. Large creatures can cost more than small ones. Classic limits remain the default.

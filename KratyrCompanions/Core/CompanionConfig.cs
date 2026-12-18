@@ -11,6 +11,7 @@ namespace Kratyr.Companions
 		internal readonly ConfigEntry<bool> Enabled, Claiming, UnclaimedFollow, Hover, Menu, Summons, Combat, IndividualDistance, DebugCreatures;
 		internal readonly ConfigEntry<bool> SummonSlotLimit, LeadershipEnabled, KeepFollowerCollision;
 		internal readonly ConfigEntry<bool> Weighted;
+		internal readonly ConfigEntry<StarPricing> StarCosts;
 		internal readonly ConfigEntry<int> BodyCap;
 		internal readonly CommandCosts Costs;
 		internal readonly ConfigEntry<int> MaxClaims, MaxFollowers, NearbyRange;
@@ -115,6 +116,8 @@ namespace Kratyr.Companions
 				new ConfigDescription("Host: Staff of Recall Eitr cost at Blood Magic 0.", new AcceptableValueRange<float>(0f, 250f)));
 			Weighted = config.Bind("Leadership", "WeightedFollowers", true,
 				"Host: charge command points for active followers. BaseFollowerSlots, FollowerMilestones and MaxTameFollowers become point budgets. Restart after editing KratyrCompanions/CommandCosts.txt (one Prefab=points per line).");
+			StarCosts = config.Bind("Leadership", "StarPricing", StarPricing.Off,
+				"Host: weighted parties only. PerStar adds 0.2 points per displayed star. FullFive adds 1 for each complete five stars per creature. Construct training is excluded.");
 			BodyCap = config.Bind("Leadership", "MaxActiveBodies", 8, new ConfigDescription(
 				"Host: separate body limit in weighted mode. -1 unlimited.", new AcceptableValueRange<int>(-1, 10000)));
 			var prices = System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "KratyrCompanions", "CommandCosts.txt");

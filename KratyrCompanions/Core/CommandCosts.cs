@@ -3,6 +3,8 @@ using System.Collections.Generic;
 
 namespace Kratyr.Companions
 {
+	internal enum StarPricing { Off, PerStar, FullFive }
+
 	internal sealed class CommandCosts
 	{
 		internal readonly Dictionary<int, int> Prices = new Dictionary<int, int>();
@@ -69,7 +71,16 @@ namespace Kratyr.Companions
 			return 2;
 		}
 
-		internal static bool Fits(int bodies, int cap, int spent, int budget, int cost)
+		internal static long Units(int price, int stars, StarPricing mode)
+		{
+			long rank = Math.Max(0, stars);
+			return 5L * price + (mode == StarPricing.PerStar ? rank : mode == StarPricing.FullFive ? rank / 5 * 5 : 0);
+		}
+
+		internal static string Format(long units) => units % 5 == 0 ? (units / 5).ToString()
+			: (units / 5m).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+
+		internal static bool Fits(int bodies, int cap, long spent, long budget, long cost)
 			=> (cap < 0 || bodies < cap) && (budget < 0 || cost <= budget - spent);
 	}
 }

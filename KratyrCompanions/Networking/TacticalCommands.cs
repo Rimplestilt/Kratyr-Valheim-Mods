@@ -210,7 +210,7 @@ namespace Kratyr.Companions
 				var state = candidate.Current;
 				var prior = candidate.Stored;
 				if (HasPendingCommand(data.m_uid) || RecallNetwork.TargetBusy(data.m_uid)
-					|| follows && state.Controller != actor && !usage.Fits(data.GetPrefab()))
+					|| follows && state.Controller != actor && !usage.Fits(usage.Quote(data)))
 				{
 					batch.Skipped++;
 					continue;
@@ -223,7 +223,7 @@ namespace Kratyr.Companions
 					if (Dispatch(data.m_uid, data, prior, candidate.Current, state, follows, sender, "", order: batch,
 						tactical: new TacticalPlan(command, actor, target)))
 					{
-						if (follows && candidate.Current.Controller != actor) usage.Add(data.GetPrefab());
+						if (follows && candidate.Current.Controller != actor) usage.Add(data);
 						continue;
 					}
 				}

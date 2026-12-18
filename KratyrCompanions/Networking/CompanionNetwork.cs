@@ -12,14 +12,27 @@ namespace Kratyr.Companions
 		internal struct RosterUsage
 		{
 			internal int Followers, Claims;
-			internal int FollowerLimit, ClaimLimit, Points, Budget;
+			internal int FollowerLimit, ClaimLimit;
+			internal long Spent, Budget;
 			internal CommandCosts Costs;
-			internal bool Fits(int prefab) => Costs == null ? !Rules.Full(Followers, FollowerLimit)
-				: CommandCosts.Fits(Followers, FollowerLimit, Points, Budget, Costs.Get(prefab, UnknownCost));
-			internal void Add(int prefab)
+			internal StarPricing Mode;
+			internal List<RosterEntry> Party;
+			internal bool PendingRank;
+			internal long Quote(int prefab, int stars) => Costs == null ? 5
+				: Mode != StarPricing.Off && stars < 0 ? -1 : CommandCosts.Units(Costs.Get(prefab, UnknownCost), stars, Mode);
+			internal long Quote(ZDO data) => Quote(data.GetPrefab(), StarsOf(data));
+			internal bool Fits(long units) => units >= 0 && !PendingRank &&
+				CommandCosts.Fits(Followers, FollowerLimit, Spent, Budget, units);
+			internal void Add(ZDO data)
 			{
 				Followers++;
-				if (Costs != null) Points += Costs.Get(prefab, UnknownCost);
+				int stars = StarsOf(data);
+				long units = Quote(data.GetPrefab(), stars);
+				if (units < 0) PendingRank = true;
+				else Spent += units;
+				if (Party != null && Party.Count < MaximumRosterSize)
+					Party.Add(new RosterEntry(data.m_uid, Construct.Valid(data) ? Construct.DisplayName(data) : RosterName(data),
+						data.GetPrefab(), GameAccess.IsSummon(data), false, true, false, SummonGroup.Following, 0, false, stars, units));
 			}
 		}
 		internal readonly struct RosterEntry
@@ -27,13 +40,14 @@ namespace Kratyr.Companions
 			internal readonly ZDOID Id;
 			internal readonly string Name;
 			internal readonly int Prefab, Stars;
+			internal readonly long Units;
 			internal readonly bool Summon, Lost, Personal, CanRemove, Holding;
 			internal readonly SummonGroup Group;
 			internal readonly float Distance;
-			internal RosterEntry(ZDOID id, string name, int prefab, bool summon, bool lost, bool personal, bool canRemove, SummonGroup group, float distance, bool holding, int stars)
+			internal RosterEntry(ZDOID id, string name, int prefab, bool summon, bool lost, bool personal, bool canRemove, SummonGroup group, float distance, bool holding, int stars, long units)
 			{
 				Id = id; Name = name; Prefab = prefab; Summon = summon; Lost = lost; Personal = personal;
-				CanRemove = canRemove; Group = group; Distance = distance; Holding = holding; Stars = stars;
+				CanRemove = canRemove; Group = group; Distance = distance; Holding = holding; Stars = stars; Units = units;
 			}
 		}
 		private static CommandCosts remoteCosts;
@@ -43,14 +57,17 @@ namespace Kratyr.Companions
 			var prefab = ZNetScene.instance ? ZNetScene.instance.GetPrefab(hash) : null;
 			Plugin.Log.LogWarning($"Unpriced follower {(prefab ? prefab.name : hash.ToString())} uses 2 command points.");
 		}
-		internal static string PriceLabel(int prefab)
+		internal static int StarsOf(ZDO data)
 		{
-			var costs = IsHost ? (Plugin.Settings.Weighted.Value ? Plugin.Settings.Costs : null) : remoteCosts;
-			return costs == null ? "" : $"[{costs.Get(prefab)} pt] ";
+			if (Construct.Valid(data)) return 0;
+			// Vanilla omits the level key for ordinary level-one creatures.
+			int level = data.GetInt(ZDOVars.s_level, 1);
+			return level < 1 ? -1 : level - 1;
 		}
+		internal static string PriceLabel(long units) => !WeightedFollowers ? "" : units < 0 ? "[pending] " : $"[{CommandCosts.Format(units)} pt] ";
 		private const string RequestRpc = "KC_Request_v12", ApplyRpc = "KC_Apply_v12", ResultRpc = "KC_Result_v12";
 		// Phase 8 owners preserve saved temperament during growth even with simulation paused.
-		private const int Protocol = 112;
+		private const int Protocol = 113;
 		private const string ProtocolMismatch = "Companions version mismatch.";
 		internal const float DefaultBackstabLimit = 2f;
 		private const string BoundsRequestRpc = "KC_BoundsRequest_v12", BoundsResultRpc = "KC_BoundsResult_v12", SpawnRpc = "KC_Summon_v12";
@@ -264,13 +281,19 @@ namespace Kratyr.Companions
 					if (entries != null)
 					{
 						reply.Write(usage.Followers); reply.Write(usage.FollowerLimit); reply.Write(usage.Claims); reply.Write(usage.ClaimLimit);
-						reply.Write(usage.Points); reply.Write(usage.Budget);
+						reply.Write(usage.Spent); reply.Write(usage.Budget); reply.Write((byte)usage.Mode); reply.Write(usage.PendingRank);
+						reply.Write(usage.Party.Count);
+						foreach (var member in usage.Party)
+						{
+							reply.Write(member.Id); reply.Write(member.Name); reply.Write(member.Prefab);
+							reply.Write(member.Summon); reply.Write(member.Stars); reply.Write(member.Units);
+						}
 						reply.Write((byte)view); reply.Write(entries.Count);
 						foreach (var entry in entries)
 						{
 							reply.Write(entry.Id); reply.Write(entry.Name); reply.Write(entry.Prefab);
 							reply.Write(entry.Summon); reply.Write(entry.Lost); reply.Write(entry.Personal); reply.Write(entry.CanRemove);
-							reply.Write((int)entry.Group); reply.Write(entry.Distance); reply.Write(entry.Holding); reply.Write(entry.Stars);
+							reply.Write((int)entry.Group); reply.Write(entry.Distance); reply.Write(entry.Holding); reply.Write(entry.Stars); reply.Write(entry.Units);
 						}
 					}
 				}
@@ -343,8 +366,14 @@ namespace Kratyr.Companions
 					{
 						Followers = packet.ReadInt(), FollowerLimit = packet.ReadInt(),
 						Claims = packet.ReadInt(), ClaimLimit = packet.ReadInt(),
-						Points = packet.ReadInt(), Budget = packet.ReadInt(), Costs = remoteCosts
+						Spent = packet.ReadLong(), Budget = packet.ReadLong(), Costs = remoteCosts,
+						Mode = (StarPricing)packet.ReadByte(), PendingRank = packet.ReadBool(), Party = new List<RosterEntry>()
 					};
+					int members = packet.ReadInt();
+					if ((uint)members > MaximumRosterSize) return;
+					for (int i = 0; i < members; i++)
+						remoteRoster.Party.Add(new RosterEntry(packet.ReadZDOID(), packet.ReadString(), packet.ReadInt(),
+							packet.ReadBool(), false, true, false, SummonGroup.Following, 0, false, packet.ReadInt(), packet.ReadLong()));
 					var view = (RosterView)packet.ReadByte();
 					if ((uint)view > (uint)RosterView.Claimed) return;
 					int count = packet.ReadInt();
@@ -360,8 +389,9 @@ namespace Kratyr.Companions
 						float distance = packet.ReadSingle();
 						bool holding = packet.ReadBool();
 						int stars = packet.ReadInt();
+						long units = packet.ReadLong();
 						if ((uint)group <= (uint)SummonGroup.Loaned && TamedStatRules.Finite(distance))
-							entries.Add(new RosterEntry(id, name, prefab, summon, lost, personal, canRemove, (SummonGroup)group, distance, holding, stars));
+							entries.Add(new RosterEntry(id, name, prefab, summon, lost, personal, canRemove, (SummonGroup)group, distance, holding, stars, units));
 					}
 					if (view == RosterView.Summons) remoteSummons = entries;
 					else if (view == RosterView.Claimed) remoteClaims = entries;
@@ -599,7 +629,7 @@ namespace Kratyr.Companions
 			if (!IsHost || player == null || GameAccess.Objects == null) return false;
 			var local = sender == ZNet.GetUID() ? Player.m_localPlayer : null;
 			var slots = CountRoster(GameAccess.PlayerId(player), local ? local.GetPlayerName() : ZNet.instance.GetPeer(sender)?.m_playerName ?? "", local ? Leadership.Level(local) : Leadership.Level(player));
-			follow = prefab != 0 && slots.Fits(prefab);
+			follow = prefab != 0 && slots.Fits(slots.Quote(prefab, 0));
 			return !Rules.Full(slots.Claims, slots.ClaimLimit);
 		}
 
@@ -619,10 +649,12 @@ namespace Kratyr.Companions
 					? Rules.LeadershipClaimLimit(settings.MaxClaims.Value, level, settings.LeadershipClaimStep.Value, settings.ClaimsPerStep.Value)
 					: settings.MaxClaims.Value
 			};
+			usage.Budget = usage.FollowerLimit < 0 ? -1 : 5L * usage.FollowerLimit;
+			if (roster != null) usage.Party = new List<RosterEntry>();
 			if (settings.Weighted.Value)
 			{
 				usage.Costs = settings.Costs;
-				usage.Budget = usage.FollowerLimit;
+				usage.Mode = settings.StarCosts.Value;
 				usage.FollowerLimit = settings.BodyCap.Value;
 			}
 			var objects = GameAccess.Objects;
@@ -644,7 +676,7 @@ namespace Kratyr.Companions
 					if (roster != null && roster.Count < MaximumRosterSize && !summons
 						&& (view == RosterView.Claimed ? constructState.Owner == actor : following))
 						roster.Add(new RosterEntry(data.m_uid, Construct.DisplayName(data), data.GetPrefab(), false, false, true, false,
-							Rules.GroupSummon(constructState, actor), (data.GetPosition() - position).sqrMagnitude, false, 0));
+							Rules.GroupSummon(constructState, actor), (data.GetPosition() - position).sqrMagnitude, false, 0, usage.Quote(data)));
 					if (followers != null && followers.Count < MaximumRosterSize && following && (!unloadedHudOnly || !GameAccess.Instance(data.m_uid)))
 					{
 						float max = data.GetFloat(ZDOVars.s_maxHealth, (Construct.ShapeOf(data) ?? ConstructChassis.Greydwarf).Health);
@@ -655,7 +687,7 @@ namespace Kratyr.Companions
 					{
 						pending.TryGetValue(data.m_uid, out var change);
 						if (constructState.Owner == actor || change?.After.Owner == actor) usage.Claims++;
-						if (following || change?.After.Controller == actor || change?.Before.Controller == actor) usage.Add(data.GetPrefab());
+						if (following || change?.After.Controller == actor || change?.Before.Controller == actor) usage.Add(data);
 					}
 					continue;
 				}
@@ -665,12 +697,11 @@ namespace Kratyr.Companions
 				if (roster != null && roster.Count < MaximumRosterSize)
 				{
 					if (summons && GameAccess.SummonedBy(data, actor, legacyName) && GameAccess.IsSummon(data))
-						roster.Add(DescribeRosterEntry(data, actor, playerName, position, true));
+						roster.Add(DescribeRosterEntry(usage, data, actor, playerName, position, true));
 					else if (view == RosterView.Claimed && actor != 0L && !GameAccess.IsSummon(data) && data.GetLong(CompanionState.OwnerKey, 0L) == actor)
-						roster.Add(DescribeRosterEntry(data, actor, playerName, position, false));
-					else if (view == RosterView.Following && data.GetLong(CompanionState.ControllerKey, 0L) == actor
-						&& (data.GetLong(CompanionState.LostKey, 0L) == 1 || LeadershipAbilities.Holding(data, actor) || CompanionFading.Blocking(data)))
-						roster.Add(DescribeRosterEntry(data, actor, playerName, position, GameAccess.IsSummon(data)));
+						roster.Add(DescribeRosterEntry(usage, data, actor, playerName, position, false));
+					else if (view == RosterView.Following && data.GetLong(CompanionState.ControllerKey, 0L) == actor)
+						roster.Add(DescribeRosterEntry(usage, data, actor, playerName, position, GameAccess.IsSummon(data)));
 				}
 				if (!tamed) continue;
 				if(checkParty && data.GetLong(CompanionState.ControllerKey)==actor && data.GetLong(CompanionState.LostKey)==0
@@ -691,18 +722,18 @@ namespace Kratyr.Companions
 				if (controller == actor || reservation?.Before.Controller == actor
 					|| (reservation?.After.Revision ?? data.GetLong(CompanionState.RevisionKey, 0L)) == 0
 					&& !string.IsNullOrEmpty(playerName) && GameAccess.SavedFollow(data) == playerName && GameAccess.Eligible(data))
-					usage.Add(data.GetPrefab());
+					usage.Add(data);
 			}
 			if(party==15) Chronicle.HostActivity(actor,"deed.all_classes");
 			return usage;
 		}
 
-		private static RosterEntry DescribeRosterEntry(ZDO data, long actor, string playerName, Vector3 position, bool summon)
+		private static RosterEntry DescribeRosterEntry(RosterUsage usage, ZDO data, long actor, string playerName, Vector3 position, bool summon)
 		{
 			var state = GameAccess.ControlState(CompanionState.Read(data, readNames: false), summon, GameAccess.SavedFollow(data), actor, playerName);
 			return new RosterEntry(data.m_uid, RosterName(data), data.GetPrefab(), summon, state.Lost, Rules.IsPersonal(state, actor),
 				state.Lost && state.Controller == actor, Rules.GroupSummon(state, actor), (data.GetPosition() - position).sqrMagnitude,
-				LeadershipAbilities.Holding(data, actor), Construct.Valid(data) ? Construct.TrainedLevel(data) - 1 : Math.Max(0, data.GetInt(ZDOVars.s_level, 1) - 1));
+				LeadershipAbilities.Holding(data, actor), StarsOf(data), usage.Quote(data));
 		}
 		internal static string SummonRosterName(ZDO data)
 		{
@@ -857,7 +888,7 @@ namespace Kratyr.Companions
 					if (autoFill && Rules.Full(usage.Followers, usage.FollowerLimit)) break;
 					var data = target.Data;
 					var id = data.m_uid;
-					if (HasPendingCommand(id) || RecallNetwork.TargetBusy(id) || autoFill && !usage.Fits(data.GetPrefab()))
+					if (HasPendingCommand(id) || RecallNetwork.TargetBusy(id) || autoFill && !usage.Fits(usage.Quote(data)))
 					{
 						order.Skipped++;
 						continue;
@@ -872,7 +903,7 @@ namespace Kratyr.Companions
 						if (Dispatch(id, data, target.Stored, target.Current, next, target.Current.Controller != next.Controller,
 							sender, "", command, order))
 						{
-							if (autoFill) usage.Add(data.GetPrefab());
+							if (autoFill) usage.Add(data);
 							continue;
 						}
 					}
@@ -1001,7 +1032,8 @@ namespace Kratyr.Companions
 				return false;
 			}
 			var usage = CountRoster(actor, name, local ? Leadership.Level(local) : Leadership.Level(player));
-			bool admitted = usage.Costs == null && !HostSummonGate || usage.Fits(data.GetPrefab());
+			if (usage.Quote(data) < 0) return false;
+			bool admitted = usage.Costs == null && !HostSummonGate || usage.Fits(usage.Quote(data));
 			var next = Rules.AssignSummonSlot(current, usage.Followers, admitted ? -1 : 0);
 			string result = next.Controller == 0 ? GameAccess.CommandLabel(null, data) + " is roaming. Your follower slots are full." : "";
 			if (!Dispatch(id, data, current, current, next, next.Controller != 0, requester, result)) return false;
@@ -1094,9 +1126,11 @@ namespace Kratyr.Companions
 					usage.Claims, usage.Followers, usage.ClaimLimit, usage.FollowerLimit, out var next, distanceCm,
 					Plugin.Settings.Combat.Value, bounds.Enabled, bounds.Min, bounds.Max, playerName, recipient, recipientName);
 				if (error != null) { Reply(sender, error); return; }
-				if (command == Command.Follow && usage.Costs != null && !usage.Fits(zdo.GetPrefab()))
+				if (command == Command.Follow && usage.Costs != null && !usage.Fits(usage.Quote(zdo)))
 				{
-					Reply(sender, $"Needs {usage.Costs.Get(zdo.GetPrefab())} command points. You have {Math.Max(0, usage.Budget - usage.Points)} free.");
+					long cost = usage.Quote(zdo);
+					Reply(sender, cost < 0 || usage.PendingRank ? "Waiting for star rank." :
+						$"Needs {CommandCosts.Format(cost)} command points. You have {CommandCosts.Format(Math.Max(0, usage.Budget - usage.Spent))} free.");
 					return;
 				}
 				if (!construct && command == Command.Follow && Loyalty.RefusesFollow(zdo))

@@ -807,6 +807,20 @@ internal static class Program
 
 	private static void Main()
 	{
+		foreach (int stars in new[] {0,1,4,5,6,9,10,11,60})
+		{
+			Check(CommandCosts.Units(3,stars,StarPricing.Off)==15, "off");
+			Check(CommandCosts.Units(3,stars,StarPricing.PerStar)==15L+stars, "fifths");
+			Check(CommandCosts.Units(3,stars,StarPricing.FullFive)==15L+stars/5*5, "whole groups");
+		}
+		Check(CommandCosts.Format(26)=="5.2" && CommandCosts.Format(70)=="14" && CommandCosts.Format(-1)=="-0.2", "exact display");
+		Check(CommandCosts.Units(100,int.MaxValue,StarPricing.PerStar)>int.MaxValue, "provider overflow");
+		Check(5*CommandCosts.Units(1,1,StarPricing.PerStar)==30 && 5*CommandCosts.Units(1,1,StarPricing.FullFive)==25, "separate one-star units");
+		Check(CommandCosts.Fits(0,8,0,5,5) && !CommandCosts.Fits(0,8,0,5,6) && !CommandCosts.Fits(0,8,0,70,CommandCosts.Units(5,46,StarPricing.PerStar)), "starter and high star limits");
+		Check(CommandCosts.Fits(8,9,40,100,5) && !CommandCosts.Fits(0,0,0,-1,5) && CommandCosts.Fits(3,8,75,100,25), "custom and zero caps");
+		Check(CommandCosts.Fits(3,8,60,70,10) && !CommandCosts.Fits(4,8,70,70,5), "four classes at fourteen");
+		Check(70-2*CommandCosts.Units(3,11,StarPricing.PerStar)==18 && 75-2*CommandCosts.Units(3,11,StarPricing.PerStar)==23 &&
+			100-3*CommandCosts.Units(3,11,StarPricing.PerStar)==22 && 75==3*CommandCosts.Units(3,11,StarPricing.FullFive), "bear comparisons");
 		var commandPrices = new CommandCosts(Array.Empty<string>());
 		int Price(string id) => commandPrices.Get(id.GetStableHashCode());
 		Check(Price("Boar") == 1, "command cost Boar");
