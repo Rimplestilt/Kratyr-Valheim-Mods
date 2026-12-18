@@ -665,7 +665,7 @@ namespace Kratyr.Companions
 							: tab != Tab.Nearby ? "" : ownership.Owner == 0L ? "[U] " : ownership.Loanable && ownership.Borrower == 0L ? "[L] " : "";
 						roster.Add(new RosterRow
 						{
-							Creature = character, Id = data.m_uid, Name = prefix + construct.GetHoverName()
+							Creature = character, Id = data.m_uid, Name = CompanionNetwork.PriceLabel(data.GetPrefab()) + prefix + construct.GetHoverName()
 								+ (Construct.TrainedLevel(data) > 1 ? $"  ·  {Construct.TrainedLevel(data) - 1}★" : ""),
 							Distance = constructDistance, Group = follows ? Group.Followers : claimed ? Group.Claimed
 								: ownership.Owner == 0L ? Group.Unclaimed : Group.Others, Kind = CompanionKind.Construct,
@@ -705,7 +705,7 @@ namespace Kratyr.Companions
 				roster.Add(new RosterRow
 				{
 					Creature = character, Id = data.m_uid,
-					Name = $"{markers}{character.GetHoverName()}  ·  {Mathf.Max(0, character.GetLevel() - 1)}★",
+					Name = CompanionNetwork.PriceLabel(data.GetPrefab()) + $"{markers}{character.GetHoverName()}  ·  {Mathf.Max(0, character.GetLevel() - 1)}★",
 					Distance = distance, Group = group, SummonGroup = Rules.GroupSummon(state, actor),
 					Kind = GameAccess.Kind(data, state.IsSummon, character),
 					Lost = state.Lost, CanRemove = following && state.Lost, Holding = LeadershipAbilities.Holding(data, actor),
@@ -723,7 +723,7 @@ namespace Kratyr.Companions
 						+ (kind == CompanionKind.Construct && entry.Stars == 0 ? "" : $"  ·  {entry.Stars}★");
 					roster.Add(new RosterRow
 					{
-						Id = entry.Id, Name = name, Distance = entry.Distance, SummonGroup = entry.Group,
+						Id = entry.Id, Name = CompanionNetwork.PriceLabel(entry.Prefab) + name, Distance = entry.Distance, SummonGroup = entry.Group,
 						Kind = kind, Lost = entry.Lost,
 						CanRemove = entry.CanRemove, Holding = entry.Holding
 					});
@@ -1716,6 +1716,12 @@ namespace Kratyr.Companions
 				return;
 			}
 			bool following = tab == Tab.Following;
+			if (usage.Costs != null)
+			{
+				string Count(int value, int max) => max < 0 ? $"{value}/Unlimited" : $"{value}/{max}";
+				GUILayout.Label($"Command {Count(usage.Points, usage.Budget)}   Active {Count(usage.Followers, usage.FollowerLimit)}   Claimed {Count(usage.Claims, usage.ClaimLimit)}", labelStyle);
+				return;
+			}
 			int used = following ? usage.Followers : usage.Claims;
 			int limit = following ? usage.FollowerLimit : usage.ClaimLimit;
 			GUILayout.Label(limit < 0 ? $"{used} used · Unlimited" : $"{used} / {limit} slots used", labelStyle);

@@ -328,7 +328,6 @@ namespace Kratyr.Companions
 				|| player.GetBool(ZDOVars.s_dead, false) || PlayerResurrection.IsDownedRecord(player) || !ConstructFeature.Enabled
 				|| permit.Worker != ZDOID.None && !GolemDuty.Handler(ZDOMan.instance.GetZDO(permit.Worker), permit.Actor)
 				? "Deployment is unavailable. Pick up the kit and try again."
-				: !CompanionNetwork.CanDeployConstruct(player, sender, out follow) ? "All claimed-companion slots are in use. Your kit is on the ground."
 				: !AbilityWork.HasAccess(permit.Point, permit.Actor)
 				? "The kit needs a clear landing spot outside restricted areas." : null;
 			if (blocked == null)
@@ -347,6 +346,8 @@ namespace Kratyr.Companions
 						blocked = "This form is unavailable. Your kit is on the ground.";
 					else if (ZoneSystem.instance.IsZoneLoaded(permit.Point) && !VerifyGround(permit.Point, itemObject, materials.Chassis))
 						blocked = "The kit needs a clear landing spot with room for its form.";
+					else if (!CompanionNetwork.CanDeployConstruct(player, sender, out follow, materials.Chassis.Prefab.GetStableHashCode()))
+						blocked = "Free a claim slot first. Your kit is on the ground.";
 					else if (Spawn(sender, permit, player, drop, itemObject, prefab, materials, ConstructAssembly.KitCondition(item), ConstructPockets.KitTier(item), follow, item)) return;
 					else blocked = "The golem could not deploy. Your kit is on the ground.";
 				}

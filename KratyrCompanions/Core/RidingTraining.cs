@@ -22,6 +22,11 @@ namespace Kratyr.Companions
 				? GameAccess.Prefab(data)?.name ?? "" : "";
 		}
 
+		// Admission is separate from access to bags, equipment and portal recovery.
+		public static bool MountAdmissionV1(ZDO data, long actor)
+			=> !Plugin.Active || !CompanionNetwork.WeightedFollowers ||
+				(data != null && actor != 0 && data.GetLong(CompanionState.ControllerKey) == actor);
+
 		public static bool MountHandlerV1(ZDO data,long actor)
 		{
 			if (actor==0 || CompanionFading.Blocking(data)) return false;

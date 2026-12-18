@@ -210,7 +210,7 @@ namespace Kratyr.Companions
 				var state = candidate.Current;
 				var prior = candidate.Stored;
 				if (HasPendingCommand(data.m_uid) || RecallNetwork.TargetBusy(data.m_uid)
-					|| follows && state.Controller == 0 && Rules.Full(usage.Followers, usage.FollowerLimit))
+					|| follows && state.Controller != actor && !usage.Fits(data.GetPrefab()))
 				{
 					batch.Skipped++;
 					continue;
@@ -223,7 +223,7 @@ namespace Kratyr.Companions
 					if (Dispatch(data.m_uid, data, prior, candidate.Current, state, follows, sender, "", order: batch,
 						tactical: new TacticalPlan(command, actor, target)))
 					{
-						if (follows && candidate.Current.Controller == 0) usage.Followers++;
+						if (follows && candidate.Current.Controller != actor) usage.Add(data.GetPrefab());
 						continue;
 					}
 				}
@@ -247,6 +247,7 @@ namespace Kratyr.Companions
 				if (local && local.GetComponent<Tameable>() is Tameable tame && tame.HaveRider()) return;
 				var stored = CompanionState.Read(data);
 				var current = GameAccess.ControlState(stored, GameAccess.IsSummon(data), GameAccess.SavedFollow(data), actor, actorName);
+				if (WeightedFollowers && current.Controller != actor && command is not (TacticalOrder.Follow or TacticalOrder.Rally or TacticalOrder.Retreat)) return;
 				if (IsTacticalFollower(data, current, actor) && (command != TacticalOrder.Attack || !current.IsPassive))
 					targets.Add((data, stored, current, distance));
 			}

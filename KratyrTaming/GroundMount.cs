@@ -121,6 +121,7 @@ namespace Kratyr.Taming
 		internal string RideProblem(Player p)
 		{
 			if (!Allowed(p) || !Profile(out _)) return "Move closer and check mount permissions.";
+			if (!MountAccess.Admitted(Data,p.GetPlayerID())) return "Ask this mount to follow you first. It needs command points.";
 			if (Fit==null || !Controller || !Controller.gameObject.activeSelf) return "Fit a compatible saddle or back carrier.";
 			if (TooSmall) return MountRuntime.Small;
 			Fit.SyncSeatScale();

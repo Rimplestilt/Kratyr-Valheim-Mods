@@ -13,6 +13,8 @@ namespace Kratyr.Taming
 		internal static Func<ZDO,string> ManagedSource;
 		internal static Func<System.Collections.Generic.Dictionary<string,string>> Chassis;
 		private static Func<ZDO,long,bool> managedHandler;
+		private static Func<ZDO,long,bool> admission;
+		internal static bool Admitted(ZDO data, long actor) => admission?.Invoke(data,actor) ?? true;
 		private static Func<bool> bookInput;
 		private static Func<ZDO,int> mood;
 		private static Type moodType;
@@ -37,6 +39,8 @@ namespace Kratyr.Taming
 			var bridge=assembly.GetType("Kratyr.Companions.KratyrTamingIntegration");
 			RideMobility.Bind(bridge);
 			var source=bridge?.GetMethod("MountSourceV1",new[]{typeof(ZDO)});
+			var check=bridge?.GetMethod("MountAdmissionV1",new[]{typeof(ZDO),typeof(long)});
+			if (check!=null) admission=(Func<ZDO,long,bool>)check.CreateDelegate(typeof(Func<ZDO,long,bool>));
 			var handler=bridge?.GetMethod("MountHandlerV1",new[]{typeof(ZDO),typeof(long)});
 			if (source!=null && handler!=null)
 			{

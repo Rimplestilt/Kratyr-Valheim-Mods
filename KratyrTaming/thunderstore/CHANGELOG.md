@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.13
+
+- With Companions weighted slots enabled, mounts must follow you before riding. A mount already following you uses its existing points. Saddle and bag access stay separate.
+
 ## 0.9.12
 
 - Mounted attacks now cost stamina per move. The HUD shows estimated damage, cost, available power and rider protection. A partial payment weakens the attack. Hosts can inspect prices with kt_attack_dump.

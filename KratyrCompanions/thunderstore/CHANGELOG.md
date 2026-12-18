@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.0
+
+- Hosts can enable weighted follower slots. The roster shows command points, active bodies and claims separately. Large creatures can cost more than small ones. Classic limits remain the default.
+- With weighted slots and Kratyr Taming 0.9.13, ask a mount to follow before riding. Dismount before freeing its slot.
+- Auto-fill skips companions that cost too much and keeps looking for ones that fit.
+
 ## 0.33.9
 
 - Expanded Traits adds Windrider and Skyhunter for rideable Drakes and Seekers. Hollow-Boned improves flight but increases combat damage and knockback taken.

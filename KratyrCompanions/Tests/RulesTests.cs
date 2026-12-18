@@ -807,6 +807,63 @@ internal static class Program
 
 	private static void Main()
 	{
+		var commandPrices = new CommandCosts(Array.Empty<string>());
+		int Price(string id) => commandPrices.Get(id.GetStableHashCode());
+		Check(Price("Boar") == 1, "command cost Boar");
+		Check(Price("Deer") == 1, "command cost Deer");
+		Check(Price("Greyling") == 1, "command cost Greyling");
+		Check(Price("Greydwarf") == 1, "command cost Greydwarf");
+		Check(Price("Neck") == 1, "command cost Neck");
+		Check(Price("Greydwarf_Elite") == 2, "command cost Greydwarf_Elite");
+		Check(Price("Greydwarf_Shaman") == 2, "command cost Greydwarf_Shaman");
+		Check(Price("Wolf") == 2, "command cost Wolf");
+		Check(Price("Skeleton") == 2, "command cost Skeleton");
+		Check(Price("Draugr") == 2, "command cost Draugr");
+		Check(Price("Bjorn") == 3, "command cost Bjorn");
+		Check(Price("Draugr_Elite") == 3, "command cost Draugr_Elite");
+		Check(Price("Goblin") == 3, "command cost Goblin");
+		Check(Price("Troll") == 4, "command cost Troll");
+		Check(Price("Abomination") == 4, "command cost Abomination");
+		Check(Price("StoneGolem") == 4, "command cost StoneGolem");
+		Check(Price("GoblinBrute") == 4, "command cost GoblinBrute");
+		Check(Price("KC_Construct_Abomination") == 4, "command cost KC_Construct_Abomination");
+		Check(Price("KC_Construct_Boar") == 1, "command cost KC_Construct_Boar");
+		Check(Price("KC_Construct_Charred_Archer") == 3, "command cost KC_Construct_Charred_Archer");
+		Check(Price("KC_Construct_Charred_Mage") == 3, "command cost KC_Construct_Charred_Mage");
+		Check(Price("KC_Construct_Charred_Melee") == 3, "command cost KC_Construct_Charred_Melee");
+		Check(Price("KC_Construct_Draugr") == 2, "command cost KC_Construct_Draugr");
+		Check(Price("KC_Construct_Draugr_Elite") == 3, "command cost KC_Construct_Draugr_Elite");
+		Check(Price("KC_Construct_Dverger") == 3, "command cost KC_Construct_Dverger");
+		Check(Price("KC_Construct_DvergerMageFire") == 3, "command cost KC_Construct_DvergerMageFire");
+		Check(Price("KC_Construct_DvergerMageIce") == 3, "command cost KC_Construct_DvergerMageIce");
+		Check(Price("KC_Construct_DvergerMageSupport") == 3, "command cost KC_Construct_DvergerMageSupport");
+		Check(Price("KC_Construct_Elaking") == 3, "command cost KC_Construct_Elaking");
+		Check(Price("KC_Construct_ElakingMole") == 4, "command cost KC_Construct_ElakingMole");
+		Check(Price("KC_Construct_Fenring") == 3, "command cost KC_Construct_Fenring");
+		Check(Price("KC_Construct_Goblin") == 3, "command cost KC_Construct_Goblin");
+		Check(Price("KC_Construct_GoblinBrute") == 4, "command cost KC_Construct_GoblinBrute");
+		Check(Price("KC_Construct_GoblinShaman") == 3, "command cost KC_Construct_GoblinShaman");
+		Check(Price("KC_Construct_Greydwarf_Elite") == 2, "command cost KC_Construct_Greydwarf_Elite");
+		Check(Price("KC_Construct_Greydwarf_Shaman") == 2, "command cost KC_Construct_Greydwarf_Shaman");
+		Check(Price("KC_Construct_Greydwarf_Wood") == 1, "command cost KC_Construct_Greydwarf_Wood");
+		Check(Price("KC_Construct_Greyling") == 1, "command cost KC_Construct_Greyling");
+		Check(Price("KC_Construct_JotunWarrior") == 4, "command cost KC_Construct_JotunWarrior");
+		Check(Price("KC_Construct_JotunWitch") == 3, "command cost KC_Construct_JotunWitch");
+		Check(Price("KC_Construct_Lox") == 4, "command cost KC_Construct_Lox");
+		Check(Price("KC_Construct_Morgen") == 4, "command cost KC_Construct_Morgen");
+		Check(Price("KC_Construct_Neck") == 1, "command cost KC_Construct_Neck");
+		Check(Price("KC_Construct_Seeker") == 3, "command cost KC_Construct_Seeker");
+		Check(Price("KC_Construct_SeekerBrute") == 4, "command cost KC_Construct_SeekerBrute");
+		Check(Price("KC_Construct_Skeleton") == 2, "command cost KC_Construct_Skeleton");
+		Check(Price("KC_Construct_StoneGolem") == 4, "command cost KC_Construct_StoneGolem");
+		Check(Price("KC_Construct_Surtling") == 2, "command cost KC_Construct_Surtling");
+		Check(Price("KC_Construct_Troll") == 4, "command cost KC_Construct_Troll");
+		Check(Price("KC_Construct_Wolf") == 2, "command cost KC_Construct_Wolf");
+		Check(Price("UnknownPrefab") == 2 && new CommandCosts(new[]{"Troll=5"}).Get("Troll".GetStableHashCode()) == 5, "fallback and override");
+		Check(CommandCosts.Fits(2,8,Price("Troll")+Price("Bjorn"),8,Price("Neck")), "mixed party fits");
+		Check(!CommandCosts.Fits(2,8,6,8,3) && !CommandCosts.Fits(8,8,8,12,1), "independent ceilings");
+		Check(CommandCosts.Fits(7,8,7,8,1) && !CommandCosts.Fits(8,8,8,-1,1) && CommandCosts.Fits(9,-1,9,-1,4), "unlimited per limit");
+		Check(CommandCosts.Fits(1,8,4,8,3) && !CommandCosts.Fits(2,8,7,8,3), "reserved cost blocks second admission");
 		foreach (var (value,tier) in new[]{(4.99m,0),(5m,1),(8m,2),(10m,3),(15m,4),(20m,4),(20.01m,5)})
 		{
 			Check(MountHighlight.Tier("Sprint","+"+value+"%")==tier,"Mount bonus threshold "+value);

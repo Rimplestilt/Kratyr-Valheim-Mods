@@ -10,6 +10,9 @@ namespace Kratyr.Companions
 		internal readonly ConfigEntry<bool> ChronicleEnabled, TrustPortableMedals, ShowPauseCompendium, ShowCompendium, ShowMilestoneFilters, MilestoneNotifications, MilestoneSound;
 		internal readonly ConfigEntry<bool> Enabled, Claiming, UnclaimedFollow, Hover, Menu, Summons, Combat, IndividualDistance, DebugCreatures;
 		internal readonly ConfigEntry<bool> SummonSlotLimit, LeadershipEnabled, KeepFollowerCollision;
+		internal readonly ConfigEntry<bool> Weighted;
+		internal readonly ConfigEntry<int> BodyCap;
+		internal readonly CommandCosts Costs;
 		internal readonly ConfigEntry<int> MaxClaims, MaxFollowers, NearbyRange;
 		internal readonly ConfigEntry<int> CommandLeadershipMinimum, PortalLeadershipMinimum;
 		internal readonly ConfigEntry<float> CommandMetresPerLevel, PortalMetresPerLevel;
@@ -110,6 +113,20 @@ namespace Kratyr.Companions
 				new ConfigDescription("Host: Staff of Recall health cost at Blood Magic 0.", new AcceptableValueRange<float>(0f, 250f)));
 			RecallEitrCost = config.Bind("Recall", "StaffBaseEitrCost", 40f,
 				new ConfigDescription("Host: Staff of Recall Eitr cost at Blood Magic 0.", new AcceptableValueRange<float>(0f, 250f)));
+			Weighted = config.Bind("Leadership", "WeightedFollowers", false,
+				"Host: charge command points for active followers. BaseFollowerSlots, FollowerMilestones and MaxTameFollowers become point budgets. Restart after editing KratyrCompanions/CommandCosts.txt (one Prefab=points per line).");
+			BodyCap = config.Bind("Leadership", "MaxActiveBodies", 8, new ConfigDescription(
+				"Host: separate body limit in weighted mode. -1 unlimited.", new AcceptableValueRange<int>(-1, 10000)));
+			var prices = System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "KratyrCompanions", "CommandCosts.txt");
+			try
+			{
+				Costs = new CommandCosts(System.IO.File.Exists(prices) ? System.IO.File.ReadAllLines(prices) : Array.Empty<string>());
+			}
+			catch (Exception ex)
+			{
+				Plugin.Log.LogWarning("Using built-in follower costs. " + ex.Message);
+				Costs = new CommandCosts(Array.Empty<string>());
+			}
 			LeadershipEnabled = config.Bind("Leadership", "Enabled", true, "Host: enable Leadership XP and slot bonuses. Requires Jotunn for the Leadership skill.");
 			LeadershipBaseSlots = config.Bind("Leadership", "BaseFollowerSlots", 1, new ConfigDescription("Host: follower slots at level zero or below. -1 unlimited.", new AcceptableValueRange<int>(-1, 10000)));
 			var milestones = config.Bind("Leadership", "FollowerMilestones", FollowerProgression.DefaultMilestones,

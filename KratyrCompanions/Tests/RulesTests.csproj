@@ -5,6 +5,7 @@
 		<LangVersion>latest</LangVersion>
 	</PropertyGroup>
 	<ItemGroup>
+		<Compile Include="..\Core\CommandCosts.cs" Link="CommandCosts.cs" />
 		<Compile Include="..\Core\TargetPursuit.cs" Link="TargetPursuit.cs" />
 		<Compile Include="..\Core\CompanionAllegiance.cs" Link="CompanionAllegiance.cs" />
 		<Compile Include="..\UI\MountHighlight.cs" Link="MountHighlight.cs" />
