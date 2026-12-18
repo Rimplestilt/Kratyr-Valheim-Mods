@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.5
+
+- The wide companion menu now opens in a fixed frame sized to your display to prevent it collapsing into the top corner.
+
 ## 0.34.4
 
 - Either Troll Trophy works for a Troll golem. Each Troll rolls a stable choice of fists and rocks or a log. Attacks can break trees and rocks while retaining structure protection.

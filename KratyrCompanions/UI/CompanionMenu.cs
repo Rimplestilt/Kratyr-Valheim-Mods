@@ -140,6 +140,7 @@ namespace Kratyr.Companions
 		private static CompanionNetwork.RosterUsage usage;
 		private static bool haveUsage;
 		private static Rect window;
+		private static bool logWideFrame;
 		private static float menuZoom=1;
 		private static Vector2 menuScreen;
 		private static GUILayoutOption[] windowSize;
@@ -580,6 +581,7 @@ namespace Kratyr.Companions
 			float width=monument!=ZDOID.None ? 660 : commanding ? 510 : targeted ? 750 : MenuMetrics.Width;
 			float height=monument!=ZDOID.None ? 640 : commanding ? 500 : targeted ? 790 : MenuMetrics.Height;
 			window=new Rect((menuScreen.x/menuZoom-width)/2,(menuScreen.y/menuZoom-height)/2,width,height);
+			logWideFrame=Wide;
 			preferredWindowWidth = width;
 			windowSize = new[] { GUILayout.Width(width), GUILayout.Height(height) };
 		}
@@ -1091,7 +1093,21 @@ namespace Kratyr.Companions
 					queuedAction=()=>choosingFollowerColor=false;
 					Event.current.Use();
 				}
-				window = GUILayout.Window(912637, window, DrawWindow, "", windowStyle, windowSize);
+				if (Wide)
+				{
+					// Fixed controls and nested BeginArea panels do not contribute to
+					// GUILayout's root measurements. Only accept a drag position from Unity.
+					window.width=MenuMetrics.Width;
+					window.height=MenuMetrics.Height;
+					var drawn=GUI.Window(912641,window,DrawWindow,"",GUIStyle.none);
+					window.position=drawn.position;
+					if (logWideFrame && Event.current.type==EventType.Repaint)
+					{
+						logWideFrame=false;
+						Plugin.Log.LogInfo($"Companion menu screen {Screen.width}x{Screen.height}, zoom {menuZoom:0.###}, window {drawn}");
+					}
+				}
+				else window = GUILayout.Window(912637, window, DrawWindow, "", windowStyle, windowSize);
 				if(bankOpen) DrawBankOverlay();
 				if (!Wide)
 				{
