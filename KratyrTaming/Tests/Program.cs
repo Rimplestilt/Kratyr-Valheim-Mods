@@ -628,7 +628,9 @@ internal static class Program
             RideHud.BarLift(1.5f,160,145,210,1080)==155,"fixed mount HUD lifts overlapping player bars");
         Check(RideMobility.Wade(.6f,.55f,.8f) && !RideMobility.Wade(2,.55f,.8f) &&
             !RideMobility.Wade(.3f,.55f,.2f),"shore needs shallow walkable footing");
-        Check(RideMobility.SwimFactors(true,true,1)==(1.3f,2f) &&
+        var fastSwim=RideMobility.SwimFactors(true,true,1);
+        Check(Math.Abs(fastSwim.Speed/fastSwim.Drain-13f/15f)<.00001f,"fast swim range per stamina bar");
+        Check(fastSwim==(1.3f,1.5f) &&
             RideMobility.SwimFactors(true,false,1)==(1f,1f) &&
             RideMobility.SwimFactors(false,true,1)==(1f,1f) &&
             RideMobility.SwimFactors(true,true,0)==(1f,1f),"mounted swim sprint requires steering, sprint and stamina");

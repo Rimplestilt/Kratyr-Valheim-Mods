@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.19
+
+- Hold Sprint (Shift by default) while steering a swimming mount to move 30% faster. Fast swimming now uses 50% more stamina per second. The Swim range tooltip shows the estimated safe distance at both speeds.
+
 ## 0.9.18
 
 - Mounts recover stamina at 80% of their usual rate while you steer them at a walk. Standing still or letting the creature drive in Auto keeps the full recovery rate.
