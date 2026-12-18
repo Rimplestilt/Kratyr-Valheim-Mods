@@ -854,6 +854,8 @@ internal static class Program
 				}
 		Check(MenuMetrics.Scale(0,0,true,100,true,1.25)==1.25 && MenuMetrics.Valid(301)==100,"invalid viewport or percentage");
 		Check(MenuMetrics.Scale(1640,950,false,300,false,1)==1 && MenuMetrics.Auto(990)==90,"essential bounds and interpolation");
+		Check(MenuMetrics.BookWidth==882 && MenuMetrics.BookX+MenuMetrics.BookWidth==MenuMetrics.Width-MenuMetrics.Inset &&
+			MenuMetrics.SelectionTop==632 && MenuMetrics.ListHeight==336,"party columns and six complete roster rows");
 		long rail=MenuMetrics.RailUnits(55,45,5,false);
 		Check(rail==55 && Math.Abs(MenuMetrics.Meter(35,rail)-MenuMetrics.Meter(20,rail)-3d/11)<.00001
 			&& Math.Abs(1-MenuMetrics.Meter(45,rail)-2d/11)<.00001,"three-slot Seeker and two open slots");

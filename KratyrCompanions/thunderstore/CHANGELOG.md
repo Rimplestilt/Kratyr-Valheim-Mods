@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.7
+
+- Redesigned the party menu with larger portraits, aligned health and distance columns, and class colors across the strip, roster and Creature Book.
+- Use the selected companion panel for everyday orders. Open Manage for ownership and command settings. The book groups care, training and relationships into sections.
+
 ## 0.34.6
 
 - The party strip shows the entire command budget in one row. Each companion spans its point cost. Empty slots open Nearby, and red marks points over budget. The active creature limit remains separate.

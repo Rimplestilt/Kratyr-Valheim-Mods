@@ -8,15 +8,15 @@ namespace Kratyr.Companions
 		internal static float InventoryZoom => menuZoom;
 		private static bool DrawDockedInventory()
 		{
-			var parent=new Rect(594,200,1030,734);
+			var parent=BookPanel;
 			var construct=creatureTab==CreatureTab.Modifications ? details?.Construct : null;
 			DrawingDock=true;
 			try
 			{
-				WardenCargoUi.BeginDraw(ref parent,CargoPanelTarget(),1030);
+				WardenCargoUi.BeginDraw(ref parent,CargoPanelTarget(),MenuMetrics.BookWidth);
 				bool docked=WardenCargoUi.InventoryVisible || construct && ConstructPage.InventoryVisible ||
 					OnMountPage && (showPack || MountInventory && !NativeMountInventory);
-				if (docked) FillChronicle(new Rect(16,200,560,734),PanelInk);
+				if (docked) FillChronicle(new Rect(16,200,MenuMetrics.ListWidth,734),PanelInk);
 				ConstructPage.DrawInventory(ref parent,construct,sectionStyle,closeHeaderStyle,
 					creaturePageStyles[(int)CompanionKind.Construct].Button,labelStyle,action=>queuedAction=action);
 				DrawMountInventory(ref parent);

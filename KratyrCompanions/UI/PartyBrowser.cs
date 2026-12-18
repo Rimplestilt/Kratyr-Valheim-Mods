@@ -9,7 +9,7 @@ namespace Kratyr.Companions
 	{
 		private static bool bookFocus, showPartyOrders, planning;
 		private static Vector2 previewScroll, savedPartyScroll;
-		private static string partySummary;
+		private static string partySummary,partyBalance,partyActive,partyClaims;
 		private static ZDOID dragRecruit;
 		private static readonly HashSet<ZDOID> staying = new HashSet<ZDOID>();
 		private static List<CompanionNetwork.RosterEntry> displayedParty;
@@ -37,7 +37,7 @@ namespace Kratyr.Companions
 			previewScroll = Vector2.zero;
 			staying.Clear();
 			partyCards.Clear();
-			partySummary = null;
+			partySummary=partyBalance=partyActive=partyClaims=null;
 			displayedParty = null;
 			usage = default;
 			hostQuotes.Clear();
@@ -74,7 +74,10 @@ namespace Kratyr.Companions
 				left < 0 ? Amount(-left) + " over" : Amount(left) + " free";
 			if (usage.FollowerLimit >= 0 && usage.Followers >= usage.FollowerLimit)
 				remaining += usage.Followers == usage.FollowerLimit ? "   Active follower limit reached" : $"   {usage.Followers-usage.FollowerLimit} over body limit";
-			partySummary = $"Command {Amount(usage.Spent)}/{budget}    {remaining}    Active {usage.Followers}/{Capacity(usage.FollowerLimit)}    Claimed {usage.Claims}/{Capacity(usage.ClaimLimit)}";
+			partySummary = $"Command   {Amount(usage.Spent)} / {budget}";
+			partyBalance = remaining;
+			partyActive = $"Active   {usage.Followers} / {Capacity(usage.FollowerLimit)}";
+			partyClaims = $"Claimed   {usage.Claims} / {Capacity(usage.ClaimLimit)}";
 			foreach (var member in usage.Party)
 			{
 				string name = member.Name;

@@ -72,17 +72,23 @@ namespace Kratyr.Companions
 
 		private static void BookHeading(string text, CreaturePageStyle theme,string tip=null)
 		{
-			GUILayout.Space(BookGap);
-			var rect=BookLine(27);
+			GUILayout.Space(Wide?8:BookGap);
+			var rect=BookLine(Wide?30:27);
 			CompanionPalette.Fill(rect,theme.Base);
 			CompanionPalette.Fill(new Rect(rect.x,rect.y,3,rect.height),theme.Accent);
-			BookText(rect,text,theme.Caption,tip);
+			if(Wide)
+			{
+				rect.xMin+=6;
+				BookText(rect,text,wideStrong,tip);
+				GUILayout.Space(4);
+			}
+			else BookText(rect,text,theme.Caption,tip);
 		}
 
 		private static void BookRows(BookSection section,CreaturePageStyle theme)
 		{
 			foreach (string note in section.Notes) GUILayout.Label(note,theme.Note,SliderWidth);
-			float width=window.width*(targeted ? 1f : .61f);
+			float width=Wide?MenuMetrics.BookWidth:window.width*(targeted ? 1f : .61f);
 			int columns=width<490 ? 1 : width>=710 && section.Rows.Count>=6 ? 3 : 2;
 			for (int start=0;start<section.Rows.Count;start+=columns)
 			{
