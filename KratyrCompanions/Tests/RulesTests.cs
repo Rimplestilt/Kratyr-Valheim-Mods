@@ -807,6 +807,13 @@ internal static class Program
 
 	private static void Main()
 	{
+		var trollForm = ConstructChassis.Find(11);
+		Check(trollForm.CatalystCount == 1 && trollForm.SelectCatalyst(0,1,0,0) == "TrophyFrostTroll", "blue Troll Trophy");
+		Check(trollForm.SelectCatalyst(1,0,0,0) == "TrophyForestTroll" && trollForm.SelectCatalyst(1,1,0,0) == "TrophyForestTroll", "preserve forest preference");
+		Check(trollForm.SelectCatalyst(0,1,1,0) == "TrophyFrostTroll" && trollForm.SelectCatalyst(0,0,0,1) == "TrophyFrostTroll", "pack before nearby trophies");
+		Check(trollForm.SelectCatalyst(0,0,1,1) == "TrophyForestTroll" && trollForm.SelectCatalyst(0,0,0,0) == "TrophyForestTroll", "storage and empty fallback");
+		var frostBill = new System.Collections.Generic.Dictionary<string,int>{{"TrophyFrostTroll",1}};
+		Check(trollForm.BilledCatalyst(frostBill) == "TrophyFrostTroll" && ConstructChassis.Greydwarf.BilledCatalyst(frostBill) == "TrophyGreydwarf", "only Troll uses alternate trophy");
 		foreach (var (value,tier) in new[]{(4.99m,0),(5m,1),(8m,2),(10m,3),(15m,4),(20m,4),(20.01m,5)})
 		{
 			Check(MountHighlight.Tier("Sprint","+"+value+"%")==tier,"Mount bonus threshold "+value);

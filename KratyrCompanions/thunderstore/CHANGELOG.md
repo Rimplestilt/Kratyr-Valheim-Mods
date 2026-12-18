@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.33.10
+
+- Troll golem forms accept one blue Frost or brown Forest Troll trophy. The workbench shows which trophy it will use and prefers your inventory over nearby storage.
+
 ## 0.33.9
 
 - Expanded Traits adds Windrider and Skyhunter for rideable Drakes and Seekers. Hollow-Boned improves flight but increases combat damage and knockback taken.

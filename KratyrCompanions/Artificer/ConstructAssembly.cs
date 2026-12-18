@@ -46,8 +46,22 @@ namespace Kratyr.Companions
 		{
 			if (!player || shape == null || !shape.Recipe || !ConstructContent.Registered(shape)
 				|| shape.Dvergr && ConstructChassis.All.Any(v => v.Dvergr && !ConstructContent.Registered(v))) return false;
-			var trophy = ObjectDB.instance?.GetItemPrefab(shape.Catalyst)?.GetComponent<ItemDrop>();
-			return trophy && player.IsMaterialKnown(trophy.m_itemData.m_shared.m_name);
+			return Known(shape.Catalyst) || shape.Catalyst == ConstructChassis.ForestTrophy && Known(ConstructChassis.FrostTrophy);
+			bool Known(string id)
+			{
+				var trophy = ObjectDB.instance?.GetItemPrefab(id)?.GetComponent<ItemDrop>();
+				return trophy && player.IsMaterialKnown(trophy.m_itemData.m_shared.m_name);
+			}
+		}
+
+		internal static string CatalystFor(Inventory pack, ConstructChassis shape, bool preview=false)
+		{
+			if (shape.Catalyst != ConstructChassis.ForestTrophy || pack == null) return shape.Catalyst;
+			int Count(string id) => preview ? ConstructWorkbench.PackCount(pack,id) : CountMaterial(pack,id);
+			int forest = Count(ConstructChassis.ForestTrophy), frost = Count(ConstructChassis.FrostTrophy);
+			var bench = forest == 0 && frost == 0 ? ConstructWorkbench.MaterialBench : null;
+			return shape.SelectCatalyst(forest, frost, NearbyBenchCraft.Count(bench, ConstructChassis.ForestTrophy),
+				NearbyBenchCraft.Count(bench, ConstructChassis.FrostTrophy));
 		}
 		private const string JointExtrasKey = "KC_Construct.JointMaterials";
 		internal static string JointExtras(ItemDrop.ItemData item) => item != null && item.m_customData.TryGetValue(JointExtrasKey, out var extras) ? extras : null;
@@ -196,7 +210,7 @@ namespace Kratyr.Companions
 					foreach (string prefab in JointMaterials.Extras(extras.Substring(0, ConstructMaterials.JointResin), extras.Substring(ConstructMaterials.JointResin))) AddCost(prefab, 1);
 				}
 				else foreach (var (prefab, count) in Recipe(part)) AddCost(prefab, count);
-				if (part == ConstructPart.Chassis) AddCost(input.Shape.Catalyst, input.Shape.CatalystCount);
+				if (part == ConstructPart.Chassis) AddCost(CatalystFor(pack, input.Shape), input.Shape.CatalystCount);
 			}
 			foreach (var (prefab, count) in ConstructMaterials.MaterialCosts(input.Additions + input.Plates)) AddCost(prefab,count);
 			if(includeSlots && part==ConstructPart.Chassis && input.Item==null) AddSlotCosts(costs,pack,0,input.Slots,slotBill);
@@ -315,7 +329,7 @@ namespace Kratyr.Companions
 			if (!QuotePart(pack, part, input, costs, out string complete,slotBill)) return "Fill every material slot to finish this part.";
 			if (part == ConstructPart.Core && input.Item == null && !CoreRecipeKnown(player, complete)) return "Check your Core Infusion rank and material discoveries.";
 			if (part == ConstructPart.Joints && input.Item == null && !JointRecipeKnown(player, complete, input.JointExtras)) return "Discover the selected Joint materials first.";
-			if (part == ConstructPart.Chassis && input.Item == null) ReserveCatalyst(slotBill, input.Shape);
+			if (part == ConstructPart.Chassis && input.Item == null) ReserveCatalyst(slotBill, input.Shape, costs);
 			if (!GatherCraftCosts(player, costs, out var spends,slotBill,ConstructWorkbench.MaterialBench)) return "Missing materials to finish this part.";
 			var item = input.Item;
 			if (item != null)
@@ -681,7 +695,7 @@ namespace Kratyr.Companions
 			var slotBill=new Dictionary<string,int>();
 			if (!QuoteAssembly(player, pack, parts, costs, out var materials,slotBill)) return "Choose a complete plan or finished part for all three slots.";
 			if (!ConstructContent.Registered(materials.Chassis)) return "This form is unavailable.";
-			if (parts[(int)ConstructPart.Chassis].Item == null) ReserveCatalyst(slotBill, materials.Chassis);
+			if (parts[(int)ConstructPart.Chassis].Item == null) ReserveCatalyst(slotBill, materials.Chassis, costs);
 			if (!GatherCraftCosts(player,costs,out var inputs,slotBill,tinkerRank==0 ? ConstructWorkbench.MaterialBench : null)) return "Missing assembly materials.";
 
 			if (!TryCreate(WoodGreydwarf.Kit, ConstructMaterials.SavedKey, materials.Code, out var result)) return "The golem kit is unavailable.";
@@ -693,10 +707,11 @@ namespace Kratyr.Companions
 				if(!CreateRemovedPart(materials,ConstructPart.Chassis,100f,out plannedForm)) return "The planned Form is unavailable.";
 				var formCosts = new Dictionary<string,int>();
 				if (!QuotePart(pack,ConstructPart.Chassis,form,formCosts,out _,includeSlots:false)) return "Invalid Form plan.";
+				string catalyst = form.Shape.BilledCatalyst(costs);
 				foreach (var pair in slotBill)
 				{
 					formCosts.TryGetValue(pair.Key,out int amount);
-					formCosts[pair.Key] = amount + pair.Value - (pair.Key == form.Shape.Catalyst ? form.Shape.CatalystCount : 0);
+					formCosts[pair.Key] = amount + pair.Value - (pair.Key == catalyst ? form.Shape.CatalystCount : 0);
 				}
 				RecordFormBill(plannedForm, formCosts, costs, inputs);
 				result.m_customData[GolemComponentSnapshot.Key(ConstructPart.Chassis)]=GolemComponentSnapshot.Capture(plannedForm);
@@ -864,10 +879,11 @@ namespace Kratyr.Companions
 
 		private static ConstructChassis RollForm() => ConstructChassis.RollDvergr(AugmentBalance.DvergrWeights, UnityEngine.Random.value);
 
-		private static void ReserveCatalyst(Dictionary<string,int> reserved, ConstructChassis shape)
+		private static void ReserveCatalyst(Dictionary<string,int> reserved, ConstructChassis shape, Dictionary<string,int> costs)
 		{
-			reserved.TryGetValue(shape.Catalyst, out int count);
-			reserved[shape.Catalyst] = count + shape.CatalystCount;
+			string catalyst = shape.BilledCatalyst(costs);
+			reserved.TryGetValue(catalyst, out int count);
+			reserved[catalyst] = count + shape.CatalystCount;
 		}
 
 		// The owner of the crafting inventory commits the result. Attribute shared material
@@ -877,6 +893,9 @@ namespace Kratyr.Companions
 			Dictionary<string,int> combined, List<Spend> spends)
 		{
 			var raw = ConstructMaterials.MaterialCosts(item.m_customData[PartKey] + Plating(item)).ToDictionary(x=>x.Prefab,x=>x.Count);
+			// Salvage seeds the historical default. Override it before recording the actual trophy.
+			if (FrameShape(item)?.BilledCatalyst(form) == ConstructChassis.FrostTrophy)
+				item.m_customData[PaidPrefix + ConstructChassis.ForestTrophy] = "0";
 			foreach (var line in form)
 			{
 				int spent = spends.Where(x => Deployment.IsItem(x.Stack,line.Key)).Sum(x=>x.Count);

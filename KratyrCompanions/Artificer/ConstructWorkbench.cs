@@ -105,7 +105,7 @@ namespace Kratyr.Companions
 			stock.Clear();
 		}
 
-		private static int MaterialCount(Inventory inventory, string prefab,bool crafting=false)
+		internal static int PackCount(Inventory inventory, string prefab)
 		{
 			WatchInventory(inventory);
 			if (countsDirty)
@@ -120,8 +120,11 @@ namespace Kratyr.Companions
 				}
 				countsDirty = false;
 			}
-			return (stock.TryGetValue(prefab,out int total) ? total : 0) + (crafting || page==Page.Craft || page==Page.Assemble ? NearbyBenchCraft.Count(MaterialBench,prefab) : 0);
+			return stock.TryGetValue(prefab,out int total) ? total : 0;
 		}
+
+		private static int MaterialCount(Inventory inventory, string prefab,bool crafting=false)
+			=> PackCount(inventory,prefab) + (crafting || page==Page.Craft || page==Page.Assemble ? NearbyBenchCraft.Count(MaterialBench,prefab) : 0);
 
 		internal static bool IsOpen => tinkering || bench;
 		internal static bool BlocksInput => IsOpen || Time.frameCount == closedFrame;
@@ -966,9 +969,12 @@ namespace Kratyr.Companions
 			var input = plan.Input(chosen);
 			if (chosen == ConstructPart.Chassis && plan.Blank == null)
 			{
-				var trophy = ObjectDB.instance.GetItemPrefab(input.Shape.Catalyst).GetComponent<ItemDrop>();
+				string catalyst = ConstructAssembly.CatalystFor(pack, input.Shape, preview:true);
+				var trophy = ObjectDB.instance.GetItemPrefab(catalyst).GetComponent<ItemDrop>();
 				string trophyName = Localization.instance.Localize(trophy.m_itemData.m_shared.m_name);
-				int stock = MaterialCount(pack, input.Shape.Catalyst);
+				int stock = MaterialCount(pack, catalyst);
+				if (input.Shape.Catalyst == ConstructChassis.ForestTrophy)
+					trophyName += stock == 0 ? " (Forest or Frost)" : catalyst == ConstructChassis.FrostTrophy ? " (Frost)" : " (Forest)";
 				if(Button($"<color={RequiredColor}>{(plan.ImageOpen ? "−" : "+")} Catalyst · Required · {Math.Min(input.Shape.CatalystCount,stock)}/{input.Shape.CatalystCount}</color>",true))
 					pending=()=>plan.ImageOpen=!plan.ImageOpen;
 				if (plan.ImageOpen) IngredientLabel($"{trophyName} {stock}/{input.Shape.CatalystCount}", $"Unlocks the {input.Shape.RecipeName} Form");
@@ -1166,7 +1172,8 @@ namespace Kratyr.Companions
 				{
 					var shape = visibleChassis[index];
 					var rect = new Rect(row.x + column * (width + Gap), row.y, width, row.height);
-					var icon = ObjectDB.instance.GetItemPrefab(shape.Catalyst).GetComponent<ItemDrop>().m_itemData.GetIcon();
+					string catalyst = ConstructAssembly.CatalystFor(player.GetInventory(), shape, preview:true);
+					var icon = ObjectDB.instance.GetItemPrefab(catalyst).GetComponent<ItemDrop>().m_itemData.GetIcon();
 					if (GUI.Button(rect, "     " + shape.RecipeName, shape == plans[slot].Chassis ? activeButton : button))
 						pending = () => SelectChassis(shape);
 					if (icon && Event.current.type == EventType.Repaint && (!icon.packed || icon.packingMode == SpritePackingMode.Rectangle))

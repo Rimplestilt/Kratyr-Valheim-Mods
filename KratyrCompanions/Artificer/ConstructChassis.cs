@@ -6,6 +6,18 @@ namespace Kratyr.Companions
 		internal readonly string Name, Source, Catalyst, AttackSource, Prefab, Attack;
 		internal readonly float Health, Damage, Radius, Height, Scale;
 		internal readonly string Biome;
+		internal const string ForestTrophy = "TrophyForestTroll", FrostTrophy = "TrophyFrostTroll";
+
+		// Both prefabs display as Troll Trophy. Prefer a carried trophy over one in storage.
+		internal string SelectCatalyst(int forest, int frost, int nearbyForest, int nearbyFrost)
+		{
+			if (Catalyst != ForestTrophy || forest > 0) return Catalyst;
+			return frost > 0 || nearbyForest == 0 && nearbyFrost > 0 ? FrostTrophy : Catalyst;
+		}
+
+		internal string BilledCatalyst(System.Collections.Generic.Dictionary<string,int> costs)
+			=> Catalyst == ForestTrophy && costs.ContainsKey(FrostTrophy) ? FrostTrophy : Catalyst;
+
 		internal bool Dvergr => Id >= 20 && Id <= 23;
 		internal string BaseStats => $"{Health:0} base HP · {Damage:0} attack" + (Id == 8 ? " · 96 base armor" : "");
 		internal bool Recipe => !Dvergr || Id == 20;
@@ -34,7 +46,7 @@ namespace Kratyr.Companions
 			new ConstructChassis(4, "Skeleton", "Skeleton", "TrophySkeleton", "skeleton_sword", 50, 5, 160f, 25f, 3),
 			new ConstructChassis(5, "Greydwarf Shaman", "Greydwarf_Shaman", "TrophyGreydwarfShaman", "Greydwarf_shaman_attack", 50, 8, 180f, 24f, 3),
 			new ConstructChassis(3, "Greydwarf Brute", "Greydwarf_Elite", "TrophyGreydwarfBrute", "Greydwarf_elite_attack", 50, 10, 300f, 32f, 4, 0.55f, 2.6f),
-			new ConstructChassis(11, "Troll", "Troll", "TrophyForestTroll", "troll_punch troll_groundslam troll_throw", 150, 20, 500f, 50f, 5, 0.50f, 3.31f, "Black Forest", 0.5f),
+			new ConstructChassis(11, "Troll", "Troll", ForestTrophy, "troll_punch troll_groundslam troll_throw", 150, 20, 500f, 50f, 5, 0.50f, 3.31f, "Black Forest", 0.5f),
 			new ConstructChassis(6, "Draugr", "Draugr", "TrophyDraugr", "draugr_axe", 50, 8, 250f, 36f, 3, 0.45f, 2.3f, "Swamp"),
 			new ConstructChassis(7, "Draugr Elite", "Draugr_Elite", "TrophyDraugrElite", "draugr_sword", 60, 10, 350f, 49f, 4, 0.55f, 2.6f, "Swamp"),
 			new ConstructChassis(12, "Surtling", "Surtling", "TrophySurtling", "imp_fireball_attack", 55, 8, 170f, 38f, 3, 0.30f, 1.28f, "Swamp", 1f),
