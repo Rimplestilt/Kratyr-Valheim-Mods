@@ -6,6 +6,8 @@ namespace Kratyr.Companions
 		internal readonly string Name, Source, Catalyst, AttackSource, Prefab, Attack;
 		internal readonly float Health, Damage, Radius, Height, Scale;
 		internal readonly string Biome;
+		internal bool Troll => Source == "Troll";
+		internal string AlternateAttacks => Troll ? "troll_log_swing_h troll_log_swing_v" : null;
 		internal const string ForestTrophy = "TrophyForestTroll", FrostTrophy = "TrophyFrostTroll";
 
 		// Both prefabs display as Troll Trophy. Prefer a carried trophy over one in storage.

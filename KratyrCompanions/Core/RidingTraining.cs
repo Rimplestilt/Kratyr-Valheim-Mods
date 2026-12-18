@@ -5,6 +5,14 @@ namespace Kratyr.Companions
 {
 	public static partial class KratyrTamingIntegration
 	{
+		// Only the baked prefab multiplier. The live bone already includes growth and size commands.
+		public static float MountChassisScaleV1(string prefab)
+		{
+			foreach (var chassis in ConstructChassis.All)
+				if (chassis.Prefab == prefab) return chassis.Scale;
+			return 1f;
+		}
+
 		public static Dictionary<string,string> MountChassisV1()
 		{
 			var forms=new Dictionary<string,string>();

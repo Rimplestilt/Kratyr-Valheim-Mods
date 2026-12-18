@@ -1463,6 +1463,17 @@ internal static class Program
         Check(NearRatio(MountFit.BearRatio(.15f,.2f),.75f) && NearRatio(MountFit.BearRatio(.2f,.2f),1f)
 			&& NearRatio(MountFit.BearRatio(.3f,.2f),1.5f) && MountFit.BearRatio(0,.2f)==1f
 			&& MountFit.BearRatio(.2f,0)==1f,"summon base fit tracks relative spine length, independent of live scale");
+		Check(NearRatio(MountFit.InheritedScale(.5f,false)*-.85f,-.425f) &&
+			NearRatio(MountFit.InheritedScale(.5f,false)*.35f,.175f) &&
+			NearRatio(MountFit.InheritedScale(.8f,false),.8f),"Troll, Abomination and stone chassis inherit scaled offsets");
+		Check(MountFit.InheritedScale(.5f,true)==1f && MountFit.InheritedScale(1f,false)==1f &&
+			MountFit.InheritedScale(float.NaN,false)==1f,"explicit construct profiles and standard mounts stay unchanged");
+		foreach(float live in new[]{.5f,1f,1.25f})
+		{
+			float scale=MountFit.InheritedScale(.5f,false)*live;
+			float hip=MountFit.SeatAxis(-.83f,-1.12f,scale)*scale;
+			Check(NearRatio(hip-(-.83f*scale),-.29f),"rider hip offset remains in metres across live size changes");
+		}
         var bearDoc=MountDocument.Parse("schemaVersion: 1\nspecies:\n  Bjorn:\n    bone: Spine\n");
         var bearFit=MountIdentity.BearPlacement();
         const string friendly=MountIdentity.BearSummon;

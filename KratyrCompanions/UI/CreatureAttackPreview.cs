@@ -63,6 +63,7 @@ namespace Kratyr.Companions
 			bool ranged = CreatureTraining.Projectile(attack);
 			if (ranged) bonusFactor = rangedFactor;
 			damage = weapon.GetDamage();
+			if (golem && golem.Shape.Troll) damage.m_chop = damage.m_pickaxe = 0f;
 			float supported = damage.m_damage + damage.m_blunt + damage.m_slash + damage.m_pierce
 				+ damage.m_fire + damage.m_frost + damage.m_lightning + damage.m_poison + damage.m_spirit;
 			raw = (supported + damage.m_nonPlayer) * attack.m_damageMultiplier;

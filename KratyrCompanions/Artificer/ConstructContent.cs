@@ -112,11 +112,43 @@ namespace Kratyr.Companions
 				throw new InvalidOperationException("Missing catalyst, creature AI, network view or animator for " + chassis.Source);
 
 			var attacks = new List<CustomItem>();
+			var equipment = AttackSet(prefabs, chassis, chassis.AttackSource, attacks);
+			Humanoid.ItemSet[] variants = null;
+			if (chassis.AlternateAttacks is string alternate)
+			{
+				var log = AttackSet(prefabs, chassis, alternate, attacks);
+				// Humanoid selects one whole set from the creature's saved seed on every peer.
+				variants = new[]
+				{
+					new Humanoid.ItemSet { m_name = "Unarmed", m_items = equipment.ToArray() },
+					new Humanoid.ItemSet { m_name = "Log", m_items = log.ToArray() }
+				};
+				equipment.Clear();
+			}
+			// Keep visual equipment, without importing random weapons or summon actions.
+			foreach (var gear in source.GetComponent<Humanoid>().m_defaultItems ?? Array.Empty<GameObject>())
+				if (gear && (gear.name.StartsWith("DvergerSuit",StringComparison.Ordinal) ||
+					gear.name is "DvergerArbalest" or "DvergerStaffFire" or "DvergerStaffIce" or "DvergerStaffHeal" or "Charred_HipCloth" or "Charred_MageCloths" or "GoblinLoin")) equipment.Add(gear);
+			if (chassis.Source == "GoblinShaman") equipment.Add(RequirePrefab("GoblinShaman_Staff_Bones"));
+			var prefab = prefabs.CreateClonedPrefab(chassis.Prefab, source);
+			ConfigureConstruct(prefab, equipment.ToArray(), chassis);
+			if (variants != null) prefab.GetComponent<Humanoid>().m_randomSets = variants;
+			foreach (var item in attacks)
+				if (!ItemManager.Instance.AddItem(item)) throw new InvalidOperationException("Could not register " + item.ItemPrefab.name);
+			prefabs.AddPrefab(prefab);
+			registeredChassis.Add(chassis.Id);
+		}
+
+		private static List<GameObject> AttackSet(PrefabManager prefabs, ConstructChassis chassis, string sources, List<CustomItem> attacks)
+		{
+			int start = attacks.Count;
+			var tools = chassis.Troll ? new List<ItemDrop.ItemData.SharedData>() : null;
 			float reference = 0;
-			foreach (string id in chassis.AttackSource.Split(' '))
+			foreach (string id in sources.Split(' '))
 			{
 				var original = RequirePrefab(id).GetComponent<ItemDrop>();
 				if (!original) throw new InvalidOperationException("Unresolved attack " + id);
+				tools?.Add(original.m_itemData.m_shared);
 				string key = attacks.Count == 0 ? chassis.Attack : chassis.Attack + "_" + attacks.Count;
 				var item = new CustomItem(key, id);
 				KratyrTamingIntegration.AttackSources[key]=id;
@@ -140,7 +172,7 @@ namespace Kratyr.Companions
 					weapon.m_damages.m_nonPlayer = 0;
 					weapon.m_spawnOnHit = null;
 					attack.m_spawnOnTrigger = attack.m_spawnOnHit = null;
-					attack.m_hitTerrain = false;
+					if (!chassis.Troll) attack.m_hitTerrain = false;
 					attack.m_attackRange *= chassis.Scale;
 					attack.m_attackHeight *= chassis.Scale;
 					attack.m_attackOffset *= chassis.Scale;
@@ -171,10 +203,12 @@ namespace Kratyr.Companions
 				reference += weapon.m_damages.GetTotalDamage();
 				attacks.Add(item);
 			}
-			reference /= attacks.Count;
+			// Normalize each loadout separately. Tool damage is not combat damage.
+			reference /= attacks.Count - start;
 			var equipment = new List<GameObject>();
-			foreach (var item in attacks)
+			for (int i = start; i < attacks.Count; i++)
 			{
+				var item = attacks[i];
 				var weapon = item.ItemDrop.m_itemData.m_shared;
 				// Native clip events can trigger several hits independently of projectile count.
 				int hits = 1;
@@ -186,21 +220,18 @@ namespace Kratyr.Companions
 				}
 				if (reference > 0 && chassis != ConstructChassis.Greydwarf) weapon.m_damages.Modify(chassis.Damage / (reference * hits));
 				else weapon.m_damages = new HitData.DamageTypes { m_blunt = chassis.Damage };
+				if (chassis.Troll)
+				{
+					var native = tools[i - start];
+					weapon.m_damages.m_chop = native.m_damages.m_chop;
+					weapon.m_damages.m_pickaxe = native.m_damages.m_pickaxe;
+					weapon.m_toolTier = native.m_toolTier;
+				}
 				weapon.m_damagesPerLevel = default;
 				weapon.m_backstabBonus = 1f;
 				equipment.Add(item.ItemPrefab);
 			}
-			// Keep visual equipment, without importing random weapons or summon actions.
-			foreach (var gear in source.GetComponent<Humanoid>().m_defaultItems ?? Array.Empty<GameObject>())
-				if (gear && (gear.name.StartsWith("DvergerSuit",StringComparison.Ordinal) ||
-					gear.name is "DvergerArbalest" or "DvergerStaffFire" or "DvergerStaffIce" or "DvergerStaffHeal" or "Charred_HipCloth" or "Charred_MageCloths" or "GoblinLoin")) equipment.Add(gear);
-			if (chassis.Source == "GoblinShaman") equipment.Add(RequirePrefab("GoblinShaman_Staff_Bones"));
-			var prefab = prefabs.CreateClonedPrefab(chassis.Prefab, source);
-			ConfigureConstruct(prefab, equipment.ToArray(), chassis);
-			foreach (var item in attacks)
-				if (!ItemManager.Instance.AddItem(item)) throw new InvalidOperationException("Could not register " + item.ItemPrefab.name);
-			prefabs.AddPrefab(prefab);
-			registeredChassis.Add(chassis.Id);
+			return equipment;
 		}
 
 		private static bool RegisterComponent(string id, string source, string name, string description)

@@ -808,6 +808,9 @@ internal static class Program
 	private static void Main()
 	{
 		var trollForm = ConstructChassis.Find(11);
+		Check(trollForm.AttackSource=="troll_punch troll_groundslam troll_throw" &&
+			trollForm.AlternateAttacks=="troll_log_swing_h troll_log_swing_v" &&
+			ConstructChassis.All.Count(form=>form.AlternateAttacks!=null)==1,"Troll alone has two exclusive weapon sets");
 		Check(trollForm.CatalystCount == 1 && trollForm.SelectCatalyst(0,1,0,0) == "TrophyFrostTroll", "blue Troll Trophy");
 		Check(trollForm.SelectCatalyst(1,0,0,0) == "TrophyForestTroll" && trollForm.SelectCatalyst(1,1,0,0) == "TrophyForestTroll", "preserve forest preference");
 		Check(trollForm.SelectCatalyst(0,1,1,0) == "TrophyFrostTroll" && trollForm.SelectCatalyst(0,0,0,1) == "TrophyFrostTroll", "pack before nearby trophies");

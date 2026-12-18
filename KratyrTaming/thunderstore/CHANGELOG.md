@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.16
+
+- With Companions 0.33.11, golems using their creature's saddle or back carrier placement now account for their smaller bodies. Custom golem profiles retain their own offsets.
+
 ## 0.9.15
 
 - With Kratyr Companions 0.33.10, owners can share a mount for riding without sharing its equipment or bags. Use the Mount page beside the unoccupied creature.

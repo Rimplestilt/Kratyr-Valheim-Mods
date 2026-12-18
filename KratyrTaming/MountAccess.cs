@@ -12,6 +12,7 @@ namespace Kratyr.Taming
 		internal static Func<Character,bool,bool> Staff;
 		internal static Func<ZDO,string> ManagedSource;
 		internal static Func<System.Collections.Generic.Dictionary<string,string>> Chassis;
+		internal static Func<string,float> ChassisScale;
 		private static Func<ZDO,long,bool> managedHandler;
 		internal static Func<ZDO,long> SharingOwner;
 		private static Func<bool> bookInput;
@@ -43,6 +44,8 @@ namespace Kratyr.Taming
 				SharingOwner=(Func<ZDO,long>)owner.CreateDelegate(typeof(Func<ZDO,long>));
 				register.Invoke(null,new object[]{new Func<Character,bool?,bool?>(GroundMount.GuestRiding)});
 			}
+			if (bridge?.GetMethod("MountChassisScaleV1",new[]{typeof(string)}) is MethodInfo scale)
+				ChassisScale=(Func<string,float>)scale.CreateDelegate(typeof(Func<string,float>));
 			var source=bridge?.GetMethod("MountSourceV1",new[]{typeof(ZDO)});
 			var handler=bridge?.GetMethod("MountHandlerV1",new[]{typeof(ZDO),typeof(long)});
 			if (source!=null && handler!=null)

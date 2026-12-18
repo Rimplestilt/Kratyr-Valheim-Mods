@@ -288,6 +288,8 @@ namespace Kratyr.Companions
 			var construct = Identify(attacker);
 			if (!construct || !Construct.DirectHit(__0)) return true;
 			__0 = __0.Clone();
+			// The original hit still carries resource damage for trees and rocks.
+			if (construct.Shape.Troll) __0.m_damage.m_chop = __0.m_damage.m_pickaxe = 0f;
 			construct.ModifyAttack(__0);
 			return true;
 		}

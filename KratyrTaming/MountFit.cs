@@ -98,6 +98,11 @@ namespace Kratyr.Taming
 			return BearRatio(Spine(prefab),Spine(regular));
 		}
 
+		// A fit authored directly on a construct already uses its own metres. Only inherited
+		// animal profiles need the baked size restored after inverting the construct bone.
+		internal static float InheritedScale(float chassisScale,bool ownProfile) =>
+			!ownProfile && chassisScale > .01f && chassisScale < 100f ? chassisScale : 1f;
+
 		internal readonly float BaseFitScale;
 		internal MountFit(Transform model, GameObject prefab, MountPlacement p, bool preview, Character c=null)
 		{
@@ -129,7 +134,10 @@ namespace Kratyr.Taming
 				throw new FormatException("Invalid reference scale.");
 			Frame = Child(bone, preview ? "KT Preview Frame" : "KT Mount Frame");
 			Frame.localRotation = Quaternion.LookRotation(z, y);
-			BaseFitScale=BearScale(prefab);
+			float chassisScale=InheritedScale(MountAccess.ChassisScale?.Invoke(prefab.name) ?? 1f,
+				MountRuntime.Policy?.Species.ContainsKey(prefab.name)==true);
+			BaseFitScale=BearScale(prefab)*chassisScale;
+			referenceRootScale/=chassisScale;
 			Frame.localScale = new Vector3(x.magnitude, y.magnitude, z.magnitude)*BaseFitScale;
 			Seat = Child(Frame, "KT Rider");
 			Interaction = Child(body, "KT Interaction");

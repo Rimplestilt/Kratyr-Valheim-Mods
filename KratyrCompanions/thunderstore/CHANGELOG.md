@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33.11
+
+- Troll golems have an equal chance of using their fists and thrown rocks or a log with two swings. Their attacks can break trees and rocks like the original Troll. Built structures keep their protection.
+- Taming 0.9.16 now accounts for the size of scaled golem forms when fitting riding gear.
+
 ## 0.33.10
 
 - With Kratyr Taming 0.9.15, owners can allow other players to ride individual mounts from the Mount page. Guest riding starts off and does not grant equipment or cargo access.
