@@ -81,6 +81,7 @@ namespace Kratyr.Companions
 		private static FollowNavigation remoteNavigation;
 		private static (int Base, int Minimum, float Rate) remoteCommandRange;
 		private static RosterUsage remoteRoster;
+		private static readonly bool[] receivedViews = new bool[3];
 		private static IReadOnlyList<RosterEntry> remoteLost = Array.Empty<RosterEntry>(), remoteSummons = Array.Empty<RosterEntry>(), remoteClaims = Array.Empty<RosterEntry>();
 		private static (bool Enabled, float Distance) remoteLoss;
 		private static OffspringStarRules remoteOffspringStars;
@@ -161,7 +162,7 @@ namespace Kratyr.Companions
 			}
 			usage = remoteRoster;
 			roster = view == RosterView.Summons ? remoteSummons : view == RosterView.Claimed ? remoteClaims : remoteLost;
-			return hasRoster;
+			return hasRoster && receivedViews[(int)view];
 		}
 		internal static void RequestSustainSync() => nextBoundsRequest = 0f;
 
@@ -362,7 +363,7 @@ namespace Kratyr.Companions
 				remoteConstructRecovery = packet.ReadSingle();
 				if (packet.ReadBool())
 				{
-					remoteRoster = new RosterUsage
+					var snapshot = new RosterUsage
 					{
 						Followers = packet.ReadInt(), FollowerLimit = packet.ReadInt(),
 						Claims = packet.ReadInt(), ClaimLimit = packet.ReadInt(),
@@ -372,7 +373,7 @@ namespace Kratyr.Companions
 					int members = packet.ReadInt();
 					if ((uint)members > MaximumRosterSize) return;
 					for (int i = 0; i < members; i++)
-						remoteRoster.Party.Add(new RosterEntry(packet.ReadZDOID(), packet.ReadString(), packet.ReadInt(),
+						snapshot.Party.Add(new RosterEntry(packet.ReadZDOID(), packet.ReadString(), packet.ReadInt(),
 							packet.ReadBool(), false, true, false, SummonGroup.Following, 0, false, packet.ReadInt(), packet.ReadLong()));
 					var view = (RosterView)packet.ReadByte();
 					if ((uint)view > (uint)RosterView.Claimed) return;
@@ -393,6 +394,13 @@ namespace Kratyr.Companions
 						if ((uint)group <= (uint)SummonGroup.Loaned && TamedStatRules.Finite(distance))
 							entries.Add(new RosterEntry(id, name, prefab, summon, lost, personal, canRemove, (SummonGroup)group, distance, holding, stars, units));
 					}
+					if (remoteRoster.Mode != snapshot.Mode || remoteRoster.Costs != snapshot.Costs)
+					{
+						Array.Clear(receivedViews,0,receivedViews.Length);
+						remoteLost = remoteSummons = remoteClaims = Array.Empty<RosterEntry>();
+					}
+					receivedViews[(int)view] = true;
+					remoteRoster = snapshot;
 					if (view == RosterView.Summons) remoteSummons = entries;
 					else if (view == RosterView.Claimed) remoteClaims = entries;
 					else remoteLost = entries;
@@ -542,6 +550,8 @@ namespace Kratyr.Companions
 			lastRequest.Clear();
 			protocolWarnings.Clear();
 			hasBounds = hasRoster = false;
+			Array.Clear(receivedViews, 0, receivedViews.Length);
+			remoteRoster = default;
 			remoteCosts = null;
 			hostProtocolMismatch = false;
 			remoteLost = remoteSummons = remoteClaims = Array.Empty<RosterEntry>();

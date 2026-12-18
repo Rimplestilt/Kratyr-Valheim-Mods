@@ -13,6 +13,7 @@ namespace Kratyr.Companions
 		private static ZDOID dragRecruit;
 		private static int partyPage;
 		private static readonly HashSet<ZDOID> staying = new HashSet<ZDOID>();
+		private static List<CompanionNetwork.RosterEntry> displayedParty;
 		private static readonly List<PartyCard> partyCards = new List<PartyCard>();
 		private static readonly Dictionary<(int,bool), HallSnapshot> portraits = new Dictionary<(int,bool), HallSnapshot>();
 		private sealed class PartyCard
@@ -24,7 +25,9 @@ namespace Kratyr.Companions
 		private static Tab MainTab(Tab value) => value == Tab.Summons ? Tab.Claimed : value;
 		private static string Amount(long value) => CommandCosts.Format(value);
 		private static string Capacity(int value) => value < 0 ? "Unlimited" : value.ToString();
-		private static string PartyPrice(ZDO data) => !haveUsage ? "" : CompanionNetwork.PriceLabel(usage.Quote(data));
+		private static readonly Dictionary<ZDOID,long> hostQuotes = new Dictionary<ZDOID,long>();
+		private static long DisplayQuote(ZDO data) => hostQuotes.TryGetValue(data.m_uid,out long units) ? units : usage.Quote(data);
+		private static string PartyPrice(ZDO data) => !haveUsage ? "" : CompanionNetwork.PriceLabel(DisplayQuote(data));
 		private static void ResetParty()
 		{
 			partyBook = showPartyOrders = planning = haveUsage = false;
@@ -35,7 +38,9 @@ namespace Kratyr.Companions
 			staying.Clear();
 			partyCards.Clear();
 			partySummary = hoverQuote = null;
+			displayedParty = null;
 			usage = default;
+			hostQuotes.Clear();
 			if (!IsOpen) portraits.Clear();
 		}
 		private static void PickPartyRow(RosterRow row)
@@ -86,20 +91,23 @@ namespace Kratyr.Companions
 		}
 		private static void RefreshPartyCards()
 		{
+			if (ReferenceEquals(displayedParty,usage.Party)) return;
+			displayedParty = usage.Party;
 			partyCards.Clear();
 			if (!haveUsage || usage.Party == null) return;
 			string budget = usage.Budget < 0 ? "Unlimited" : Amount(usage.Budget);
 			long left = usage.Budget - usage.Spent;
 			string remaining = usage.PendingRank ? "Rank pending" : usage.Budget < 0 ? "Unlimited" :
 				left < 0 ? Amount(-left) + " over" : Amount(left) + " free";
-			if (usage.FollowerLimit >= 0 && usage.Followers >= usage.FollowerLimit) remaining += "   Active follower limit reached";
+			if (usage.FollowerLimit >= 0 && usage.Followers >= usage.FollowerLimit)
+				remaining += usage.Followers == usage.FollowerLimit ? "   Active follower limit reached" : $"   {usage.Followers-usage.FollowerLimit} over body limit";
 			partySummary = $"Command {Amount(usage.Spent)}/{budget}    {remaining}    Active {usage.Followers}/{Capacity(usage.FollowerLimit)}    Claimed {usage.Claims}/{Capacity(usage.ClaimLimit)}";
 			foreach (var member in usage.Party)
 			{
 				string name = member.Name;
 				if (Localization.instance != null && name.StartsWith("$",StringComparison.Ordinal)) name = Localization.instance.Localize(name);
 				partyCards.Add(new PartyCard { Entry = member, Portrait = PartyPortrait(member.Prefab,member.Summon),
-					Label = name, Price = member.Units < 0 ? "Pending" : $"{member.Stars}?   {Amount(member.Units)} pt" });
+					Label = name, Price = member.Units < 0 ? "Pending" : $"{member.Stars}★   {Amount(member.Units)} pt" });
 			}
 		}
 		private static void SelectPartyMember(ZDOID id)
@@ -107,11 +115,12 @@ namespace Kratyr.Companions
 			if (tab != Tab.Following) SelectRosterPage(Tab.Following);
 			RefreshRoster(Player.m_localPlayer);
 			var row = roster.Find(x => x.Id == id);
-			if (row.Id != ZDOID.None) PickPartyRow(row);
+			if (row.Id != ZDOID.None) { PickPartyRow(row); rosterScroll.y = Math.Max(0, roster.FindIndex(x => x.Id == id) - 2) * 32; }
 			else { selectedRosterId = id; nextRosterRefresh = 0; }
 		}
 		private static void DrawPartyRail()
 		{
+			using var timing = PerformanceTrace.Measure("Party rail");
 			GUILayout.Label(haveUsage ? partySummary ?? "Refreshing party..." : "Waiting for host party...", sectionStyle, SliderWidth);
 			if (!haveUsage) return;
 			int columns = Mathf.Clamp((int)((window.width - 48) / 145), 2, 8);
@@ -146,7 +155,7 @@ namespace Kratyr.Companions
 				if (Event.current.rawType == EventType.MouseUp && dragRecruit != ZDOID.None && box.Contains(Event.current.mousePosition))
 				{
 					var recruit = roster.Find(r => r.Id == dragRecruit);
-					if (recruit.Creature && recruit.Id != entry.Id && CanStay(entry.Id))
+					if (recruit.Creature && recruit.Id != entry.Id && CanStay(entry.Id) && CanPlan(recruit.Creature))
 						queuedAction = () => { PickPartyRow(recruit); planning = true; staying.Add(entry.Id); };
 				}
 				if (GUI.Button(box,GUIContent.none,GUIStyle.none))
@@ -158,7 +167,7 @@ namespace Kratyr.Companions
 				GUI.Label(new Rect(box.x+42,box.y+20,box.width-44,22),card.Price,creaturePageStyles[branch].Caption);
 				if (entry.Id == selectedRosterId) DrawSelectionOutline(box);
 				if (box.Contains(Event.current.mousePosition) && entry.Units >= 0)
-					hoverQuote = card.Label+" ? "+card.Price+(usage.Budget<0 ? "" : $" ? {Amount(usage.Budget-usage.Spent+entry.Units)} free if stopped");
+					hoverQuote = card.Label+" · "+card.Price+(usage.Budget<0 ? "" : $" · {Amount(usage.Budget-usage.Spent+entry.Units)} free if stopped");
 				int segments = entry.Units > 60 ? 1 : (int)Math.Max(1,(entry.Units+4)/5);
 				float step = (box.width-6)/segments;
 				for (int j=0;j<segments;j++)
@@ -184,6 +193,14 @@ namespace Kratyr.Companions
 				}
 			}
 		}
+		private static bool CanPlan(Character creature)
+		{
+			var data = GameAccess.Data(creature);
+			if (!haveUsage || data == null || !Player.m_localPlayer || data.GetLong(ZDOVars.s_user) != 0) return false;
+			long units = DisplayQuote(data);
+			return units >= 0 && (usage.Budget < 0 || units <= usage.Budget) &&
+				data.GetLong(CompanionState.ControllerKey) != Player.m_localPlayer.GetPlayerID();
+		}
 		private static bool CanStay(ZDOID id)
 		{
 			var data = ZDOMan.instance?.GetZDO(id);
@@ -199,10 +216,10 @@ namespace Kratyr.Companions
 			if (!haveUsage || !row.Creature) return;
 			var data = GameAccess.Data(row.Creature);
 			if (data == null) return;
-			long units = usage.Quote(data);
+			long units = DisplayQuote(data);
 			bool active = data.GetLong(CompanionState.ControllerKey) == Player.m_localPlayer.GetPlayerID();
 			hoverQuote = units < 0 ? "Waiting for rank" : $"{Amount(units)} pt" + (active ? " already counted" :
-				usage.Budget < 0 ? " ? Unlimited" : $" ? {Amount(usage.Budget-usage.Spent-units)} remaining");
+				usage.Budget < 0 ? " · Unlimited" : $" · {Amount(usage.Budget-usage.Spent-units)} remaining");
 		}
 		private static bool restorePartyFocus;
 		private static int stayCursor;
@@ -265,7 +282,7 @@ namespace Kratyr.Companions
 			}
 			if (accept && selected) { savedPartyFocus = "PartySelection"; OpenPartyBook(); return true; }
 			if (!selected || details == null || !haveUsage) return false;
-			if (Key(KeyCode.P,KeyCode.JoystickButton3) && details.State.Controller != details.Actor)
+			if (Key(KeyCode.P,KeyCode.JoystickButton3) && CanPlan(selected))
 			{
 				planning = !planning;
 				return true;
@@ -274,7 +291,7 @@ namespace Kratyr.Companions
 			{
 				var data=GameAccess.Data(selected);
 				if (data!=null && usage.Fits(usage.Quote(data))) QueueCommand(Command.Follow);
-				else planning = true;
+				else planning = CanPlan(selected);
 				return true;
 			}
 			if ((input.GetKeyDown(KeyCode.KeypadMinus) || input.GetKeyDown(KeyCode.JoystickButton2)) && CanStay(selectedRosterId))
@@ -286,7 +303,7 @@ namespace Kratyr.Companions
 		}
 		private static void DrawStayPreview(long units)
 		{
-			GUILayout.Label("Stay behind ? preview only",sectionStyle);
+			GUILayout.Label("Stay behind · preview only",sectionStyle);
 			long projected = usage.Spent + units;
 			int bodies = usage.Followers + 1;
 			foreach (var card in partyCards)
@@ -294,7 +311,7 @@ namespace Kratyr.Companions
 				var id = card.Entry.Id;
 				if (!CanStay(id) || card.Entry.Units < 0) continue;
 				bool marked = staying.Contains(id);
-				if (GUILayout.Button((stayCursor < partyCards.Count && partyCards[stayCursor] == card ? "> " : "") + (marked ? "? " : "+ ") + card.Label + "   " + card.Price,marked ? activeButtonStyle : buttonStyle))
+				if (GUILayout.Button((stayCursor < partyCards.Count && partyCards[stayCursor] == card ? "> " : "") + (marked ? "- " : "+ ") + card.Label + "   " + card.Price,marked ? activeButtonStyle : buttonStyle))
 					queuedAction = () => { if (!staying.Remove(id)) staying.Add(id); };
 				if (marked) { projected -= card.Entry.Units; bodies--; }
 			}
@@ -304,6 +321,7 @@ namespace Kratyr.Companions
 		}
 		private static void DrawPartyPreview()
 		{
+			using var timing = PerformanceTrace.Measure("Party preview");
 			var d = details;
 			if (d == null || !selected || d.State.Lost || CompanionFading.Inspect(LifetimeInspection).Blocked)
 			{
@@ -317,10 +335,10 @@ namespace Kratyr.Companions
 			var header = GUILayoutUtility.GetRect(0,68,SliderWidth);
 			HallPortrait(new Rect(header.x,header.y,62,62),PartyPortrait(data.GetPrefab(),d.State.IsSummon),(int)d.Kind);
 			GUI.Label(new Rect(header.x+72,header.y,header.width-72,32),d.Name,theme.Title);
-			GUI.Label(new Rect(header.x+72,header.y+32,header.width-72,30),d.Species+"   ?   "+classes[(int)d.Kind],theme.Caption);
+			GUI.Label(new Rect(header.x+72,header.y+32,header.width-72,30),d.Species+"   ·   "+classes[(int)d.Kind],theme.Caption);
 			var controls = new OverviewControls(d.State,d.Actor,d.Mood,d.Allowed,d.InRange,CompanionNetwork.ClaimingAllowed,
 				Plugin.Settings.UnclaimedFollow.Value,Plugin.Settings.Claiming.Value,CompanionNetwork.CanOrderFollowerCombat);
-			long units = haveUsage ? usage.Quote(data) : -1;
+			long units = haveUsage ? DisplayQuote(data) : -1;
 			bool mounted = data.GetLong(ZDOVars.s_user)!=0;
 			string blocked = !d.InRange ? $"Move within {d.CommandRange:0} m." : d.State.AwaitingSlot ? "Checking staff limit." :
 				mounted ? "Dismount before changing followers." : !d.Allowed ? "You do not have command permission." :
@@ -330,12 +348,12 @@ namespace Kratyr.Companions
 				Rules.Full(usage.Followers,usage.FollowerLimit) ? "Active follower limit reached" :
 				!usage.Fits(units) ? $"Free {Amount(usage.Spent+units-usage.Budget)} more points." : "";
 			long basis = usage.Costs == null ? 5 : usage.Costs.Get(data.GetPrefab()) * 5L;
-			string quote = units < 0 ? "Price pending" : usage.Costs == null ? "Classic ? 1 follower slot" : $"{Amount(basis)} base + {Amount(units-basis)} stars = {Amount(units)} points";
+			string quote = units < 0 ? "Price pending" : usage.Costs == null ? "Classic · 1 follower slot" : $"{Amount(basis)} base + {Amount(units-basis)} stars = {Amount(units)} points";
 			GUILayout.Label(quote,sectionStyle);
 			if (blocked.Length>0) GUILayout.Label(blocked,theme.Note);
 			else if (!controls.Following && usage.Budget >= 0) GUILayout.Label(Amount(usage.Budget-usage.Spent-units)+" remaining after adding",theme.Caption);
 			var commands = GUILayoutUtility.GetRect(0,buttonStyle.fixedHeight,SliderWidth);
-			CommandCell(GridCell(commands,0,3),controls.Following ? "? Stop following" : controls.BorrowOnFollow ? "+ Borrow" : "+ Follow",
+			CommandCell(GridCell(commands,0,3),controls.Following ? "- Stop following" : controls.BorrowOnFollow ? "+ Borrow" : "+ Follow",
 				controls.Following ? Command.Wander : Command.Follow, controls.Following ? controls.Control && !mounted : blocked.Length==0,theme.Button,blocked);
 			if (!d.State.IsSummon) CommandCell(GridCell(commands,1,3),controls.Owner ? "Release claim" : "Claim",
 				controls.Owner ? Command.Release : Command.Claim,controls.CanClaim,theme.Button,"Claims are separate from points.");
@@ -345,16 +363,16 @@ namespace Kratyr.Companions
 				queuedAction = OpenPartyBook;
 			}
 			previewScroll = GUILayout.BeginScrollView(previewScroll,SliderWidth,Grow);
-			if (haveUsage && !controls.Following && units >= 0 && (usage.Budget<0 || units<=usage.Budget) && partyCards.Count>0)
+			if (haveUsage && controls.CanFollow && !controls.Following && !mounted && !d.State.AwaitingSlot && units >= 0 && (usage.Budget<0 || units<=usage.Budget) && partyCards.Count>0)
 			{
 				if (GUILayout.Button(planning ? "Close preview" : "Plan a swap",buttonStyle)) queuedAction = () => planning = !planning;
 				if (planning) DrawStayPreview(units);
 			}
 			GUILayout.Label(d.Stats+"    "+d.Distance,theme.Note);
 			GUILayout.Label(d.Ownership+"    "+d.Movement,theme.Note);
-			string Percent(float? value) => value.HasValue ? $"{value:0.#}%" : "?";
+			string Percent(float? value) => value.HasValue ? $"{value:0.#}%" : "—";
 			GUILayout.Label($"Trust {Percent(d.Trust)}    Bond {Percent(d.Bond)}    Mood {d.Mood}",theme.Note);
-			if (d.Traits != null && d.Traits.Length > 0) GUILayout.Label("Trait   "+(CreatureTraits.Find(d.Traits[0])?.Name ?? "Unavailable"),theme.Note);
+			GUILayout.Label("Trait   "+(d.Traits == null ? "Unavailable" : d.Traits.Length == 0 ? "None" : CreatureTraits.Find(d.Traits[0])?.Name ?? "Unavailable"),theme.Note);
 			if (!string.IsNullOrEmpty(d.MoodText)) GUILayout.Label(d.MoodText,theme.Note);
 			if (d.State.IsSummon) DrawCreatureTimers(data.m_uid,true,CompanionFading.Inspect(data.m_uid),pinToBottom:false);
 			GUILayout.EndScrollView();

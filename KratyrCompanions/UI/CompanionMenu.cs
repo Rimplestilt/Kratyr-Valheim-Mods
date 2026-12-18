@@ -643,6 +643,7 @@ namespace Kratyr.Companions
 
 		private static void RefreshRoster(Player player)
 		{
+			using var timing = PerformanceTrace.Measure("Party roster refresh");
 			nextRosterRefresh = Time.unscaledTime + 0.75f;
 			long actor = player.GetPlayerID();
 			string actorName = player.GetPlayerName();
@@ -650,6 +651,12 @@ namespace Kratyr.Companions
 			if (RequestsRoster && Time.unscaledTime >= nextSlotRefresh)
 			{
 				haveUsage = CompanionNetwork.TryRosterUsage(player, ActiveRosterView, out usage, out worldRoster);
+				hostQuotes.Clear();
+				if (haveUsage)
+				{
+					foreach (var entry in worldRoster) hostQuotes[entry.Id] = entry.Units;
+					if (usage.Party != null) foreach (var entry in usage.Party) hostQuotes[entry.Id] = entry.Units;
+				}
 				nextSlotRefresh = Time.unscaledTime + (CompanionNetwork.IsHost ? 2f : 0.5f);
 			}
 			roster.Clear();
@@ -1533,7 +1540,7 @@ namespace Kratyr.Companions
 					if (index < 0)
 					{
 						int group = (int)entry.SummonGroup;
-						GUI.Label(new Rect(0, y, width, rowHeight), tab == Tab.Nearby ? (entry.Eligible ? "Available ? " : "") + Groups[(int)entry.Group]
+						GUI.Label(new Rect(0, y, width, rowHeight), tab == Tab.Nearby ? (entry.Eligible ? "Available · " : "") + Groups[(int)entry.Group]
 							: $"{SummonGroups[group]} ({summonCounts[group]})", sectionStyle);
 						continue;
 					}

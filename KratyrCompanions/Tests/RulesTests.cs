@@ -821,6 +821,9 @@ internal static class Program
 		Check(CommandCosts.Fits(3,8,60,70,10) && !CommandCosts.Fits(4,8,70,70,5), "four classes at fourteen");
 		Check(70-2*CommandCosts.Units(3,11,StarPricing.PerStar)==18 && 75-2*CommandCosts.Units(3,11,StarPricing.PerStar)==23 &&
 			100-3*CommandCosts.Units(3,11,StarPricing.PerStar)==22 && 75==3*CommandCosts.Units(3,11,StarPricing.FullFive), "bear comparisons");
+		Check(CommandCosts.Units(2,1,StarPricing.PerStar) != CommandCosts.Units(2,4,StarPricing.PerStar), "same prefab different ranks");
+		Check(!CommandCosts.Fits(2,8,80,70,5) && CommandCosts.Fits(2,-1,80,-1,5), "over budget and unlimited");
+		Check(CommandCosts.Fits(0,8,0,70,70) && !CommandCosts.Fits(1,8,70,70,5), "exact and exceeded");
 		var commandPrices = new CommandCosts(Array.Empty<string>());
 		int Price(string id) => commandPrices.Get(id.GetStableHashCode());
 		Check(Price("Boar") == 1, "command cost Boar");
@@ -892,6 +895,8 @@ internal static class Program
 		Check(variants.Get("Troll_Variant_A".GetStableHashCode()) == 5 && variants.Get("Troll_Variant_B".GetStableHashCode()) == 2 && variants.Get("FakeTroll_Variant_A".GetStableHashCode()) == 2, "exact overrides and recognized variants");
 		variants.RegisterVariants(Array.Empty<string>());
 		Check(variants.Get("Troll_Variant_A".GetStableHashCode()) == 2, "absent provider");
+		var exactPrices = new CommandCosts(new[]{"Troll=100","Neck=2"});
+		Check(exactPrices.Get("Troll".GetStableHashCode())==100 && exactPrices.Get("Neck".GetStableHashCode())==2 && exactPrices.Version!=commandPrices.Version, "custom price boundaries and policy revision");
 		Check(Price("UnknownPrefab") == 2 && new CommandCosts(new[]{"Troll=5"}).Get("Troll".GetStableHashCode()) == 5, "fallback and override");
 		Check(CommandCosts.Fits(2,8,Price("Troll")+Price("Bjorn"),8,Price("Neck")), "mixed party fits");
 		Check(!CommandCosts.Fits(2,8,6,8,3) && !CommandCosts.Fits(8,8,8,12,1), "independent ceilings");
