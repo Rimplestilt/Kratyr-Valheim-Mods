@@ -9,6 +9,7 @@ namespace Kratyr.Companions
 	internal enum AlertLevel { Critical, Agitation, Quiet }
 	internal sealed class PresentationSettings
 	{
+		internal readonly ConfigEntry<bool> AutoMenuScale, ProtectMenu;
 		internal readonly ConfigEntry<bool> MarkOutline, Enabled, DirectHud, AlwaysTwo, GrowDown, Species, Secondary, Icons, Timers, Marks, GroupKind, Numbers, Tips, Recovery, Effects;
 		internal readonly ConfigEntry<int> Limit, Threshold, Maximum, Scale, Width, Gap, Opacity, Density, BookDensity, FontSize, BorderWidth, PositionX, PositionY, MarkScale, MenuScale;
 		internal readonly ConfigEntry<HudPreset> Preset;
@@ -55,7 +56,15 @@ namespace Kratyr.Companions
 			Marks=Bind("HUD","StaffMarks",true,"Show faction-colored staff marks."); GroupKind=Bind("HUD","GroupByKind",false,"Group the name-sorted list by faction.");
 			Placement=Bind("Book","TooltipPosition",TooltipPosition.Below,"Place hover text below or above the cursor or at the bottom left of the menu.");
 			DefaultBook=Bind("Book","StartPage",BookStart.Overview,"Preferred inspection page.");
-			MenuScale=N("Book","MenuScalePercent",100,75,150);
+			MenuScale=N("Book","MenuScalePercent",100,50,300);
+			AutoMenuScale=Bind("Book","AutoMenuScale",true,"Scale by rendering height before applying your percentage.");
+			ProtectMenu=Bind("Book","PreventOffscreen",true,"Keep 12 pixels clear at every edge.");
+			var migrated=config.Bind("Interface.Book","ScaleMigratedV1",false,"Local: existing custom percentages use manual scaling once.");
+			if (!migrated.Value)
+			{
+				if (MenuScale.Value!=100) AutoMenuScale.Value=false;
+				migrated.Value=true;
+			}
 			BookDensity=N("Book","MeterHeight",24,18,32); Numbers=Bind("Book","NumericalAxes",true,"Show axis numbers.");
 			Tips=Bind("Book","Hints",true,"Show book guidance and tooltips.");
 			Alerts=Bind("Notices","ShadowWarnings",AlertLevel.Quiet,"Local observational mood-change notices.");

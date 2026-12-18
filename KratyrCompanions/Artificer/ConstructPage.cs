@@ -10,6 +10,7 @@ namespace Kratyr.Companions
 	{
 		private const float Gap = 4f;
 		private static bool inventoryOpen;
+		internal static bool InventoryVisible => inventoryOpen;
 		private static readonly ItemDrop.ItemData[] replacements = new ItemDrop.ItemData[3];
 		private static readonly Rect[] targets = new Rect[3], moduleTargets = new Rect[ConstructPockets.ModuleSlots];
 		private static ItemDrop.ItemData held;

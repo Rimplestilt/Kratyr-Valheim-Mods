@@ -44,7 +44,7 @@ namespace Kratyr.Companions
 			{ bindingMessage="That shortcut is already assigned.";e.Use();return; }
 			binding.Value=next;binding=null;bindingMessage="";e.Use();
 		}
-		private static readonly string[] SettingsGroups={"Follower HUD","Menus","Notifications","Controls"};
+		private static readonly string[] SettingsGroups={"Follower HUD","Menus","Notifications","Controls","Creature Books","Follower Colors","Advanced"};
 		private static Vector2 settingsScroll;
 		private static bool typingProfile;
 		private static string profileName="", profileStatus="", confirmDelete;
@@ -82,14 +82,23 @@ namespace Kratyr.Companions
 			var cfg=Plugin.Settings;var s=cfg.Presentation;
 			CaptureBinding();
 			int group=settingsGroup;
-			var tabs=SettingsRow(21);
+			var tabs=SettingsRow(36);
 			for(int i=0;i<SettingsGroups.Length;i++)
-				if(GUI.Button(GridCell(tabs,i,SettingsGroups.Length),SettingsGroups[i],settingsGroup==i ? activeButtonStyle : buttonStyle)) group=i;
+			{
+				bool colors=i==5;
+				if (!WideButton(GridCell(tabs,i,SettingsGroups.Length),SettingsGroups[i],colors?choosingFollowerColor:settingsGroup==i)) continue;
+				if (!colors) { group=i; continue; }
+				FinishSettingsInputs();
+				GUI.FocusControl(null);
+				binding=null;
+				typingProfile=false;
+				queuedAction=()=>choosingFollowerColor=!choosingFollowerColor;
+			}
 			GUILayout.Space(6f);
 			if(group!=settingsGroup) {FinishSettingsInputs();typingProfile=false;settingsGroup=group;settingsScroll=Vector2.zero; binding=null;bindingMessage="";}
 			using(new GUILayout.HorizontalScope(Grow))
 			{
-				using(new GUILayout.VerticalScope(GUILayout.Width(Mathf.Clamp(window.width*.39f,275,465)),Grow))
+				using(new GUILayout.VerticalScope(GUILayout.Width(group==0?570:1050),Grow))
 				{
 					settingsScroll=GUILayout.BeginScrollView(settingsScroll,Grow);
 					void Toggle(string title,ConfigEntry<bool> entry,bool inverse=false)
@@ -151,7 +160,28 @@ namespace Kratyr.Companions
 						DrawTogglePair("Group by faction",s.GroupKind,"Outline staff marks",s.MarkOutline);
 						NumericSetting("Staff mark scale (%)",s.MarkScale);
 					}
-					else if(group==1) { GUILayout.Label("Companions menu and Creature Book",sectionStyle);NumericSetting("Menu scale (%)",s.MenuScale);Choice("Tooltip position",s.Placement);DrawMilestoneSettings();var guideRow=SettingsRow(24);cfg.ShowCompendium.Value=GUI.Toggle(guideRow,cfg.ShowCompendium.Value,"Show Compendium button");PlayerHint(guideRow,"Show the searchable handbook beside Settings.");GUILayout.Label("Creature Book",sectionStyle); Choice("Default page",s.DefaultBook);NumericSetting("Meter row height",s.BookDensity);GUILayout.Label("Height of emotion and personality rows in the Temperament tab.",labelStyle);DrawTogglePair("Numeric axis values",s.Numbers,"Tooltips",s.Tips); }
+					else if(group==1)
+					{
+						GUILayout.Label("Menu size and accessibility",wideSection);
+						DrawScaleSettings();
+						Toggle("Show Compendium button",cfg.ShowCompendium);
+						DrawMilestoneSettings();
+					}
+					else if(group==4)
+					{
+						GUILayout.Label("Creature Books",wideSection);
+						Choice("Default page",s.DefaultBook);
+						Choice("Tooltip position",s.Placement);
+						NumericSetting("Meter row height",s.BookDensity);
+						GUILayout.Label("Height of emotion and personality rows in Temperament.",labelStyle);
+						DrawTogglePair("Numeric axis values",s.Numbers,"Tooltips",s.Tips);
+					}
+					else if(group==6)
+					{
+						GUILayout.Label("Performance diagnostics",wideSection);
+						Toggle("Log slow frames and companion timing samples",cfg.LogSlowFrames);
+						GUILayout.Label("Reports include allocation and roster timing data when available.",labelStyle);
+					}
 					else if(group==2) { Choice("Shadow mood notices",s.Alerts);Toggle("Recovery notices",s.Recovery);Toggle("Ability notices",s.Effects);Toggle("Portal results",cfg.PortalNotices); }
 					else
 					{
@@ -168,7 +198,15 @@ namespace Kratyr.Companions
 					if(GUILayout.Button("Reset this group",buttonStyle)) queuedAction=()=>
 					{
 						if(group==3) { binding=null; bindingMessage=""; foreach(var key in Shortcuts(cfg)) key.BoxedValue=key.DefaultValue; return; }
-						PresentationSettings.Reset(group==0 ? s.Hud : group==1 ? s.Book : s.Notices);
+						if(group==4)
+						{
+							foreach(var entry in s.Book)
+								if(entry!=s.AutoMenuScale && entry!=s.MenuScale && entry!=s.ProtectMenu) entry.BoxedValue=entry.DefaultValue;
+							return;
+						}
+						if(group==6) {cfg.LogSlowFrames.Value=false;return;}
+						if(group==1) ResetMenuScale();
+						else PresentationSettings.Reset(group==0 ? s.Hud : s.Notices);
 						if(group==0) {cfg.SimpleFollowerHud.Value=(bool)cfg.SimpleFollowerHud.DefaultValue;cfg.ShowFollowerHud.Value=(bool)cfg.ShowFollowerHud.DefaultValue;}
 						if(group==1) {cfg.ShowCompendium.Value=true;cfg.MilestoneNotifications.Value=(bool)cfg.MilestoneNotifications.DefaultValue;cfg.MilestoneSound.Value=(bool)cfg.MilestoneSound.DefaultValue;}
 						if(group==2) cfg.PortalNotices.Value=(bool)cfg.PortalNotices.DefaultValue;

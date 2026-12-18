@@ -82,6 +82,22 @@ internal static class Program
 		Check(TargetPursuit.Speed(0)==0 && TargetPursuit.Damage(0)==0 && Nearly(TargetPursuit.Speed(1),.10f)
 			&& Nearly(TargetPursuit.Damage(10),.29f),"Focus Fire bonuses are exclusive to ranked orders");
 		var curve = new TrainingCurve(10f, 10f, 2f);
+		// Manual and AI mount strikes enter this same encounter share and combat award.
+		foreach (float ranged in new[]{0f,.5f,1f})
+		foreach (bool kill in new[]{false,true})
+		{
+			var mountRecord=new CreatureTrainingRecord();
+			float share=CreatureTrainingRules.Share(40f,50f,100f,50f,1,0f);
+			mountRecord.Award(new TrainingAward(share,share,TrainingActivity.Combat,kill,secondary:ranged),curve,curve,1,100);
+			var mountStrength=mountRecord.Attributes[(int)CreatureAttribute.Strength];
+			var precision=mountRecord.Attributes[(int)CreatureAttribute.Precision];
+			Check(mountStrength.Natural==(ranged==0?1:0) && precision.Natural==(ranged==1?1:0)
+				&& Nearly(mountStrength.XP,ranged==0?2f:ranged==1?0f:6f)
+				&& Nearly(precision.XP,ranged==1?2f:ranged==0?0f:6f)
+				&& Nearly(mountRecord.Attributes[(int)CreatureAttribute.Vitality].XP,5f)
+				&& Nearly(mountRecord.Attributes[(int)CreatureAttribute.Agility].XP,3f)
+				&& mountRecord.Kills==(kill?1:0) && mountRecord.Assists==(kill?0:1),"combat share trains melee, ranged and mixed attributes");
+		}
 		var care = new CreatureTrainingRecord();
 		care.Award(new TrainingAward(24f, 24f, TrainingActivity.Revival), curve, curve, 1, 100);
 		Check(care.Attributes[(int)CreatureAttribute.Recovery].Natural == 1
@@ -805,8 +821,44 @@ internal static class Program
 			&& !View(golem,combat:false).Combat && View(golem,combat:false).CanClaim, "Host and range restrictions");
 	}
 
+	private static void TestMenuMetrics()
+	{
+		void Size(int w,int h,bool auto,int preference,double expected,int x,int y)
+		{
+			double z=MenuMetrics.Scale(w,h,auto,preference,true,1);
+			Check(Math.Abs(z*100-expected)<0.006 && Math.Abs(z*1640-x)<=1 && Math.Abs(z*950-y)<=1,"wide menu scale");
+		}
+		Size(1920,1080,true,100,100,1640,950);
+		Size(2560,1080,true,100,100,1640,950);
+		Size(1920,1200,true,100,110,1804,1045);
+		Size(2560,1440,true,100,125,2050,1188);
+		Size(3440,1440,true,100,125,2050,1188);
+		Size(3440,1440,true,110,137.5,2255,1306);
+		Size(3440,1440,false,140,140,2296,1330);
+		Size(3840,2160,true,100,185,3034,1758);
+		Size(1920,1080,true,150,111.16,1823,1056);
+		foreach (int width in new[]{1280,1600,1920,2560,3440,3840,5120})
+			for (int height=720;height<=3000;height+=15)
+				foreach (int percent in new[]{50,100,110,150,300})
+				{
+					double z=MenuMetrics.Scale(width,height,true,percent,true,1);
+					Check(z>0 && z*1640<=width-23.999 && z*950<=height-23.999,"protected fit");
+				}
+		Check(MenuMetrics.Scale(0,0,true,100,true,1.25)==1.25 && MenuMetrics.Valid(301)==100,"invalid viewport or percentage");
+		Check(MenuMetrics.Scale(1640,950,false,300,false,1)==1 && MenuMetrics.Auto(990)==90,"essential bounds and interpolation");
+		Check(MenuMetrics.Pages(8,8)==1 && MenuMetrics.Pages(8,-1)==2 && MenuMetrics.Pages(9,0)==2,"page count");
+		long spent=0;
+		foreach (int price in new[]{1,1,2,2}) spent+=CommandCosts.Units(price,0,StarPricing.Off);
+		long wolf=CommandCosts.Units(2,0,StarPricing.Off);
+		Check(spent==30 && CommandCosts.Fits(4,8,spent,55,wolf) &&
+			Math.Abs(MenuMetrics.Meter(spent+wolf,55)-8d/11)<0.00001 && spent==30,"6/11 to 8/11 projection");
+		Check(!CommandCosts.Fits(8,8,spent,55,wolf) && !CommandCosts.Fits(4,8,55,55,wolf),"body and command limits");
+		Check(Math.Abs(MenuMetrics.Meter(26,55)-5.2/11)<.00001 && MenuMetrics.Meter(1,0)==0,"exact meter");
+	}
+
 	private static void Main()
 	{
+		TestMenuMetrics();
 		foreach (int stars in new[] {0,1,4,5,6,9,10,11,60})
 		{
 			Check(CommandCosts.Units(3,stars,StarPricing.Off)==15, "off");

@@ -20,6 +20,7 @@ namespace Kratyr.Companions
 		private static ItemDrop.ItemData held;
 		private sealed class PlayerView { internal bool InventoryOpen; }
 		private static readonly ConditionalWeakTable<Player, PlayerView> playerViews = new ConditionalWeakTable<Player, PlayerView>();
+		internal static bool InventoryVisible => ShowInventory && visible!=ZDOID.None;
 		private static bool ShowInventory => Player.m_localPlayer && playerViews.GetOrCreateValue(Player.m_localPlayer).InventoryOpen;
 		private static bool heldFromPlayer, awaitingPlacement, nearby, manageable;
 		private static Vector2 dragStart, cursor, cursorScreen;
@@ -230,8 +231,10 @@ namespace Kratyr.Companions
 
 		internal static Rect GuiSafeArea()
 		{
+			if (CompanionMenu.DrawingDock) return new Rect(16,200,1608,734);
 			var safe = Screen.safeArea;
-			return new Rect(safe.xMin, Screen.height - safe.yMax, safe.width, safe.height);
+			float scale=Mathf.Max(.01f,CompanionMenu.InventoryZoom);
+			return new Rect(safe.xMin/scale,(Screen.height-safe.yMax)/scale,safe.width/scale,safe.height/scale);
 		}
 
 		internal static float FitCells(Rect safe, float parentWidth, int columns, int rows)

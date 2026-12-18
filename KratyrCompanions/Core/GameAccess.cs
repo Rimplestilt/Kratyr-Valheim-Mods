@@ -214,6 +214,8 @@ namespace Kratyr.Companions
 
 		internal static void InstallInspection()
 		{
+			new Terminal.ConsoleCommand("kratyr_ui_reset", "Restore local automatic menu scale and safe margins.",
+				(Terminal.ConsoleEvent)(args => { CompanionMenu.ResetMenuScale(); args.Context.AddString("Kratyr menu scale reset."); }));
 			new Terminal.ConsoleCommand("kratyr_inspect_creature", "Inspect the creature you are looking at and its combat target.",
 				(Terminal.ConsoleEvent)(args =>
 				{

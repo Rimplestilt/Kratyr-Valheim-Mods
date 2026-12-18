@@ -12,7 +12,9 @@ For the full experience, we **highly recommend** [Kratyr Taming](https://thunder
 
 ## Party controls
 
-Open the roster to see points, active followers and claims. Select a portrait or open Nearby. Under Claimed, choose Your summons to see staff and lifetime information. Select Creature Book to inspect, train or equip a companion. Escape returns to the party. A swap preview shows what would fit. Stop each outgoing follower separately, then add the new one.
+Select a creature to use its book beside the roster. Find Your summons under Claimed, or filter Nearby by Fits party. Use Orders for the group. Swap planning is a preview. Stop each outgoing follower separately before adding the new one.
+
+In Settings, click Follower Colors to open the palette over your current page. Click the button again or anywhere outside to dismiss it. Under Menus, preview the new size and select Keep within 15 seconds. The local console command kratyr_ui_reset restores automatic scaling, 100 percent preference and screen margins.
 
 New hosts start with weighted parties. Leadership starts at one point, reaches 14 at level 100 and stops at 20 at 500. The separate body limit defaults to eight. A mount needs to follow before riding. With the optional PerStar policy, a one-star Neck needs 1.2 points, so start with a zero-star Neck at level zero. Hosts can set WeightedFollowers to false for classic slots. All peers need matching builds.
 

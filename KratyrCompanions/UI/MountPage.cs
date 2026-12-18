@@ -178,7 +178,10 @@ namespace Kratyr.Companions
 			if (!mountVisible)
 			{
 				ResetMount();
-				if (!construct && creatureTab==CreatureTab.Mount) { creatureTab=CreatureTab.Overview; bookNavigation.Choose(creatureTab); }
+				if (!construct && creatureTab==CreatureTab.Mount) { creatureTab=CreatureTab.Overview;
+					if (!Wide) bookNavigation.Choose(creatureTab);
+					else if (shownPage.Item1!=selectedRosterId) Status="Mount unavailable for this creature. Showing Overview.";
+				 }
 			}
 		}
 

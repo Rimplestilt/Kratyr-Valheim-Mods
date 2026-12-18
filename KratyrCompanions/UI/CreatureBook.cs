@@ -63,7 +63,8 @@ namespace Kratyr.Companions
 			var content=bookMeasure;
 			content.text=text;
 			int size=style.fontSize;
-			while (style.fontSize>11 && style.CalcSize(content).x>area.width) style.fontSize--;
+			int minimum=Wide ? 15 : 11;
+			while (style.fontSize>minimum && style.CalcSize(content).x>area.width) style.fontSize--;
 			if (area.Contains(Event.current.mousePosition) && (tip!=null || style.CalcSize(content).x>area.width)) bookHint=tip ?? text;
 			GUI.Label(area,content,style);
 			style.fontSize=size;

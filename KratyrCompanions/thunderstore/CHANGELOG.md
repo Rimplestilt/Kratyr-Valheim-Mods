@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.34.3
+
+- Follower Colors now opens over the current Settings page. Click its button again, click outside or press Escape to dismiss it without losing your place.
+
+## 0.34.2
+
+- Compare companions and use the editable Creature Book alongside a searchable roster. View exact costs, filter nearby creatures by available capacity, and use Orders from the party strip.
+- Switch between Party and Player. Settings and Compendium have their own pages. Follower colors are in Settings.
+- Automatic menu scaling fits the screen independently of the HUD. Preview changes for 15 seconds or use kratyr_ui_reset to recover.
+
 ## 0.34.1
 
 - New profiles use weighted parties, starting at one point and reaching 14 at Leadership 100 and 20 at 500. Existing settings are preserved.

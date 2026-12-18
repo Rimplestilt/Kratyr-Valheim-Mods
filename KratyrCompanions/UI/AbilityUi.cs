@@ -1033,12 +1033,13 @@ namespace Kratyr.Companions
 			}
 			else if(!state.Acquired || !passive || storage)
 			{
-				string caption=state.CanUse ? storage ? "Open storage" : "Use" : status;
+				string caption=!state.Acquired ? "Locked" : storage ? "Open storage" : "Use";
 				if(CardAction(action,caption,status,state.CanUse,false,palette,ivory)) queue(()=>Activate(ability));
 			}
 			action.x=inner.xMax-action.width;
 			string upgrade=(cost>0 || ability==CompanionAbility.Target) && !met ? $"Requires Leadership {required}" : unranked && state.Acquired ? "Unlocked" : state.UpgradeLabel(rank,cost);
-			if(CardAction(action,upgrade,cost>0 ? $"{upgrade} · {cost} pts required, {points} available" : upgrade,met && state.CanUpgrade,true,palette,ivory))
+			string shortAction=!met ? "Locked" : state.CanUpgrade || cost>0 ? (state.Acquired?"Rank up":"Unlock")+" / "+cost+" pts" : upgrade;
+			if(CardAction(action,shortAction,cost>0 ? $"{upgrade} · {cost} pts required, {points} available" : upgrade,met && state.CanUpgrade,true,palette,ivory))
 				queue(()=>CompanionAbilities.Upgrade(ability));
 		}
 
@@ -1148,7 +1149,7 @@ namespace Kratyr.Companions
 			cardHeading.normal.textColor = label.normal.textColor;
 			lockedLabel = new GUIStyle(label);
 			lockedHeading = new GUIStyle(cardHeading);
-			lockedLabel.normal.textColor = lockedHeading.normal.textColor = CompanionPalette.Text(false);
+			lockedLabel.normal.textColor = lockedHeading.normal.textColor = new Color32(224,211,187,255);
 			GUIStyle Tint(GUIStyle source,Color ink)
 			{
 				var style=new GUIStyle(source);

@@ -228,8 +228,6 @@ namespace Kratyr.Companions
             var pack=Player.m_localPlayer.GetInventory();
             var theme=CompanionPalette.Menu;
             var safe=WardenCargoUi.GuiSafeArea();
-            float zoom=Math.Max(.01f,menuZoom);
-            safe=new Rect(safe.position/zoom,safe.size/zoom);
             int w=Math.Max(pack.GetWidth(),bags.GetWidth()), rows=pack.GetHeight()+bags.GetHeight();
             parent.width=WardenCargoUi.FitParentWidth(safe,parent.width,w);
             const float header=32;
@@ -305,8 +303,6 @@ namespace Kratyr.Companions
 			int w=pack.GetWidth(),h=pack.GetHeight();
 			if (w<1 || h<1) return;
 			var safe=WardenCargoUi.GuiSafeArea();
-			float zoom=Math.Max(.01f,menuZoom);
-			safe=new Rect(safe.position/zoom,safe.size/zoom);
 			parent.width=WardenCargoUi.FitParentWidth(safe,parent.width,w);
 			float side=WardenCargoUi.FitCells(safe,parent.width,w,h);
 			var panel=WardenCargoUi.InventoryBounds(parent,safe,w,h,side);

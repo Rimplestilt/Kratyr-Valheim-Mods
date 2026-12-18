@@ -28,9 +28,9 @@ namespace Kratyr.Companions
 
 		private static void NumericSetting(string title,ConfigEntry<int> entry)
 		{
-			var row=SettingsRow(24);
+			var row=SettingsRow(32);
 			var field=new Rect(row.xMax-44,row.y+1,44,row.height-2);
-			float labelWidth=Mathf.Min(143,row.width*.41f);
+			float labelWidth=Mathf.Min(230,row.width*.41f);
 			GUI.Label(new Rect(row.x,row.y,labelWidth,row.height),title,labelStyle);
 			float start=row.x+labelWidth+3;
 			var slider=new Rect(start,row.center.y-6,Mathf.Max(1,field.x-start-8),16);
@@ -81,7 +81,7 @@ namespace Kratyr.Companions
 
 		private static void DrawMilestoneSettings()
 		{
-			var row=SettingsRow(24);
+			var row=SettingsRow(32);
 			var settings=Plugin.Settings;
 			void Setting(int column,string label,ConfigEntry<bool> entry,string hint,bool enabled)
 			{
