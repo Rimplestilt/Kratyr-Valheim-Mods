@@ -148,6 +148,24 @@ internal static class Program
 	private static void CheckTack()
 	{
 		var assembly = typeof(MountEquipment).Assembly;
+		foreach (var (id,name,vertices,triangles,width,height,depth) in new[]{
+			("Kratyr_RidingSaddle","KT_WayfarerSaddle",766,300,.695,.623,.770),
+			("Kratyr_MistboundSaddle","KT_MistboundSaddle",756,300,.695,.644,.770),
+			("Kratyr_WayfarerBackCarrier","KT_WayfarerBackCarrier",554,264,.586,.5785,.5955),
+			("Kratyr_MistboundBackCarrier","KT_MistboundBackCarrier",586,284,.586,.6035,.6035)})
+		{
+			Check(TackArt.TierName(id)==name,"tier model "+id);
+			using var data=assembly.GetManifestResourceStream("KratyrTaming."+name+".meshes");
+			using var mesh=new BinaryReader(data);
+			Check(data.Length==4+32*vertices+6*triangles,"tier mesh size "+name);
+			CheckMesh(mesh,(triangles,width,height,depth),MountFit.UsesCarrierPair(id,"Vertical")?"carrier":"saddle");
+			Check(data.Position==data.Length,"one complete model "+name);
+		}
+		foreach (var item in RidingGear.All.Where(g=>g.Tier==RidingGear.Grade.Makeshift || RidingGear.Accessory(g.Id)))
+			Check(TackArt.TierName(item.Id)==null,"original art "+item.Id);
+		using (var image=new BinaryReader(assembly.GetManifestResourceStream("KratyrTaming.KT_TierTack.png")))
+			Check(image.ReadUInt32()==0x474E5089 && image.ReadBytes(12).Length==12 && image.ReadUInt32()==0x20000 &&
+				image.ReadUInt32()==0x10000,"512 x 256 tier atlas");
 		Check(TackArt.Names.Length==20 && TackArt.Names[0]=="Royal Blue" && TackArt.Names.Distinct().Count()==20 &&
 			!TackArt.ValidVariant(-1) && !TackArt.ValidVariant(20),"seat palette defaults and bounds");
 		Check(!TackArt.Dyeable(MountEquipment.Bags) && !TackArt.Dyeable("SaddleLox"),"exclude bags and native gear");

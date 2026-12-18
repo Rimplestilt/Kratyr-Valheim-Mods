@@ -94,7 +94,7 @@ namespace Kratyr.Taming
 			if (!root || !hide || !atlas) return;
 			if (!ValidVariant(variant)) variant=0;
 			var renderer=root.GetComponentInChildren<MeshRenderer>(true);
-			if (!renderer) return;
+			if (!renderer || (tierMaterial && renderer.sharedMaterial==tierMaterial)) return;
 			if (ids[variant]==0) { renderer.sharedMaterial=hide; return; }
 			if (!colors[variant])
 			{
