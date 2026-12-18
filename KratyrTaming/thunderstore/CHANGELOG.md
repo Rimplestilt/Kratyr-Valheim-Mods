@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.14
+
+- Wayfarer and Mistbound saddles and back carriers now have distinct models with painted colors. Existing items update automatically. Inventory icons and saved color choices are unchanged.
+
 ## 0.9.12
 
 - Mounted attacks now cost stamina per move. The HUD shows estimated damage, cost, available power and rider protection. A partial payment weakens the attack. Hosts can inspect prices with kt_attack_dump.
