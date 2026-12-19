@@ -36,7 +36,7 @@ namespace Kratyr.Taming
 	[TamingNetwork]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Id = "com.kratyr.taming", Version = "0.9.21";
+		public const string Id = "com.kratyr.taming", Version = "0.9.22";
 		internal static bool HasLegacy => Chainloader.PluginInfos.ContainsKey("Zephyrfit.Taming")
 			|| Chainloader.PluginInfos.ContainsKey("meldurson.LetMeTameYou");
 		internal static bool HasCompanions => Chainloader.PluginInfos.ContainsKey("com.kratyr.companions");
@@ -76,7 +76,7 @@ namespace Kratyr.Taming
 			{
 				BiologyRuntime.Install(harmony);
 				Reproduction.Install(harmony);
-				MagicRiding.InstallBearScale(harmony);
+				MagicRiding.InstallSummonScale(harmony);
 				if (replaceMagicRiding) MagicRiding.Install(harmony);
 				RideView.StabilizeRider=Config.Bind("Riding","StabilizeRider",true,
 					"Align local and remote rider visuals with the animated seat when rendering. Restart required.").Value;

@@ -214,10 +214,11 @@ namespace Kratyr.Companions
 		}
 
 		private static readonly int SummonedBear = "BMP_BjornFriendly".GetStableHashCode();
+		private static readonly int SummonedDrake = "BMP_HatchlingFriendly".GetStableHashCode();
 		// Old summon snapshots can contain independent random width and length. Preserve their height.
-		private static Vector3 BearProportions(ZDO data, Vector3 scale) =>
+		private static Vector3 SummonProportions(ZDO data, Vector3 scale) =>
 			(scale.x != scale.y || scale.z != scale.y) && scale.y > 0f && !float.IsInfinity(scale.y)
-				&& data?.GetPrefab() == SummonedBear ? Vector3.one * scale.y : scale;
+				&& data != null && (data.GetPrefab() == SummonedBear || data.GetPrefab() == SummonedDrake) ? Vector3.one * scale.y : scale;
 
 		private static void SetNaturalScale(Transform transform, Vector3 scale)
 		{
@@ -231,7 +232,7 @@ namespace Kratyr.Companions
 				transform.localScale = saved.Normal;
 				return;
 			}
-			if (creature && (scale.x != scale.y || scale.z != scale.y)) scale = BearProportions(GameAccess.Data(creature), scale);
+			if (creature && (scale.x != scale.y || scale.z != scale.y)) scale = SummonProportions(GameAccess.Data(creature), scale);
 			if (!creature || !scales.TryGetValue(creature, out var state)) { transform.localScale = scale; return; }
 			var data = GameAccess.Data(creature);
 			if (!IsNormalSize(data)) { transform.localScale = scale; return; }
@@ -247,14 +248,14 @@ namespace Kratyr.Companions
 			{
 				// A late scale packet may still carry the old normal size after the toggle was restored.
 				if (creature && data?.GetVec3(TrueScaleKey, Vector3.zero) != Vector3.zero && TryStarScale(creature, data, out var trueScale)) scale = trueScale;
-				transform.localScale = BearProportions(data, scale);
+				transform.localScale = SummonProportions(data, scale);
 			}
 		}
 		private static bool TryStarScale(Character creature, ZDO data, out Vector3 scale)
 		{
 			scale = data?.GetVec3("SLS_SIZE", Vector3.zero) ?? Vector3.zero;
 			if (starWorldScale == null || scale == Vector3.zero) return false;
-			scale = BearProportions(data, scale) * starWorldScale(creature.transform.position);
+			scale = SummonProportions(data, scale) * starWorldScale(creature.transform.position);
 			return true;
 		}
 		// Zephyrfit positions both the model and the seat from scaled bones in LateUpdate.
@@ -310,6 +311,17 @@ namespace Kratyr.Companions
 					// creatures, golems and pending restores need the visual update.
 					if (IsNormalSize(data) || Construct.IsPrefab(data) || scales.TryGetValue(creature, out _))
 						ApplySize(creature, data);
+					else if (data.GetPrefab() == SummonedDrake)
+					{
+						// Already loaded summons may predate the scale setter hooks.
+						var current = creature.transform.localScale;
+						var uniform = SummonProportions(data, current);
+						if (uniform != current)
+						{
+							creature.transform.localScale = uniform;
+							RefitMount(creature);
+						}
+					}
 					if (GuardianRank(data) > 0 && !creature.IsDead()) Guardians.Add(creature);
 				}
 		}
@@ -450,7 +462,7 @@ namespace Kratyr.Companions
 						var native = hasStars ? trueScale : data.GetVec3(BodyBaseKey, fallback);
 						receiveBodyScale.Invoke(body,new object[]{native});
 					}
-					else creature.transform.localScale = hasStars ? trueScale : BearProportions(data, previous.True);
+					else creature.transform.localScale = hasStars ? trueScale : SummonProportions(data, previous.True);
 					RestoreVisuals(previous);
 					scales.Remove(creature);
 					if (GameAccess.Tamed(data)) RefitMount(creature);
@@ -462,10 +474,10 @@ namespace Kratyr.Companions
 			{
 				var prefab = GameAccess.Prefab(data);
 				if (!prefab) return;
-				Vector3 standard = BearProportions(data, prefab.transform.localScale);
+				Vector3 standard = SummonProportions(data, prefab.transform.localScale);
 				Vector3 current = creature.transform.localScale;
 				Vector3 natural = TryStarScale(creature, data, out var fromStars) ? fromStars
-					: BearProportions(data, data.GetVec3(TrueScaleKey, current));
+					: SummonProportions(data, data.GetVec3(TrueScaleKey, current));
 				state = new ScaleState { Normal = standard, True = natural };
 				foreach (var visual in creature.GetComponentsInChildren<LevelEffects>(true))
 				{

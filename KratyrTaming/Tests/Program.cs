@@ -1519,6 +1519,16 @@ internal static class Program
         Check(MountIdentity.Counterpart("BMP_BjornFriendly","BMP_BjornFriendly",aliases)=="Bjorn" &&
             MountIdentity.Counterpart("CustomBear","CustomBear",aliases)=="Bjorn","managed summon source and host addition");
         const string summonDrake="BMP_HatchlingFriendly";
+        var rolled=new UnityEngine.Vector3(1f,1.6f,1.12f);
+        MagicRiding.SummonScale("Hatchling","OtherDrake",ref rolled);
+        Check(rolled.x==1f && rolled.y==1.6f && rolled.z==1.12f,"other clones keep their proportions");
+        MagicRiding.SummonScale("Hatchling",summonDrake,ref rolled);
+        Check(rolled.x==1.3f && rolled.y==rolled.x && rolled.z==rolled.x,"Drake uniform scale before size caching");
+        bool TurnedNeck(float x,float y) => MountFit.LiveAxes(new UnityEngine.Vector3(x,y,0),
+            new UnityEngine.Vector3(-x,y,0), UnityEngine.Vector3.forward,false);
+        Check(!TurnedNeck(1f,1.6f) && TurnedNeck(rolled.x,rolled.y),"rotated Drake saddle passes strict live axes");
+        MagicRiding.SummonScale("Bjorn",MountIdentity.BearSummon,ref rolled);
+        Check(rolled.x==.65f && rolled.y==rolled.x && rolled.z==rolled.x,"summoned bear midpoint unchanged");
         var drakeSpecies=MountIdentity.Counterpart(summonDrake,summonDrake,aliases);
         Check(drakeSpecies=="Hatchling" && MountIdentity.FitKey(summonDrake,drakeSpecies,aliases)=="Hatchling" &&
             RideFlight.Supported(drakeSpecies) && MountedControls.Available(drakeSpecies,"attack_spit",true) &&

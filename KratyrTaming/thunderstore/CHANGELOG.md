@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.22
+
+- Summoned Drakes now have consistent proportions and use the regular Drake saddle fit at their actual size, preventing false saddle distortion warnings.
+
 ## 0.9.21
 
 - MagicPlugin Drake summons now use the regular Drake's saddle, flight controls and airborne attacks.

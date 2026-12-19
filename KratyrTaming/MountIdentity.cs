@@ -12,6 +12,7 @@ namespace Kratyr.Taming
     internal static class MountIdentity
     {
         internal const string BearSummon="BMP_BjornFriendly";
+        internal const string DrakeSummon="BMP_HatchlingFriendly";
 
         // Only the equipment geometry differs. Keep Bjorn for handling, rolls and training.
         internal static string FitKey(string prefab,string species,MountDocument policy) =>
@@ -35,7 +36,7 @@ namespace Kratyr.Taming
             return prefab switch
             {
                 "BMP_BjornFriendly"=>"Bjorn", "BMP_AsksvinFriendly"=>"Asksvin",
-                "BMP_HatchlingFriendly"=>"Hatchling",
+                DrakeSummon=>"Hatchling",
                 "BMP_SeekerBruteFriendly"=>"SeekerBrute", "BMP_CultistFriendly"=>"FenringMage",
                 "BMP_CharredMeleeFriendly"=>"Charred_Melee", "BMP_CharredRangeFriendly"=>"Charred_Archer",
                 "BMP_NeckFriendly"=>"Neck", "BMP_VileFriendly"=>"Vile",

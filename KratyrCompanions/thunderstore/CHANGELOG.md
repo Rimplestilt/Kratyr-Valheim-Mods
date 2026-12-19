@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.13
+
+- Corrected uneven proportions on existing Drake summons when loading, resizing or syncing their size. Their height stays the same.
+
 ## 0.34.12
 
 - New and existing wild creatures and tames use the configured star health when loaded. Injuries keep their percentage, and elite modifiers and companion bonuses apply on top of the corrected health.

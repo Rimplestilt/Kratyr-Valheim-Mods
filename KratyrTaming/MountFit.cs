@@ -112,24 +112,33 @@ namespace Kratyr.Taming
 			neck = prefab.name=="Neck" || prefab.name=="BMP_NeckFriendly";
 			if (neck && prefab.TryGetComponent<CapsuleCollider>(out var original))
 				adultHeight=(original.direction==1 ? Math.Max(original.height,2*original.radius) : 2*original.radius)*Math.Abs(prefab.transform.lossyScale.y);
-			var reference = Resolve(prefab.transform, p.Bone);
+			// The summon inherits offsets in regular Drake metres. Use that same
+			// bind pose so the live root scales the seat and interaction offsets once.
+			var rig = prefab;
+			if (prefab.name == MountIdentity.DrakeSummon && ZNetScene.instance &&
+				MountIdentity.Counterpart(prefab.name,prefab.name,MountRuntime.Policy) == "Hatchling")
+			{
+				var regular = ZNetScene.instance.GetPrefab("Hatchling");
+				if (regular && Resolve(regular.transform, p.Bone)) rig = regular;
+			}
+			var reference = Resolve(rig.transform, p.Bone);
 			bone = Resolve(body, p.Bone);
 			// A summon can wrap the original rig in an extra model transform.
 			// Accept only a unique matching skinned bone on both copies.
 			if ((!bone || !reference) && p.Bone.Contains("/") && c && MountIdentity.Managed(c.GetComponent<ZNetView>().GetZDO()))
 			{
 				string alias="@"+p.Bone.Substring(p.Bone.LastIndexOf('/')+1);
-				reference=Resolve(prefab.transform,alias);
+				reference=Resolve(rig.transform,alias);
 				bone=Resolve(body,alias);
 			}
 			if (!bone || !reference)
 				throw new FormatException("Missing or ambiguous bone: " + p.Bone);
 			// Convert metre offsets along the creature axes into the unmodified bone's local space.
 			// Parenting this fixed inverse bind under the live bone applies its complete animated matrix.
-			var matrix = reference.worldToLocalMatrix * Matrix4x4.TRS(reference.position, prefab.transform.rotation, Vector3.one);
+			var matrix = reference.worldToLocalMatrix * Matrix4x4.TRS(reference.position, rig.transform.rotation, Vector3.one);
 			if (!BindAxes(matrix, out var x, out var y, out var z))
 				throw new FormatException("Singular, reflected or sheared reference bone: " + p.Bone);
-			referenceRootScale = prefab.transform.lossyScale;
+			referenceRootScale = rig.transform.lossyScale;
 			if (!(referenceRootScale.x > 0 && referenceRootScale.y > 0 && referenceRootScale.z > 0))
 				throw new FormatException("Invalid reference scale.");
 			Frame = Child(bone, preview ? "KT Preview Frame" : "KT Mount Frame");
