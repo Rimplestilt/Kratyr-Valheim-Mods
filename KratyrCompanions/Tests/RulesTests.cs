@@ -835,6 +835,16 @@ internal static class Program
 
 	private static void TestMenuMetrics()
 	{
+		Check(MenuMetrics.InventorySlot(0, 0, 52, 4, 8, 10) == 0 &&
+			MenuMetrics.InventorySlot(443, 51, 52, 4, 8, 10) == 7 &&
+			MenuMetrics.InventorySlot(56, 56, 52, 4, 8, 10) == 9, "cargo hits in scroll-local coordinates");
+		Check(MenuMetrics.InventorySlot(52, 0, 52, 4, 8, 10) == -1 &&
+			MenuMetrics.InventorySlot(1, 55, 52, 4, 8, 10) == -1 &&
+			MenuMetrics.InventorySlot(112, 56, 52, 4, 8, 10) == -1 &&
+			MenuMetrics.InventorySlot(-1, 0, 52, 4, 8, 10) == -1 &&
+			MenuMetrics.InventorySlot(448, 0, 52, 4, 8, 10) == -1, "ignore gutters and unoccupied grid area");
+		Check(MenuMetrics.InventorySlot(47, 46, 42.5f, 4, 8, 16) == -1 &&
+			MenuMetrics.InventorySlot(47, 47, 42.5f, 4, 8, 16) == 9, "fractional inventory grid");
 		void Size(int w,int h,bool auto,int preference,double expected,int x,int y)
 		{
 			double z=MenuMetrics.Scale(w,h,auto,preference,true,1);

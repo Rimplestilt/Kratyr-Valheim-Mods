@@ -1109,9 +1109,9 @@ namespace Kratyr.Companions
 				}
 				else window = GUILayout.Window(912637, window, DrawWindow, "", windowStyle, windowSize);
 				if(bankOpen) DrawBankOverlay();
+				if (!Wide || !ShowsPlayer && !ShowsSettings && !compendiumOpen) WardenCargoUi.DrawDrag(window);
 				if (!Wide)
 				{
-					WardenCargoUi.DrawDrag(window);
 					if (creatureTab==CreatureTab.Modifications) ConstructPage.DrawDraggedPart();
 					DrawHeldGear();
 				}
@@ -1568,6 +1568,7 @@ namespace Kratyr.Companions
 				GUILayout.Space(MenuMetrics.BookHeight);
 				if (!string.IsNullOrEmpty(Status)) GUILayout.Label(Status,insetStyle,SliderWidth);
 				DrawBookHint();
+				WardenCargoUi.DrawDragInWindow(window.size);
 			}
 			DragHeader();
 		}
@@ -1837,7 +1838,7 @@ namespace Kratyr.Companions
 			}
 			GUILayout.EndScrollView();
 			if (creatureTab == CreatureTab.Attributes && !detail.Wild) DrawAttributeFooter(detail);
-			if (creatureTab == CreatureTab.Ability) WardenCargoUi.SetCargoViewport(GUILayoutUtility.GetLastRect());
+			if (creatureTab == CreatureTab.Ability) WardenCargoUi.FinishCargoInput(GUILayoutUtility.GetLastRect());
 			if (creatureTab == CreatureTab.Modifications) ConstructPage.SetModificationsViewport(GUILayoutUtility.GetLastRect());
 			DrawCreatureTimers(id, detail.State.IsSummon, fading);
 			GUILayout.EndVertical();
@@ -2008,7 +2009,7 @@ namespace Kratyr.Companions
 			{
 				WardenCargoUi.Draw(data, labelStyle, button, action => queuedAction = action);
 				GUILayout.EndScrollView();
-				WardenCargoUi.SetCargoViewport(GUILayoutUtility.GetLastRect());
+				WardenCargoUi.FinishCargoInput(GUILayoutUtility.GetLastRect());
 			}
 		}
 

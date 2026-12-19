@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.11
+
+- Fixed stack clicks and Ctrl-click transfers in Haul, forage packs and golem pockets. Held items stay visible over the Creature Book.
+
 ## 0.34.10
 
 - Summon names show their remaining lifetime, turning the countdown red below five minutes.

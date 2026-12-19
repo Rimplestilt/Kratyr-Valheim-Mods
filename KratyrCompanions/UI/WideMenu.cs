@@ -263,7 +263,7 @@ namespace Kratyr.Companions
 			}
 			if (!sub && !ShowsPlayer)
 			{
-				WardenCargoUi.DrawDrag(BookPanel);
+				WardenCargoUi.DrawDragInWindow(window.size);
 				if (creatureTab==CreatureTab.Modifications) ConstructPage.DrawDraggedPart();
 				DrawHeldGear();
 			}

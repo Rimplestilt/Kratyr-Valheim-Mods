@@ -10,6 +10,17 @@ namespace Kratyr.Companions
 		private static readonly int[] heights = {720,900,1080,1200,1440,1600,2160,2880};
 		private static readonly int[] percentages = {65,80,100,110,125,140,185,250};
 
+		// Pointer offsets are in the grid's own GUI group, after scrolling and scaling.
+		internal static int InventorySlot(float x, float y, float side, float gap, int columns, int count)
+		{
+			if (x < 0 || y < 0 || side <= 0 || columns <= 0) return -1;
+			float pitch = side + gap;
+			int column = (int)(x / pitch), row = (int)(y / pitch);
+			if (column >= columns || x - column * pitch >= side || y - row * pitch >= side) return -1;
+			int slot = row * columns + column;
+			return slot < count ? slot : -1;
+		}
+
 		internal static double Auto(int height)
 		{
 			if (height <= heights[0]) return percentages[0];

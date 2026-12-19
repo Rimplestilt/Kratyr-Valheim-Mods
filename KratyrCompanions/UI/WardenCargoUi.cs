@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using BepInEx;
 using UnityEngine;
@@ -23,10 +22,10 @@ namespace Kratyr.Companions
 		internal static bool InventoryVisible => ShowInventory && visible!=ZDOID.None;
 		private static bool ShowInventory => Player.m_localPlayer && playerViews.GetOrCreateValue(Player.m_localPlayer).InventoryOpen;
 		private static bool heldFromPlayer, awaitingPlacement, nearby, manageable;
-		private static Vector2 dragStart, cursor, cursorScreen;
+		private static Vector2 dragStart, cursor;
 		private static int dragFrame, handledPressFrame = -1;
-		private static Rect playerScreenBounds, cargoViewport;
-		private static readonly List<Rect> cargoCells = new List<Rect>(), playerCells = new List<Rect>();
+		private static int cargoHit = -1;
+		private static bool insideBook;
 		private static GUIStyle slotStyle, countStyle;
 		private static float gridCell, cellLimit = SlotSize;
 
@@ -41,9 +40,8 @@ namespace Kratyr.Companions
 			open = visible = pickupOpen = pendingPickup = ZDOID.None;
 			contents = null;
 			held = null;
-			cargoCells.Clear();
-			playerCells.Clear();
-			playerScreenBounds = cargoViewport = default;
+			cargoHit = -1;
+			insideBook = false;
 		}
 
 		internal static bool HasOpenCargo => open != ZDOID.None;
@@ -51,6 +49,7 @@ namespace Kratyr.Companions
 		internal static void BeginDraw(ref Rect parent, ZDOID target, float preferredWidth)
 		{
 			cellLimit = SlotSize;
+			cargoHit = -1;
 			var player = Player.m_localPlayer;
 			var data = HasOpenCargo && open == target ? ZDOMan.instance?.GetZDO(target) : null;
 			visible = player && WardenCargo.CanInspect(data) ? target : ZDOID.None;
@@ -68,7 +67,6 @@ namespace Kratyr.Companions
 			if (visible == ZDOID.None)
 			{
 				held = null;
-				cargoViewport = default;
 				return;
 			}
 			if (held != null && heldFromPlayer)
@@ -181,7 +179,7 @@ namespace Kratyr.Companions
 				gridCell = Mathf.Min(cellLimit, Mathf.Max(1f, (bounds.width - Gap * (Columns - 1)) / Columns));
 			slotStyle ??= InventorySlotStyle(button);
 			countStyle ??= InventoryCountStyle(label);
-			DrawGrid(bounds.position, contents, shown, Columns, false, cargoCells, gridCell);
+			cargoHit = DrawGrid(bounds.position, contents, shown, Columns, false, gridCell);
 			GUILayout.Label(!WardenCargo.CanManage(data, Player.m_localPlayer.GetPlayerID()) ? "View only" : !nearby ? "Move within 5 m to edit cargo." : WardenCargo.EditPending ? "Moving stack…"
 				: "Click a stack to pick it up, then click a slot to place it. Shift-click for half. Ctrl-click to transfer. Place cargo outside both windows to unload it.", label);
 			if (manageable && !WardenCargo.EditPending && WardenCargo.Count(data) > 0 && GUILayout.Button("Unload all", button))
@@ -203,8 +201,9 @@ namespace Kratyr.Companions
 				TogglePlayerInventory();
 				return;
 			}
-			if (Event.current.type == EventType.Repaint) playerScreenBounds = ToScreen(panel);
-			DrawGrid(new Vector2(panel.x + PanelPadding, panel.y + PanelHeader), playerInventory, columns * rows, columns, true, playerCells, side);
+			int slot = DrawGrid(new Vector2(panel.x + PanelPadding, panel.y + PanelHeader), playerInventory, columns * rows, columns, true, side);
+			if (panel.Contains(cursor)) HandleSlots(slot, -1, false);
+			else if (!insideBook) HandleBackground();
 		}
 
 		private static void TogglePlayerInventory()
@@ -213,13 +212,17 @@ namespace Kratyr.Companions
 			var view = playerViews.GetOrCreateValue(Player.m_localPlayer);
 			view.InventoryOpen = !view.InventoryOpen;
 			held = null;
-			playerCells.Clear();
-			playerScreenBounds = default;
 		}
 
-		internal static void SetCargoViewport(Rect viewport)
+		// The hit is measured inside the scroll view. Clip it in book coordinates
+		// after EndScrollView, without reapplying the window offset or zoom.
+		internal static void FinishCargoInput(Rect viewport)
 		{
-			if (visible != ZDOID.None && Event.current.type == EventType.Repaint) cargoViewport = ToScreen(viewport);
+			if (!insideBook || visible == ZDOID.None || contents == null) return;
+			int slot = viewport.Contains(Event.current.mousePosition) ? cargoHit : -1;
+			if (slot >= 0 && held == null && Event.current.type == EventType.Repaint && contents.GetItemAt(slot, 0) is ItemDrop.ItemData item)
+				CompanionMenu.BookItemHint(item);
+			HandleSlots(-1, slot, false);
 		}
 
 		internal static Rect ToScreen(Rect rect)
@@ -268,25 +271,22 @@ namespace Kratyr.Companions
 			return new Rect(x, y, width, height);
 		}
 
-		private static void DrawGrid(Vector2 start, Inventory inventory, int count, int columns, bool player, List<Rect> cells, float side)
+		private static int DrawGrid(Vector2 start, Inventory inventory, int count, int columns, bool player, float side)
 		{
 			bool repaint = Event.current.type == EventType.Repaint;
-			if (repaint) cells.Clear();
+			var offset = Event.current.mousePosition - start;
+			int hit = MenuMetrics.InventorySlot(offset.x, offset.y, side, Gap, columns, count);
 			float pitch = side + Gap;
 			for (int i = 0; i < count; i++)
 			{
 				var item = player ? inventory.GetItemAt(i % columns, i / columns) : inventory.GetItemAt(i, 0);
 				var bounds = new Rect(start.x + (i % columns) * pitch, start.y + (i / columns) * pitch, side, side);
-				if (repaint)
-				{
-					cells.Add(ToScreen(bounds));
-					if (held == null && item != null && bounds.Contains(Event.current.mousePosition) &&
-						(player || cargoViewport.Contains(cursorScreen))) CompanionMenu.BookItemHint(item);
-				}
+				if (player && repaint && hit == i && held == null && item != null) CompanionMenu.BookItemHint(item);
 				bool source = held != null && held == item && heldFromPlayer == player && heldSlot == i;
 				DrawInventoryItem(bounds, source && splitAmount == 0 ? null : item,
                     player ? CompanionMenu.PackSlot : slotStyle, countStyle, source && splitAmount > 0 ? sourceCount - splitAmount : -1);
 			}
+			return hit;
 		}
 
 		private static void DrawItem(Rect rect, ItemDrop.ItemData item, int count = -1)
@@ -312,26 +312,44 @@ namespace Kratyr.Companions
 
 		internal static void HandleDragInput(Rect parent)
 		{
+			cursor = Event.current.mousePosition;
+			insideBook = parent.Contains(cursor);
+			if (!insideBook && !ShowInventory) HandleBackground();
+		}
+
+		private static void HandleBackground()
+		{
+			// Releasing over the roster or dock gutter must finish the drag without
+			// dropping cargo into the world or auto-placing it on the next hover.
+			bool outside = !CompanionMenu.DrawingDock ||
+				!new Rect(0, 0, MenuMetrics.Width, MenuMetrics.Height).Contains(cursor);
+			HandleSlots(-1, -1, outside);
+		}
+
+		private static void HandleSlots(int playerSlot, int cargoSlot, bool outsideWindows)
+		{
 			if (visible == ZDOID.None || contents == null) return;
 			var input = Event.current;
 			bool repaint = input.type == EventType.Repaint;
 			bool press = input.rawType == EventType.MouseDown && input.button == 0 || repaint && UnityInput.Current.GetMouseButtonDown(0);
 			bool release = input.rawType == EventType.MouseUp && input.button == 0
 				|| repaint && dragFrame != Time.frameCount && !UnityInput.Current.GetMouseButton(0);
-			cursor = input.mousePosition;
-			cursorScreen = GUIUtility.GUIToScreenPoint(cursor);
 			bool placing = held != null && awaitingPlacement;
 			if (held == null || placing)
 			{
 				if (!press || handledPressFrame == Time.frameCount) return;
 			}
 			else if (!release) return;
-			Vector2 point = cursorScreen;
-			bool overPlayerPanel = ShowInventory && playerScreenBounds.Contains(point);
-			int playerSlot = overPlayerPanel ? Hit(playerCells, point) : -1;
-			int cargoSlot = !overPlayerPanel && cargoViewport.Contains(point) && parent.Contains(cursor) ? Hit(cargoCells, point) : -1;
+			Vector2 point = cursor;
 			if (held == null)
 			{
+				if (cargoSlot >= 0 && contents.GetItemAt(cargoSlot, 0) != null && (!manageable || WardenCargo.EditPending))
+				{
+					handledPressFrame = Time.frameCount;
+					Plugin.Notify(!nearby ? "Move within 5 m to edit cargo." : !manageable ? "This cargo is view only." : "A cargo transfer is still pending.");
+					if (!repaint && input.type != EventType.Used) input.Use();
+					return;
+				}
 				bool control = input.control || UnityInput.Current.GetKey(KeyCode.LeftControl) || UnityInput.Current.GetKey(KeyCode.RightControl);
 				if (control)
 				{
@@ -348,7 +366,6 @@ namespace Kratyr.Companions
 				|| (point - dragStart).sqrMagnitude <= 16f)) awaitingPlacement = true;
 			else
 			{
-				bool outsideWindows = !parent.Contains(cursor) && !overPlayerPanel;
 				if (!outsideWindows && playerSlot < 0 && cargoSlot < 0)
 				{
 					awaitingPlacement = true;
@@ -426,25 +443,18 @@ namespace Kratyr.Companions
 
 		internal static void DrawDrag(Rect parent)
 		{
-			if (held != null && Event.current.type == EventType.Repaint && !parent.Contains(cursor))
-				DrawHeldItem(cursor);
+			if (held != null && Event.current.type == EventType.Repaint && !parent.Contains(Event.current.mousePosition))
+				DrawHeldItem(Event.current.mousePosition);
 		}
 
 		internal static void DrawDragInWindow(Vector2 size)
 		{
 			if (held == null || Event.current.type != EventType.Repaint) return;
-			Vector2 position = GUIUtility.ScreenToGUIPoint(cursorScreen);
+			Vector2 position = Event.current.mousePosition;
 			if (new Rect(Vector2.zero, size).Contains(position)) DrawHeldItem(position);
 		}
 
 		private static void DrawHeldItem(Vector2 position)
 			=> DrawItem(new Rect(position.x + 9f, position.y + 8f, gridCell, gridCell), held, splitAmount > 0 ? splitAmount : -1);
-
-		private static int Hit(List<Rect> cells, Vector2 point)
-		{
-			for (int i = 0; i < cells.Count; i++)
-				if (cells[i].Contains(point)) return i;
-			return -1;
-		}
 	}
 }
