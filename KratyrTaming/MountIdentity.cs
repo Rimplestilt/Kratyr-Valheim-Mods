@@ -35,6 +35,7 @@ namespace Kratyr.Taming
             return prefab switch
             {
                 "BMP_BjornFriendly"=>"Bjorn", "BMP_AsksvinFriendly"=>"Asksvin",
+                "BMP_HatchlingFriendly"=>"Hatchling",
                 "BMP_SeekerBruteFriendly"=>"SeekerBrute", "BMP_CultistFriendly"=>"FenringMage",
                 "BMP_CharredMeleeFriendly"=>"Charred_Melee", "BMP_CharredRangeFriendly"=>"Charred_Archer",
                 "BMP_NeckFriendly"=>"Neck", "BMP_VileFriendly"=>"Vile",

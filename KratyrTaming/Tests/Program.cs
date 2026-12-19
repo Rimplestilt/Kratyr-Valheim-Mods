@@ -1518,6 +1518,15 @@ internal static class Program
         var aliases=MountDocument.Parse("schemaVersion: 1\nsummonSources: {CustomBear: Bjorn}\nspecies: {}");
         Check(MountIdentity.Counterpart("BMP_BjornFriendly","BMP_BjornFriendly",aliases)=="Bjorn" &&
             MountIdentity.Counterpart("CustomBear","CustomBear",aliases)=="Bjorn","managed summon source and host addition");
+        const string summonDrake="BMP_HatchlingFriendly";
+        var drakeSpecies=MountIdentity.Counterpart(summonDrake,summonDrake,aliases);
+        Check(drakeSpecies=="Hatchling" && MountIdentity.FitKey(summonDrake,drakeSpecies,aliases)=="Hatchling" &&
+            RideFlight.Supported(drakeSpecies) && MountedControls.Available(drakeSpecies,"attack_spit",true) &&
+            !MountedControls.Available(drakeSpecies,"attack_spit",false),"summoned Drake shares saddle, flight and airborne attack");
+        Check(MountIdentity.Counterpart(summonDrake,null,aliases)==summonDrake &&
+            MountIdentity.Counterpart(summonDrake,"",aliases)=="","do not enable unmanaged or denied Drake forms");
+        aliases.SummonSources[summonDrake]="CustomDrake";
+        Check(MountIdentity.Counterpart(summonDrake,summonDrake,aliases)=="CustomDrake","host Drake override takes precedence");
         Check(MountIdentity.Counterpart("KC_Construct_Wolf","Wolf",aliases)=="Wolf" &&
             MountIdentity.Counterpart("CustomBear",null,aliases)=="CustomBear" &&
             MountIdentity.Counterpart("CustomBear","",aliases)=="","chassis source, unmanaged and invalid forms");

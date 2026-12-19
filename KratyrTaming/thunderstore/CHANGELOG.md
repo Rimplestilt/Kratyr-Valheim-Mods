@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.21
+
+- MagicPlugin Drake summons now use the regular Drake's saddle, flight controls and airborne attacks.
+
 ## 0.9.20
 
 - Wayfarer and Mistbound saddles and back carriers have distinct models and keep existing colors.
