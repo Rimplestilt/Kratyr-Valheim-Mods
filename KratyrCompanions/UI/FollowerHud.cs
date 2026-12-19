@@ -308,14 +308,14 @@ namespace Kratyr.Companions
 				Label(modeBounds, row.ModeLetter, modeStyle);
 			}
 			var fading = CompanionFading.Inspect(row.Id);
-			var timer = fading.Blocked ? default : SummonLifetime.View(row.Id);
-			string lifetime = timer.Label;
-			var timeStyle = timer.IsLow ? lowSummonTimeStyle : summonTimeStyle;
+			var timer = SummonLifetime.View(row.Id);
+			string lifetime = timer.Countdown;
+			var timeStyle = timer.RedTimer ? lowSummonTimeStyle : summonTimeStyle;
 			float available = Mathf.Max(0f, bar.width - (row.OutOfRange ? 18f * scale : 0f));
 			summonTimeContent.text = lifetime ?? "";
 			float timeWidth = lifetime == null ? 0f : Mathf.Min(available, Mathf.Ceil(timeStyle.CalcSize(summonTimeContent).x));
 			float y = bounds.y;
-			Label(new Rect(bar.x, y, available, 18f * scale), row.Name, fading.Blocked || row.Effects.Enrage > now
+			Label(new Rect(bar.x, y, Mathf.Max(0,available-timeWidth-3*scale), 18f * scale), row.Name, fading.Blocked || row.Effects.Enrage > now
 				? fadingNameStyle : timer.Sustained ? sustainingNameStyle : row.Effects.Guardian > now ? guardianNameStyle
 				: row.IsConstruct ? constructNameStyle : nameStyle);
 			if (row.OutOfRange)
@@ -323,7 +323,7 @@ namespace Kratyr.Companions
 			var detail = new Rect(bar.x, y + 17f * scale, bar.width, 14f * scale);
 			Label(detail, row.Health, healthStyle);
 			if (lifetime != null)
-				Label(new Rect(detail.x, detail.y, timeWidth, detail.height), lifetime, timeStyle);
+				Label(new Rect(bar.x+available-timeWidth, y, timeWidth, 18f*scale), lifetime, timeStyle);
 			y += 31f * scale;
 			for (int i = 0; i < row.Context.Count; i++)
 			{
@@ -392,7 +392,7 @@ namespace Kratyr.Companions
 				summonTimeStyle = new GUIStyle(healthStyle);
 				summonTimeStyle.normal.textColor = SummonTimeColor;
 				lowSummonTimeStyle = new GUIStyle(summonTimeStyle);
-				lowSummonTimeStyle.normal.textColor = FadingPatches.FadingNameColor;
+				lowSummonTimeStyle.normal.textColor = new Color32(255,87,87,255);
 				effectStyle = new GUIStyle(nameStyle) { fontSize = fontSize - 1, richText = true, wordWrap = true };
 				effectStyle.normal.textColor = Color.white;
 				iconStyle = new GUIStyle(nameStyle) { alignment = TextAnchor.MiddleRight, fontSize = fontSize + 2 };

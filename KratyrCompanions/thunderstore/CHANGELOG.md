@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.10
+
+- Summon names show their remaining lifetime, turning the countdown red below five minutes.
+- Sustain pauses your nearby summons within 20 m while you stand still and Rest, including roaming and loaned summons. Casting costs no Eitr or HP.
+
 ## 0.34.9
 
 - Leadership grants up to 22 command points. Per-star pricing adds 0.1 per star. Fractions below one point over budget are allowed.

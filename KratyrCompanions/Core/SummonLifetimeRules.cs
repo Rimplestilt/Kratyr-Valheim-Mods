@@ -96,6 +96,11 @@ namespace Kratyr.Companions
 
 	internal static class SummonLifetimeRules
 	{
+		internal static bool RedTimer(int seconds) => seconds>=0 && seconds<300;
+		internal static long Claimant(CompanionState state,long original) => state.Owner!=0 ? state.Owner : original;
+		internal static bool CanSustain(CompanionState state,long original,long actor)
+			=> actor!=0 && (Claimant(state,original)==actor || Handler(state,original)==actor);
+
 		internal static SustainState PauseReason(long handler, bool online, bool anchor, bool cast)
 		{
 			if (!online) return handler == 0L ? SustainState.None : SustainState.Offline;
@@ -109,7 +114,7 @@ namespace Kratyr.Companions
 		internal static long Handler(CompanionState state, long original)
 		{
 			if (state.Borrower != 0L) return state.Borrower;
-			long authorized = state.Owner != 0L ? state.Owner : original;
+			long authorized = Claimant(state,original);
 			return authorized != 0L ? authorized : state.Controller;
 		}
 		internal static int WarningMask(double remaining) =>

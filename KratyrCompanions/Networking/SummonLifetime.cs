@@ -46,7 +46,7 @@ namespace Kratyr.Companions
 			internal double CleanupAfter;
 			internal long Borrower;
 			internal SustainState Sustain;
-			internal SummonRestMark RestMark;
+			internal SummonRestMark RestMark, OwnerRestMark;
 			internal HeldSummonRest HeldRest;
 			internal double NextSoulweaverPulse;
 		}
@@ -70,6 +70,7 @@ namespace Kratyr.Companions
 			internal bool OfflinePaused => sustain == SustainState.Offline;
 			internal int Seconds => !Managed ? -1 : WholeSeconds(Running ? (untilOrRemaining - Now) * (Anchored ? 2d : 1d) : untilOrRemaining);
 			internal bool IsLow => Seconds is >= 0 and <= 120;
+			internal bool RedTimer => SummonLifetimeRules.RedTimer(Seconds);
 			internal string Countdown => Managed ? FormatTime(Seconds) : null;
 			internal string PauseSuffix => OfflinePaused ? " paused (handler offline)" : Running || Sustained ? "" : " paused";
 			internal string MaximumLabel => Maximum > 0 ? FormatTime(Maximum) : null;
@@ -193,6 +194,8 @@ namespace Kratyr.Companions
 				long peer = 0L;
 				bool fading = CompanionFading.Blocking(data) || SummonActions.IsRetiring(data.m_uid);
 				long handler = SummonLifetimeRules.Handler(state, original);
+				long claimant = SummonLifetimeRules.Claimant(state, original);
+				long sustainingActor = handler;
 				bool hasLifetime = !fading && family != null && record.Clock.At(now) > 0d;
 				bool handlerOnline = online.TryGetValue(handler, out peer);
 				if (fading || !CompanionNetwork.CanUseAbilities) record.HeldRest = default;
@@ -203,8 +206,18 @@ namespace Kratyr.Companions
 						&& CompanionNetwork.CanUseAbilities && CompanionFading.Enabled
 						&& FadingRules.CanRevive(record.AnchorCaster, original, state.Borrower)
 						? CompanionAbilities.Rank(Specializations.PlayerRecord(record.AnchorCaster), CompanionAbility.SoulAnchor) : 0;
-					sustain = SummonLifetimeRules.PauseReason(handler, handlerOnline, anchorRank > 0,
-						handlerOnline && anchorRank == 0 && RestingNear(record, handler, data, now));
+					// A loan keeps its handler's ordinary clock and fire grant. An owner can
+					// also pause it nearby without taking control or resetting the borrower's damage mark.
+					bool nearby = handlerOnline && anchorRank == 0 && RestingNear(record, handler, data, now);
+					if (!nearby && handlerOnline && anchorRank==0 && claimant!=0 && claimant!=handler &&
+						restingCasters.TryGetValue(claimant,out var ownerCast) &&
+						(data.GetPosition()-ownerCast.Position).sqrMagnitude<=RestSustainRange*RestSustainRange &&
+						record.OwnerRestMark.Sustains(claimant,ownerCast.Epoch,data.GetLong(RestDamageKey,0L)))
+					{
+						sustainingActor=claimant;
+						nearby=true;
+					}
+					sustain = SummonLifetimeRules.PauseReason(handler, handlerOnline, anchorRank > 0,nearby);
 					if (anchorRank > 0)
 					{
 						float radius = AnchorRadius(anchorRank);
@@ -215,7 +228,7 @@ namespace Kratyr.Companions
 				{
 					record.Sustain = sustain;
 					revision++;
-					if (sustain == SustainState.Active) AwardSustainPractice(handler, now);
+					if (sustain == SustainState.Active) AwardSustainPractice(sustainingActor, now);
 				}
 				bool anchored = sustain == SustainState.SoulAnchor;
 				bool canRun = hasLifetime && handlerOnline && (anchored || sustain == SustainState.None);
@@ -229,7 +242,7 @@ namespace Kratyr.Companions
 				if (family == null || fading) continue;
 				double time = record.Clock.At(now);
 				double maximum = LifetimeProfile(family, GameAccess.SummonerId(data)).Full(record.LastLevel, CasterBond(data));
-				if (sustain != SustainState.Active || !PlayerClasses.Has(Specializations.PlayerRecord(handler), Subclass.Soulweaver))
+				if (sustain != SustainState.Active || !PlayerClasses.Has(Specializations.PlayerRecord(sustainingActor), Subclass.Soulweaver))
 					record.NextSoulweaverPulse = 0d;
 				else if (record.NextSoulweaverPulse == 0d) record.NextSoulweaverPulse = now + 10d;
 				else if (now >= record.NextSoulweaverPulse)
@@ -237,7 +250,7 @@ namespace Kratyr.Companions
 					record.NextSoulweaverPulse = now + 10d;
 					if (time < maximum)
 					{
-						record.Clock.Remaining = time = Math.Min(maximum, time + Beastmaster.Strength(handler, Subclass.Soulweaver));
+						record.Clock.Remaining = time = Math.Min(maximum, time + Beastmaster.Strength(sustainingActor, Subclass.Soulweaver));
 						record.Clock.Anchor = now;
 						Save(record, now);
 						revision++;
@@ -580,7 +593,7 @@ namespace Kratyr.Companions
 					continue;
 				}
 				float distance = (data.GetPosition() - position).sqrMagnitude;
-				if (pair.Value.Sustain != SustainState.None && distance <= PublicTimingRange * PublicTimingRange)
+				if (distance <= PublicTimingRange * PublicTimingRange)
 				{
 					visibleTimes.Add(id);
 					continue;

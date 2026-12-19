@@ -282,9 +282,9 @@ namespace Kratyr.Companions
 					Spell(CompanionAbility.BindCircle, SummonActions.BindRange, "Extend nearby summon lifetimes",
 						SummonLifetime.CanBind(data, actor) ? null : "Summon cannot gain time", () => SummonActions.RequestSummonerSpell(CompanionAbility.BindCircle, id));
 				if (CompanionAbilities.LocalRank(CompanionAbility.Sustain) > 0)
-					Order(CompanionAbility.Sustain, "Pause nearby summon lifetimes", !abilities ? abilityBlock
-						: !SummonLifetime.ReadyToSustain(player) ? "Stay still while Resting" : distance > SummonLifetime.RestSustainRange * SummonLifetime.RestSustainRange
-						? "Out of range" : SummonLifetime.CanRestSustain(data, actor) ? null : "Summon unavailable", SummonLifetime.RequestRestSustain);
+					Order(CompanionAbility.Sustain, "Free · Pause your summons within 20 m", !abilities ? abilityBlock
+						: !SummonLifetime.ReadyToSustain(player) ? "Stay still while Resting"
+						: SummonLifetime.NearbyToSustain(player,actor)>0 ? null : "No eligible summons nearby", SummonLifetime.RequestRestSustain);
 				if (personal)
 				{
 					if (CompanionAbilities.LocalRank(CompanionAbility.SpiritRecall)>0) Spell(CompanionAbility.SpiritRecall,SummonActions.StaffSpellRange(CompanionAbility.SpiritRecall,playerData),"Recover eligible Soul Essence",SummonActions.CanSubsume(data,actor) ? null : "Summon unavailable",()=>SummonActions.RequestSummonerSpell(CompanionAbility.SpiritRecall,id),RecallConfirmation((int)CompanionAbility.SpiritRecall, data));

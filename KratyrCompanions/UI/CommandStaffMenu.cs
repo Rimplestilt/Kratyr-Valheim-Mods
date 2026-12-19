@@ -335,6 +335,14 @@ namespace Kratyr.Companions
 				Resize(-3,LeadershipAbilities.SizeMode.Normal,LeadershipAbilities.ResizeUnlocked);
 				Resize(-20,LeadershipAbilities.SizeMode.Half,LeadershipAbilities.ShrinkUnlocked);
 			}
+			if (Shows(StaffAbilityFilter.Summoner) && CompanionAbilities.LocalRank(CompanionAbility.Sustain)>0)
+			{
+				string sustainBlock = AvailabilityBlock(CompanionAbility.Sustain) ?? (SummonLifetime.ReadyToSustain(player) ? null : "Stay still while Resting");
+				int sustain=sustainBlock==null ? SummonLifetime.NearbyToSustain(player,actor) : 0;
+				Add((int)CompanionAbility.Sustain, "Sustain", $"Free · {SummonCount(sustain)} within 20 m",
+					CompanionPalette.For(CompanionKind.Summon), SummonLifetime.RequestRestSustain,
+					blocked: sustainBlock ?? (sustain == 0 ? "No nearby summon can be sustained" : null));
+			}
 			if (Shows(StaffAbilityFilter.Summoner) && staffAvailable.Exists(GameAccess.IsSummon))
 			{
 				Summoner();
@@ -374,22 +382,18 @@ namespace Kratyr.Companions
 				}
 				var bindCost = SummonActions.CastingCost(SummonActions.StaffCost(CompanionAbility.BindCircle, skill, 1), GameAccess.Data(player));
 				string bindBlock = SpellBlock(CompanionAbility.BindCircle) ?? SummonActions.ResourceBlock(player, bindCost);
-				string sustainBlock = AvailabilityBlock(CompanionAbility.Sustain) ?? (SummonLifetime.ReadyToSustain(player) ? null : "Stay still while Resting");
-				int bind = 0, sustain = 0;
-				foreach (var creature in bindBlock == null || sustainBlock == null ? Character.GetAllCharacters() : Enumerable.Empty<Character>())
+				int bind = 0;
+				foreach (var creature in bindBlock == null ? Character.GetAllCharacters() : Enumerable.Empty<Character>())
 				{
 					if (!creature || !creature.IsTamed() || creature.IsPlayer() || creature.IsDead()) continue;
 					float distance = (creature.transform.position - origin).sqrMagnitude;
 					var data = GameAccess.Data(creature);
 					if (bindBlock == null && distance <= SummonActions.BindRange * SummonActions.BindRange && SummonLifetime.CanBind(data, actor)) bind++;
-					if (sustainBlock == null && distance <= SummonLifetime.RestSustainRange * SummonLifetime.RestSustainRange && SummonLifetime.CanRestSustain(data, actor)) sustain++;
 				}
 				Add((int)CompanionAbility.BindCircle, "Bind Circle", $"Extend {SummonCount(bind)} nearby\n{SummonActions.CostText(bindCost)}",
 					CompanionPalette.For(CompanionKind.Summon), () => SummonActions.RequestStaffSpell(CompanionAbility.BindCircle, selection),
 					blocked: bindBlock ?? (bind == 0 ? "No nearby summon can gain time" : null));
-				Add((int)CompanionAbility.Sustain, "Sustain", $"Pause timers for {SummonCount(sustain)} nearby",
-					CompanionPalette.For(CompanionKind.Summon), SummonLifetime.RequestRestSustain,
-					blocked: sustainBlock ?? (sustain == 0 ? "No nearby summon can be sustained" : null));
+
 
 				void Spell(CompanionAbility spell)
 				{

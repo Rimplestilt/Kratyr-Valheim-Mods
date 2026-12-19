@@ -4,21 +4,13 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal static class SummonHudStatus
-	{
-		// Keep the time visible even when secondary statuses are hidden or clipped.
-		internal static void AddSustain(List<string> statuses, string lifetime)
-		{
-			statuses.Insert(0, "<color=" + SummonLifetime.SustainingHex + ">" + lifetime + " " + SummonLifetime.SustainingLabel + "</color>");
-		}
-	}
-
 	internal static partial class FollowerHud
 	{
 		private static PresentationSettings Settings => Plugin.Settings.Presentation;
 		private sealed class Card
 		{
-			internal bool Asleep;
+			internal bool Asleep, RedTimer;
+			internal float TimerWidth;
 			internal string Name, Species, Mood, Icon, Hp, Critical, Letter, ShortName, ShortSpecies, ShortMood, Line1, Line2, Lifetime;
 			internal readonly List<string> Status = new();
 			internal Color Base, Edge, Mark, Bar;
@@ -64,7 +56,8 @@ namespace Kratyr.Companions
 				ordered.Add(card); card.Generation=generation;
 				var old=card.Previous;
 				bool marked=Settings.Marks.Value && CommandStaff.IsCompanionMarked(row.Id);
-				string lifetime=Settings.Timers.Value ? SummonLifetime.View(row.Id).Label : null;
+				var timer=SummonLifetime.View(row.Id);
+				string lifetime=timer.Countdown;
 				bool changed=fresh || card.Asleep!=row.Context.Asleep || card.PrefRevision!=Settings.Revision || card.Lifetime!=lifetime || card.Marked!=marked
 					|| !old.Entry.Health.Equals(row.Entry.Health) || !old.Entry.MaxHealth.Equals(row.Entry.MaxHealth) || old.Name!=row.Name || old.ModeLetter!=row.ModeLetter || old.Entry.Kind!=row.Entry.Kind
 					|| old.BeyondLossDistance!=row.BeyondLossDistance || card.Mark!=row.MarkColor || old.Entry.Lost!=row.Entry.Lost || old.Entry.Mood!=row.Entry.Mood || old.OutOfRange!=row.OutOfRange
@@ -83,7 +76,7 @@ namespace Kratyr.Companions
 					{ Plugin.Notify(row.Name+" · "+(effect ? (earned ? PresentationText.Get(((ExceptionalState)(row.Summary.Exceptional & 15)).ToString()) : PresentationText.Get("Ability active")) : PresentationText.Get(row.Summary.General.ToString())),MessageHud.MessageType.TopLeft); nextNotice=Time.unscaledTime+8; }
 				}
 				card.Outside=row.OutOfRange;card.Far=row.BeyondLossDistance;card.Lost=row.Entry.Lost;
-				card.Previous=row; card.Lifetime=lifetime; card.Marked=marked; card.PrefRevision=Settings.Revision;
+				card.Previous=row; card.Lifetime=lifetime; card.RedTimer=timer.RedTimer; card.Marked=marked; card.PrefRevision=Settings.Revision;
 				card.Name=row.Name; card.Letter=row.ModeLetter; card.Base=row.Background; card.Edge=row.Outline; card.Mark=row.MarkColor; card.Bar=row.HealthColor;
 				if (card.DisplayFraction==card.Fraction && card.Fraction!=row.Fraction) card.LastPaint=Time.unscaledTime;
 				card.Fraction=row.Fraction; if (fresh) card.DisplayFraction=row.Fraction;
@@ -107,12 +100,6 @@ namespace Kratyr.Companions
 				{
 					string s=row.Context[i]; int start=s.IndexOf('>')+1,end=s.LastIndexOf('<');
 					string label=end>start ? s.Substring(start,end-start) : s;
-					if (label == SummonLifetime.SustainingLabel && !string.IsNullOrEmpty(lifetime))
-					{
-						SummonHudStatus.AddSustain(card.Status, lifetime);
-						lifetime = null; // The card retains the original value for change detection.
-						continue;
-					}
 					if (label=="Lost" || label=="Idle" && (row.Effects.Holding || row.Effects.TaskEnds>Loyalty.Now)
 						|| row.Entry.Mood!=CreatureMood.Normal && (label==row.Entry.Mood.ToString() || label.StartsWith("Disobeying") || label.StartsWith("Scared ·"))) continue;
 					if (!Settings.Timers.Value && label.IndexOf(':')>=0) { int space=label.LastIndexOf(' '); if(space>0) s=s.Substring(0,start)+label.Substring(0,space)+"</color>"; }
@@ -120,7 +107,6 @@ namespace Kratyr.Companions
 				}
 				if (row.Summary.Order==AssignedOrder.Follow && !card.Status.Contains("<color=#FFFFFF>Following</color>"))
 					card.Status.Add("<color=#F7A2CA>"+PresentationText.Get("Follow")+"</color>");
-				if (!string.IsNullOrEmpty(lifetime)) card.Status.Add(lifetime);
 				card.Dirty=true; bindings++;
 			}
 			expiredCards.Clear();
@@ -335,7 +321,8 @@ namespace Kratyr.Companions
 				c.LostWidth=c.Lost ? Mathf.Ceil(Measure(LostLabel,nameStyle))+pad : 0;
 				c.MoodWidth=Mathf.Min(width*.4f,Mathf.Ceil(Measure(c.Mood,healthStyle))+1);
 				c.ShortMood=Fit(c.Mood,c.MoodWidth,healthStyle);
-				float headerFree=Mathf.Max(0,width-icon-c.MoodWidth-pad);
+				c.TimerWidth=string.IsNullOrEmpty(c.Lifetime) ? 0 : Mathf.Ceil(Measure(c.Lifetime,summonTimeStyle))+pad;
+				float headerFree=Mathf.Max(0,width-icon-c.MoodWidth-pad-c.TimerWidth);
 				c.SpeciesWidth=detailed ? (c.Critical.Length==0 ? width : width*.55f) : Settings.Species.Value
 					? Mathf.Min(headerFree*.35f,Mathf.Ceil(Measure(c.Species,healthStyle))+1) : 0;
 				float nameWidth=headerFree-(!detailed && c.SpeciesWidth>0 ? c.SpeciesWidth+pad : 0);
@@ -370,7 +357,8 @@ namespace Kratyr.Companions
 			float moodX=x+width-icon-c.MoodWidth;
 			float headerSpecies=!detailed ? c.SpeciesWidth : 0;
 			float nameEnd=moodX-pad-headerSpecies-(headerSpecies>0 ? pad : 0);
-			Label(new Rect(x,y,Mathf.Max(0,nameEnd-x),line),c.ShortName,nameStyle);
+			Label(new Rect(x,y,Mathf.Max(0,nameEnd-x-c.TimerWidth),line),c.ShortName,nameStyle);
+			if(c.TimerWidth>0) Label(new Rect(nameEnd-c.TimerWidth,y,c.TimerWidth,line),c.Lifetime,c.RedTimer?lowSummonTimeStyle:summonTimeStyle);
 			if(headerSpecies>0) Label(new Rect(moodX-pad-headerSpecies,y,headerSpecies,line),c.ShortSpecies,healthStyle);
 			Label(new Rect(moodX,y,c.MoodWidth,line),c.ShortMood,healthStyle);
 			float warningX=x+width-c.LostWidth-mark;

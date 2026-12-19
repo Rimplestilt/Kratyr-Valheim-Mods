@@ -2367,6 +2367,8 @@ internal static class Program
 		reloaded.Change(22000d, true);
 		Check(reloaded.At(22020d) == 449.875d && SummonClock.FromSnapshot(0L).At(22000d) == 0d,
 			"rejoining resumes from the saved balance and an expired snapshot never refills");
+		Check(!SummonLifetimeRules.RedTimer(-1) && SummonLifetimeRules.RedTimer(0) &&
+			SummonLifetimeRules.RedTimer(299) && !SummonLifetimeRules.RedTimer(300), "red only under five minutes");
 		Check(SummonLifetimeRules.PauseReason(41, false, false, false) == SustainState.Offline &&
 			SummonLifetimeRules.PauseReason(41, true, false, false) == SustainState.None &&
 			SummonLifetimeRules.PauseReason(41, true, false, true) == SustainState.Active &&
@@ -2382,9 +2384,12 @@ internal static class Program
 		Check(SummonLifetimeRules.Handler(state, 1) == 1, "following uses the authorized owner");
 		state.Controller = 0;
 		Check(SummonLifetimeRules.Handler(state, 1) == 1, "hold and wander use the same owner's online status");
+		Check(SummonLifetimeRules.CanSustain(state,1,1) && !SummonLifetimeRules.CanSustain(state,1,3), "roaming summon accepts its claimant");
 		state.Borrower = 2;
 		state.Lost = true;
 		Check(SummonLifetimeRules.Handler(state, 1) == 2, "loan and Lost do not stop an online borrower clock");
+		Check(SummonLifetimeRules.CanSustain(state,1,1) && SummonLifetimeRules.CanSustain(state,1,2) &&
+			!SummonLifetimeRules.CanSustain(state,1,3), "loan preserves both claimant and handler Sustain");
 		Check(SummonLifetimeRules.WarningMask(121d) == 0 && SummonLifetimeRules.WarningMask(120d) == 1
 			&& SummonLifetimeRules.WarningMask(30d) == 3 && SummonLifetimeRules.WarningSeconds(7 & ~3) == 10,
 			"warning thresholds are cumulative and can be deduplicated");

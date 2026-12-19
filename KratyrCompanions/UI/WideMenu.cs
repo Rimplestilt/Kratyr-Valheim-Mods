@@ -11,7 +11,7 @@ namespace Kratyr.Companions
 			Raised=new Color32(59,55,47,255), Gold=new Color32(219,180,111,255), Chosen=new Color32(96,77,50,255),
 			Parchment=new Color32(241,230,204,255), Muted=new Color32(208,196,169,255);
 		private static GUIStyle wideTitle,wideName,wideLabel,wideSmall,wideButton,wideSection,wideSlot,wideSlotInk;
-		private static GUIStyle wideStrong,wideMeta,wideNumber,wideHint,wideGold,wideRight,wideWarning;
+		private static GUIStyle wideStrong,wideMeta,wideNumber,wideHint,wideGold,wideRight,wideWarning,wideTimerRed;
 		private static Rect BookPanel=>new Rect(MenuMetrics.BookX,200,MenuMetrics.BookWidth,MenuMetrics.BookHeight);
 		private static readonly Color[] partyColors={
 			new Color32(202,163,255,255),new Color32(144,212,155,255),
@@ -87,6 +87,7 @@ namespace Kratyr.Companions
 			wideSlotInk=WideText(14,Earth,true,true);
 			wideStrong=WideText(17,Parchment,true);
 			wideGold=WideText(15,Honey,true);
+			wideTimerRed=WideText(14,new Color32(255,87,87,255),true);
 			wideMeta=WideText(15,Sea,true);
 			wideWarning=WideText(15,new Color32(255,142,114,255),true);
 			wideNumber=WideText(16,Honey,true,true);
@@ -339,6 +340,7 @@ namespace Kratyr.Companions
 				FillChronicle(r,Color.Lerp(PanelInk,accent,active?.23f:.095f));
 				FillChronicle(new Rect(r.x,r.y,3,r.height),accent);
 				FillChronicle(new Rect(left,bar.y,right-left,bar.height),active?Gold:accent);
+				var timer=item.Summon?SummonLifetime.View(item.Id):default;
 				if (r.width>=112)
 				{
 					float icon=r.width>=174?46:36;
@@ -346,15 +348,17 @@ namespace Kratyr.Companions
 					PartyPortraitFrame(new Rect(contentX+6,r.y+(70-icon)/2,icon,icon),card.Portrait,card.Portrait.Branch,active);
 					float x=contentX+icon+11, width=r.xMax-x-3;
 					bool full=r.width>=174;
-					BookText(new Rect(x,r.y+8+(full?0:5),width,21),card.Label,wideLabel,card.Label);
-					BookText(new Rect(x,r.y+8+(full?19:28),width,18),full?card.Price:card.Cost,wideGold);
-					if (full) BookText(new Rect(x,r.y+44,width,18),card.Condition,wideSmall);
+					BookText(new Rect(x,r.y+8+(full||timer.Managed?0:5),width,21),card.Label,wideLabel,card.Label);
+					BookText(new Rect(x,r.y+8+(full||timer.Managed?19:28),width,18),full?card.Price:card.Cost,wideGold);
+					if (timer.Managed) BookText(new Rect(x,r.y+44,width,18),timer.Countdown,timer.RedTimer?wideTimerRed:wideGold,timer.Label);
+					else if (full) BookText(new Rect(x,r.y+44,width,18),card.Condition,wideSmall);
 				}
 				else if(r.width>=24)
 				{
 					float icon=Math.Min(34,r.width-4);
-					PartyPortraitFrame(new Rect(r.center.x-icon/2,r.y+10,icon,icon),card.Portrait,card.Portrait.Branch,active);
-					if(r.width>=44) BookText(new Rect(r.x,r.y+44,r.width,18),card.Cost,wideSlot);
+					PartyPortraitFrame(new Rect(r.center.x-icon/2,r.y+(timer.Managed?0:10),icon,icon),card.Portrait,card.Portrait.Branch,active);
+					if(r.width>=44) BookText(new Rect(r.x,r.y+(timer.Managed?31:44),r.width,18),card.Cost,wideSlot);
+					if(timer.Managed) BookText(new Rect(r.x+2,r.y+47,r.width-2,17),timer.Countdown,timer.RedTimer?wideTimerRed:wideSlot,timer.Label);
 				}
 				if (card.Health>=0 && r.width>8) FillChronicle(new Rect(r.x+3,r.yMax-4,(r.width-6)*card.Health,3),CompanionPalette.HealthFill(card.Health));
 				if(active) { CompanionPalette.Outline(r,Gold); Trim(r,Honey,9); }

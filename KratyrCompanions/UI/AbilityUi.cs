@@ -1127,7 +1127,7 @@ namespace Kratyr.Companions
 				CompanionAbility.Haul =>
 					$"{AbilityProgression.HaulCapacity(rank)} stacks{Delta(AbilityProgression.HaulCapacity(rank) - AbilityProgression.HaulCapacity(previous), "")} · {Stat(HaulWeight(rank), HaulWeight(previous), " lb")}  ·  "
 					+ $"{Seconds(AbilityProgression.HaulDuration(rank) * industry, AbilityProgression.HaulDuration(previous) * industry)} to collect",
-				CompanionAbility.Sustain => $"Pauses summon timers within {SummonLifetime.RestSustainRange:0} m",
+				CompanionAbility.Sustain => $"Free · Pause your summons, including roamers, within {SummonLifetime.RestSustainRange:0} m",
 				_ => $"Troll fear  ·  {AbilityProgression.FearRange(rank) * commander:0.###} m{Delta((AbilityProgression.FearRange(rank) - AbilityProgression.FearRange(previous)) * commander, " m")}  ·  "
 					+ $"{Seconds(AbilityProgression.FearDuration(rank) * commander, AbilityProgression.FearDuration(previous) * commander)}  ·  "
 					+ $"Targets up to {Percent(AbilityProgression.FearHealthRatio(rank) * commander, AbilityProgression.FearHealthRatio(previous) * commander)} of the Troll's HP"

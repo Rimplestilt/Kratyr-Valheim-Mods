@@ -49,6 +49,16 @@ namespace Kratyr.Companions
 			}
 			if (count<roster.Count) roster.RemoveRange(count,roster.Count-count);
 		}
+		private static Rect WithSummonTimer(Rect area,ZDOID id)
+		{
+			if (Event.current.type!=EventType.Repaint) return area;
+			var timer=SummonLifetime.View(id);
+			if (!timer.Managed) return area;
+			float width=Math.Min(76,area.width);
+			BookText(new Rect(area.xMax-width,area.y,width,area.height),timer.Countdown,timer.RedTimer?wideTimerRed:wideGold,timer.Label);
+			area.width=Math.Max(0,area.width-width);
+			return area;
+		}
 		private static bool IsPartyMember(ZDOID id)
 		{
 			foreach (var card in partyCards) if (card.Entry.Id==id) return true;
@@ -139,9 +149,10 @@ namespace Kratyr.Companions
 					if(active) CompanionPalette.Outline(r,Gold);
 					PartyPortraitFrame(new Rect(10,r.y+5,44,44),meta.Portrait,(int)row.Kind,active);
 					if (usage.Locked && (tab==Tab.Following || IsPartyMember(row.Id))) FollowerHud.LimitBorder(r,1f);
-					BookText(new Rect(65,r.y+3,302,24),meta.Name,wideStrong,meta.Name);
+					var nameRect=new Rect(65,r.y+3,302,24);
+					BookText(row.Kind==CompanionKind.Summon?WithSummonTimer(nameRect,row.Id):nameRect,meta.Name,wideStrong,meta.Name);
 					BookText(new Rect(65,r.y+27,155,22),meta.Info,row.Holding?wideGold:meta.Available?wideMeta:wideSmall);
-					if(row.Kind==CompanionKind.Summon) BookText(new Rect(222,r.y+27,145,22),SummonLifetime.View(row.Id).Label,wideSmall);
+
 					BookText(new Rect(368,r.y+13,78,25),meta.Distance,wideHint);
 					BookText(new Rect(453,r.y+5,112,24),meta.Health,wideHint);
 					if(meta.Fraction>=0)
@@ -187,7 +198,8 @@ namespace Kratyr.Companions
 			string breakdown=!haveUsage||units<0?"Waiting for host":units<basis?Amount(units)+" points (host quote)":$"{Amount(basis)} base + {Amount(units-basis)} stars = {Amount(units)} points";
 			BookText(new Rect(218,644,345,26),classes[(int)d.Kind],wideGold);
 			BookText(new Rect(565,644,143,26),meta.Price,wideRight,breakdown);
-			BookText(new Rect(218,669,490,36),d.Name,wideName,d.Name);
+			var nameRect=new Rect(218,669,490,36);
+			BookText(d.State.IsSummon?WithSummonTimer(nameRect,data.m_uid):nameRect,d.Name,wideName,d.Name);
 			BookText(new Rect(218,706,370,24),d.Movement,wideMeta);
 			BookText(new Rect(589,706,119,24),d.Distance,wideRight);
 			FillChronicle(new Rect(221,737,484,6),Dusk);

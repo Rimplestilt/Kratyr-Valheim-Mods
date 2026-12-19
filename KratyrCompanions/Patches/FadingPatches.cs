@@ -108,15 +108,30 @@ namespace Kratyr.Companions
 		internal static readonly Color RestingNameColor = new Color32(137, 220, 146, 255);
 		internal static readonly Color GuardianNameColor = new Color32(133, 221, 255, 255);
 		internal static string RedName(string name) => "<color=#ff7b74>" + name + "</color>";
+		private sealed class TimedName
+		{
+			internal int Seconds;
+			internal string Name, Color, Text;
+		}
+		private static readonly ConditionalWeakTable<Character,TimedName> timedNames=new();
 		private static string WorldName(Character creature)
 		{
 			string name = creature.GetHoverName();
 			var data = GameAccess.Data(creature);
-			if (CompanionFading.Blocking(data) || LeadershipAbilities.EnrageRank(data) > 0) return RedName(name);
-			if (data != null && SummonLifetime.View(data.m_uid).Sustained) return $"<color={SummonLifetime.SustainingHex}>{name}</color>";
-			if (LeadershipAbilities.GuardianRank(data) > 0) return "<color=#85ddff>" + name + "</color>";
-			if (CompanionNetwork.Resting(data)) return "<color=#89dc92>" + name + "</color>";
-			return name;
+			var timer=data==null ? default : SummonLifetime.View(data.m_uid);
+			string color=CompanionFading.Blocking(data) || LeadershipAbilities.EnrageRank(data)>0 ? "#ff7b74"
+				: timer.Sustained ? SummonLifetime.SustainingHex : LeadershipAbilities.GuardianRank(data)>0 ? "#85ddff"
+				: CompanionNetwork.Resting(data) ? "#89dc92" : null;
+			if (!timer.Managed) return color==null ? name : $"<color={color}>{name}</color>";
+			var cached=timedNames.GetOrCreateValue(creature);
+			int seconds=timer.Seconds;
+			if (cached.Text!=null && cached.Name==name && cached.Color==color && cached.Seconds==seconds) return cached.Text;
+			cached.Name=name;
+			cached.Seconds=seconds;
+			cached.Color=color;
+			string title=color==null ? name : $"<color={color}>{name}</color>";
+			string ink=SummonLifetimeRules.RedTimer(seconds) ? "#ff5757" : "#ffe2a6";
+			return cached.Text=$"{title}  <color={ink}>{timer.Countdown}</color>";
 		}
 		private static IEnumerable<CodeInstruction> RedHudName(IEnumerable<CodeInstruction> source)
 		{

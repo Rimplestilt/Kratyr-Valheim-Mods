@@ -41,6 +41,7 @@ namespace Kratyr.Companions
 
 		internal static void RequestRestSustain()
 		{
+			if (CompanionNetwork.BlockLocalOrder()) return;
 			var player = Player.m_localPlayer;
 			if (!Enabled || !CompanionNetwork.CanUseAbilities || CompanionAbilities.LocalRank(CompanionAbility.Sustain) == 0)
 			{
@@ -56,7 +57,7 @@ namespace Kratyr.Companions
 			castPosition = player.transform.position;
 			localCast = lastCast = Math.Max(lastCast + 1L, DateTime.UtcNow.Ticks);
 			CompanionNetwork.RequestSustainSync();
-			Plugin.Notify("Sustain cast. Held summons by a lit fire can stay sustained when you leave.");
+			Plugin.Notify("Sustain active within 20 m, including roaming summons. Held summons near a lit fire can stay sustained.");
 		}
 
 		internal static void UpdateRestSustain()
@@ -85,11 +86,24 @@ namespace Kratyr.Companions
 			if (View(data.m_uid).ActivelySustained) ZDOMan.instance.ForceSendZDO(data.m_uid);
 		}
 
+		internal static int NearbyToSustain(Player player,long actor)
+		{
+			int count=0;
+			var origin=player.transform.position;
+			foreach(var creature in Character.GetAllCharacters())
+			{
+				if (!creature || !creature.IsTamed() || creature.IsPlayer() || creature.IsDead()) continue;
+				if ((creature.transform.position-origin).sqrMagnitude<=RestSustainRange*RestSustainRange &&
+					CanRestSustain(GameAccess.Data(creature),actor)) count++;
+			}
+			return count;
+		}
+
 		internal static bool CanRestSustain(ZDO data, long actor)
 		{
 			if (!IsCandidate(data) || SummonStaffCatalog.ForCreature(data) == null
 				|| CompanionFading.Blocking(data) || SummonActions.IsRetiring(data.m_uid)
-				|| SummonLifetimeRules.Handler(CompanionState.Read(data, readNames: false), GameAccess.SummonerId(data)) != actor) return false;
+				|| !SummonLifetimeRules.CanSustain(CompanionState.Read(data, readNames: false), GameAccess.SummonerId(data),actor)) return false;
 			var timer = View(data.m_uid);
 			return !timer.Managed || timer.Seconds > 0 && !timer.ActivelySustained;
 		}

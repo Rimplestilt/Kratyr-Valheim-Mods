@@ -1867,6 +1867,7 @@ namespace Kratyr.Companions
 			}
 			var title = fading ? fadingTitleStyle : theme.Title;
 			var nameArea = new Rect(row.x, row.y, Mathf.Max(1f, right - row.x), row.height);
+			if (detail.State.IsSummon && data!=null) nameArea=WithSummonTimer(nameArea,data.m_uid);
 			InkIcon(new Rect(row.x+5,row.center.y-12,24,24),TemperamentIcons.Get(classGlyphs[(int)detail.Kind]),theme.Accent);
 			nameArea.xMin+=38;
 			var content = new GUIContent(detail.Name, detail.Name);
@@ -1990,7 +1991,7 @@ namespace Kratyr.Companions
 				return;
 			}
 			string remaining = time.Countdown;
-			if (time.IsLow) remaining = FadingPatches.RedName(remaining);
+			if (time.RedTimer) remaining = FadingPatches.RedName(remaining);
 			string maximum = time.MaximumLabel;
 			string label = time.Sustained ? SummonLifetime.SustainingLabel : "Summon lifetime remaining";
 			string paused = time.PauseSuffix;
