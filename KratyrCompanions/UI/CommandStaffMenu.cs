@@ -140,6 +140,7 @@ namespace Kratyr.Companions
 				if (availableMask != staffAvailableMask)
 				{
 					staffAvailableMask = availableMask;
+					staffDistance = null;
 					staffFilter = StaffAbilityFilter.All;
 					CreatureAbilityUi.Reset();
 				}
@@ -221,17 +222,23 @@ namespace Kratyr.Companions
 			Choice(GridCell(priority, 0, 3), "Closest", Command.PrioritizeClosest, !mixedPriority && first.PriorityMode == TargetPriority.Closest);
 			Choice(GridCell(priority, 1, 3), "Prioritize weak", Command.PrioritizeWeak, !mixedPriority && first.PriorityMode == TargetPriority.Weak);
 			Choice(GridCell(priority, 2, 3), "Prioritize strong", Command.PrioritizeStrong, !mixedPriority && first.PriorityMode == TargetPriority.Strong);
-			if (!CompanionNetwork.TryBounds(out var bounds) || !bounds.Enabled) return;
+			if (!CompanionNetwork.TryBounds(out var bounds) || !bounds.Enabled) { staffDistance = null; return; }
 			int distance = bounds.Effective(first.DistanceCm);
 			bool mixed = staffAvailable.Exists(data => bounds.Effective(data.GetLong(CompanionState.DistanceKey, 0L)) != distance);
 			int shown = staffDistance ?? (mixed ? bounds.Default : distance);
 			GUILayout.Label(mixed && !staffDistance.HasValue ? "Follow distance · Mixed" : $"Follow distance · {shown / 100f:0.##} m", labelStyle);
 			float slider = GUILayout.HorizontalSlider(shown, bounds.Min, bounds.Max, SliderWidth);
 			if (Mathf.Abs(slider - shown) > 0.5f) staffDistance = bounds.Clamp(Mathf.RoundToInt(slider));
+			var raw = Event.current.rawType;
+			if (staffDistance.HasValue && (raw == EventType.MouseUp && Event.current.button == 0 ||
+				raw == EventType.Repaint && !Input.GetMouseButton(0)))
+			{
+				int requested = bounds.Clamp(staffDistance.Value);
+				staffDistance = null;
+				if (mixed || requested != distance) QueueStaffCommand(Command.SetDistance, requested);
+			}
 			var row = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
-			if (FixedButton(GridCell(row, 0, 2), "Apply distance", staffDistance.HasValue, buttonStyle))
-				QueueStaffCommand(Command.SetDistance, staffDistance.Value);
-			if (FixedButton(GridCell(row, 1, 2), "Default", true, buttonStyle)) QueueStaffCommand(Command.SetDistance, 0);
+			if (FixedButton(row, "Default", true, buttonStyle)) QueueStaffCommand(Command.SetDistance, 0);
 
 			void Choice(Rect cell, string label, Command command, bool active)
 			{

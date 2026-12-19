@@ -899,6 +899,14 @@ internal static class Program
 
 	private static void Main()
 	{
+		foreach (string prefab in new[] { "BMP_BjornFriendly", "BMP_ArmoredSkellies", "BMP_ToxicSlime_Friendly", "BMP_HatchlingFriendly" })
+		{
+			Check(TamedStatRules.CopiedSkill(prefab, 3.9985936f, true) == 1f && TamedStatRules.CopiedSkill(prefab, 3.96f, false) == 3.96f, "copied caster skill only removed from MagicPlugin summons");
+			Check(TamedStatRules.SneakFactor(prefab, 4f, 2f, true) == (prefab == "BMP_HatchlingFriendly" ? 1f : 1.5f)
+				&& TamedStatRules.SneakFactor(prefab, 4f, 1f, true) == 1f, "summon sneak limits respect stricter host settings");
+		}
+		Check(TamedStatRules.SneakFactor("Hatchling", 4f, 2f, false) == 1f && TamedStatRules.SneakFactor("Bjorn", 4f, 2f, false) == 2f
+			&& TamedStatRules.SneakFactor("BMP_BjornFriendly", 1.2f, 2f, true) == 1.2f && TamedStatRules.CopiedSkill("Skeleton_Friendly", 2f, true) == 2f, "ordinary summons and lower sneak factors preserved");
 		TestMenuMetrics();
 		foreach (int stars in new[] {0,1,4,5,6,9,10,11,60})
 		{

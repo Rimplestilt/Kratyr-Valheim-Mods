@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.14
+
+- MagicPlugin summons no longer multiply attack damage by the caster's copied skill. Their sneak attacks deal at most 1.5 times normal damage. Tamed and summoned Drakes gain no sneak bonus.
+- Adjust follow distance directly on Overview. The Command Staff applies the distance when you release the slider.
+
 ## 0.34.13
 
 - Corrected uneven proportions on existing Drake summons when loading, resizing or syncing their size. Their height stays the same.

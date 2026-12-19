@@ -47,7 +47,8 @@ internal static class CompatibilityContracts
 		bool measure=args.FirstOrDefault()=="--measure-release";
 		bool checkFallback=args.FirstOrDefault()=="--check-optional-fallback";
 		bool checkStars=args.FirstOrDefault()=="--check-star-health";
-		if (measure || checkFallback || checkStars) args=args.Skip(1).ToArray();
+		bool checkCombat=args.FirstOrDefault()=="--check-companion-combat";
+		if (measure || checkFallback || checkStars || checkCombat) args=args.Skip(1).ToArray();
 		string companionsPath = "KratyrCompanions/bin/Compatibility/KratyrCompanions.dll";
 		if (!File.Exists(companionsPath)) companionsPath = "KratyrCompanions/bin/Release/net48/KratyrCompanions.dll";
 		if (args.Length >= 2 && args[args.Length - 2] == "--companions")
@@ -55,9 +56,9 @@ internal static class CompatibilityContracts
 			companionsPath = args[args.Length - 1];
 			args = args.Take(args.Length - 2).ToArray();
 		}
-		if (args.Length < 2 || args.Length > 4)
+		if (args.Length < (checkCombat ? 3 : 2) || args.Length > 4)
 		{
-			System.Console.Error.WriteLine("Usage: CompatibilityContracts [--measure-release|--check-optional-fallback] <game root> <profile root> [Zephyrfit DLL] [StarLevelSystem DLL] [--companions <DLL>]");
+			System.Console.Error.WriteLine("Usage: CompatibilityContracts [--measure-release|--check-optional-fallback|--check-companion-combat] <game root> <profile root> [Taming DLL for combat, otherwise Zephyrfit DLL] [StarLevelSystem DLL] [--companions <DLL>]");
 			return 2;
 		}
 		managed = Path.Combine(Path.GetFullPath(args[0]), "valheim_Data", "Managed");
@@ -70,6 +71,11 @@ internal static class CompatibilityContracts
 			? context.LoadFromAssemblyPath(path) : null;
 		try
 		{
+			if (checkCombat)
+			{
+				CheckCombat(Load(Path.GetFullPath(companionsPath)), args[2]);
+				return 0;
+			}
 			if (checkStars)
 			{
 				CheckStarProviders(Load(Path.GetFullPath(companionsPath)));
@@ -94,6 +100,37 @@ internal static class CompatibilityContracts
 			System.Console.Error.WriteLine(ex);
 			return 1;
 		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void CheckCombat(Assembly companions, string tamingPath)
+	{
+		CheckSummonDamage(Load(references["assembly_valheim"]), companions);
+		var taming = Load(Path.GetFullPath(tamingPath));
+		var boarding = Method(taming, "Kratyr.Taming.GroundMount", "RideProblem");
+		Calls(boarding, "Character", "InAttack", 1);
+		Calls(boarding, "BaseAI", "IsAlerted", 0);
+		const string menu = "Kratyr.Companions.CompanionMenu";
+		Calls(Method(companions, menu, "DrawOverview"), menu, "DistanceControls", 1);
+		var staff = ReadInstructions(Method(companions, menu, "DrawStaffControls"), out _);
+		Check(staff.All(op => !Equals(op.operand, "Apply distance")) && staff.Any(op => op.operand is MethodInfo m && m.Name == "get_rawType"), "Staff distance commits on release");
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void CheckSummonDamage(Assembly game, Assembly companions)
+	{
+		const string damageTrace = "Kratyr.Companions.SummonDamageTrace";
+		var nativeSkill = ReadInstructions(Method(game, "Character", "GetRandomSkillFactor"), out _);
+		var patchedSkill = ((IEnumerable<CodeInstruction>)Method(companions, damageTrace, "SkillTranspiler").Invoke(null, new object[] { nativeSkill })).ToArray();
+		Check(patchedSkill.Count(op => op.operand is MethodInfo read && read.Name == "ReadSkill") == 1
+			&& patchedSkill.Any(op => op.opcode == OpCodes.Mul), "MagicPlugin summons skip only the copied skill multiplier in the native roll");
+		var nativeDamage = ReadInstructions(Method(game, "Character", "RPC_Damage"), out _);
+		var backstab = Method(companions, damageTrace, "BackstabTranspiler");
+		var cappedDamage = ((IEnumerable<CodeInstruction>)backstab.Invoke(null, new object[] { nativeDamage })).ToArray();
+		int condition = Array.FindIndex(cappedDamage, instruction => instruction.operand is MethodInfo method && method.Name == "BackstabFactor");
+		int applied = Array.FindIndex(cappedDamage, instruction => instruction.operand is MethodInfo method && method.Name == "RecordBackstab");
+		Check(condition >= 0 && applied > condition && cappedDamage[applied + 1].operand is MethodInfo applyBackstab
+			&& applyBackstab.Name == "ApplyModifier", "Companion backstabs use the cap in the native check and record it at actual application");
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
@@ -2587,14 +2624,7 @@ internal static class CompatibilityContracts
 		const string actions = "Kratyr.Companions.SummonActions", staff = "Kratyr.Companions.StaffCastingPatches";
 		const string lifetime = "Kratyr.Companions.SummonLifetime", fading = "Kratyr.Companions.CompanionFading";
 		const string network = "Kratyr.Companions.CompanionNetwork", cfg = "Kratyr.Companions.SpecializationConfig";
-		const string damageTrace = "Kratyr.Companions.SummonDamageTrace";
-		var nativeDamage = ReadInstructions(Method(game, "Character", "RPC_Damage"), out _);
-		var backstab = Method(companions, damageTrace, "BackstabTranspiler");
-		var cappedDamage = ((IEnumerable<CodeInstruction>)backstab.Invoke(null, new object[] { nativeDamage })).ToArray();
-		int condition = Array.FindIndex(cappedDamage, instruction => instruction.operand is MethodInfo method && method.Name == "BackstabFactor");
-		int applied = Array.FindIndex(cappedDamage, instruction => instruction.operand is MethodInfo method && method.Name == "RecordBackstab");
-		Check(condition >= 0 && applied > condition && cappedDamage[applied + 1].operand is MethodInfo applyBackstab
-			&& applyBackstab.Name == "ApplyModifier", "Companion backstabs use the cap in the native check and record it at actual application");
+		CheckSummonDamage(game, companions);
 		Check((float)companions.GetType(network, true).GetField("DefaultBackstabLimit", Members).GetRawConstantValue() == 2f,
 			"Companion backstabs default to at most twice normal damage");
 		Calls(Method(companions, network, "StaffCapacityFull"), actions, "ReservedSlots", 1);

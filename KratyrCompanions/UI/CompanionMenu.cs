@@ -135,7 +135,8 @@ namespace Kratyr.Companions
 		private static ZDOID trainingTarget;
 		private static float trainingDeadline;
 		private static Inspection details;
-		private static bool targeted, draggingDistance;
+		private static bool targeted, draggingDistance, bookDraggingDistance;
+		private static int bookSliderCm;
 		private static int sliderCm;
 		private static CompanionNetwork.RosterUsage usage;
 		private static bool haveUsage;
@@ -657,7 +658,7 @@ namespace Kratyr.Companions
 			detailScroll = Vector2.zero;
 			bookScroll = 0;
 			openBookSections.Clear();
-			draggingDistance = false;
+			draggingDistance = bookDraggingDistance = false;
 			nextDetailRefresh = 0;
 			if (creature && Plugin.Settings.DebugCreatures.Value && !Construct.IsPrefab(GameAccess.Data(creature)))
 				GameAccess.LogInspection(creature.GetComponent<Tameable>());
@@ -2109,7 +2110,7 @@ namespace Kratyr.Companions
 			specialDraft = CreatureTraining.AllocatePoints;
 			detailScroll = new Vector2(0, choice == CreatureTab.Details ? bookScroll : 0);
 			RestoreScroll();
-			draggingDistance = false;
+			draggingDistance = bookDraggingDistance = false;
 			nextDetailRefresh = 0;
 		}
 
@@ -2312,7 +2313,6 @@ namespace Kratyr.Companions
 				}
 				BookHeading("Orders and permissions",theme);
 				DrawOverviewActions(detail,theme,controls);
-				if(!Wide) DistanceControls(detail,theme);
 				return;
 			}
 			else
@@ -2344,6 +2344,7 @@ namespace Kratyr.Companions
 				}
 			}
 			DrawCombatControls(detail, theme, controls);
+			DistanceControls(detail, theme);
 			if (CompanionVolume.Available && selected && GameAccess.Data(selected) is ZDO audioData)
 			{
 				BookHeading("Volume",theme);
@@ -2568,13 +2569,13 @@ namespace Kratyr.Companions
 			bool known = CompanionNetwork.TryBounds(out var bounds);
 			bool enabled = known && bounds.Enabled && detail.Allowed && detail.InRange && state.CanControl(detail.Actor);
 			int actual = known ? bounds.Effective(state.DistanceCm) : 0;
-			if (!enabled) draggingDistance = false;
-			if (!draggingDistance) sliderCm = actual;
+			if (!enabled) bookDraggingDistance = false;
+			if (!bookDraggingDistance) bookSliderCm = actual;
 			var row = GUILayoutUtility.GetRect(0f, 27f, SliderWidth);
 			float labelWidth = Mathf.Min(170f, row.width * 0.29f);
 			var distanceLabel = new Rect(row.x, row.y, labelWidth, row.height);
 			var rangeLabel = new Rect(row.xMax - labelWidth, row.y, labelWidth, row.height);
-			BookText(distanceLabel, known ? $"Follow distance {sliderCm / 100f:0.##} m" : "Follow distance —", overviewLeft);
+			BookText(distanceLabel, known ? $"Follow distance {bookSliderCm / 100f:0.##} m" : "Follow distance —", overviewLeft);
 			BookText(rangeLabel, !known ? "Host range —" : !bounds.Enabled ? "Host range disabled"
 				: $"Host range {bounds.Min / 100f:0.##}–{bounds.Max / 100f:0.##} m", overviewRight);
 			var sliderRect = new Rect(distanceLabel.xMax + ButtonGap, row.y + 6f,
@@ -2583,16 +2584,16 @@ namespace Kratyr.Companions
 			var raw = evt.rawType;
 			if (known && bounds.Enabled && bounds.Min < bounds.Max)
 			{
-				if (enabled && raw == EventType.MouseDown && evt.button == 0 && sliderRect.Contains(evt.mousePosition)) draggingDistance = true;
+				if (enabled && raw == EventType.MouseDown && evt.button == 0 && sliderRect.Contains(evt.mousePosition)) bookDraggingDistance = true;
 				bool previous = GUI.enabled;
 				GUI.enabled = previous && enabled;
-				float value = GUI.HorizontalSlider(sliderRect, sliderCm / 100f, bounds.Min / 100f, bounds.Max / 100f);
+				float value = GUI.HorizontalSlider(sliderRect, bookSliderCm / 100f, bounds.Min / 100f, bounds.Max / 100f);
 				GUI.enabled = previous;
-				if (draggingDistance) sliderCm = bounds.Clamp(Mathf.RoundToInt(value * 10f) * 10);
-				if (draggingDistance && (raw == EventType.MouseUp || raw == EventType.Repaint && !Input.GetMouseButton(0)))
+				if (bookDraggingDistance) bookSliderCm = bounds.Clamp(Mathf.RoundToInt(value * 10f) * 10);
+				if (bookDraggingDistance && (raw == EventType.MouseUp || raw == EventType.Repaint && !Input.GetMouseButton(0)))
 				{
-					draggingDistance = false;
-					if (sliderCm != actual) QueueCommand(Command.SetDistance, sliderCm);
+					bookDraggingDistance = false;
+					if (bookSliderCm != actual) QueueCommand(Command.SetDistance, bookSliderCm);
 				}
 			}
 			var controls = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);

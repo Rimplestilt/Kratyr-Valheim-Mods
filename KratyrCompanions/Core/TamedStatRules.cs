@@ -58,6 +58,19 @@ namespace Kratyr.Companions
 
 	internal static class TamedStatRules
 	{
+		internal static bool MagicSummon(string prefab) => prefab != null && prefab.StartsWith("BMP_", StringComparison.Ordinal);
+
+		internal static float SneakFactor(string prefab, float raw, float limit, bool summon)
+		{
+			if (raw <= 1f) return raw;
+			if (prefab == "Hatchling" || prefab == "BMP_HatchlingFriendly") return 1f;
+			if (summon && MagicSummon(prefab)) limit = Math.Min(limit, 1.5f);
+			return Math.Min(raw, limit);
+		}
+
+		internal static float CopiedSkill(string prefab, float saved, bool summon)
+			=> summon && MagicSummon(prefab) ? 1f : saved;
+
 		internal static TamedStatProfile WardenDomestication(TamedStatProfile profile, string prefab)
 		{
 			var defaults = prefab switch

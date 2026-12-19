@@ -51,6 +51,10 @@ namespace Kratyr.Companions
 
 		internal static void Install(Harmony harmony)
 		{
+			var skill = AccessTools.DeclaredMethod(typeof(Character), nameof(Character.GetRandomSkillFactor), new[] { typeof(Skills.SkillType) });
+			if (skill != null) harmony.Patch(skill, transpiler: Hook(nameof(SkillTranspiler), Priority.Last));
+			else Plugin.Log.LogWarning("Summon skill adjustment unavailable. Character.GetRandomSkillFactor signature changed.");
+
 			var receive = AccessTools.DeclaredMethod(typeof(Character), "RPC_Damage", new[] { typeof(long), typeof(HitData) });
 			if (receive != null)
 				harmony.Patch(receive, prefix: Hook(nameof(BeforeHit), Priority.First),
@@ -91,12 +95,41 @@ namespace Kratyr.Companions
 			}
 		}
 
+		// Replace only the saved SpawnAbility multiplier. Preserve the native attack
+		// roll and other mods' skill adjustments without rewriting existing saves.
+		private static IEnumerable<CodeInstruction> SkillTranspiler(IEnumerable<CodeInstruction> source)
+		{
+			var code = source.ToList();
+			var key = typeof(ZDOVars).GetField(nameof(ZDOVars.s_randomSkillFactor));
+			var read = typeof(ZDO).GetMethod(nameof(ZDO.GetFloat), new[] { typeof(int), typeof(float) });
+			int i = code.FindIndex(op => op.LoadsField(key));
+			if (i < 0 || i + 2 >= code.Count || !code[i + 2].Calls(read) || code.Count(op => op.LoadsField(key)) != 1)
+			{
+				Plugin.Log?.LogWarning("Summon skill adjustment unavailable. Native skill roll changed.");
+				return code;
+			}
+			code[i + 2].opcode = OpCodes.Call;
+			code[i + 2].operand = typeof(SummonDamageTrace).GetMethod(nameof(ReadSkill), BindingFlags.Static | BindingFlags.NonPublic);
+			return code;
+		}
+
+		private static float ReadSkill(ZDO data, int key, float fallback)
+		{
+			float saved = data.GetFloat(key, fallback);
+			if (saved == 1f || !Plugin.Active || !data.GetBool(ZDOVars.s_tamed) || !GameAccess.HasNativeSummonOrigin(data)) return saved;
+			return TamedStatRules.CopiedSkill(GameAccess.Prefab(data)?.name, saved, true);
+		}
+
 		private static float BackstabFactor(HitData hit)
 		{
 			float factor = hit.m_backstabBonus;
-			if (!Plugin.Active || factor <= 1f || factor <= CompanionNetwork.CompanionBackstabLimit) return factor;
+			if (!Plugin.Active || factor <= 1f) return factor;
 			var attacker = hit.GetAttacker();
-			return attacker && !attacker.IsPlayer() && attacker.IsTamed() ? CompanionNetwork.CompanionBackstabLimit : factor;
+			if (!attacker || attacker.IsPlayer() || !attacker.IsTamed()) return factor;
+			var data = GameAccess.Data(attacker);
+			string prefab = data != null ? GameAccess.Prefab(data)?.name : null;
+			return TamedStatRules.SneakFactor(prefab, factor, CompanionNetwork.CompanionBackstabLimit,
+				TamedStatRules.MagicSummon(prefab) && data != null && GameAccess.HasNativeSummonOrigin(data));
 		}
 
 		private static float RecordBackstab(HitData hit)

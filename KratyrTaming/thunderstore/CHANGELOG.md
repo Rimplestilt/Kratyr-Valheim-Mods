@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.24
+
+- Mount an alert companion while it pursues an enemy. Wait for an attack in progress to finish before boarding.
+
 ## 0.9.23
 
 - Other riders now stay aligned with their saddles through larger network position changes. Mounted Drakes, including summons, share their landing and takeoff animations with nearby players.
