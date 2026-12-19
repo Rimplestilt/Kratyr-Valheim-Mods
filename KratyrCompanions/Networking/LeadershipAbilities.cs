@@ -415,7 +415,7 @@ namespace Kratyr.Companions
 		{
 			if (!CompanionNetwork.CanUseAbilities || player == null || player.GetBool(ZDOVars.s_dead, false)
 				|| player.GetInt(BestKey, 0) < 1 || (uint)mode > (uint)SizeMode.Half) return;
-			if (CompanionNetwork.BlockOrderFor(player,player.GetOwner())) return;
+			// Sizing is available even over command capacity. Ownership, range and unlocks still apply.
 			bool resize = player.GetBool(UnlockKey, false), shrink = player.GetBool(ShrinkKey, false);
 			if (mode == (int)SizeMode.True ? !resize && !shrink : mode == (int)SizeMode.Half ? !shrink : !resize) return;
 			var data = ZDOMan.instance.GetZDO(id);

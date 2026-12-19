@@ -33,7 +33,7 @@ namespace Kratyr.Companions
 
 		internal static void OpenStaffMenu(ZDOID[] companions)
 		{
-			if (CompanionNetwork.BlockLocalOrder()) return;
+			if (CompanionNetwork.TravelOnly && CompanionNetwork.BlockLocalOrder()) return;
 			if (StaffMenuOpen || IsOpen || companions.Length == 0) return;
 			staffSelection = companions;
 			staffUsesMarks = CommandStaff.IsCompanionMarked(companions[0]);
@@ -156,7 +156,8 @@ namespace Kratyr.Companions
 			else
 			{
 				if (staffFallen.Count > 0) GUILayout.Label($"{staffFallen.Count} fallen · Call Followers moves them without reviving them.", labelStyle);
-				if (staffAvailable.Count > 0) DrawStaffControls();
+				if (CompanionNetwork.LocalOrdersBlocked) GUILayout.Label(CompanionNetwork.LockMessage,labelStyle);
+				else if (staffAvailable.Count > 0) DrawStaffControls();
 				DrawDivider(major: true);
 				DrawStaffFilters();
 				GUILayout.Label("Red target · Can use marked enemies", labelStyle);

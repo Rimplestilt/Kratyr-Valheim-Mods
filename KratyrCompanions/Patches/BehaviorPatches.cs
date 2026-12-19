@@ -618,6 +618,7 @@ namespace Kratyr.Companions
 		{
 			if (!target || target.IsDead() || IgnoresTarget(data, target) || CompanionFading.Blocking(data) || CompanionFading.Blocking(target)
 				|| data.GetLong(CompanionState.AwaitingSlotKey, 0L) != 0 || !WithinHold(data, target)) return false;
+			if (ConstructPatches.RiddenHit(data, target)) return true;
 			if (LeadershipAbilities.TacticalTarget(ai, data, out var priority)) return target == priority;
 			if (target is Player && KratyrTamingIntegration.Outburst(ai,data)==target) return true;
 			if (FollowPlayerCombat.Assigned(data)) return FollowPlayerCombat.Marked(data, target);
@@ -746,7 +747,8 @@ namespace Kratyr.Companions
 			var attacker = __0.GetAttacker();
 			var state = GameAccess.Data(attacker);
 			if (IgnoresTarget(state, __instance) && CombatCompanion(attacker, out _, out _)) return false;
-			if (FollowPlayerCombat.Assigned(state) && !FollowPlayerCombat.Marked(state, __instance)) return false;
+			if (FollowPlayerCombat.Assigned(state) && !FollowPlayerCombat.Marked(state, __instance)
+				&& !ConstructPatches.RiddenHit(state, __instance)) return false;
 			if (attacker && LeadershipAbilities.EnrageRank(state) > 0)
 			{
 				if (__instance.IsPlayer()) __0.m_ignorePVP = true;

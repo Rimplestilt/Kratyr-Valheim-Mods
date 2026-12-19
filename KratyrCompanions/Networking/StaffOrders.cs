@@ -11,9 +11,13 @@ namespace Kratyr.Companions
 		private const string StaffOrderRpc = "KC_StaffOrder_v1";
 		internal const int StaffSelectionLimit = 24;
 
+		private static bool UtilityOrder(StaffOrder order,int value) => order is StaffOrder.Resize or StaffOrder.Hold ||
+			order==StaffOrder.Leadership && value==(int)CompanionAbility.Hold;
+
+
 		internal static void RequestStaffOrder(StaffOrder order, int value, int argument, ZDOID[] workers, ZDOID[] targets)
 		{
-			if (BlockLocalOrder()) return;
+			if (!UtilityOrder(order,value) && BlockLocalOrder()) return;
 			var player = Player.m_localPlayer;
 			if (!IsReady || !player || player.IsDead() || player.IsTeleporting() || !CommandStaff.Equipped(player)) return;
 			workers ??= Array.Empty<ZDOID>();
@@ -52,7 +56,7 @@ namespace Kratyr.Companions
 			if (player == null || player.GetBool(ZDOVars.s_dead, false) || !CommandStaff.Equipped(player)) return;
 			long actor = GameAccess.PlayerId(player);
 			if (actor == 0L) return;
-			if (BlockOrderFor(player,sender)) return;
+			if (!UtilityOrder(order,value) && BlockOrderFor(player,sender)) return;
 			long peer = sender == 0L ? ZNet.GetUID() : sender;
 			if (order == StaffOrder.Ability)
 			{

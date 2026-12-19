@@ -8,6 +8,9 @@ namespace Kratyr.Companions
 
 	internal static class CompanionAbilities
 	{
+		internal static bool OverLimitAbility(CompanionAbility ability) =>
+			ability is CompanionAbility.Hold or CompanionAbility.CallFollower;
+
 		internal static readonly CompanionAbility[] All = (CompanionAbility[])Enum.GetValues(typeof(CompanionAbility));
 		private static readonly int[] RankKeys =
 		{

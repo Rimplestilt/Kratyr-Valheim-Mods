@@ -261,7 +261,7 @@ namespace Kratyr.Companions
 
 		internal static void RequestAbility(CompanionAbility ability, ZDOID target, ZDOID worker = default)
 		{
-			if (BlockLocalOrder()) return;
+			if (!CompanionAbilities.OverLimitAbility(ability) && BlockLocalOrder()) return;
 			var player = Player.m_localPlayer;
 			if (!player || !CanUseAbilities || CompanionAbilities.IsPassive(ability) || CompanionAbilities.LocalRank(ability) == 0) return;
 			if (ability == CompanionAbility.Conditioning) { BeastConditioning.Request(player, worker == ZDOID.None ? target : worker); return; }

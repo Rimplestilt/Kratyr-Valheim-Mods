@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.18
+
+- Mounted golem melee attacks can connect with wild creatures under manual control and retain their original Auto target through the swing.
+- Manage loans directly on Overview, even over the command limit. Hold, Resize, Shrink and Call Follower remain available. A red X marks locked ability cards.
+
 ## 0.34.17
 
 - Save component recipes and complete kit presets at the Golem Workbench. Match existing parts from inventory, storage and nearby chests.

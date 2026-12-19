@@ -2420,15 +2420,15 @@ namespace Kratyr.Companions
 				}
 				string status = since > 0 ? $"{TemperamentIcons.ActivityName(kind)} {elapsed/60}:{elapsed%60:00}" : wake ? "Sleep ordered" : "Awake";
 				GUI.Label(statusArea,status,theme.Caption);
-				bool allowed = LeadershipAbilities.BlockOrder(GameAccess.Data(Player.m_localPlayer),sleepData,CompanionAbility.Sleep,wake)==null;
+				bool allowed = !CompanionNetwork.LocalOrdersBlocked && LeadershipAbilities.BlockOrder(GameAccess.Data(Player.m_localPlayer),sleepData,CompanionAbility.Sleep,wake)==null;
 				bool automatic = CompanionActivity.Automatic(sleepData);
 				if (FixedButton(GridCell(row,1,3),automatic ? "Auto sleep: On" : "Auto sleep: Off",allowed,theme.Button,"Allow automatic sleeping"))
 					queuedAction = () => CompanionActivity.SetAutomatic(sleepData,!automatic);
 				if (FixedButton(GridCell(row,2,3),wake ? "Wake" : "Sleep",allowed && CompanionNetwork.CanUseAbilities,theme.Button,"Sleep or wake this companion"))
 					queuedAction = () => LeadershipAbilities.RequestOrder(CompanionAbility.Sleep,sleepData.m_uid);
 			}
-			if(!overviewOptions) return;
-			if (!Wide)
+			if (!overviewOptions && !options.Owner && !options.Borrower && !options.BorrowOnFollow) return;
+			if (overviewOptions && !Wide)
 			{
 				var commands = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
 				CommandCell(GridCell(commands,0,2),options.Following ? "Unfollow" : options.BorrowOnFollow ? "Borrow and follow" : "Follow",
@@ -2438,13 +2438,15 @@ namespace Kratyr.Companions
 			}
 			GUILayout.Space(ButtonGap);
 			var loans = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
-			var loan = GridCell(loans, 0, 2);
+			var loan = overviewOptions ? GridCell(loans, 0, 2) : loans;
 			var other = GridCell(loans, 1, 2);
-			if (options.Borrower) CommandCell(loan, "Return loan", Command.ReturnLoan, options.Available, theme.Button, tooltip);
+			if (!overviewOptions && options.BorrowOnFollow) CommandCell(loan,"Borrow and follow",Command.Follow,options.CanFollow,theme.Button,tooltip);
+			else if (options.Borrower) CommandCell(loan, "Return loan", Command.ReturnLoan, options.Available, theme.Button, tooltip);
 			else if (options.Owner && state.Borrower != 0L)
 				CommandCell(loan, "Recall loan", Command.RecallLoan, options.Available, theme.Button, tooltip);
 			else CommandCell(loan, options.Owner && state.Loanable ? "Stop Lending" : "Loan",
 				state.Loanable ? Command.RecallLoan : Command.OfferLoan, options.Owner && (state.Loanable ? options.Available : options.Control), theme.Button, tooltip);
+			if (!overviewOptions) return;
 			if (!Wide && CompanionAbilities.LocalRank(CompanionAbility.Hold) > 0)
 			{
 				var data = GameAccess.Data(selected);

@@ -62,7 +62,7 @@ namespace Kratyr.Companions
 			}
 		}
 		private static CommandCosts remoteCosts;
-		internal const string LockMessage = "Over command limit. Stop following a companion to restore orders and riding.";
+		internal const string LockMessage = "Over command limit. Reduce your party or loan a follower to restore full control.";
 		internal const string ClaimsMessage = "Free a claimed-companion slot before summoning.";
 		internal static bool LocalLocked { get; private set; }
 		private static float nextLocalBudget;
@@ -1195,7 +1195,7 @@ namespace Kratyr.Companions
 				string nativeFollow = GameAccess.SavedFollow(zdo);
 				bool summon = GameAccess.IsSummon(zdo);
 				var current = construct ? Construct.State(zdo, readNames: true) : GameAccess.ControlState(stored, summon, nativeFollow, actor, playerName);
-				if (command is not (Command.Follow or Command.Wander or Command.RemoveLost or Command.Release or Command.Claim or Command.RecallLoan or Command.ReturnLoan or Command.Transfer)
+				if (command is not (Command.Follow or Command.Wander or Command.RemoveLost or Command.Release or Command.Claim or Command.OfferLoan or Command.RecallLoan or Command.ReturnLoan or Command.Transfer)
 					&& BlockOrderFor(player,sender)) return;
 				if (command == Command.ConstructService)
 				{

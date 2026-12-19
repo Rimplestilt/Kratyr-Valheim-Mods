@@ -204,7 +204,7 @@ namespace Kratyr.Companions
 				return;
 			}
 			lastHeld=Time.unscaledTime;
-			if (CompanionNetwork.LocalOrdersBlocked)
+			if (CompanionNetwork.TravelOnly)
 			{
 				if (user || CompanionMenu.StaffMenuOpen) Reset();
 				return;
@@ -243,7 +243,7 @@ namespace Kratyr.Companions
 			}
 			if (input.GetKeyDown(KeyCode.Mouse2))
 			{
-				PlaceGroundOrder(player);
+				if (!CompanionNetwork.BlockLocalOrder()) PlaceGroundOrder(player);
 				return;
 			}
 			if (!primary && !secondary) return;

@@ -106,6 +106,19 @@ internal static class CompatibilityContracts
 	private static void CheckCombat(Assembly companions, string tamingPath)
 	{
 		CheckSummonDamage(Load(references["assembly_valheim"]), companions);
+		var abilities = companions.GetType("Kratyr.Companions.CompanionAbility", true);
+		var eligible = Method(companions, "Kratyr.Companions.CompanionAbilities", "OverLimitAbility");
+		foreach (var value in Enum.GetValues(abilities))
+			Check((bool)eligible.Invoke(null, new object[]{value}) == (value.ToString() is "Hold" or "CallFollower"), "Over-limit ability " + value);
+		var orderType = companions.GetType("Kratyr.Companions.StaffOrder", true);
+		var utility = Method(companions, "Kratyr.Companions.CompanionNetwork", "UtilityOrder");
+		foreach (var order in Enum.GetValues(orderType))
+		foreach (var value in Enum.GetValues(abilities))
+			Check((bool)utility.Invoke(null, new object[]{order, Convert.ToInt32(value)}) ==
+				(order.ToString() is "Hold" or "Resize" || order.ToString()=="Leadership" && value.ToString()=="Hold"), "Staff exception " + order + "/" + value);
+		var game = Load(references["assembly_valheim"]);
+		Calls(Method(game, "Attack", "DoMeleeAttack"), "BaseAI", "IsEnemy", 1);
+		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "CanEngage"), "Kratyr.Companions.ConstructPatches", "RiddenHit", 1);
 		var taming = Load(Path.GetFullPath(tamingPath));
 		var boarding = Method(taming, "Kratyr.Taming.GroundMount", "RideProblem");
 		Calls(boarding, "Character", "InAttack", 1);

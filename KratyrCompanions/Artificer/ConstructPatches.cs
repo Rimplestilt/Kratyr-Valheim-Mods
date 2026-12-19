@@ -11,6 +11,10 @@ namespace Kratyr.Companions
 		{
 			ConstructAppearance.ExcludeExternalColors(harmony);
 			ConstructStorage.Install(harmony);
+			harmony.Patch(Method(typeof(Humanoid), nameof(Humanoid.StartAttack), new[] { typeof(Character), typeof(bool) }),
+				postfix: Hook(nameof(RecordSwing)));
+			harmony.Patch(Method(typeof(Attack), "DoMeleeAttack", Type.EmptyTypes),
+				prefix: Hook(nameof(BeginSwing), Priority.First), finalizer: Hook(nameof(EndSwing), Priority.Last));
 			PersonalGolemStorage.Install(harmony);
 			Before(typeof(Humanoid), nameof(Humanoid.UseItem), new[] { typeof(Inventory), typeof(ItemDrop.ItemData), typeof(bool) }, nameof(UseKit));
 			harmony.Patch(Method(typeof(Inventory), "TopFirst", new[] { typeof(ItemDrop.ItemData) }), postfix: Hook(nameof(PreferKitHotbar)));
@@ -207,6 +211,51 @@ namespace Kratyr.Companions
 			? character.GetComponent<Construct>() : null;
 		internal static float AttackSpeed(Character character) => Identify(character) is Construct construct ? construct.AttackSpeedFactor - 1f : 0f;
 
+		// Manual StartAttack has no AI target. Auto supplies the target approved by MonsterAI.DoAttack.
+		// Match the actual attack clone so a cancelled animation cannot authorize a later strike.
+		private static int starts, swings, outgoing, applied;
+		[ThreadStatic] private static Construct striking;
+		private static void RecordSwing(Humanoid __instance, Character __0, Attack ___m_currentAttack, bool __result)
+		{
+			if (!__result || Construct.Loaded == 0 || Identify(__instance) is not Construct g) return;
+			var data = g.Data;
+			g.RiddenSwing = null;
+			g.RiddenTarget = null;
+			if (!Construct.Valid(data) || !data.IsOwner() || data.GetLong(ZDOVars.s_user) == 0) return;
+			g.SwingRider = data.GetLong(ZDOVars.s_user);
+			g.RiddenSwing = ___m_currentAttack;
+			g.RiddenTarget = __0;
+			if (starts < 16)
+			{
+				starts++;
+				Plugin.Log.LogInfo($"Mounted golem start {data.m_uid} target={(__0 ? __0.name : "manual")}.");
+			}
+		}
+
+		private static void BeginSwing(Attack __instance, Humanoid ___m_character, out Construct __state)
+		{
+			__state = striking;
+			striking = null;
+			if (Construct.Loaded == 0 || Identify(___m_character) is not Construct g || g.RiddenSwing != __instance ||
+				g.Data?.IsOwner() != true || g.SwingRider != g.Data.GetLong(ZDOVars.s_user)) return;
+			striking = g;
+			if (swings < 16)
+			{
+				swings++;
+				Plugin.Log.LogInfo($"Mounted golem melee {g.Data.m_uid} multiplier={__instance.m_damageMultiplier:0.###}.");
+			}
+		}
+
+		private static void EndSwing(Construct __state) => striking = __state;
+
+		internal static bool RiddenHit(ZDO data, Character target)
+		{
+			if (ReferenceEquals(striking, null) || striking.Data != data || !target || target.IsTamed()) return false;
+			if (!ReferenceEquals(striking.RiddenTarget, null) && striking.RiddenTarget != target) return false;
+			return BehaviorPatches.IsWildCombatTarget(target, GameAccess.Data(target));
+		}
+
+
 		// A deployed construct has a material-derived cap. SetLevel and loading a Character
 		// can otherwise replace it with prefab HP and immediately clamp the saved current HP.
 		internal static bool AllowPrefabHealth(Character __instance)
@@ -291,6 +340,11 @@ namespace Kratyr.Companions
 			// The original hit still carries resource damage for trees and rocks.
 			if (construct.Shape.Troll) __0.m_damage.m_chop = __0.m_damage.m_pickaxe = 0f;
 			construct.ModifyAttack(__0);
+			if (striking == construct && swings <= 16 && outgoing < 24)
+			{
+				outgoing++;
+				Plugin.Log.LogInfo($"Mounted golem contact {construct.Data.m_uid} target={__instance.name} damage={__0.GetTotalDamage():0.##}.");
+			}
 			return true;
 		}
 
@@ -316,6 +370,12 @@ namespace Kratyr.Companions
 		private static void AfterAppliedDamage(Character __instance, HitData __0, (Construct Target, float Health) __state)
 		{
 			float health = __instance.GetHealth();
+			if (applied < 24 && __state.Health > 0 && __0 != null && Identify(__0.GetAttacker()) is Construct mounted
+				&& mounted.Data is ZDO riderData && riderData.GetLong(ZDOVars.s_user) != 0)
+			{
+				applied++;
+				Plugin.Log.LogInfo($"Mounted golem result {riderData.m_uid} target={__instance.name} HP={__state.Health:0.##}->{health:0.##}.");
+			}
 			if (__state.Health>0 && health<__state.Health && Construct.DirectHit(__0) && Identify(__0.GetAttacker()) is Construct source
 				&& source && source.Body!=__instance && !source.Body.IsDead() && (source.Bonus("vampiric") + source.CoreEffect(CoreStat.Steal))>0)
 				source.Body.Heal((__state.Health-Mathf.Max(0,health))*Mathf.Min(.50f,(source.Bonus("vampiric") + source.CoreEffect(CoreStat.Steal))),false);

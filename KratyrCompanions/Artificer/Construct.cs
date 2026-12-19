@@ -21,6 +21,9 @@ namespace Kratyr.Companions
 			return result;
 		}
 		private ZNetView view;
+		internal Attack RiddenSwing;
+		internal Character RiddenTarget;
+		internal long SwingRider;
 		private MonsterAI ai;
 		private Rigidbody bodyPhysics;
 		private Renderer[] modelRenderers;

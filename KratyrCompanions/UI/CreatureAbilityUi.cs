@@ -54,7 +54,6 @@ namespace Kratyr.Companions
 			if (CompanionNetwork.LocalOrdersBlocked)
 			{
 				GUILayout.Label(CompanionNetwork.TravelOnly ? CompanionNetwork.TravelMessage : CompanionNetwork.LockMessage,label);
-				return;
 			}
 			PrepareTiles(label, heading);
 			var construct = Construct.Valid(data) ? creature.GetComponent<Construct>() : null;
@@ -145,7 +144,7 @@ namespace Kratyr.Companions
 			}
 			bool hasCargo = WardenCargo.CanInspect(data);
 			bool canEdit = hasCargo && personal && abilities && !construct && Specializations.Classify(data) == CompanionKind.Enemy;
-			if (hasCargo && !construct)
+			if (hasCargo && !construct && !CompanionNetwork.LocalOrdersBlocked)
 			{
 				if (Section(Specializations.Classify(data)==CompanionKind.Beast ? "Forage pack" : "Haul", button, queue))
 				{
@@ -156,7 +155,7 @@ namespace Kratyr.Companions
 			}
 			if (tiles.Count == 0) GUILayout.Label("No abilities available for this creature.", label);
 			else DrawTiles(queue, SwitchSurface.Creature);
-			if (!Section("Settings", button, queue)) return;
+			if (CompanionNetwork.LocalOrdersBlocked || !Section("Settings", button, queue)) return;
 			if (construct && construct.CanOrder(player)) construct.DrawOperationSettings(player, heading, button, queue);
 			if (abilities && AbilityWork.MayConfigure(player, data, construct))
 			{
@@ -450,6 +449,7 @@ namespace Kratyr.Companions
 				}
 				tiles[j] = tile;
 			}
+			bool locked = CompanionNetwork.LocalOrdersBlocked;
 			Tile hovered = default;
 			Rect tooltip = default;
 			float gridTop = 0f;
@@ -462,6 +462,9 @@ namespace Kratyr.Companions
 				for (int col = 0; col < Columns && first + col < tiles.Count; col++)
 				{
 					var tile = tiles[first + col];
+					if (locked && tile.OrderId != AbilityMilestones.Resize && tile.OrderId != AbilityMilestones.Shrink
+						&& !CompanionAbilities.OverLimitAbility((CompanionAbility)tile.OrderId))
+						tile = new Tile(tile.Key,tile.Name,tile.Description,LimitReason,tile.Palette,null,null,tile.Tooltip,orderId:tile.OrderId);
 					var rect = new Rect(row.x + col * (width + Gap), row.y, width, TileHeight);
 					DrawTile(rect, tile, queue, surface);
 					if (Event.current.type != EventType.Repaint || !rect.Contains(Event.current.mousePosition)) continue;
@@ -488,6 +491,8 @@ namespace Kratyr.Companions
 			GUI.Label(new Rect(tooltip.x + 7f, tooltip.y + 5f, tooltip.width - 14f, tooltip.height - 10f), hovered.Tooltip, detailStyle);
 		}
 
+		private const string LimitReason = "Over command limit";
+		private static GUIStyle limitCross;
 		private static void DrawTile(Rect rect, Tile tile, Action<Action> queue, SwitchSurface surface)
 		{
 			bool confirming = confirmation == tile.Key;
@@ -503,6 +508,16 @@ namespace Kratyr.Companions
 				&& CommandStaff.DrawAbilityMark((CompanionAbility)tile.Key, rect.xMax - 13f, title.center.y))
 			{
 				title.width -= 19f;
+			}
+			if (tile.Blocked == LimitReason)
+			{
+				if (limitCross == null)
+				{
+					limitCross = new GUIStyle(GUI.skin.label) { fontSize=27, fontStyle=FontStyle.Bold, alignment=TextAnchor.MiddleCenter, padding=new RectOffset() };
+					limitCross.normal.textColor = new Color32(255,78,74,255);
+				}
+				GUI.Label(new Rect(rect.xMax-36,rect.yMax-38,34,36),"X",limitCross);
+				bounds.width -= 34;
 			}
 			GUI.Label(title, tile.Name, titleStyle);
 			bounds.y += 20f;
