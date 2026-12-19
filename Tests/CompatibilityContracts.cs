@@ -154,6 +154,12 @@ internal static class CompatibilityContracts
 		Calls(Method(game, "Attack", "DoMeleeAttack"), "BaseAI", "IsEnemy", 1);
 		var meleeType = game.GetType("Attack", true);
 		CheckMountedObjects(game, companions);
+		const string construct = "Kratyr.Companions.Construct";
+		var finish = Method(companions, "Kratyr.Companions.ConstructPatches", "FinishConstructUpdate");
+		Calls(finish, construct, "UpdateRepair", 2);
+		var repair = Method(companions, construct, "UpdateRepair");
+		Calls(repair, construct, "TickAutoRepair", 1);
+		Calls(repair, "Kratyr.Companions.RepairProgress", "Advance", 1);
 		VerifyCompanionVolume(game, companions);
 		var swing = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(meleeType);
 		void SetSwing(string name, float v) => meleeType.GetField(name).SetValue(swing, v);

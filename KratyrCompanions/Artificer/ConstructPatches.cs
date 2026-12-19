@@ -461,6 +461,16 @@ namespace Kratyr.Companions
 
 		private static void FinishConstructUpdate(MonsterAI __instance, float __0, Construct __state, bool __runOriginal)
 		{
+			// Taming's first-priority rider controls can skip both the original AI and
+			// our state-producing prefix. Recover the construct only on that path.
+			if (!__runOriginal && Construct.Loaded > 0)
+			{
+				var ridden = __state;
+				if (!ridden) __instance.TryGetComponent(out ridden);
+				if (ridden && ridden.Data is ZDO data && data.IsOwner() && data.GetLong(ZDOVars.s_user) != 0L
+					&& !CompanionFading.Blocking(data))
+					ridden.UpdateRepair(__0, repairOnly: true);
+			}
 			if (!__state) return;
 			__state.RefreshInstalledMaterials();
 			__state.UpdateModuleVisuals();

@@ -179,7 +179,7 @@ namespace Kratyr.Companions
 			return true;
 		}
 
-		internal void UpdateRepair(float dt)
+		internal void UpdateRepair(float dt, bool repairOnly = false)
 		{
 			var player = Player.m_localPlayer;
 			if (!ConstructFeature.Available || !Body || Body.IsDead()) return;
@@ -189,12 +189,14 @@ namespace Kratyr.Companions
 			repairElapsed = 0f;
 			var data = Data;
 			if (data?.IsOwner() != true || !Valid(data)) return;
-			TickOperations(data);
+			if (!repairOnly) TickOperations(data);
+			TickAutoRepair(data);
 			var current = ReadRepair(data);
 			float health = Body.GetHealth();
 			float maximum = Body.GetMaxHealth();
 			if (!current.Busy)
 			{
+				if (repairOnly) return;
 				float rate = ConstructFeature.PassiveHealing;
 				if (rate > 0f && health > 0f && health < maximum && Time.time - lastDamageAt >= 12f
 					&& !ai.IsAlerted() && !Body.InAttack())

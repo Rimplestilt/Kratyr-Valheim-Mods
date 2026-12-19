@@ -523,6 +523,17 @@ internal static class Program
 			&& Nearly(AbilityProgression.RallyResistance(1, true), .225f) && Nearly(AbilityProgression.RallyResistance(2, true), .24f) && Nearly(AbilityProgression.RallyRadius(2), 10.5f)
 			&& Nearly(AbilityProgression.RallyResistance(2), .16f) && Nearly(AbilityProgression.RallyRecovery(2), .27f)
 			&& Nearly(AbilityProgression.RallyDiscipline(2), .21f), "Rally scaling and cooldown floor");
+		var mountedCycle = RepairProgress.Start(500f);
+		float mountedTotal = 0f;
+		for (int repairSecond = 1; repairSecond <= 30; repairSecond++)
+		{
+			mountedCycle = mountedCycle.Advance(1f, 250f - mountedTotal, out float gain);
+			mountedTotal += gain;
+			if (repairSecond == 10 || repairSecond == 20)
+				mountedCycle = RepairProgress.Restore(mountedCycle.Seconds, mountedCycle.RemainingHealth, mountedCycle.Cooldown, 500f);
+			Check(gain > 0f && Nearly(mountedTotal, 40f * repairSecond / 30f), "Repair ticks preserve budget across control changes");
+		}
+		Check(!mountedCycle.Busy && Nearly(mountedTotal, 40f), "One mounted repair pays exactly one budget");
 		Check(Nearly(RepairProgress.Start(500f, rank: 2).RemainingHealth, 45f)
 			&& Nearly(RepairProgress.Start(500f, rank: 23).RemainingHealth, 150f)
 			&& Nearly(RepairProgress.Restore(15f, 150f, 15f, 500f, rank: 99).RemainingHealth, 75f), "Repair gains one percent per rank and caps at 30% through reload");

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.23
+
+- Golem HP repairs and cooldowns keep progressing while riding, including when steering or switching between Manual and Auto.
+
 ## 0.34.22
 
 - The Steps slider now controls wing flaps for tamed and summoned Drakes. Their calls and attacks still use Audio.

@@ -163,6 +163,11 @@ namespace Kratyr.Companions
 			if (ActiveMode == CompanionAbility.Overdrive && Clock >= data.GetLong(FuelUntil, 0) && !BurnFuel(data.GetInt(LeftKey, 0)))
 				SetMode(CompanionAbility.NormalMode, 1);
 			if (data.GetLong(BurnUntil, 0) > Clock) Burn(data.GetVec3(BurnPoint, transform.position), Shape.Damage * 0.25f);
+		}
+
+		private void TickAutoRepair(ZDO data)
+		{
+			if (!CompanionNetwork.CanUseAbilities) return;
 			int rank = data.GetInt(AutoKey, 0);
 			if (rank <= 0 || ReadRepair(data).Busy || Body.GetHealth() >= Body.GetMaxHealth() * 0.9f) return;
 			long handler = State(data).Handler;
