@@ -118,6 +118,22 @@ internal static class CompatibilityContracts
 				(order.ToString() is "Hold" or "Resize" || order.ToString()=="Leadership" && value.ToString()=="Hold"), "Staff exception " + order + "/" + value);
 		var game = Load(references["assembly_valheim"]);
 		Calls(Method(game, "Attack", "DoMeleeAttack"), "BaseAI", "IsEnemy", 1);
+		var meleeType = game.GetType("Attack", true);
+		var swing = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(meleeType);
+		void SetSwing(string name, float v) => meleeType.GetField(name).SetValue(swing, v);
+		float Swing(string name) => (float)meleeType.GetField(name).GetValue(swing);
+		SetSwing("m_attackRange", 3f);
+		SetSwing("m_attackRayWidth", .7f);
+		SetSwing("m_attackHeight", 1.2f);
+		SetSwing("m_damageMultiplier", 1f);
+		var fit = Method(companions, "Kratyr.Companions.ConstructPatches", "FitBruteSwing");
+		fit.Invoke(null, new[] { swing });
+		Check(Swing("m_attackRange")==3f && Swing("m_attackRayWidth")==.7f && Swing("m_attackHeight")==1.2f &&
+			Swing("m_damageMultiplier")==1f && Swing("m_attackHeightChar1")==-.55f && Swing("m_attackHeightChar2")==-.55f &&
+			Swing("m_attackRayWidthCharExtra")==-.35f, "Brute adds one low close sweep while preserving the original attack");
+		SetSwing("m_attackHeightChar1", .1f);
+		fit.Invoke(null, new[] { swing });
+		Check(Swing("m_attackHeightChar1")==.1f, "Preserve other mods' character sweeps");
 		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "CanEngage"), "Kratyr.Companions.ConstructPatches", "RiddenHit", 1);
 		var taming = Load(Path.GetFullPath(tamingPath));
 		var boarding = Method(taming, "Kratyr.Taming.GroundMount", "RideProblem");

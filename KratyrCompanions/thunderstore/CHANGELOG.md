@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.20
+
+- Mounted Greydwarf Brute golems check for short creatures close to their feet during the same club swing. Reach and damage are unchanged.
+
 ## 0.34.19
 
 - Held summons by a lit fire show both Sustaining and Handler offline across world reloads. Losing either pause leaves the other in effect. Offline time grants no practice or bonus lifetime.

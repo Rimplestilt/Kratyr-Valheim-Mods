@@ -225,11 +225,50 @@ namespace Kratyr.Companions
 			g.SwingRider = data.GetLong(ZDOVars.s_user);
 			g.RiddenSwing = ___m_currentAttack;
 			g.RiddenTarget = __0;
+			if (g.Shape.Id == 3 && ___m_currentAttack != null) FitBruteSwing(___m_currentAttack);
 			if (starts < 16)
 			{
 				starts++;
 				Plugin.Log.LogInfo($"Mounted golem start {data.m_uid} target={(__0 ? __0.name : "manual")}.");
 			}
+		}
+
+		// Only the mounted runtime clone. Valheim merges character casts into the same
+		// hit list and subtracts each sphere radius from the travel distance.
+		private static void FitBruteSwing(Attack swing)
+		{
+			if (swing.m_attackHeightChar1 != 0f || swing.m_attackHeightChar2 != 0f ||
+				swing.m_attackRayWidthCharExtra != 0f || swing.m_attackRayWidth <= .35f) return;
+			// The regular .7 m sweep can start inside a close target. Keep it, plus
+			// one smaller sphere near a Neck's centre. Equal heights skip the third cast.
+			swing.m_attackHeightChar1 = swing.m_attackHeightChar2 = -.55f;
+			swing.m_attackRayWidthCharExtra = .35f - swing.m_attackRayWidth;
+		}
+
+		private static string SwingGeometry(Construct g)
+		{
+			var origin = g.transform.position;
+			var target = g.RiddenTarget;
+			bool manual = !target;
+			if (manual)
+			{
+				float closest = 25f;
+				foreach (var other in Character.GetAllCharacters())
+				{
+					if (!other || other == g.Body) continue;
+					var delta = other.transform.position - origin;
+					if (delta.sqrMagnitude >= closest || Vector3.Dot(delta,g.transform.forward) < 0 ||
+						!BehaviorPatches.IsWildCombatTarget(other,GameAccess.Data(other))) continue;
+					closest = delta.sqrMagnitude;
+					target = other;
+				}
+			}
+			if (!target) return "no wild candidate ahead within 5m";
+			var offset = target.transform.position - origin;
+			float height = offset.y;
+			offset.y = 0f;
+			float angle = Vector3.Angle(Vector3.ProjectOnPlane(g.transform.forward,Vector3.up),offset);
+			return $"{(manual ? "nearest" : "auto")}={target.name} distance={offset.magnitude:0.00}m height={height:0.00}m angle={angle:0.#}deg";
 		}
 
 		private static void BeginSwing(Attack __instance, Humanoid ___m_character, out Construct __state)
@@ -242,7 +281,7 @@ namespace Kratyr.Companions
 			if (swings < 16)
 			{
 				swings++;
-				Plugin.Log.LogInfo($"Mounted golem melee {g.Data.m_uid} multiplier={__instance.m_damageMultiplier:0.###}.");
+				Plugin.Log.LogInfo($"Mounted golem melee {g.Data.m_uid} multiplier={__instance.m_damageMultiplier:0.###} reach={__instance.m_attackRange:0.##}m {SwingGeometry(g)}.");
 			}
 		}
 
