@@ -237,7 +237,7 @@ namespace Kratyr.Companions
 			{
 				for(int row=0;row<3;row++)
 				{
-					var rect=BookLine(Plugin.Settings.Presentation.BookDensity.Value);
+					var rect=BookLine(Mathf.Max(26,Plugin.Settings.Presentation.BookDensity.Value));
 					for(int col=0;col<3;col++)
 					{
 						int i=emotions ? EmotionOrder[row*3+col] : row*3+col;
@@ -324,7 +324,7 @@ namespace Kratyr.Companions
 		private static void TemperamentMeter(Rect cell,string label,string number,float fraction,Color fill,float inset,string hint)
 		{
 			if(Event.current.type!=EventType.Repaint) return;
-			var text=cell;text.height-=5;
+			var text=cell;text.height-=8;
 			var value=text;
 			value.width=number==null ? 0 : Mathf.Min(inset>0 ? 35 : 66,text.width*.46f);
 			value.x=text.xMax-value.width;
@@ -332,7 +332,7 @@ namespace Kratyr.Companions
 			BookText(text,label,bookLeft);
 			BookText(value,number,bookRight);
 			PlayerHint(cell,hint);
-			var bar=new Rect(cell.x+1,cell.yMax-4,cell.width-2,4);
+			var bar=new Rect(cell.x+1,cell.yMax-7,cell.width-2,7);
 			CompanionPalette.Fill(bar,CompanionPalette.Divider);
 			if(fraction<=0) return;
 			bar.width*=Mathf.Clamp01(fraction);

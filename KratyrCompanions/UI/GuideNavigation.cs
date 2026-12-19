@@ -64,7 +64,6 @@ namespace Kratyr.Companions
             if(next!=null) guideCategory=next.Category;
         }
 
-        private static GUIStyle guideKeyLabel;
         private static void MoveGuide(bool forward)
         {
             if(!(forward?guideHistory.CanForward:guideHistory.CanBack)) return;
@@ -74,43 +73,27 @@ namespace Kratyr.Companions
         private static void GuideArrow(Rect area,bool forward)
         {
             bool enabled=forward?guideHistory.CanForward:guideHistory.CanBack;
-            if(enabled && GUI.Button(area,GUIContent.none,buttonStyle))
+            if(WideButton(area,forward?"E     ":"     Q",false,enabled))
                 queuedAction=()=>MoveGuide(forward);
-            if(!enabled && Event.current.type==EventType.Repaint)
-                buttonStyle.Draw(area,GUIContent.none,false,false,false,false);
-            var old=GUI.color;
-            GUI.color=enabled?metals[2]:new Color(1,1,1,.28f);
-            GUI.DrawTexture(new Rect(area.center.x-9,area.center.y-9,18,18),
-                TemperamentIcons.Get(forward?TemperamentIcons.Glyph.RightArrow:TemperamentIcons.Glyph.LeftArrow));
-            GuideKey(area,forward?"E":"Q");
-            GUI.color=old;
-        }
-
-        private static void GuideKey(Rect area,string key)
-        {
-            guideKeyLabel??=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,fontSize=11,padding=new RectOffset()};
-            GUI.Label(new Rect(area.x,area.yMax,area.width,15),key,guideKeyLabel);
+            InkIcon(new Rect(forward?area.xMax-24:area.x+6,area.center.y-9,18,18),
+                TemperamentIcons.Get(forward?TemperamentIcons.Glyph.RightArrow:TemperamentIcons.Glyph.LeftArrow),enabled?Gold:Muted);
         }
 
         private static void DrawGuideNavigation(Rect header,float backWidth)
         {
             float size=header.height;
-            var tint=GUI.color;
-            GUI.color=new Color(1,1,1,.48f);
-            GuideKey(new Rect(header.x,header.y,backWidth,size),"ESC");
-            GUI.color=tint;
-            var left=new Rect(header.x+backWidth+ButtonGap,header.y,size,size);
+            var left=new Rect(header.x+backWidth+ButtonGap,header.y,56,size);
             GuideArrow(left,false);
-            left.x+=size+ButtonGap;
+            left.x+=left.width+ButtonGap;
             GuideArrow(left,true);
-            var list=new Rect(header.xMax-size-ButtonGap-118,header.y,118,size);
-            if(GUI.Button(list,"Bookmarks",showBookmarks?activeButtonStyle:buttonStyle))
+            var list=new Rect(header.xMax-(Wide?52:size+ButtonGap)-118,header.y,118,size);
+            if(WideButton(list,"Bookmarks",showBookmarks))
                 queuedAction=()=>{showBookmarks=!showBookmarks;bookmarkScroll=Vector2.zero;};
             if(guideArticle==null) return;
             string id=guideArticle.Id;
             bool saved=bookmarks.Contains(id);
             var star=new Rect(list.x-ButtonGap-size,header.y,size,size);
-            if(GUI.Button(star,new GUIContent("",saved?"Remove bookmark":"Bookmark this page"),saved?activeButtonStyle:buttonStyle))
+            if(WideButton(star,"",saved,true,saved?"Remove bookmark":"Bookmark this page"))
                 queuedAction=()=>ToggleBookmark(id);
             var old=GUI.color;
             GUI.color=saved?metals[2]:Color.white;
@@ -120,7 +103,7 @@ namespace Kratyr.Companions
         }
 
         private static Vector2 bookmarkScroll;
-        private static Rect BookmarkPanel => new Rect(window.width-MenuPadding-360,MenuPadding+buttonStyle.fixedHeight+4,360,
+        private static Rect BookmarkPanel => new Rect(window.width-MenuPadding-360,Wide?52:MenuPadding+buttonStyle.fixedHeight+4,360,
             Mathf.Min(window.height-90,Mathf.Clamp(85+bookmarks.Count*58,125,480)));
 
         private static void DrawBookmarks()

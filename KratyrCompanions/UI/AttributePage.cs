@@ -112,7 +112,7 @@ namespace Kratyr.Companions
 			string amount = detail.EssenceBalance.ToString("N0");
 			float balanceWidth = Mathf.Max(62,attributeInk.CalcSize(new GUIContent(amount)).x+30);
 			float actions = wallet ? balanceWidth + 284 : 174;
-			bool narrow = (targeted ? window.width : window.width * .61f) < actions + labelStyle.CalcSize(new GUIContent(detail.Training)).x + 55;
+			bool narrow = (targeted ? window.width - 2*MenuPadding : MenuMetrics.BookWidth) < actions + labelStyle.CalcSize(new GUIContent(detail.Training)).x + 55;
 			var bar = GUILayoutUtility.GetRect(0, narrow ? 60 : 32, SliderWidth);
 			float y = bar.yMax - 29;
 			BookText(new Rect(bar.x,bar.y,narrow ? bar.width : bar.width-actions,30),detail.Training,attributeEffectStyle);

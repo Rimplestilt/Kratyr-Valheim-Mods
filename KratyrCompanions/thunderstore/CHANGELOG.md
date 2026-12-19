@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.8
+
+- The standalone Creature Book now matches the party view, with class-colored tabs, slimmer headings and thicker progress bars.
+- Overview restores stance, targeting and volume controls. Inspect saddle and carrier details on Mount.
+- Slimmed the menu header, restored the Compendium icon and aligned the guide navigation buttons and shortcut hints.
+
 ## 0.34.7
 
 - Redesigned the party menu with larger portraits, aligned health and distance columns, and class colors across the strip, roster and Creature Book.

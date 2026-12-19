@@ -21,7 +21,7 @@ namespace Kratyr.Companions
 		private static float cargoUntil;
 		private static long mountRevision;
 		private static string saddleIconId,bagsIconId;
-		private static string mountOverview,mountNotice,mountPin,mountTicket,mountPreview,ridingProgress;
+		private static string mountNotice,mountPin,mountTicket,mountPreview,ridingProgress;
 		private static float ridingFill;
 		private static int mountGroup,requestedSlot,focusedRow=-1;
 		private static List<string[]> mountRows;
@@ -86,7 +86,7 @@ namespace Kratyr.Companions
 			mountRows=null;
 			jumpSource=jumpCostRow=null;
 			mountHighlights.Clear();
-			mountNotice=mountPin=mountOverview=null;
+			mountNotice=mountPin=null;
 			focusedRow=-1;
 			equipment[0]=equipment[1]=null;
 			saddleIconId=bagsIconId=null;
@@ -160,7 +160,6 @@ namespace Kratyr.Companions
 							else { seatColors=null; showColors=false; }
 						}
 						mountRevision=rev;
-						mountOverview="Mount   /   "+h[3]+(h[4].Length==0?"":"   /   "+h[5]);
 						mountVisible=true;
 						ridingProgress=null;
 						if (creatureTab==CreatureTab.Mount && (construct || GameAccess.Tamed(data)) && !selected.GetComponent<Growup>() &&
@@ -295,9 +294,9 @@ namespace Kratyr.Companions
 			if (!string.IsNullOrEmpty(notice)) BookText(BookLine(20),notice,theme.Note);
 			if (ridingProgress!=null)
 			{
-				var progress=BookLine(28);
+				var progress=BookLine(33);
 				if (GUI.Button(progress,ridingProgress,theme.Button)) queuedAction=GoToRiding;
-				CompanionPalette.Fill(new Rect(progress.x,progress.yMax-3,progress.width*ridingFill,3),theme.Accent);
+				CompanionPalette.Fill(new Rect(progress.x,progress.yMax-7,progress.width*ridingFill,7),theme.Accent);
 			}
 			var tabs=BookLine(27);
             int count=mountRows!=null && mountRows.Count>0 && mountRows.Exists(IsFlightGroup)?5:4;

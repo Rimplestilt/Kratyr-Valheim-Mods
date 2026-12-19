@@ -5,7 +5,7 @@ namespace Kratyr.Companions
 	internal static class MenuMetrics
 	{
 		internal const int Width = 1640, Height = 950, Inset = 16, Row = 56;
-		internal const int ListWidth=710, Gutter=16, BookX=Inset+ListWidth+Gutter, BookWidth=Width-BookX-Inset;
+		internal const int ListWidth=710, Gutter=16, BookX=Inset+ListWidth+Gutter, BookWidth=Width-BookX-Inset, BookHeight=734;
 		internal const int ListTop=284, VisibleRows=6, ListHeight=VisibleRows*Row, SelectionTop=ListTop+ListHeight+12;
 		private static readonly int[] heights = {720,900,1080,1200,1440,1600,2160,2880};
 		private static readonly int[] percentages = {65,80,100,110,125,140,185,250};

@@ -72,17 +72,11 @@ namespace Kratyr.Companions
 
 		private static void BookHeading(string text, CreaturePageStyle theme,string tip=null)
 		{
-			GUILayout.Space(Wide?8:BookGap);
-			var rect=BookLine(Wide?30:27);
+			GUILayout.Space(4);
+			var rect=BookLine(20);
 			CompanionPalette.Fill(rect,theme.Base);
-			CompanionPalette.Fill(new Rect(rect.x,rect.y,3,rect.height),theme.Accent);
-			if(Wide)
-			{
-				rect.xMin+=6;
-				BookText(rect,text,wideStrong,tip);
-				GUILayout.Space(4);
-			}
-			else BookText(rect,text,theme.Caption,tip);
+			BookText(rect,text,wideSlot,tip);
+			GUILayout.Space(2);
 		}
 
 		private static void BookRows(BookSection section,CreaturePageStyle theme)
@@ -178,7 +172,7 @@ namespace Kratyr.Companions
 				var health=CompanionPalette.HealthFill(book.Fraction);
 				// Keep the full-strength health color below the cream labels.
 				CompanionPalette.Fill(fill,Color.Lerp(health,Color.black,.47f));
-				CompanionPalette.Fill(new Rect(fill.x,fill.yMax-3,fill.width,3),health);
+				CompanionPalette.Fill(new Rect(fill.x,fill.yMax-6,fill.width,6),health);
 			}
 			BookText(bar,"Health",theme.Caption);
 			BookText(bar,book.HealthText,bookStrong);
