@@ -50,7 +50,7 @@ Open older bags once to import their contents onto the animal. Use Alt + E withi
 
 Drakes can hover and shoot. Gliding uses cruise stamina. Hold Ctrl during a glide to free fall. With stamina left, press Space to catch the fall or double-tap to fly above reserve. Seekers fly in bursts and glide before falling. Land to recover stamina. At 5% stamina, steer toward a safe landing. At zero stamina, the mount falls and can take impact damage.
 
-Mounts vary in speed, handling, stamina and carrying strength. A heavy load slows travel. Train your mount by riding it, jumping and swimming. With Companions installed, open the Creature Book's **Mount** page to compare effective stats, fit gear and change saddle colors. Eligible summons and golems can carry riders and drop their gear on dismissal.
+Mounts vary in speed, handling, stamina and carrying strength. Overweight riders move at half speed on land, in water and in flight. Sprint and boost cost twice the usual mount stamina. Hold Shift to swim faster. Train your mount by riding it, jumping and swimming. With Companions installed, open the Creature Book's **Mount** page to compare effective stats, fit gear and change saddle colors. Eligible summons and golems can carry riders and drop their gear on dismissal.
 
 ## Host settings
 

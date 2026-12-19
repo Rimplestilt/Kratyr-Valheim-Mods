@@ -667,7 +667,8 @@ internal static class CompatibilityContracts
 		Check(Move(2, 0) && items.Count == 2 && Equals(position.GetValue(source), Activator.CreateInstance(position.FieldType, 2, 0)),
 			"A regular drag still moves the whole original stack.");
 		Calls(Method(companions, cargo, "UpdateCargo"), cargo, "MoveStack", 1);
-		Calls(Method(companions, cargo, "MovePlayerItem"), cargo, "MoveStack", 1);
+		Calls(Method(companions, cargo, "MovePlayerItem"), cargo, "MoveInventoryItem", 1);
+		Calls(Method(companions, cargo, "MoveInventoryItem"), cargo, "MoveStack", 1);
 	}
 
 	private static void VerifyCargoInventoryPanel(Assembly companions)
@@ -696,15 +697,17 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, ui, "DrawPlayerInventory"), "UnityEngine.GUI", "Window", 0);
 		Calls(Method(companions, menu, "Draw"), ui, "DrawPlayerInventory", 1);
 		Calls(Method(companions, menu, "Draw"), ui, "HandleDragInput", 1);
-		Calls(Method(companions, ui, "HandleDragInput"), ui, "BeginDrag", 1);
-		Calls(Method(companions, ui, "HandleDragInput"), ui, "QuickTransfer", 1);
+		Calls(Method(companions, ui, "DrawPlayerInventory"), ui, "HandleSlots", 1);
+		Calls(Method(companions, ui, "HandleSlots"), ui, "BeginDrag", 1);
+		Calls(Method(companions, ui, "HandleSlots"), ui, "QuickTransfer", 1);
 		Calls(Method(companions, ui, "QuickTransfer"), "Kratyr.Companions.WardenCargo", "RequestCargoEdit", 2);
-		Calls(Method(companions, ui, "HandleDragInput"), ui, "CompleteDrag", 1);
-		Check(!ReadInstructions(Method(companions, ui, "HandleDragInput"), out _).Any(i => i.operand is FieldInfo field && field.Name == "splitAmount"),
+		Calls(Method(companions, ui, "HandleSlots"), ui, "CompleteDrag", 1);
+		Check(!ReadInstructions(Method(companions, ui, "HandleSlots"), out _).Any(i => i.operand is FieldInfo field && field.Name == "splitAmount"),
 			"Picking up and placing whole and split stacks must use the same pointer gestures.");
 		Calls(Method(companions, ui, "CompleteDrag"), "Kratyr.Companions.WardenCargo", "MovePlayerItem", 1);
 		Calls(Method(companions, ui, "CompleteDrag"), "Kratyr.Companions.WardenCargo", "RequestCargoEdit", 3);
 		Calls(Method(companions, menu, "DrawWindow"), ui, "DrawDragInWindow", 1);
+		Calls(Method(companions, menu, "DrawWideMenu"), ui, "DrawDragInWindow", 1);
 		Calls(Method(companions, ui, "DrawDrag"), ui, "DrawHeldItem", 1);
 		Console.WriteLine("PASS cargo inventory dock, compact layout and root IMGUI rendering.");
 	}
@@ -1048,7 +1051,7 @@ internal static class CompatibilityContracts
 		const string network = "Kratyr.Companions.CompanionNetwork";
 		var staffGate = Method(companions, network, "StaffCapacityFull");
 		Calls(Method(companions, network, "CountRoster"), network, "DescribeRosterEntry", 3);
-		Calls(Method(companions, network, "ReceiveBounds"), "ZPackage", "ReadByte", 2);
+		Calls(Method(companions, network, "ReceiveBounds"), "ZPackage", "ReadByte", 4); // price, star policy, roster tab, movement flags
 		Calls(staffGate, "Kratyr.Companions.GameAccess", "SummonedBy", 1);
 		Check(!ReadInstructions(staffGate, out _).Any(i => i.operand is FieldInfo f && f.DeclaringType.Name == "CompanionState"
 			&& f.Name is "Controller" or "Lost" or "Borrower"),
@@ -1723,7 +1726,8 @@ internal static class CompatibilityContracts
 		var overviewMenu = ns+"CompanionMenu";
 		var overviewBody = Method(companions,overviewMenu,"DrawOverview");
 		Calls(Method(companions,overviewMenu,"DrawCreaturePage"),overviewMenu,"DrawOverview",1);
-		foreach (string control in new[] { "DrawOverviewActions", "DistanceControls", "DrawCombatControls" })
+		Calls(overviewBody,overviewMenu,"DrawOverviewActions",2); // Manage and standard Overview
+		foreach (string control in new[] { "DistanceControls", "DrawCombatControls" })
 			Calls(overviewBody,overviewMenu,control,1);
 		Calls(Method(companions,overviewMenu,"DrawCreaturePage"),overviewMenu,"DrawOverviewHeader",1);
 		Calls(Method(companions,overviewMenu,"DrawOverviewHeader"),overviewMenu,"DrawOverviewTrust",1);
@@ -1733,7 +1737,8 @@ internal static class CompatibilityContracts
 		Calls(Method(companions,overviewMenu,"DrawOverviewActions"),overviewMenu,"DrawTransfer",1);
 		Calls(Method(companions,ns+"CreatureBookStats","ReadTypes"),"Character","GetDamageModifiers",1);
 		Calls(Method(companions,ns+"CreatureBookStats","ReadTypes"),"HitData","ApplyResistance",1);
-		Calls(Method(companions,ns+"CreatureAttackPreview","Append"),ns+"Construct","ApplyBaseAttack",1);
+		Calls(Method(companions,ns+"CreatureAttackPreview","Append"),ns+"CreatureAttackPreview","Estimate",1);
+		Calls(Method(companions,ns+"CreatureAttackPreview","Estimate"),ns+"Construct","ApplyBaseAttack",1);
 		Calls(Method(companions,ns+"Construct","ModifyAttack"),ns+"Construct","ApplyBaseAttack",1);
 		Calls(Method(companions,ns+"Construct","ApplyBaseAttack"),"UnityEngine.Random","get_value",0);
 		Calls(Method(companions,ns+"LeadershipAbilities","CanResize"),ns+"LeadershipAbilities","UnclaimedCommand",1);
@@ -1944,12 +1949,14 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, timer, "Expire"), "ZDOMan", "DestroyZDO", 1);
 		Calls(Method(companions, timer, "Expire"), "ZDO", "SetOwner", 1);
 		const string menu = "Kratyr.Companions.CompanionMenu", hud = "Kratyr.Companions.FollowerHud";
-		Calls(Method(companions, menu, "DrawWindow"), menu, "DrawRosterList", 1);
-		Calls(Method(companions, menu, "DrawRosterList"), timer, "View", 1);
+		Calls(Method(companions, menu, "DrawWindow"), menu, "DrawWideMenu", 1);
+		Calls(Method(companions, menu, "DrawWideMenu"), menu, "DrawWideList", 1);
+		Calls(Method(companions, menu, "DrawWideList"), menu, "WithSummonTimer", 1);
+		Calls(Method(companions, menu, "WithSummonTimer"), timer, "View", 1);
 		Calls(Method(companions, menu, "DrawSummonLifetime"), timer, "View", 1);
 		var display = companions.GetType(timer + "+Display", true);
 		var displayConstructor = display.GetConstructors(Members).Single();
-		var activeSustain = Enum.Parse(companions.GetType(timer + "+SustainState", true), "Active");
+		var activeSustain = Enum.Parse(companions.GetType("Kratyr.Companions.SustainState", true), "Active");
 		var low = display.GetProperty("IsLow", Members);
 		var lowTime = displayConstructor.Invoke(new object[] { 120d, false, activeSustain, 1200 });
 		var safeTime = displayConstructor.Invoke(new object[] { 121d, false, activeSustain, 1200 });
@@ -1957,12 +1964,12 @@ internal static class CompatibilityContracts
 			&& (string)display.GetProperty("Countdown", Members).GetValue(lowTime) == "2:00"
 			&& (string)display.GetProperty("MaximumLabel", Members).GetValue(lowTime) == "20:00", "Only managed timers at or below two minutes warn, with the remaining and maximum times available separately");
 		Calls(Method(companions, hud, "DrawRow"), timer, "View", 1);
-		const string sustainHud = "Kratyr.Companions.SummonHudStatus";
-		Calls(Method(companions, hud, "RefreshPresentation"), sustainHud, "AddSustain", 1);
-		var statuses = new List<string> { "Dormant", "Holding" };
-		Method(companions, sustainHud, "AddSustain").Invoke(null, new object[] { statuses, display.GetProperty("Label", Members).GetValue(lowTime) });
-		Check(statuses.SequenceEqual(new[] { "<color=#a6f0f5>2:00 Sustaining</color>", "Dormant", "Holding" }),
-			"Sustained summon time fits in the first HUD status even with Dormant and Holding");
+		var context = Method(companions, "Kratyr.Companions.CompanionContext", "Read");
+		Calls(context, timer + "+Display", "get_Sustained", 1);
+		Calls(context, timer + "+Display", "get_OfflinePaused", 1);
+		Calls(Method(companions, hud, "DrawRow"), timer + "+Display", "get_Countdown", 1);
+		bool Red(double seconds) => (bool)display.GetProperty("RedTimer", Members).GetValue(displayConstructor.Invoke(new object[]{seconds, false, activeSustain, 1200}));
+		Check(Red(299d) && !Red(300d), "Red countdown below five minutes");
 		Calls(Method(companions, timer, "WriteTiming"), "Kratyr.Companions.CompanionNetwork", "CommandRangeFor", 1);
 		Calls(Method(companions, timer, "get_Now"), "UnityEngine.Time", "get_timeAsDouble", 1);
 		Calls(Method(companions, timer, "ReadyToSustain"), "Character", "IsSitting", 0);
@@ -2241,7 +2248,7 @@ internal static class CompatibilityContracts
 		var abilities=companions.GetType(ns+"CompanionAbility",true);
 		var milestones=new[]{
 			(5,"Shrink Sustain SoulWard PackHunt Conditioning Intimidate Stockpile StorageModule PersonalGolemStorage"),
-			(10,"Regroup Forage Guardian Soulbond TreasureHunter RevivalDuty DefenseMode SpeedMode AttackMode"),
+			(10,"Target Regroup Forage Guardian Soulbond TreasureHunter RevivalDuty DefenseMode SpeedMode AttackMode"),
 			(15,"BloodScent DeployGolem MaintainGolem Recharge ReclaimGolem"),
 			(20,"Console Conduit SoulAnchor Rally Discharge Overdrive"),(25,"Cripple"),(30,"Enrage SpiritRecall"),(40,"FocusFire Subsume")};
 		foreach(string name in Enum.GetNames(abilities).Concat(new[]{"Resize","Shrink"}))
@@ -2711,8 +2718,8 @@ internal static class CompatibilityContracts
 		const string lifetime = "Kratyr.Companions.SummonLifetime", fading = "Kratyr.Companions.CompanionFading";
 		const string network = "Kratyr.Companions.CompanionNetwork", cfg = "Kratyr.Companions.SpecializationConfig";
 		CheckSummonDamage(game, companions);
-		Check((float)companions.GetType(network, true).GetField("DefaultBackstabLimit", Members).GetRawConstantValue() == 2f,
-			"Companion backstabs default to at most twice normal damage");
+		Check((float)companions.GetType(network, true).GetField("DefaultBackstabLimit", Members).GetRawConstantValue() == 1.5f,
+			"Companion backstabs default to at most 1.5 times normal damage");
 		Calls(Method(companions, network, "StaffCapacityFull"), actions, "ReservedSlots", 1);
 		Calls(Method(companions, lifetime, "Apply"), actions, "ReservedSlots", 1);
 		Calls(Method(companions, lifetime, "Tick"), lifetime, "RestingNear", 1);
@@ -2723,10 +2730,10 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, lifetime, "RequestRestSustain"), network, "RequestSustainSync", 1);
 		Calls(Method(companions, lifetime, "RecordRestDamage"), lifetime, "StopLocalSustain", 1);
 		var displayType = companions.GetType(lifetime + "+Display", true);
-		var sustainType = companions.GetType(lifetime + "+SustainState", true);
+		var sustainType = companions.GetType("Kratyr.Companions.SustainState", true);
 		var packageType = game.GetType("ZPackage", true);
 		var createDisplay = displayType.GetConstructor(Members, null, new[] { typeof(double), typeof(bool), sustainType, typeof(int) }, null);
-		foreach (string state in new[] { "None", "Active", "Offline", "SoulAnchor" })
+		foreach (string state in new[] { "None", "Active", "Offline", "SoulAnchor", "HeldOffline" })
 		{
 			var sent = createDisplay.Invoke(new[] { (object)75d, false, Enum.Parse(sustainType, state), 120 });
 			var packet = Activator.CreateInstance(packageType);
@@ -2737,11 +2744,13 @@ internal static class CompatibilityContracts
 				$"Legacy timing readers display {state} without changing packet alignment or countdown");
 			var received = displayType.GetMethod("Read", Members).Invoke(null, new[] { Activator.CreateInstance(packageType, new object[] { payload }) });
 			Check((bool)displayType.GetProperty("ActivelySustained", Members).GetValue(received) == (state == "Active")
-				&& (bool)displayType.GetProperty("OfflinePaused", Members).GetValue(received) == (state == "Offline")
+				&& (bool)displayType.GetProperty("OfflinePaused", Members).GetValue(received) == (state is "Offline" or "HeldOffline")
+				&& (bool)displayType.GetProperty("Sustained", Members).GetValue(received) == (state is "Active" or "HeldOffline")
 				&& (bool)displayType.GetProperty("Anchored", Members).GetValue(received) == (state == "SoulAnchor"),
 				$"Current timing readers distinguish {state}");
 		}
-		var rateAt = Method(companions, lifetime, "FadingRateAt");
+		Calls(Method(companions, lifetime, "FadingRateAt"), lifetime, "AnchorRate", 1);
+		var rateAt = Method(companions, lifetime, "AnchorRate");
 		var sources = (System.Collections.IList)rateAt.DeclaringType.GetField("anchors", Members).GetValue(null);
 		var pairType = sources.GetType().GetGenericArguments()[0];
 		var vectorType = rateAt.GetParameters()[0].ParameterType;
@@ -2914,7 +2923,7 @@ internal static class CompatibilityContracts
 		var abilityType = companions.GetType("Kratyr.Companions.CompanionAbility", true);
 		var supportsMarks = Method(companions, "Kratyr.Companions.StaffEnemies", "Supports");
 		foreach (var ability in Enum.GetValues(abilityType))
-			Check((bool)supportsMarks.Invoke(null, new[] { ability }) == (ability.ToString() is "Cripple" or "PackHunt" or "BloodScent" or "Intimidate" or "Enrage" or "FocusFire"),
+			Check((bool)supportsMarks.Invoke(null, new[] { ability }) == (ability.ToString() is "Cripple" or "PackHunt" or "BloodScent" or "Intimidate" or "Enrage" or "Target" or "FocusFire"),
 				"only enemy-targetable abilities advertise the staff target symbol");
 		var supportsFriendly = Method(companions, "Kratyr.Companions.StaffFriendlies", "Supports");
 		foreach (var ability in Enum.GetValues(abilityType))
@@ -3045,9 +3054,10 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, network, "CanTakeStaffGroundOrder"), "Kratyr.Companions.CompanionMood", "Current", 1);
 		Calls(Method(companions, network, "UpdateStaffGroundOrder"), leadershipOrders, "SetHoldPosition", 1);
 		var aiUpdate = Method(companions, "Kratyr.Companions.BehaviorPatches", "UpdatePostfix");
-		// Manual riding has a separate early branch for ground and ability orders.
-		Calls(aiUpdate, network, "UpdateStaffGroundOrder", 2);
-		Calls(aiUpdate, network, "Resting", 1);
+		// Manual riding cancels queued ground travel. Both riders and held tames check Rest.
+		Calls(aiUpdate, network, "CancelStaffTravel", 1);
+		Calls(aiUpdate, network, "UpdateStaffGroundOrder", 1);
+		Calls(aiUpdate, network, "Resting", 2);
 		Calls(aiUpdate, network, "UpdateAbilityOrder", 3);
 		Calls(aiUpdate, network, "TryForage", 1);
 		const string packType = "Kratyr.Companions.WardenCargo";

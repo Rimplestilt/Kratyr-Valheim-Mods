@@ -319,7 +319,11 @@ namespace Kratyr.Companions
 		internal static float FadingRateAt(ZDO data)
 		{
 			if (anchors.Count == 0) return 1f;
-			Vector3 position = data.GetPosition();
+			return AnchorRate(data.GetPosition());
+		}
+
+		private static float AnchorRate(Vector3 position)
+		{
 			float rate = 1f;
 			foreach (var anchor in anchors)
 				if ((position - anchor.Position).sqrMagnitude <= anchor.RadiusSquared) rate *= .5f;

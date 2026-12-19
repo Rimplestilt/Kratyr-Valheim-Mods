@@ -2,48 +2,10 @@
 
 ## 0.9.28
 
-- Overweight riders move at half speed on land, in water and in flight. Sprinting, fast swimming and boosting cost twice their normal mount stamina. Mounted sprint uses mount stamina even when the rider is exhausted.
-
-## 0.9.27
-
-- Double-tap Space in flight to glide at cruise stamina cost. Drakes also glide at 5% stamina. Ctrl during a glide starts free fall. Tap Space to glide again or double-tap to fly above reserve.
-- At zero stamina you cannot catch a fall. Only uncontrolled drops can cause flying mount impact damage.
-
-## 0.9.26
-
-- Other riders' names and health bars now follow their seated position, including on flying Drakes.
-
-## 0.9.25
-
-- Double-tap Space on a flying Drake for a steerable landing. Double-tap again to resume flight before the low-stamina reserve takes over.
-- Drakes and Seekers cannot recover stamina while falling. At zero stamina they lose lift and can take fall damage, including mounted Drake summons.
-
-## 0.9.24
-
-- Mount an alert companion while it pursues an enemy. Wait for an attack in progress to finish before boarding.
-
-## 0.9.23
-
-- Other riders now stay aligned with their saddles through larger network position changes. Mounted Drakes, including summons, share their landing and takeoff animations with nearby players.
-
-## 0.9.22
-
-- Summoned Drakes now have consistent proportions and use the regular Drake saddle fit at their actual size, preventing false saddle distortion warnings.
-
-## 0.9.21
-
-- MagicPlugin Drake summons now use the regular Drake's saddle, flight controls and airborne attacks.
-
-## 0.9.20
-
-- Wayfarer and Mistbound saddles and back carriers have distinct models and keep existing colors.
-- Inherited gear fits scale with golems. Riders sit farther forward on small carriers.
-- With Companions 0.34.4, owners can share rides without sharing equipment or cargo. A shared mount uses the owner's existing command points in weighted parties.
-- Stamina recovers at 80% while walking under rider control and 100% at rest or under creature control. Hold Sprint while swimming for 30% more speed at 50% higher stamina cost per second. Inspect Swim range for both estimates.
-
-## 0.9.13
-
-- With Companions weighted slots enabled, mounts must follow you before riding. A mount already following you uses its existing points. Saddle and bag access stay separate.
+- **Saddles and carriers.** Wayfarer and Mistbound gear has distinct models and keeps its colors. Seats fit small golems better. MagicPlugin Drake summons use the regular Drake saddle, flight controls and airborne attacks.
+- **Multiplayer.** Other riders and their nameplates stay aligned with the saddle. Drake takeoffs and landings sync with nearby players. With Companions, share rides without giving access to equipment or bags. You can board a pursuing mount between swings.
+- **Stamina.** Walking under rider control restores stamina at 80% speed. Rest and Auto restore it at full speed. Hold Sprint to swim 30% faster at 50% extra stamina cost. Sprint uses the mount's stamina. Overweight riders move at half speed and spend double stamina on sprints and boosts.
+- **Flight.** Double-tap Space to glide on a Drake at cruise stamina cost. Hold Ctrl to free fall. With stamina left, tap Space to glide again or double-tap to fly above reserve. Drakes glide automatically at 5%. Flying mounts cannot regain stamina while falling. Running out of stamina forces a fall that can cause impact damage.
 
 ## 0.9.12
 

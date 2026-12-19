@@ -12,11 +12,13 @@ For the full experience, we **highly recommend** [Kratyr Taming](https://thunder
 
 ## Party controls
 
-Select a creature to use its book beside the roster. Find Your summons under Claimed, or filter Nearby by Fits party. Use Orders for the group. Swap planning is a preview. Stop each outgoing follower separately before adding the new one.
+Select a creature to use its book beside the roster. Find your summons under Claimed, or filter Nearby by Fits party. Use Orders for the group. Swap planning is a preview. Stop each outgoing follower separately before adding the new one.
 
 In Settings, click Follower Colors to open the palette over your current page. Click the button again or anywhere outside to dismiss it. Under Menus, preview the new size and select Keep within 15 seconds. The local console command kratyr_ui_reset restores automatic scaling, 100 percent preference and screen margins.
 
-New hosts start with weighted parties. Leadership starts at one point, reaches 14 at level 100 and stops at 20 at 500. The separate body limit defaults to eight. A mount needs to follow before riding. With the optional PerStar policy, a one-star Neck needs 1.2 points, so start with a zero-star Neck at level zero. Hosts can set WeightedFollowers to false for classic slots. All peers need matching builds.
+New hosts start with weighted parties. Leadership grants one command point initially, 16 at level 100 and 22 at level 500. You can have up to eight active followers by default. Hosts can set `WeightedFollowers` to false for classic slots. Star pricing is off by default. With `StarPricing = PerStar`, each star adds 0.1 points. At a budget of 8, a total of 8.9 still works. At 9, most orders and mounting lock until you reduce your party.
+
+A claimed mount joins your party when there is room. If it takes you over capacity, you can travel but cannot issue orders or attack manually. A shared mount following another handler counts against their budget until that handler ends Follow. It then counts against yours while you ride. All peers need matching builds.
 
 ## Grow your party
 
