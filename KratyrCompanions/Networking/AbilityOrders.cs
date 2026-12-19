@@ -677,7 +677,7 @@ namespace Kratyr.Companions
 						data.Set(RestTrainedKey, cast);
 						CreatureTraining.Award(data, 1f, TrainingActivity.Rest);
 					}
-					CreatureTraining.Recover(creature, data, creature.GetHealth() - before);
+					CreatureTraining.Recover(creature, data, creature.GetHealth() - before, showHealing: true);
 					Chronicle.Healing(actor, "beastmaster.rest_hp_restored", creature.GetHealth() - before);
 					if (CompanionCare.Enabled && TamedProgression.Observe(creature,data)?.RestPulse(TacticEnd(data),actor,now,before,creature.GetHealth(),max) == true)
 						CompanionCare.Rested(creature,data);

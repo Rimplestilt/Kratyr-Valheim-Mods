@@ -11,9 +11,11 @@ namespace Kratyr.Companions
 			internal readonly Vector3 Position;
 			internal readonly string Name;
 			internal readonly long Teleport;
+			internal readonly bool DrakeFlight;
 
-			internal HandlerPosition(float range, Vector3 position, string name, ZDO player)
+			internal HandlerPosition(float range, Vector3 position, string name, ZDO player, Player local = null)
 			{
+				DrakeFlight = FollowerNavigation.DrakeFlight(local, player);
 				Range = range; Position = position; Name = name; Teleport = player?.GetLong(TravelSequenceKey, 0L) ?? 0L;
 			}
 		}
@@ -67,7 +69,7 @@ namespace Kratyr.Companions
 			var local = Player.m_localPlayer;
 			if (local && !local.IsDead() && !local.IsTeleporting() && !RecallNetwork.IsTravelling(local.GetPlayerID()))
 				handlers[local.GetPlayerID()] = new HandlerPosition(CommandRangeFor(Leadership.Level(local)),
-					local.transform.position, local.GetPlayerName(), GameAccess.Data(local));
+					local.transform.position, local.GetPlayerName(), GameAccess.Data(local), local);
 			foreach (var peer in ZNet.instance.GetPeers())
 			{
 				var player = ZDOMan.instance.GetZDO(peer.m_characterID);
@@ -114,7 +116,7 @@ namespace Kratyr.Companions
 				float range = handler.Range + Specializations.BenefitsFor(data, actor)[HandlingEffect.CommandRange];
 				float threshold = Rules.LostDistance(FollowerLoss.Distance, range,
 					bounds.Effective(data.GetLong(CompanionState.DistanceKey, 0L)) / 100f);
-				if (!((data.GetPosition() - handler.Position).sqrMagnitude > threshold * threshold))
+				if (!(FollowerNavigation.Separation(data.GetPosition() - handler.Position, handler.DrakeFlight) > threshold * threshold))
 				{
 					separatedSince.Remove(id);
 					return false;

@@ -651,9 +651,20 @@ namespace Kratyr.Companions
 			=> activities.TryGetValue(creature, out var activity) && activity.Injury > 0f
 				&& Time.unscaledTime - activity.LastInjury <= InjuryCreditSeconds;
 
-		internal static void Recover(Character creature, ZDO data, float restored)
+		internal static void Recover(Character creature, ZDO data, float restored, bool showHealing = false)
 		{
-			if (!TamedStatRules.Finite(restored) || !(restored > 0f) || !HasRecoveryCredit(creature)
+			if (!TamedStatRules.Finite(restored) || !(restored > 0f)) return;
+			// Direct HP writes bypass RPC_Heal. Only the owner broadcasts, even without training credit.
+			if (showHealing && data?.IsOwner() == true && DamageText.instance && ZRoutedRpc.instance != null)
+			{
+				var point = creature.GetTopPoint();
+				if (restored < 0.1f)
+					DamageText.instance.ShowText(DamageText.TextType.Heal, point,
+						restored < 0.01f ? "<0.01" : restored.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), false);
+				else
+					DamageText.instance.ShowText(DamageText.TextType.Heal, point, restored, false);
+			}
+			if (!HasRecoveryCredit(creature)
 				|| !activities.TryGetValue(creature, out var activity)) return;
 			float consumed = Math.Min(activity.Injury, restored);
 			activity.Injury -= consumed;

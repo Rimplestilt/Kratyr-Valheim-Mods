@@ -495,9 +495,19 @@ namespace Kratyr.Companions
 		{
 			var ledger = ZDOMan.instance.GetZDO(entry.Ledger);
 			entries.Remove(entry.Id);
-			if (ledger?.IsOwner() == true) ZDOMan.instance.DestroyZDO(ledger);
+			if (EnsureHostLedger(ledger, LedgerHash)) ZDOMan.instance.DestroyZDO(ledger);
 			Publish(entry.Id, default);
 		}
+		// The world can release ownership of persistent records outside active zones.
+		// Only reclaim our host bookkeeping, never the creature or the reviver.
+		internal static bool EnsureHostLedger(ZDO ledger, int prefab)
+		{
+			if (!Host || ledger == null || ledger.GetPrefab() != prefab ||
+				(prefab != LedgerHash && prefab != SummonLifetime.LedgerHash)) return false;
+			if (!ledger.IsOwner()) ledger.SetOwner(ZNet.GetUID());
+			return ledger.IsOwner();
+		}
+
 		private static ZDO NewLedger()
 		{
 			var data = ZDOMan.instance.CreateNewZDO(Vector3.zero, LedgerHash);
@@ -610,7 +620,7 @@ namespace Kratyr.Companions
 		private static void Save(Entry entry)
 		{
 			var data = ZDOMan.instance.GetZDO(entry.Ledger);
-			if (data?.IsOwner() != true) return;
+			if (!EnsureHostLedger(data, LedgerHash)) return;
 			var p = entry.Parameters;
 			data.Set("KC.Loss.MarkerStarted", entry.MarkerStarted);
 			data.Set(StageKey, (int)entry.Stage); data.Set(TokenKey, entry.Token);

@@ -49,7 +49,10 @@ namespace Kratyr.Companions
 		private bool packOpen, packDirty;
 		private int packWidth, packHeight, hoverSlot=-1;
 		private bool hoverPack;
-		private Item tooltipItem;
+		private Item tooltipItem, displayedHand;
+		internal static bool AttachedTo(InventoryGui inventory) =>
+			panel && panel.gui == inventory && !Standalone && !panel.hidden &&
+			panel.gameObject.activeInHierarchy && InventoryGui.IsVisible();
 		private readonly System.Collections.Generic.List<Image> packIcons=new();
 		private readonly System.Collections.Generic.List<TMP_Text> stackCounts=new();
 		private Item[] items=Array.Empty<Item>();
@@ -268,7 +271,10 @@ namespace Kratyr.Companions
 		private void Refresh()
 		{
 			int cap=PersonalGolemStorage.Capacity;
-			if(lastCapacity==cap && revision==PersonalGolemStorage.Revision && bounds==canvas.rect.size) return;
+			var hand = Standalone ? Selected : PersonalGolemStorage.Source(gui) == PersonalGolemStorage.Bag
+				? PersonalGolemStorage.Drag(gui) : null;
+			if(lastCapacity==cap && revision==PersonalGolemStorage.Revision && bounds==canvas.rect.size && displayedHand==hand) return;
+			displayedHand=hand;
 			packDirty=true;
 			bounds=canvas.rect.size; lastCapacity=cap; revision=PersonalGolemStorage.Revision;
 			items=PersonalGolemStorage.View(filter);
@@ -315,8 +321,8 @@ namespace Kratyr.Companions
 				}
 				cells[i].gameObject.SetActive(true);
 				Place(cells[i],5+(i%cols)*step,59+(i/cols)*step,step-2,step-2);
-				var item=items[i]; icons[i].sprite=item?.GetIcon(); icons[i].enabled=icons[i].sprite && (item!=Selected || !Standalone);
-				frames[i].color=item!=null && ReferenceEquals(item,Selected) ? Color.white : item!=null && ConstructModules.IsGilded(item) ? new Color32(255,210,42,255) : Face;
+				var item=items[i]; icons[i].sprite=item?.GetIcon(); icons[i].enabled=icons[i].sprite && item!=hand;
+				frames[i].color=item!=null && ReferenceEquals(item,hand) ? Color.white : item!=null && ConstructModules.IsGilded(item) ? new Color32(255,210,42,255) : Face;
 			}
 			shown=items.Length;
 			Vector2 range=Vector2.Max(Vector2.zero,bounds-root.sizeDelta);

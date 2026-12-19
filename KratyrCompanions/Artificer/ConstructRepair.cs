@@ -214,7 +214,7 @@ namespace Kratyr.Companions
 			if (health <= 0f || healing <= 0f) return;
 			Body.SetHealth(Mathf.Min(maximum, health + healing * multiplier));
 			float restored = Mathf.Max(0f, Body.GetHealth() - health);
-			CreatureTraining.Recover(Body, data, restored);
+			CreatureTraining.Recover(Body, data, restored, showHealing: true);
 			long handler = State(data).Handler;
 			Chronicle.Healing(handler, "artificer.repair_hp_restored", restored);
 			if (handler != 0L) CompanionBond.Gain(data, State(data), handler, restored / maximum * 2f

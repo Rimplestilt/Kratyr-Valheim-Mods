@@ -17,7 +17,7 @@ namespace Kratyr.Companions
 		private static readonly Collider[] heatAreas = new Collider[128];
 		private static int heatLayer;
 		private static readonly ConditionalWeakTable<ZDO, FireCheck> fireChecks = new ConditionalWeakTable<ZDO, FireCheck>();
-		private sealed class FireCheck { internal double Next; }
+		private sealed class FireCheck { internal double Next, NextDamageLog; }
 		private static readonly Dictionary<long, RestReport> restReports = new Dictionary<long, RestReport>();
 		private static readonly Dictionary<long, (long Epoch, Vector3 Position)> restingCasters = new Dictionary<long, (long, Vector3)>();
 		private static readonly Dictionary<long, (long Epoch, double LastAward)> sustainPractice = new Dictionary<long, (long, double)>();
@@ -74,7 +74,7 @@ namespace Kratyr.Companions
 			CompanionNetwork.RequestSustainSync();
 		}
 
-		internal static void RecordRestDamage(Character character, ZDO data)
+		internal static void RecordRestDamage(Character character, ZDO data, HitData hit, float lost)
 		{
 			if (character.IsPlayer())
 			{
@@ -83,6 +83,19 @@ namespace Kratyr.Companions
 			}
 			if (!ManagesNativeTimer(data)) return;
 			data.Set(RestDamageKey, data.GetLong(RestDamageKey, 0L) + 1L);
+			if (LeadershipAbilities.Holding(data))
+			{
+				var check = fireChecks.GetOrCreateValue(data);
+				double now = Time.timeAsDouble;
+				if (now >= check.NextDamageLog)
+				{
+					check.NextDamageLog = now + 5d;
+					var offset = character.transform.position - LeadershipAbilities.HeldPosition(data);
+					Plugin.Log.LogInfo($"Held summon {character.name} ({data.m_uid}) lost {lost:0.##} HP, " +
+						$"type={hit.m_hitType}, fire={hit.m_damage.m_fire:0.##}, attacker={hit.m_attacker}, " +
+						$"flying={character.IsFlying()}, offset from Hold={offset}, rest fire={data.GetZDOID(RestFireKey)}.");
+				}
+			}
 			if (View(data.m_uid).Sustained) ZDOMan.instance.ForceSendZDO(data.m_uid);
 		}
 
@@ -209,14 +222,22 @@ namespace Kratyr.Companions
 		private static bool OfflineHeldRest(Record record, ZDO summon, double now)
 		{
 			if (record.HeldRest.Cast == 0L) return false;
-			// A saved fire ID can be stale after a world reload. Don't treat a zone
-			// that has not streamed in as a cold sample. Recheck on load or login.
-			if (!GameAccess.Instance(summon.m_uid) && ZDOMan.instance.GetZDO(summon.GetZDOID(RestFireKey)) == null)
+			return UpdateHeldRest(record, summon, 0L, true, now);
+		}
+
+		private static bool UpdateHeldRest(Record record, ZDO summon, long eligibleCast, bool sameGrant, double now)
+		{
+			// Older worlds have no persistent fire link. Wait for the zone before
+			// starting the first sample timeout, whether the handler is online or not.
+			if (record.AwaitingFire && sameGrant && record.HeldRest.Cast != 0L)
 			{
+				if (summon.GetZDOID(RestFireKey) == ZDOID.None && !GameAccess.Instance(summon.m_uid)
+					&& !summon.HasOwner()) return true;
 				record.HeldRest.Reconnect(now);
-				return true;
 			}
-			return record.HeldRest.Update(0L, true, InHeldRestArea(summon), now);
+			record.AwaitingFire = false;
+			bool warm = (eligibleCast != 0L || sameGrant) && InHeldRestArea(summon);
+			return record.HeldRest.Update(eligibleCast, sameGrant, warm, now);
 		}
 
 		private static bool RestingNear(Record record, long handler, ZDO summon, double now)
@@ -228,8 +249,7 @@ namespace Kratyr.Companions
 			bool holding = LeadershipAbilities.Holding(summon, handler);
 			long eligibleCast = holding && castNearby ? rest.Epoch : 0L;
 			bool sameGrant = holding && record.RestMark.Matches(handler, record.HeldRest.Cast, damage);
-			bool warm = (eligibleCast != 0L || sameGrant) && InHeldRestArea(summon);
-			bool heldSustain = record.HeldRest.Update(eligibleCast, sameGrant, warm, now);
+			bool heldSustain = UpdateHeldRest(record, summon, eligibleCast, sameGrant, now);
 			return castNearby || heldSustain;
 		}
 

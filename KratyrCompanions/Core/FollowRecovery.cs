@@ -19,6 +19,12 @@ namespace Kratyr.Companions
 		internal static bool GateFloor(float start, float previous, float floor)
 			=> Math.Abs(floor - previous) <= .32f && Math.Abs(floor - start) <= .8f;
 
+		internal static float SeparationSquared(float x, float y, float z, bool drakeFlight)
+			=> x * x + z * z + (drakeFlight ? 0f : y * y);
+
+		internal static bool RemoteDrakeFlight(long rider, long occupant, long landed)
+			=> rider != 0L && rider == occupant && rider != landed;
+
 		internal const int DetourCount = 8;
 		internal const float RetrySeconds = 3f;
 		internal const float StallSeconds = 2.5f;

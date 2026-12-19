@@ -596,10 +596,20 @@ internal static class Program
         var sprintInput=game.MainModule.GetType("PlayerController").Methods.Single(m=>m.Name=="FixedUpdate").Body.Instructions
             .Select(i=>new CodeInstruction(codes[i.OpCode.Value],
                 i.Operand is Mono.Cecil.MethodReference call && call.DeclaringType.Name=="Player" && call.Name=="GetStamina"
-                    ? typeof(Player).GetMethod("GetStamina",Type.EmptyTypes) : i.Operand));
+                    ? (object)typeof(Player).GetMethod("GetStamina",Type.EmptyTypes)
+                    : i.Operand is Mono.Cecil.FieldReference field && field.DeclaringType.Name=="PlayerController"
+                        ? typeof(PlayerController).GetField(field.Name,BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic)
+                        : i.Operand));
         Check(RideView.SprintInput.Transpiler(sprintInput).Count(i=>i.operand is MethodInfo method &&
             method.DeclaringType==typeof(RideView.SprintInput) && method.Name=="Available")==3,
             "Mount stamina gates both toggle and held sprint input");
+        var rewritten=sprintInput.Where(i=>!(i.operand is string)).ToList();
+        var outside=new CodeInstruction(System.Reflection.Emit.OpCodes.Callvirt,typeof(Player).GetMethod("GetStamina",Type.EmptyTypes));
+        rewritten.Insert(0,outside);
+        Check(RideView.SprintInput.Transpiler(rewritten).Count(i=>i.operand is MethodInfo method &&
+            method.DeclaringType==typeof(RideView.SprintInput) && method.Name=="Available")==3 &&
+            ((MethodInfo)outside.operand).DeclaringType==typeof(Player),
+            "Rewritten input names preserve mount sprint and unrelated player stamina checks");
         var use=game.MainModule.GetType("Player").Methods.Single(m=>m.Name=="Update").Body.Instructions;
         var keyboard=use.Where(i=>i.Operand is string key && key=="Use")
             .Select(i=>i.Next.Operand as Mono.Cecil.MethodReference).ToArray();

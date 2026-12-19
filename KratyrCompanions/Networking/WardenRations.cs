@@ -339,7 +339,7 @@ namespace Kratyr.Companions
 			if (amount <= 0f) return 0f;
 			creature.SetHealth(before + amount);
 			float effective = Math.Max(0f, Math.Min(amount, creature.GetHealth() - before));
-			CreatureTraining.Recover(creature, data, effective);
+			CreatureTraining.Recover(creature, data, effective, showHealing: true);
 			return effective;
 		}
 

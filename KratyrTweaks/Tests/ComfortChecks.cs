@@ -12,6 +12,11 @@ internal static class ComfortChecks
 	}
 	private static void Main()
 	{
+		Check(ContainerReachRules.Limit(4f, 2f) == 4f, "near chest retains normal range");
+		Check(ContainerReachRules.Limit(4f, 5.5f) == 5.75f, "far chest includes surface-to-origin offset");
+		Check(ContainerReachRules.Limit(4f, 5.5f) < 6f, "walking away still closes the chest");
+		Check(ContainerReachRules.Limit(8f, 5.5f) == 8f, "wider modded range preserved");
+		Check(ContainerReachRules.Limit(4f, float.NaN) == 4f, "invalid distance ignored");
 		Check(BindingRules.Chord("F + LeftShift")==BindingRules.Chord("LeftShift + f"),"modifier order");
 		Check(BindingRules.Chord("F + LeftShift")!=BindingRules.Chord("F"),"distinct shortcuts");
 		Check(BindingRules.Chord("Not set")=="" && BindingRules.Normalize("None")=="","ignore unbound keys");

@@ -101,7 +101,8 @@ namespace Kratyr.Companions
 			bool unclaimedOrder=LeadershipAbilities.UnclaimedCommand(data,actor);
 			if (authorised || state.Controller == actor || unclaimedOrder)
 			{
-				bool sizeAccess = personal || unclaimedOrder;
+				bool handler = state.Borrower == 0 ? personal : state.CanOrderLoan(actor);
+				bool sizeAccess = handler || unclaimedOrder;
 				if (sizeAccess && LeadershipAbilities.ResizeUnlocked) SizeTile(Resize,LeadershipAbilities.SizeMode.Normal);
 				if (sizeAccess && LeadershipAbilities.ShrinkUnlocked) SizeTile(-20,LeadershipAbilities.SizeMode.Half);
 				void SizeTile(int key,LeadershipAbilities.SizeMode mode)
@@ -117,10 +118,10 @@ namespace Kratyr.Companions
 					Order(CompanionAbility.CallFollower, "Move this follower beside you", RecallNetwork.CallBlock(player, data),
 						() => RecallNetwork.CallFollower(id));
 				}
-				if (personal || unclaimedOrder || CompanionNetwork.HasGroundOrderFrom(data,actor))
+				if (handler || unclaimedOrder || CompanionNetwork.HasGroundOrderFrom(data,actor))
 					foreach (var ability in CompanionAbilities.All)
 					{
-						if (!personal && !(unclaimedOrder && ability is CompanionAbility.Hold or CompanionAbility.Sleep)
+						if (!handler && !(unclaimedOrder && ability is CompanionAbility.Hold or CompanionAbility.Sleep)
 							&& !(ability == CompanionAbility.ClearOrders && CompanionNetwork.HasGroundOrderFrom(data,actor))) continue;
 						if (!CompanionAbilities.IsLeadership(ability) || ability == CompanionAbility.CallFollower || CompanionAbilities.LocalRank(ability) == 0) continue;
 						bool resume = ability == CompanionAbility.Hold && LeadershipAbilities.Holding(data, actor);

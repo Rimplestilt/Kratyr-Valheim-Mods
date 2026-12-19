@@ -151,6 +151,10 @@ namespace Kratyr.Companions
 			}
 			ConstructStorage.Changed(Bag,true,false);
 		}
+		internal static bool KeepDrag(InventoryGui gui) =>
+			Bag != null && Source(gui) == Bag && owner && owner == Player.m_localPlayer && !owner.IsDead()
+			&& ComponentStoragePanel.AttachedTo(gui) && Drag(gui) is Item held && Bag.ContainsItem(held);
+
 		internal static void Click(int filter,int index)
 		{
 			var gui=InventoryGui.instance;

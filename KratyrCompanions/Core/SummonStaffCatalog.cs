@@ -79,8 +79,7 @@ namespace Kratyr.Companions
 				var shared = drop ? drop.m_itemData.m_shared : null;
 				string itemName = shared?.m_name;
 				if (string.IsNullOrEmpty(itemName)) continue;
-				string provider = item.name == "StaffSkeleton" ? "Valheim" : itemName.StartsWith("$bmp_", StringComparison.Ordinal) ? "MagicPlugin" : null;
-				if (provider == null) continue;
+				string provider = item.name == "StaffSkeleton" ? "Valheim" : itemName.StartsWith("$bmp_", StringComparison.Ordinal) ? "MagicPlugin" : "Modded";
 				var first = AbilityFor(shared.m_attack);
 				var second = AbilityFor(shared.m_secondaryAttack);
 				if (first && second && first != second) continue;
@@ -91,7 +90,8 @@ namespace Kratyr.Companions
 					&& (ability.m_levelUpSettings == null || !ability.m_levelUpSettings.Exists(level => level.m_maxSpawns > 0))) continue;
 				var prefab = ability.m_spawnPrefab[0];
 				if (!PersistentCompanion(prefab)) continue;
-				if (provider == "MagicPlugin" && !prefab.name.StartsWith("BMP_", StringComparison.Ordinal)) continue;
+				if (provider == "Modded" && !GameAccess.IsSummon(prefab.GetComponent<Tameable>()) &&
+					!prefab.GetComponent<Tameable>().m_startsTamed) continue;
 				int hash = prefab.name.GetStableHashCode();
 				var family = new Family
 				{

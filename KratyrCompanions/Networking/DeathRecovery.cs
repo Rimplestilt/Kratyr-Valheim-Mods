@@ -17,7 +17,7 @@ namespace Kratyr.Companions
             try{
                 bool golem=Construct.IsPrefab(d);
                 if(!d.Persistent || (!golem && GameAccess.Prefab(d)?.GetComponent<Growup>()!=null) || (!golem && GameAccess.IsSummon(d)) || (!golem && !GameAccess.Tamed(d)) ||
-                   d.GetLong(SummonActions.SubsumeApplied)!=0 || d.GetLong(CompanionState.OwnerKey)==0)return null;
+                   d.GetLong(SummonActions.SubsumeApplied)!=0 || d.GetLong(CompanionState.OwnerKey)==0 || d.GetLong(CompanionState.CommunityKey)!=0)return null;
                 var p=new ZPackage();
                 p.Write(d.GetPrefab());p.Write((golem?Construct.DisplayName(d):CompanionNetwork.RosterName(d))??"");
                 p.Write(d.GetString(CompanionState.OwnerNameKey,""));

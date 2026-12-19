@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.34.34
+
+- **Community claims.** Share an unclaimed or personally owned permanent tame or golem. Anyone can lead it while idle. Only the handler pays command points and can make it personal with a free claim slot. Community companions use no personal claim slots.
+- **Death rewards.** Community companions split the full Soul Essence or Anima Dust reward by bond. Without bonds, the handler receives it, or the contributor if idle. Unclaimed companions pay 80% to their handler or split that pool by bond while idle.
+- **Summons.** Use secondary attack with a summoning staff to refresh nearby matching summons at the usual cast cost, even below the summon limit. Held summons remember their fire and keep Sustain through reconnects while the fire loads.
+- **Followers and loans.** Ground followers track flying riders from below. Held flyers correct drift after reconnecting. Borrowers can use Hold, Sleep, Resize, Shrink and regular Leadership orders on loaned companions.
+- **Revival and healing.** Fading Drakes descend to land or water. Fixed revival of expired summons by owners and borrowers during Fading. Rest, rations, Soul Link and golem repairs show actual healing.
+- **Component storage.** Click to pick up and place golem parts and kits. Ctrl-click still transfers them immediately.
+
+Update the host and all players together for multiplayer.
+
 ## 0.34.23
 
 - **Party and Creature Book.** See each follower's command cost in the party strip and beside its name. Search the roster, manage loans, set stance and follow distance, and adjust audio from Overview. Steps now includes Drake wingbeats. Fixed item withdrawals from Haul, forage packs and golem pockets.

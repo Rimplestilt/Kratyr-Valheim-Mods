@@ -1585,6 +1585,7 @@ internal static class CompatibilityContracts
 		foreach (var entry in new[] { "TryReward", "RecallPreview" })
 			Calls(Method(companions, ns + "SoulEssence", entry), ns + "SoulEssence", "CalculateReward", 1);
 		Calls(Method(companions, ns + "SoulEssence", "CalculateReward"), ns + "CreatureTrainingRecord", "TrainingXPSince", 1);
+		Calls(Method(companions, ns + "SoulEssence", "CalculateReward"), ns + "CompanionBond", "SplitReward", 1);
 		Calls(Method(companions, ns + "Loyalty", "Break"), ns + "SoulEssence", "BeforeBondBreak", 1);
 		Calls(Method(companions, ns + "SoulEssence", "AfterBondSync"), ns + "SoulEssence", "CreditBond", 1);
 		Calls(Method(companions, ns + "SoulEssence", "CalculateReward"), ns + "CreatureTrainingRecord", "UnrecoveredXP", 1);
@@ -1659,7 +1660,14 @@ internal static class CompatibilityContracts
 		Calls(disassemble, ns + "ConstructModules", "Unpack", 1);
 		Calls(Method(companions, ns + "ConstructModules", "Unpack"), ns + "ConstructPockets", "Create", 1);
 		Calls(Method(companions, ns + "Construct", "RecordDamage"), ns + "ConstructModules", "Wear", 1);
-		// Only the first two cleanup paths should exempt a live staff drag.
+		// Only container cleanup may preserve a live staff or personal component drag.
+		var personal = ns + "PersonalGolemStorage";
+		Calls(Method(companions, ns + "StaffSocket", "ContainerCleanup"), personal, "KeepDrag", 1);
+		Calls(Method(companions, personal, "KeepDrag"), "Inventory", "ContainsItem", 1);
+		Calls(Method(companions, personal, "KeepDrag"), ns + "ComponentStoragePanel", "AttachedTo", 1);
+		Calls(Method(companions, personal, "ClickStorageSlot"), ns + "ConstructStorage", "CanDeposit", 1);
+		Calls(Method(companions, personal, "SelectNative"), ns + "ConstructStorage", "CanDeposit", 2);
+		Calls(Method(companions, personal, "ClickStorageSlot"), "Inventory", "MoveItemToThis", 1);
 		foreach (string method in new[] { "UpdateContainer", "CloseContainer", "Hide", "UpdateItemDrag" })
 			Calls(Method(game, "InventoryGui", method), "InventoryGui", "SetupDragItem", 1);
 		Calls(Method(companions, ns + "StaffSocket", "ContainerCleanup"), "Inventory", "ContainsItem", 1);
@@ -1742,6 +1750,9 @@ internal static class CompatibilityContracts
 		Calls(Method(companions,ns+"Construct","ModifyAttack"),ns+"Construct","ApplyBaseAttack",1);
 		Calls(Method(companions,ns+"Construct","ApplyBaseAttack"),"UnityEngine.Random","get_value",0);
 		Calls(Method(companions,ns+"LeadershipAbilities","CanResize"),ns+"LeadershipAbilities","UnclaimedCommand",1);
+		Calls(Method(companions,ns+"LeadershipAbilities","OtherFollower"),ns+"LeadershipAbilities","LoanHandler",1);
+		Calls(Method(companions,ns+"LeadershipAbilities","LoanHandler"),ns+"CompanionState","CanOrderLoan",1);
+		Calls(Method(companions,ns+"LeadershipAbilities","CanResize"),ns+"LeadershipAbilities","OtherFollower",1);
 		Calls(Method(companions,ns+"LeadershipAbilities","BlockOrder"),ns+"LeadershipAbilities","UnclaimedCommand",1);
 		int tierOne=0;
 		for(int i=0;i<20000;i++) if(Roll("swift:4","Refine",0,100)=="swift:1") tierOne++;
@@ -1907,6 +1918,11 @@ internal static class CompatibilityContracts
 		var spawn = Method(game, "SpawnAbility", "Spawn");
 		var iterator = spawn.GetCustomAttribute<IteratorStateMachineAttribute>().StateMachineType.GetMethod("MoveNext", Members);
 		var rewrite = Method(companions, casts, "SustainTranspiler");
+		Calls(Method(companions, casts, "FinishRefill"), timer, "Request", 1);
+		Calls(Method(companions, casts, "RefillTrigger"), casts, "FinishRefill", 1);
+		Calls(Method(companions, casts, "PaidUpdate"), casts, "FinishRefill", 1);
+		Calls(Method(game, "Attack", "Update"), "Character", "UseEitr", 1);
+		Calls(Method(game, "Attack", "Update"), "Character", "UseHealth", 1);
 		var existing = Method(legendary, "Kratyr.LegendarySkills.SkillEffects", "SummonTranspiler");
 		const string starSpawn = "StarLevelSystem.modules.LevelSystem.LevelPatches+SpawnAbilitySpawnPatch";
 		var starReplacement = Method(star, starSpawn, "SetSpawnAbilityLevelControl");
@@ -1940,10 +1956,19 @@ internal static class CompatibilityContracts
 		Calls(Method(game, "ZNet", "SaveWorld"), "ZDOMan", "PrepareSave", 1);
 		Calls(Method(companions, patches, "PrepareSave"), timer, "Checkpoint", 1);
 		const string lifetimeLink = "KratyrCompanions.LifetimeSavedLink";
-		foreach (var (method, count) in new[] { ("Enroll", 2), ("Checkpoint", 2), ("Index", 3) })
+		foreach (var (method, count) in new[] { ("Enroll", 2), ("Checkpoint", 2), ("Index", 2), ("RestoreTimer", 1), ("RetrySavedTimers", 2) })
 			Check(ReadInstructions(Method(companions, timer, method), out _).Count(instruction => Equals(instruction.operand, lifetimeLink)) == count,
 				$"Summon lifetime {method} uses the durable link for Valheim's remapped ZDO IDs");
-		Calls(Method(companions, timer, "Index"), "Kratyr.Companions.SummonClock", "FromSnapshot", 1);
+		Calls(Method(companions, timer, "Index"), timer, "RestoreTimer", 1);
+		Calls(Method(companions, timer, "UpdateOnline"), timer, "RetrySavedTimers", 1);
+		Calls(Method(companions, timer, "RetrySavedTimers"), timer, "RestoreTimer", 1);
+		Calls(Method(companions, timer, "RestoreTimer"), "Kratyr.Companions.SummonClock", "FromSnapshot", 1);
+		Calls(Method(companions, timer, "RestoreTimer"), "Kratyr.Companions.HeldSummonRest", "Restore", 1);
+		foreach (string path in new[] { "Checkpoint", "Index", "RestoreTimer" })
+			Check(ReadInstructions(Method(companions, timer, path), out _).Any(i => Equals(i.operand, "KC.HeldSustain.FireLink")),
+				"Stable fireplace identity on " + path);
+		foreach (string path in new[] { "OfflineHeldRest", "RestingNear" })
+			Calls(Method(companions, timer, path), timer, "UpdateHeldRest", 1);
 		Calls(Method(companions, timer, "Save"), "Kratyr.Companions.SummonClock", "Snapshot", 1);
 		Calls(Method(companions, timer, "PeerDisconnected"), "Kratyr.Companions.SummonClock", "Change", 1);
 		Calls(Method(companions, timer, "Expire"), "ZDOMan", "DestroyZDO", 1);
@@ -2061,6 +2086,10 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, network, "Tick"), network, "TickEntry", 1);
 		Calls(Method(companions, network, "TickEntry"), lifetime, "RestoreFromFading", 1);
 		Calls(Method(companions, network, "RestoreCompanion"), lifetime, "RestoreFromFading", 1);
+		Calls(Method(companions, lifetime, "RestoreFromFading"), network, "EnsureHostLedger", 1);
+		Calls(Method(companions, network, "RestoreCompanion"), network, "EnsureHostLedger", 1);
+		Calls(Method(companions, network, "TickRevival"), network, "EnsureHostLedger", 1);
+		Calls(Method(companions, network, "EnsureHostLedger"), "ZDO", "SetOwner", 1);
 		Calls(Method(companions, lifetime, "Tick"), network, "ExpiredSummon", 1);
 		Calls(Method(companions, "Kratyr.Companions.SummonLifetimePatches", "PrepareSave"), network, "Checkpoint", 1);
 		Calls(Method(zephyr, "Zephyrfit.Taming.RecoverMountPacks", "Prefix"), "Zephyrfit.Taming.MountPackStorage", "Drop", 1);
@@ -2830,6 +2859,15 @@ internal static class CompatibilityContracts
 		}
 		Calls(Method(companions, fading, "ReceiveAbandon"), actions, "ReserveDismissal", 1);
 		Calls(Method(companions, actions, "ReceiveSoulApply"), "Character", "SetHealth", 1);
+		foreach (string pulse in new[] { "ReceiveSoulApply", "UpdateHealing" })
+		{
+			var instructions = ReadInstructions(Method(companions, actions, pulse), out _);
+			int recovery = instructions.FindIndex(i => i.operand is MethodInfo m && m.Name == "Recover"
+				&& m.DeclaringType.FullName == "Kratyr.Companions.CreatureTraining");
+			Check(recovery > 0 && instructions[recovery - 1].opcode == OpCodes.Ldc_I4_1,
+				"Soul Link shows actual healing on " + pulse);
+		}
+		Calls(Method(companions, "Kratyr.Companions.CreatureTraining", "Recover"), "DamageText", "ShowText", 2);
 		Calls(Method(companions, actions, "ReceiveSoulPay"), "Character", "UseEitr", 1);
 		Calls(Method(companions, actions, "ReceiveSoulPay"), "Character", "UseHealth", 1);
 		Calls(Method(companions, actions, "ReceiveSoulResult"), "Character", "AddEitr", 1);
@@ -3047,6 +3085,9 @@ internal static class CompatibilityContracts
 		Calls(Method(companions,gateNav,"ClearGateLeg"),"UnityEngine.Physics","CapsuleCast",1);
 		Calls(Method(companions,gateNav,"ClearGateLeg"),"UnityEngine.Physics","Raycast",1);
 		Calls(Method(companions, "Kratyr.Companions.FollowerNavigation", "FindWaypoint"), "Pathfinding", "GetPath", 1);
+		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "FollowCompanion"), gateNav, "BelowDrake", 1);
+		Calls(Method(companions, gateNav, "BelowDrake"), "ZoneSystem", "GetGroundHeight", 1);
+		Calls(Method(companions, gateNav, "BelowDrake"), gateNav, "DrakeFlight", 1);
 		Calls(Method(companions, "Kratyr.Companions.FollowerNavigation", "HopDungeonLedge"), "Character", "OnAutoJump", 1);
 		Calls(Method(companions, "Kratyr.Companions.FollowerNavigation", "LocalDungeonPath"), "Pathfinding", "GetPath", 1);
 		foreach (string check in new[] { "Senses", "TargetPostfix", "RejectNativePursuit" })

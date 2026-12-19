@@ -95,7 +95,7 @@ namespace Kratyr.Companions
 		}
 		internal static bool Holding(ZDO data, long actor) => actor != 0L && data?.GetLong(HoldKey, 0L) == actor
 			&& (data.GetLong(CompanionState.ControllerKey, 0L)==actor ||
-				Rules.ParkedByOwner(actor,OrderOwner(data),data.GetLong(CompanionState.ControllerKey),data.GetLong(CompanionState.BorrowerKey)) ||
+				LoanHandler(data, actor) || Rules.ParkedByOwner(actor,OrderOwner(data),data.GetLong(CompanionState.ControllerKey),data.GetLong(CompanionState.BorrowerKey)) ||
 				UnclaimedCommand(data,actor));
 		private static long OrderOwner(ZDO data) => GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey);
 		internal static bool Holding(ZDO data) => Holding(data, data?.GetLong(HoldKey, 0L) ?? 0L);
@@ -226,13 +226,13 @@ namespace Kratyr.Companions
 				|| CompanionFading.Blocking(data) || data.GetLong(CompanionState.LostKey, 0L) != 0L) return "Select a living companion";
 			long owner = OrderOwner(data);
 			bool unclaimedOrder = ability is CompanionAbility.Hold or CompanionAbility.Sleep && UnclaimedCommand(data,actor);
-			bool personal = owner == actor && data.GetLong(CompanionState.BorrowerKey) == 0L;
+			bool personal = owner == actor && data.GetLong(CompanionState.BorrowerKey) == 0L || LoanHandler(data, actor);
 			if(personal && ability is (CompanionAbility.Hold or CompanionAbility.Sleep) && OtherFollower(data,actor)) return "Following another player";
 			if (!personal && !unclaimedOrder && !(ability == CompanionAbility.ClearOrders && CanRecallGroundOrder(data,actor)))
-				return "Requires your own companion outside a loan";
+				return "Requires a companion you own or are borrowing";
 			if (ability == CompanionAbility.Hold)
 			{
-				// Personal orders already reject loans and other players' followers.
+				// A borrower can also hold a parked loan without taking a follower slot.
 				if (!resume && data.GetLong(CompanionState.AwaitingSlotKey)!=0) return "Waiting for a follower slot";
 				if (resume && !Holding(data,actor)) return "Already released";
 				if (resume && !unclaimedOrder) return null;
@@ -268,9 +268,9 @@ namespace Kratyr.Companions
 			// Called by the simulation owner after the host and owner have both checked control and range.
 			if (Loyalty.RefusesHold(data)) return false;
 			if (CompanionNetwork.HasGroundOrderFrom(data,actor)) CompanionNetwork.CancelStaffTravel(data);
-			// A borrower or unclaimed follower's handler may recall their own destination only.
+			// Unclaimed handlers may recall their own destination only.
 			long owner = GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey);
-			if (owner != actor || data.GetLong(CompanionState.BorrowerKey) != 0L) return true;
+			if ((owner != actor || data.GetLong(CompanionState.BorrowerKey) != 0L) && !LoanHandler(data, actor)) return true;
 			if (CompanionActivity.Commanded(data)) CompanionActivity.Interrupt(data);
 			ClearTacticalFocus(data);
 			if (Holding(data,actor)) ApplyHold(data,actor,true);
@@ -599,7 +599,28 @@ namespace Kratyr.Companions
 		}
 		internal const float HoldCombatRadius = 6f;
 		internal static Vector3 HeldPosition(ZDO data) => data.GetVec3(HoldPosition, data.GetPosition());
-		internal static void MoveToHold(MonsterAI ai, ZDO data, float dt) => MoveToHoldPoint(ai, HeldPosition(data), dt);
+		internal static void MoveToHold(MonsterAI ai, ZDO data, float dt)
+		{
+			var anchor = HeldPosition(data);
+			var delta = anchor - ai.transform.position;
+			// Native MoveTo raises flying destinations to the minimum cruising
+			// altitude. Keep the actual post when hovering near a hearth instead.
+			if (delta.sqrMagnitude <= HoldCombatRadius * HoldCombatRadius &&
+				ai.TryGetComponent<Character>(out var body) && body.IsFlying())
+			{
+				if (GameAccess.Tame(ai)?.HaveRider() == true) return;
+				float distance = delta.magnitude;
+				float input = Rules.HoverCorrection(distance, body.m_flySlowSpeed);
+				if (input <= 0f) ai.StopMoving();
+				else
+				{
+					body.SetRun(false);
+					body.SetMoveDir(delta * (input / distance));
+				}
+				return;
+			}
+			MoveToHoldPoint(ai, anchor, dt);
+		}
 		internal static void MoveToHoldPoint(MonsterAI ai, Vector3 position, float dt)
 		{
 			if ((ai.transform.position - position).sqrMagnitude > 4f) BehaviorPatches.MoveForMood(ai, dt, position, 1.2f);

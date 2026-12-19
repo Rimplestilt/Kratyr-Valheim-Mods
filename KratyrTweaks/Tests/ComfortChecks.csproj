@@ -5,6 +5,7 @@
 		<NuGetAudit>false</NuGetAudit>
 	</PropertyGroup>
 	<ItemGroup>
+		<Compile Include="..\Features\ContainerReachRules.cs" Link="ContainerReachRules.cs" />
 		<Compile Include="..\Features\KeyProfile.cs" Link="KeyProfile.cs" />
 		<Compile Include="..\Features\BindingRules.cs" Link="BindingRules.cs" />
 		<Compile Include="..\Features\ComfortRoom.cs" Link="ComfortRoom.cs" />

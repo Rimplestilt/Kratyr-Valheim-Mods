@@ -2,6 +2,23 @@ using System;
 
 namespace Kratyr.Companions
 {
+	// A cast must both enter its paid animation and fire its trigger. Either event
+	// can arrive first, and repeated animation events must not grant more time.
+	internal struct StaffRefreshGate
+	{
+		private bool paid, triggered, sent;
+		internal bool Ready(bool entered, bool trigger)
+		{
+			paid |= entered;
+			triggered |= trigger;
+			if (sent || !paid || !triggered) return false;
+			sent = true;
+			return true;
+		}
+		internal static bool CanExtend(int seconds, int maximum) =>
+			seconds > 0 && (maximum <= 0 || seconds < maximum);
+	}
+
 	internal struct SummonLifetimeProfile
 	{
 		internal double BaseSeconds, SecondsPerLevel, RefreshSeconds, RefreshPerLevel, MaximumSeconds;
@@ -98,7 +115,8 @@ namespace Kratyr.Companions
 			{
 				if (nearbyCast != 0L) Cast = nearbyCast;
 				lastWarm = now;
-				reconnectUntil = double.NegativeInfinity;
+				// A cached warm sample can precede the owner handoff. Keep the original
+				// deadline until it expires, without extending it on subsequent samples.
 				return true;
 			}
 			// Give the creature owner's warmth sample time to reach the host when the caster gets up.

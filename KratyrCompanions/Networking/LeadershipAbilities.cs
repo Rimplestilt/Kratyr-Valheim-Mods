@@ -98,11 +98,16 @@ namespace Kratyr.Companions
 		internal static bool InRange(ZDO player, ZDO creature) => player != null && creature != null
 			&& (player.GetPosition() - creature.GetPosition()).sqrMagnitude <= Range * Range;
 
+		internal static bool LoanHandler(ZDO data, long actor) =>
+			actor != 0 && data.GetLong(CompanionState.BorrowerKey) == actor &&
+			CompanionState.Read(data, readNames: false).CanOrderLoan(actor);
+
 		internal static bool CanResize(ZDO data, long actor)
 		{
 			if(actor==0 || !(Construct.Valid(data) || GameAccess.Eligible(data)) || CompanionFading.Blocking(data) || data.GetBool(ZDOVars.s_dead)) return false;
 			long owner=GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey);
-			return owner==actor && data.GetLong(CompanionState.BorrowerKey)==0 && !OtherFollower(data,actor) || UnclaimedCommand(data,actor);
+			return ((owner == actor && data.GetLong(CompanionState.BorrowerKey) == 0 || LoanHandler(data, actor))
+				&& !OtherFollower(data, actor)) || UnclaimedCommand(data,actor);
 		}
 
 		internal static bool UnclaimedCommand(ZDO data,long actor)
@@ -115,6 +120,9 @@ namespace Kratyr.Companions
 
 		private static bool OtherFollower(ZDO data,long actor)
 		{
+			// ApplyMovement preserves a summon's original caster in s_follow for staff
+			// replacement. During a loan, use the borrower and controller IDs instead.
+			if (data.GetLong(CompanionState.BorrowerKey) != 0L) return !LoanHandler(data, actor);
 			long controller=data.GetLong(CompanionState.ControllerKey);
 			if(controller!=0 && controller!=actor) return true;
 			var obj=GameAccess.Instance(data.m_uid);

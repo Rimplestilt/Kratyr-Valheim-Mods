@@ -98,7 +98,8 @@ namespace Kratyr.Companions
 				prefix:new HarmonyMethod(typeof(CommandStaff),nameof(BeforeDrop)){priority=Priority.First});
 			harmony.Patch(AccessTools.DeclaredMethod(typeof(Player), nameof(Player.SetControls)), prefix: new HarmonyMethod(typeof(CommandStaff), nameof(BlockAttacks)));
 			harmony.Patch(AccessTools.DeclaredMethod(typeof(Humanoid), nameof(Humanoid.StartAttack), new[] { typeof(Character), typeof(bool) }),
-				prefix: new HarmonyMethod(typeof(CommandStaff), nameof(BlockStartAttack)));
+				prefix: new HarmonyMethod(typeof(CommandStaff), nameof(BlockStartAttack)),
+				postfix: new HarmonyMethod(typeof(CommandStaff), nameof(TrackRefill)));
 		}
 
 		private static void Register()
@@ -160,19 +161,36 @@ namespace Kratyr.Companions
 			dodge = true;
 			if (movedir.sqrMagnitude < 0.01f) movedir = Vector3.back;
 		}
-		private static bool BlockStartAttack(Humanoid __instance, bool __1)
+		private static bool BlockStartAttack(Humanoid __instance, ref bool __1, out StaffCastingPatches.Refill __state)
 		{
+			__state = null;
 			if (!Plugin.Active || __instance is not Player player) return true;
 			if (Equipped(player)) return false;
 			if (player!=Player.m_localPlayer || !CompanionNetwork.TracksSummons || !Plugin.Settings.Summons.Value) return true;
 			var item=player.GetCurrentWeapon();
 			if (item?.m_shared==null || string.IsNullOrEmpty(item.m_shared.m_name) ||
-				SummonStaffCatalog.Find(item.m_shared.m_name.GetStableHashCode()) is not { } family ||
-				!SummonStaffCatalog.Casts(item,__1,family) || !CompanionNetwork.ClaimsFull(player)) return true;
+				SummonStaffCatalog.Find(item.m_shared.m_name.GetStableHashCode()) is not { } family) return true;
+			if (__1 && StaffCastingPatches.SecondaryReady && SummonLifetime.Enabled)
+			{
+				// Use the actual summoning attack, including its skill-adjusted costs.
+				bool secondary = !SummonStaffCatalog.Casts(item, false, family);
+				if (secondary && !SummonStaffCatalog.Casts(item, true, family)) return true;
+				__state = StaffCastingPatches.PrepareRefill(player, item, family);
+				if (__state == null) return false;
+				__1 = secondary;
+				return true;
+			}
+			if (!SummonStaffCatalog.Casts(item,__1,family) || !CompanionNetwork.ClaimsFull(player)) return true;
 			// Replenishing a full staff's existing summons does not create a new claim.
 			if (StaffCastingPatches.CanRefillAtCapacity(player,item,family)) return true;
 			Plugin.Notify(CompanionNetwork.ClaimsMessage);
 			return false;
+		}
+
+		private static void TrackRefill(bool __result, Attack ___m_currentAttack, StaffCastingPatches.Refill __state)
+		{
+			if (__result && __state != null && ___m_currentAttack != null)
+				StaffCastingPatches.TrackRefill(___m_currentAttack, __state);
 		}
 
 		internal static void Reset()

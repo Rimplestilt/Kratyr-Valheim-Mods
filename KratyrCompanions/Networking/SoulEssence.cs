@@ -34,7 +34,13 @@ namespace Kratyr.Companions
 			internal readonly bool Dust;
 			internal readonly long Owner, Borrower;
 			internal readonly int OwnerAmount, BorrowerAmount;
-			internal Reward(long owner, long borrower, int total, float bond, bool dust)
+			internal readonly (long Player, int Amount)[] Shares;
+			internal Reward((long Player, int Amount)[] shares, bool dust) : this()
+			{
+				Shares = shares;
+				Dust = dust;
+			}
+			internal Reward(long owner, long borrower, int total, float bond, bool dust) : this()
 			{
 				Dust = dust;
 				Owner = owner;
@@ -54,11 +60,26 @@ namespace Kratyr.Companions
 			internal float Until;
 		}
 		private static readonly Dictionary<ZDOID, Fall> deaths = new(), removed = new();
+		private static bool BondCandidate(ZDO data)
+		{
+			if (data == null || !data.Persistent) return false;
+			if (Construct.IsPrefab(data))
+			{
+				var state = Construct.State(data);
+				return state.IdleForBondReward || state.FollowingUnclaimed(state.Controller);
+			}
+			return GameAccess.Tamed(data) && GameAccess.SummonerId(data) == 0L &&
+				CompanionNetwork.ReadHandlingState(data).IdleForBondReward;
+		}
+
 		private static Fall Capture(ZDO data)
 		{
 			var notice = CompanionLoss.Describe(data);
-			if (notice.Owner == 0 || CompanionFading.Blocking(data) || CompanionFading.HasTerminalRecord(data) || SummonActions.IsRetiring(data.m_uid)) return null;
+			if (notice.Owner == 0 && !BondCandidate(data) || CompanionFading.Blocking(data) || CompanionFading.HasTerminalRecord(data) || SummonActions.IsRetiring(data.m_uid)) return null;
 			TryReward(data, out var reward, notice.Owner);
+			// No synthetic owner, memorial, recovery snapshot or revival permissions.
+			if (notice.Owner == 0) return reward.Shares == null ? null :
+				new Fall { Reward = reward, Peer = data.GetOwner(), Until = Time.unscaledTime + 8f };
 			var borrowed=Chronicle.BorrowerMemorial(data,notice.Owner,out long borrower);
 			return new Fall { Snapshot=CaptureRecovery(data),BorrowedHistory=borrowed, Borrower=borrower, History=Chronicle.CaptureHall(data,notice.Owner,HallStatus.Fallen), Notice = notice, Reward = reward, Peer = data.GetOwner(), Until = Time.unscaledTime + 8f };
 		}
@@ -316,6 +337,7 @@ namespace Kratyr.Companions
 			if (TryReward(data, out var reward))
 			{
 				if (!Credit(data.m_uid, reward, fadingToken,snapshot:CaptureRecovery(data))) return false;
+				if (reward.Shares != null) return true;
 				Plugin.Log.LogInfo($"Settled loss {data.m_uid}, training XP={CreatureTraining.Read(data)?.TotalTrainingXP(CreatureTraining.Settings.LevelCurve):0.##}, " +
 					$"recovered XP={RecoveredXP(data):0.##}, eligible owner={reward.OwnerAmount}, borrower={reward.BorrowerAmount} {(reward.Dust ? "Dust" : "Essence")}.");
 				return true;
@@ -333,6 +355,11 @@ namespace Kratyr.Companions
 		}
 		private static bool FinishFall(ZDOID id, Fall fall)
 		{
+			if (fall.Reward.Shares != null)
+			{
+				if (!Credit(id, fall.Reward)) return false;
+				if (fall.Notice.Owner == 0) return true;
+			}
 			if (fall.Reward.Owner != 0 && !Credit(id, fall.Reward,snapshot:fall.Snapshot)) return false;
             if (fall.Reward.Owner==0) ArchiveDeath(id,fall.Snapshot,fall.Notice.Owner,0,0,0,fall.Snapshot?.StartsWith("G")==true);
 			Chronicle.Terminal(fall.Notice.Owner, id, ChronicleFact.Death);
@@ -358,7 +385,7 @@ namespace Kratyr.Companions
 			{
 				if (Capture(data) is Fall fall) deaths[data.m_uid] = fall;
 			}
-			else if (CompanionLoss.Recipient(data) != 0 && ZNet.instance?.GetServerPeer() is ZNetPeer host)
+			else if ((CompanionLoss.Recipient(data) != 0 || BondCandidate(data)) && ZNet.instance?.GetServerPeer() is ZNetPeer host)
 			{
 				ZDOMan.instance.ForceSendZDO(host.m_uid,data.m_uid);
 				rpc.InvokeRoutedRPC(host.m_uid, DeathRpc, data.m_uid);
@@ -392,7 +419,7 @@ namespace Kratyr.Companions
 		private static bool CalculateReward(ZDO data, long owner, float fraction, out Reward reward)
 		{
 			reward = default;
-			if (fraction <= 0 || owner == 0L || data?.Persistent != true || !(GameAccess.Tamed(data) || Construct.IsPrefab(data))
+			if (fraction <= 0 || owner == 0L && !BondCandidate(data) || data?.Persistent != true || !(GameAccess.Tamed(data) || Construct.IsPrefab(data))
 				|| SummonActions.IsRetiring(data.m_uid) || Loyalty.BondBroken(data)) return false;
 			var record = CreatureTraining.Read(data);
 			string baseline = Construct.IsPrefab(data) ? data.GetString(Construct.KitTrainingKey) : "";
@@ -400,8 +427,19 @@ namespace Kratyr.Companions
 				? record?.TrainingXPSince(CreatureTraining.Settings.LevelCurve, baseline) ?? 0d
 				: record?.UnrecoveredXP(CreatureTraining.Settings.LevelCurve, RecoveredXP(data)) ?? 0d;
 			int amount = CreatureTrainingRecord.SoulEssenceReward(xp, fraction);
+			bool construct = Construct.IsPrefab(data);
+			var state = construct ? Construct.State(data) : CompanionNetwork.ReadHandlingState(data);
+			if (construct || GameAccess.SummonerId(data) == 0L) amount = state.DeathRewardPool(amount);
 			if (amount <= 0) return false;
-			long borrower = data.GetLong(CompanionState.BorrowerKey, 0L);
+			if (state.Community || owner == 0L)
+			{
+				long handler = state.Community ? 0L : state.LossRecipient;
+				var shares = handler != 0L ? new[] { (handler, amount) } : CompanionBond.SplitReward(data, amount, state.Community ? state.Handler : 0L);
+				if (shares.Length == 0) return false;
+				reward = new Reward(shares, Construct.IsPrefab(data));
+				return true;
+			}
+			long borrower = state.Owner == owner ? state.Borrower : 0L;
 			reward = new Reward(owner, borrower, amount, borrower == 0L ? 0f : CompanionBond.Value(data, borrower), Construct.IsPrefab(data));
 			return true;
 		}
@@ -486,7 +524,32 @@ namespace Kratyr.Companions
 		{
 			string identity = bondReceipt ?? id.ToString();
 			string receipt = fadingToken == 0L ? identity : "f." + fadingToken;
-			if (creditedDeaths.Contains(receipt)) return true;
+			if (creditedDeaths.Contains(receipt) || reward.Shares != null && creditedDeaths.Contains(identity)) return true;
+			if (reward.Shares != null)
+			{
+				var destinations = new ZDO[reward.Shares.Length];
+				for (int i = 0; i < destinations.Length; i++)
+				{
+					var share = reward.Shares[i];
+					if (share.Amount == 0) continue;
+					destinations[i] = Wallet(share.Player, true);
+					if (destinations[i] == null) return false;
+				}
+				// Resolve every wallet before crediting any. The existing per-wallet
+				// receipt also protects retries after a save or disconnect.
+				var paid = new int[destinations.Length];
+				int total = 0;
+				for (int i = 0; i < destinations.Length; i++)
+					if (destinations[i] != null)
+						total += paid[i] = Credit(destinations[i], receipt, identity, reward.Shares[i].Amount, reward.Dust);
+				creditedDeaths.Add(receipt);
+				creditedDeaths.Add(identity);
+				string currency = reward.Dust ? "Anima Dust" : "Soul Essence";
+				Plugin.Log.LogInfo($"Settled shared loss {id}, credited {total} {currency} across bonded players.");
+				for (int i = 0; i < paid.Length; i++)
+					if (paid[i] > 0) Notify(reward.Shares[i].Player, $"Recovered {paid[i]:N0} {currency} from your bond with a fallen companion.");
+				return true;
+			}
 			var wallet = Wallet(reward.Owner, true);
 			var borrower = reward.BorrowerAmount > 0 ? Wallet(reward.Borrower, true) : null;
 			if (wallet == null || reward.BorrowerAmount > 0 && borrower == null) return false;

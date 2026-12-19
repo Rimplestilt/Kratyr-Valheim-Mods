@@ -178,9 +178,11 @@ namespace Kratyr.Companions
 				var payment = pair.Value;
 				var data = PlayerData(payment.Peer);
 				double remaining = entries.TryGetValue(pair.Key, out var entry) && entry.Stage == FadingStage.Fading ? entry.Clock.At(Now) : 0d;
-				if (remaining > 0d && payment.Acknowledged && GameAccess.PlayerId(data) == payment.Actor
-					&& data.GetLong(PaidKey, 0L) == payment.Token
-					&& RestoreCompanion(entry, remaining, payment.Actor, () => ActorLedger(payment.Actor, create: true).Set(CommitKey, payment.Token)))
+				bool paid = payment.Acknowledged && data != null && GameAccess.PlayerId(data) == payment.Actor
+					&& data.GetLong(PaidKey, 0L) == payment.Token;
+				var receipt = remaining > 0d && paid ? ActorLedger(payment.Actor, create: true) : null;
+				bool ready = receipt != null && receipt.GetLong(ActorKey) == payment.Actor && EnsureHostLedger(receipt, LedgerHash);
+				if (ready && RestoreCompanion(entry, remaining, payment.Actor, () => receipt.Set(CommitKey, payment.Token)))
 				{
 					settled.Add(pair.Key);
 					Result(payment.Peer, payment.Token, true, "");
@@ -188,7 +190,13 @@ namespace Kratyr.Companions
 				else if (remaining <= 0d || Now >= payment.Until)
 				{
 					settled.Add(pair.Key);
-					Result(payment.Peer, payment.Token, false, "Revival could not be completed.");
+					string failure = remaining <= 0d ? "The revival window has closed."
+						: !payment.Acknowledged ? "Revival health payment was not confirmed."
+						: !paid ? "Revival health payment did not sync with the host."
+						: !ready ? "The host could not save the revival payment."
+						: "The host could not restore the companion or its summon timer.";
+					Plugin.Log.LogWarning($"Revival failed for {pair.Key}: {failure} Fading left={remaining:0.0}s, saved life={entry?.RestoredLife}.");
+					Result(payment.Peer, payment.Token, false, failure);
 				}
 			}
 			foreach (var id in settled) payments.Remove(id);
@@ -198,10 +206,12 @@ namespace Kratyr.Companions
 
 		private static bool RestoreCompanion(Entry entry, double remaining, long actor, Action commit, float healing = 1f)
 		{
+			var ledger = ZDOMan.instance.GetZDO(entry.Ledger);
+			if (!EnsureHostLedger(ledger, LedgerHash) || ledger.GetLong(TokenKey) != entry.Token) return false;
 			if (!SummonLifetime.RestoreFromFading(entry.Id, entry.RestoredLife, entry.Token, entry.OwnerLevel)) return false;
 			entry.RestoredHealth = Math.Min(1f, entry.Parameters.HealthAt(remaining) * healing);
 			entry.Stage = FadingStage.Restoring;
-			ZDOMan.instance.GetZDO(entry.Ledger)?.Set("KC.Chronicle.Reviver", actor);
+			ledger.Set("KC.Chronicle.Reviver", actor);
 			entry.Clock = default;
 			commit();
 			Save(entry);

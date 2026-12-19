@@ -6,7 +6,7 @@ namespace Kratyr.Companions
 		internal readonly bool Following, Owner, Borrower, Available, Control, CanClaim, CanFollow,
 			BorrowOnFollow, CanTransfer, Reassure, Combat;
 		internal static bool ClaimUnowned(CompanionState state, long actor, bool enabled) =>
-			enabled && state.Owner == 0 && !state.IsSummon && state.CanControl(actor);
+			enabled && state.CanTakeClaim(actor);
 
 		internal OverviewControls(CompanionState state, long actor, CreatureMood mood, bool allowed, bool inRange,
 			bool claimingAllowed, bool unclaimedFollow, bool claimingEnabled, bool combatAllowed)
@@ -16,11 +16,11 @@ namespace Kratyr.Companions
 			Borrower = actor != 0 && state.Borrower == actor;
 			Available = allowed && inRange;
 			Control = Available && state.CanControl(actor);
-			CanClaim = Owner ? Control && !state.IsSummon && claimingAllowed
+			CanClaim = Owner && !state.Community ? Control && !state.IsSummon && claimingAllowed
 				: Available && ClaimUnowned(state, actor, claimingAllowed);
 			CanFollow = Available && !MoodRules.RefusesFollow(mood) && state.CanFollow(actor, unclaimedFollow);
-			BorrowOnFollow = CanFollow && !Following && !Owner && !Borrower && state.Owner != 0;
-			CanTransfer = Owner && state.Borrower != 0 && !state.IsSummon && claimingEnabled;
+			BorrowOnFollow = !state.Community && CanFollow && !Following && !Owner && !Borrower && state.Owner != 0;
+			CanTransfer = !state.Community && Owner && state.Borrower != 0 && !state.IsSummon && claimingEnabled;
 			Reassure = !(Owner && state.Borrower != 0) && MoodRules.IsMild(mood);
 			Combat = Control && combatAllowed;
 		}

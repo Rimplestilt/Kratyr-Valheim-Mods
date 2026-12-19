@@ -26,6 +26,62 @@ namespace Kratyr.Companions
 			internal long CastId;
 		}
 
+		internal sealed class Refill
+		{
+			internal Player Caster;
+			internal SummonStaffCatalog.Family Family;
+			internal int Limit, Quality;
+			internal StaffRefreshGate Gate;
+		}
+		private static readonly ConditionalWeakTable<Attack, Refill> refills = new();
+		private static float nextRefusal;
+		internal static bool SecondaryReady { get; private set; }
+
+		internal static Refill PrepareRefill(Player player, ItemDrop.ItemData weapon, SummonStaffCatalog.Family family)
+		{
+			if (player.InAttack() || player.IsDead() || player.IsTeleporting() || player.InDodge()) return null;
+			int limit = CastLimit(family.Ability, weapon, player);
+			if (!family.AcceptsLimit(weapon.m_quality, limit) || !SummonLifetime.HasNearbyMatch(player, family, requireRoom: true))
+			{
+				if (Time.unscaledTime >= nextRefusal)
+				{
+					nextRefusal = Time.unscaledTime + 1f;
+					Plugin.Notify("No nearby matching summons need more time.");
+				}
+				return null;
+			}
+			return new Refill { Caster = player, Family = family, Quality = weapon.m_quality, Limit = limit };
+		}
+
+		internal static void TrackRefill(Attack attack, Refill refill)
+		{
+			// Humanoid.StartAttack clones the attack. Never edit shared item data.
+			// There is no projectile burst on a refill, so charge once on animation entry.
+			attack.m_perBurstResourceUsage = false;
+			refills.Add(attack, refill);
+		}
+
+		private static void PaidUpdate(Attack __instance, bool ___m_wasInAttack)
+		{
+			if (___m_wasInAttack && refills.TryGetValue(__instance, out var refill))
+				FinishRefill(refill, true, false);
+		}
+
+		private static bool RefillTrigger(Attack __instance, bool ___m_wasInAttack)
+		{
+			if (!refills.TryGetValue(__instance, out var refill)) return true;
+			FinishRefill(refill, ___m_wasInAttack, true);
+			return false;
+		}
+
+		private static void FinishRefill(Refill refill, bool paid, bool triggered)
+		{
+			if (!refill.Gate.Ready(paid, triggered)) return;
+			var player = refill.Caster;
+			if (player && player == Player.m_localPlayer && !player.IsDead() && !player.IsTeleporting() && !player.IsStaggering())
+				SummonLifetime.Request(player, refill.Family, refill.Quality, refill.Limit, SummonLifetime.NextCastId(), refillOnly: true);
+		}
+
 		internal static void Install(Harmony harmony)
 		{
 			harmony.Patch(AccessTools.Method(typeof(Attack), "GetAttackEitr", new[] { typeof(Character), typeof(ItemDrop.ItemData) }),
@@ -55,6 +111,18 @@ namespace Kratyr.Companions
 				if (!SustainAvailable) Plugin.Log.LogWarning("Summon sustain is unavailable for this game's spawn coroutine.");
 			}
 			catch (Exception ex) { SustainAvailable = false; Plugin.Log.LogWarning("Summon sustain hook: " + ex.Message); }
+			if (SustainAvailable)
+			{
+				try
+				{
+					harmony.Patch(AccessTools.DeclaredMethod(typeof(Attack), "Update", new[] { typeof(float) }),
+						postfix: new HarmonyMethod(typeof(StaffCastingPatches), nameof(PaidUpdate)));
+					harmony.Patch(AccessTools.DeclaredMethod(typeof(Attack), "OnAttackTrigger", Type.EmptyTypes),
+						prefix: new HarmonyMethod(typeof(StaffCastingPatches), nameof(RefillTrigger)) { priority = Priority.First });
+					SecondaryReady = true;
+				}
+				catch (Exception ex) { Plugin.Log.LogWarning("Secondary staff refill unavailable: " + ex.Message); }
+			}
 			var magic = AccessTools.TypeByName("MagicPlugin.Plugin");
 			var update = magic == null ? null : AccessTools.DeclaredMethod(magic, "Update", Type.EmptyTypes);
 			if (update != null)

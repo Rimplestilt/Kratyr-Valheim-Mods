@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Chests stay open when you interact at the edge of the prompt range. Walk away to close them as usual. Toggle this under Containers in the Tweaks config.
+
 ## 0.4.0
 
 - Open **All Keybinds** from the pause menu to search Valheim and mod controls, filter by device, find shared keys and edit supported bindings.

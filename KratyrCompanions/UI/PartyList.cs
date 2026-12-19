@@ -212,7 +212,7 @@ namespace Kratyr.Companions
 			if(swap && WideButton(new Rect(565,779,143,34),planning?"Close plan":"Plan swap",planning))
 				queuedAction=()=>{if(GuardEdit()) return; planning=!planning; showPartyOrders=stanceOpen=false;};
 			var primary=new Rect(30,832,682,40);
-			bool claim=!d.State.IsSummon && !controls.Owner && controls.CanClaim;
+			bool claim=!d.State.IsSummon && (!controls.Owner || d.State.Community) && controls.CanClaim;
 			int count=claim?5:4;
 			bool safe=!pending&&!mounted&&!d.State.Lost&&!CompanionFading.Blocking(data);
 			if(WideButton(GridCell(primary,0,count),controls.Following?"Stop following":willLock?"Add over limit":controls.BorrowOnFollow?"Borrow and follow":"Add to party",

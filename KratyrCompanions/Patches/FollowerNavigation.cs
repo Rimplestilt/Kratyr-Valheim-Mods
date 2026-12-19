@@ -38,6 +38,48 @@ namespace Kratyr.Companions
 			}
 		}
 
+		private static readonly int drakeHash = "Hatchling".GetStableHashCode();
+		private static readonly int summonedDrakeHash = "BMP_HatchlingFriendly".GetStableHashCode();
+		internal static bool Drake(ZDO mount) => mount != null &&
+			(mount.GetPrefab() == drakeHash || mount.GetPrefab() == summonedDrakeHash);
+
+		// Remote players have no local saddle controller. Use the same attachment
+		// and landed-rider state as Kratyr Taming's observer animation.
+		internal static bool DrakeFlight(Player handler, ZDO player)
+		{
+			if (handler && handler == Player.m_localPlayer)
+				return handler.GetDoodadController() is Sadle seat && seat && seat.GetCharacter() is Character body
+					&& body && body.IsFlying() && Drake(GameAccess.Data(body));
+			if (player == null || ZDOMan.instance == null) return false;
+			var parent = player.GetConnectionZDOID(ZDOExtraData.ConnectionType.SyncTransform);
+			if (parent == ZDOID.None) return false;
+			var mount = ZDOMan.instance.GetZDO(parent);
+			return Drake(mount) && FollowRecovery.RemoteDrakeFlight(player.GetOwner(),
+				mount.GetLong(ZDOVars.s_user), mount.GetLong("KT.DrakeLanded.v1"));
+		}
+
+		internal static float Separation(Vector3 offset, bool flight) =>
+			FollowRecovery.SeparationSquared(offset.x, offset.y, offset.z, flight);
+
+		private sealed class GroundSample { internal int Frame = -1; internal float Height; internal bool Found; }
+		private static readonly ConditionalWeakTable<Player, GroundSample> groundSamples = new();
+
+		internal static bool BelowDrake(Player handler, Character follower, ref Vector3 target)
+		{
+			if (!handler || !follower || follower.IsFlying() || !ZoneSystem.instance ||
+				!DrakeFlight(handler, handler == Player.m_localPlayer ? null : GameAccess.Data(handler))) return false;
+			// All followers of this player share one terrain query per frame.
+			var sample = groundSamples.GetOrCreateValue(handler);
+			if (sample.Frame != Time.frameCount)
+			{
+				sample.Frame = Time.frameCount;
+				sample.Found = ZoneSystem.instance.GetGroundHeight(target, out sample.Height);
+			}
+			if (!sample.Found) return false;
+			target.y = Mathf.Max(sample.Height, ZoneSystem.instance.m_waterLevel);
+			return true;
+		}
+
 		private const float MinLegArrival = 0.65f;
 		private static ConditionalWeakTable<BaseAI, Route> routes = new ConditionalWeakTable<BaseAI, Route>();
 		private static readonly List<Vector3> corners = new List<Vector3>(32);
@@ -294,14 +336,14 @@ namespace Kratyr.Companions
 			return start.y - landing.y >= .12f && FootprintClear(landing, radius, height);
 		}
 
-		internal static bool Follow(BaseAI ai, Character creature, Player handler, ZDO data, float dt, float desired,
+		internal static bool Follow(BaseAI ai, Character creature, Player handler, Vector3 target, ZDO data, float dt, float desired,
 			FollowNavigation settings, Func<BaseAI, float, Vector3, float, bool, bool> move)
 		{
 			// This runs only from the native follow branch on the creature's current network owner.
 			if (!creature || !handler || handler.IsDead() || handler.IsTeleporting() || creature.IsTeleporting()
 				|| creature.IsFlying() || ai.m_randomFly || creature.IsSwimming() || !Pathfinding.instance) return false;
 			float now = Time.time;
-			Vector3 position = ai.transform.position, target = handler.transform.position;
+			Vector3 position = ai.transform.position;
 			long revision = data.GetLong(CompanionState.RevisionKey, 0L);
 			if (!routes.TryGetValue(ai, out var route) || route.Handler != handler || route.Revision != revision
 				|| now - route.LastUpdate > 1.5f || (route.LastPosition - position).sqrMagnitude > 64f

@@ -472,7 +472,7 @@ namespace Kratyr.Companions
 			if (mood == CreatureMood.Independent)
 			{
 				GameAccess.ApplyMovement(tame, null, state.IsSummon, patrol: false);
-				state.Controller = 0;
+				state.StopFollowing();
 				state.AwaitingSlot = false;
 			}
 			if (mood == CreatureMood.Independent || state.Revision == 0)

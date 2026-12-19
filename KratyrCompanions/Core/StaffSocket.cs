@@ -63,6 +63,7 @@ namespace Kratyr.Companions
         }
         private static void ContainerCleanup(InventoryGui gui,Item item,Inventory bag,int amount)
         {
+            if(item==null && bag==null && PersonalGolemStorage.KeepDrag(gui)) return;
             if(item==null && bag==null && slot!=null && staff!=null && owner && owner==Player.m_localPlayer &&
                 PersonalGolemStorage.Source(gui)==slot && PersonalGolemStorage.Drag(gui)==staff &&
                 slot.ContainsItem(staff) && !owner.IsDead()) return;

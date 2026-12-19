@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.29
+
+- Mounted sprint checks use the mount’s stamina even when other mods change the run input labels.
+
 ## 0.9.28
 
 - **Saddles and carriers.** Wayfarer and Mistbound gear has distinct models and keeps its colors. Seats fit small golems better. MagicPlugin Drake summons use the regular Drake saddle, flight controls and airborne attacks.

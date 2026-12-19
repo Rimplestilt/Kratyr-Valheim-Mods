@@ -503,7 +503,7 @@ namespace Kratyr.Companions
 			creature.SetHealth(before + pulse);
 			float restored = creature.GetHealth() - before;
 			if (restored <= 0f) return;
-			CreatureTraining.Recover(creature, data, restored);
+			CreatureTraining.Recover(creature, data, restored, showHealing: true);
 			data.Set(PulsePlan, new Vector3(pulse, 4f, 0f));
 			data.Set(PulseDue, now + PulseInterval);
 			data.Set(receipt, token);
@@ -530,7 +530,7 @@ namespace Kratyr.Companions
 			if (amount > 0 && health > 0)
 			{
 				creature.SetHealth(health + amount);
-				CreatureTraining.Recover(creature, data, Mathf.Max(0f, creature.GetHealth() - health));
+				CreatureTraining.Recover(creature, data, Mathf.Max(0f, creature.GetHealth() - health), showHealing: true);
 			}
 			plan.y -= 1f;
 			if (plan.y <= 0 || creature.GetHealth() >= creature.GetMaxHealth()) data.Set(PulseDue, 0L);

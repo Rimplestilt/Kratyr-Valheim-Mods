@@ -24,7 +24,9 @@ namespace Kratyr.Companions
 		private sealed class Immobilized
 		{
 			internal Rigidbody Body;
-			internal bool Kinematic, Gravity, SyncGravity;
+			internal bool Kinematic, Gravity, SyncGravity, Drake;
+			internal WaterVolume Water;
+			internal float NextProbe, Floor = float.NegativeInfinity, Surface = float.NegativeInfinity;
 			internal bool? Owner;
 			internal RigidbodyConstraints Constraints;
 			internal PhysicsMaterial Material;
@@ -323,11 +325,35 @@ namespace Kratyr.Companions
 			foreach (var effect in effects)
 				if (Temporary(effect)) manager.RemoveStatusEffect(effect, true);
 		}
+		private static int drakeFloorMask;
+		private static void DriftDown(Immobilized memory)
+		{
+			var body = memory.Body;
+			var point = body.position;
+			if (Time.time >= memory.NextProbe)
+			{
+				memory.NextProbe = Time.time + 0.1f;
+				if (drakeFloorMask == 0)
+					drakeFloorMask = LayerMask.GetMask("terrain", "piece", "Default", "static_solid", "Default_small", "vehicle");
+				memory.Floor = Physics.Raycast(point + Vector3.up * 0.25f, Vector3.down, out var hit, 1.75f,
+					drakeFloorMask, QueryTriggerInteraction.Ignore) ? hit.point.y : float.NegativeInfinity;
+				float sea = ZoneSystem.instance ? ZoneSystem.instance.m_waterLevel : ZoneSystem.c_WaterLevel;
+				memory.Surface = point.y <= sea + 4f ? Floating.GetWaterLevel(point, ref memory.Water) : float.NegativeInfinity;
+			}
+			bool water = memory.Surface > memory.Floor && memory.Surface > -9999f;
+			float height = water ? memory.Surface : memory.Floor;
+			float vertical = FadingRules.DrakeVerticalSpeed(point.y - height, water);
+			// Keep the body dynamic so roofs and other solid geometry still stop descent.
+			body.useGravity = false;
+			if (vertical != 0f || !body.IsSleeping()) body.linearVelocity = Vector3.up * vertical;
+		}
+
 		private static void Freeze(Character creature)
 		{
 			if (!frozen.TryGetValue(creature, out var memory))
 			{
-				memory = new Immobilized { Body = creature.GetComponent<Rigidbody>(), Sync = creature.GetComponent<ZSyncTransform>() };
+				memory = new Immobilized { Body = creature.GetComponent<Rigidbody>(), Sync = creature.GetComponent<ZSyncTransform>(),
+					Drake = FollowerNavigation.Drake(GameAccess.Data(creature)) };
 				frozen.Add(creature, memory);
 				frozenCount++;
 				if (memory.Body)
@@ -361,6 +387,11 @@ namespace Kratyr.Companions
 			bool owner = GameAccess.Data(creature)?.IsOwner() == true;
 			if (memory.Owner == owner)
 			{
+				if (owner && memory.Drake && memory.Body)
+				{
+					DriftDown(memory);
+					return;
+				}
 				// Keep collision response and falling, but bleed off horizontal pushes that walking would normally absorb.
 				if (owner && memory.Body && !memory.Body.IsSleeping())
 				{
@@ -384,16 +415,21 @@ namespace Kratyr.Companions
 				if (ai is MonsterAI monster) BehaviorPatches.ClearTargets(monster);
 				ClearEffects(creature);
 			}
-			if (memory.Sync) syncGravity(memory.Sync) = owner;
+			if (memory.Sync) syncGravity(memory.Sync) = owner && !memory.Drake;
 			if (memory.Body)
 			{
 				memory.Body.constraints = (memory.Constraints & ~RigidbodyConstraints.FreezePosition) | RigidbodyConstraints.FreezeRotation;
 				memory.Body.isKinematic = !owner;
-				memory.Body.useGravity = owner;
+				memory.Body.useGravity = owner && !memory.Drake;
 				if (owner)
 				{
 					memory.Body.linearVelocity = Vector3.zero;
 					memory.Body.angularVelocity = Vector3.zero;
+					if (memory.Drake)
+					{
+						memory.NextProbe = 0f;
+						DriftDown(memory);
+					}
 				}
 			}
 		}
@@ -408,6 +444,8 @@ namespace Kratyr.Companions
 			if (memory.Sync) syncGravity(memory.Sync) = memory.SyncGravity;
 			if (memory.Body)
 			{
+				if (memory.Drake && memory.Owner == true && !memory.Body.isKinematic)
+					memory.Body.linearVelocity = Vector3.zero;
 				memory.Body.isKinematic = memory.Kinematic;
 				memory.Body.useGravity = memory.Gravity;
 				memory.Body.constraints = memory.Constraints;

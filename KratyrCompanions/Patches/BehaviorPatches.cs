@@ -141,7 +141,7 @@ namespace Kratyr.Companions
 			var attacker = __0.GetAttacker();
 			ConstructRepairSupplies.Interrupt(__instance);
 			if (__instance is Player player) ConstructWorkbench.TinkerAttacked(player);
-			SummonLifetime.RecordRestDamage(__instance, data);
+			SummonLifetime.RecordRestDamage(__instance, data, __0, lost);
 			LeadershipAbilities.ResumeHoldAfterDamage(__instance, data);
 			if (data == null || CompanionFading.Blocking(data)) return;
 			if (attacker && attacker != __instance && IsWildCombatTarget(attacker, GameAccess.Data(attacker)))
@@ -962,17 +962,19 @@ namespace Kratyr.Companions
 			bool haveBounds = CompanionNetwork.TryBounds(out var bounds);
 			float desired = haveBounds && bounds.Enabled ? bounds.Effective(data.GetLong(CompanionState.DistanceKey, 0L)) / 100f : 3f;
 			var navigation = CompanionNetwork.Navigation;
+			Vector3 targetPosition = target.transform.position;
+			target.TryGetComponent<Player>(out var handler);
+			ai.TryGetComponent<Character>(out var creature);
+			bool projected = FollowerNavigation.BelowDrake(handler, creature, ref targetPosition);
 			if ((navigation & FollowNavigation.Detours) != 0 && mood == CreatureMood.Normal && !CompanionFading.Blocking(data)
 				&& !LeadershipAbilities.Holding(data) && LeadershipAbilities.EnrageRank(data) == 0 && GameAccess.Tame(ai)?.HaveRider() != true
-				&& target.TryGetComponent<Player>(out var handler) && ai.TryGetComponent<Character>(out var creature)
-				&& FollowerNavigation.Follow(ai, creature, handler, data, dt, desired, navigation, moveOnPath)) return;
-			if (!haveBounds || !bounds.Enabled)
+				&& handler && creature && FollowerNavigation.Follow(ai, creature, handler, targetPosition, data, dt, desired, navigation, moveOnPath)) return;
+			if (!projected && (!haveBounds || !bounds.Enabled))
 			{
 				nativeFollow(ai, target, dt);
 				return;
 			}
 			Vector3 position = ai.transform.position;
-			Vector3 targetPosition = target.transform.position;
 			Vector3 outward = position - targetPosition;
 			outward.y = 0f;
 			float distance = outward.magnitude;
@@ -1077,7 +1079,8 @@ namespace Kratyr.Companions
 				int leadership = player == Player.m_localPlayer ? Leadership.Level(player) : Leadership.Level(GameAccess.Data(player));
 				float range = CompanionNetwork.FollowerLoss.Enabled ? CompanionNetwork.CommandRangeFor(leadership, data, controller) : float.PositiveInfinity;
 				var state = CompanionState.Read(data);
-				if (!Rules.CanRecoverLost(state, player.GetPlayerID(), (player.transform.position - __instance.transform.position).sqrMagnitude, range)) return false;
+				bool flight = FollowerNavigation.DrakeFlight(player, GameAccess.Data(player));
+				if (!Rules.CanRecoverLost(state, player.GetPlayerID(), FollowerNavigation.Separation(player.transform.position - __instance.transform.position, flight), range)) return false;
 				GameAccess.ApplyMovement(__instance, player, summon);
 				Rules.SetLost(state, false).Write(data);
 				ZDOMan.instance.ForceSendZDO(data.m_uid);

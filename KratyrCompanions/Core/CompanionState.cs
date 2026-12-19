@@ -8,7 +8,7 @@ namespace Kratyr.Companions
 	{
 		Claim = 1, Release, Follow, Wander, Aggressive, Passive, SetDistance,
 		Defensive, OfferLoan, RecallLoan, ReturnLoan, Guard, Reassure, Transfer, RemoveLost,
-		PrioritizeClosest, PrioritizeWeak, PrioritizeStrong, FollowPlayerCombat, ConstructService, IgnoreDeer, TargetDeer, GuardFollowers
+		PrioritizeClosest, PrioritizeWeak, PrioritizeStrong, FollowPlayerCombat, ConstructService, IgnoreDeer, TargetDeer, GuardFollowers, CommunityClaim
 	}
 	internal enum CompanionKind { Summon, Beast, Enemy, Construct }
 	internal enum SummonGroup { Following, Lost, NotFollowing, Loaned }
@@ -27,6 +27,7 @@ namespace Kratyr.Companions
 		internal static readonly int IgnoreDeerKey = "KratyrCompanions.IgnoreDeer".GetStableHashCode();
 		internal static readonly int DistanceKey = "KratyrCompanions.DistanceCm".GetStableHashCode();
 		internal static readonly int SummonKey = "KratyrCompanions.Summon".GetStableHashCode();
+		internal static readonly int CommunityKey = "KratyrCompanions.Community".GetStableHashCode();
 		internal static readonly int LoanableKey = "KratyrCompanions.Loanable".GetStableHashCode();
 		internal static readonly int BorrowerKey = "KratyrCompanions.Borrower".GetStableHashCode();
 		internal static readonly int OwnerNameKey = "KratyrCompanions.OwnerName".GetStableHashCode();
@@ -35,12 +36,17 @@ namespace Kratyr.Companions
 		internal static readonly int LostKey = "KratyrCompanions.Lost".GetStableHashCode();
 		internal long Owner, Controller, Revision, Combat, Priority, DistanceCm, Summon;
 		internal long Borrower;
-		internal bool Loanable, AwaitingSlot, Lost, IgnoreDeer;
+		internal bool Community, Loanable, AwaitingSlot, Lost, IgnoreDeer;
 		internal string OwnerName, BorrowerName;
+		internal bool CountsClaim(long actor) => actor != 0 && Owner == actor && !Community && !AwaitingSlot;
+		internal bool CanShare(long actor) => !IsSummon && !Community && Borrower == 0 && CanControl(actor);
+		internal bool CanTakeClaim(long actor) => !IsSummon && CanControl(actor) && (Community ? Controller == actor : Owner == 0);
 		internal bool IsSummon => Summon == 1;
 		internal bool FollowingUnclaimed(long actor) => actor != 0 && Owner == 0 && Borrower == 0 && !IsSummon
 			&& Controller == actor && !Lost && !AwaitingSlot;
 		// Loss benefits never confer claim, spending or revival permissions.
+		internal int DeathRewardPool(int total) => Owner != 0 || IsSummon ? total : (int)(total * 4L / 5L);
+		internal bool IdleForBondReward => Owner == 0 && Borrower == 0 && Controller == 0 && !Lost && !AwaitingSlot && !IsSummon;
 		internal long LossRecipient => Owner != 0 ? Owner : FollowingUnclaimed(Controller) ? Controller : 0L;
 		internal long Handler => Controller != 0 ? Controller : Borrower != 0 ? Borrower : Owner;
 		internal CombatMode Mode => (CombatMode)Combat;
@@ -62,6 +68,7 @@ namespace Kratyr.Companions
 			Owner = zdo.GetLong(OwnerKey, 0L), Controller = zdo.GetLong(ControllerKey, 0L),
 			Revision = zdo.GetLong(RevisionKey, 0L), Combat = zdo.GetLong(CombatKey, 0L), Priority = zdo.GetLong(PriorityKey, 0L),
 			DistanceCm = zdo.GetLong(DistanceKey, 0L), Summon = zdo.GetLong(SummonKey, 0L),
+			Community = zdo.GetLong(CommunityKey, 0L) == 1,
 			Borrower = zdo.GetLong(BorrowerKey, 0L), Loanable = zdo.GetLong(LoanableKey, 0L) == 1,
 			AwaitingSlot = zdo.GetLong(AwaitingSlotKey, 0L) == 1,
 			Lost = zdo.GetLong(LostKey, 0L) == 1,
@@ -69,10 +76,21 @@ namespace Kratyr.Companions
 			OwnerName = readNames ? zdo.GetString(OwnerNameKey, "") : null,
 			BorrowerName = readNames ? zdo.GetString(BorrowerNameKey, "") : null
 		};
+		// Owner remembers the contributor for the zero-bond fallback. A guest is
+		// a handling partner only while following, never a persistent loan.
+		internal void StopFollowing()
+		{
+			Controller = 0;
+			if (!Community) return;
+			Borrower = 0;
+			BorrowerName = "";
+			Loanable = true;
+		}
 		internal void Write(ZDO zdo)
 		{
 			long sharedBy = zdo.GetLong(GuestRidingKey, 0L);
 			if (sharedBy != 0 && (sharedBy != Owner || Borrower != 0)) zdo.Set(GuestRidingKey, 0L);
+			if (Community || zdo.GetLong(CommunityKey, 0L) != 0) zdo.Set(CommunityKey, Community ? 1L : 0L);
 			zdo.Set(OwnerKey, Owner);
 			zdo.Set(ControllerKey, Controller);
 			zdo.Set(CombatKey, Combat);
@@ -88,6 +106,8 @@ namespace Kratyr.Companions
 			zdo.Set(BorrowerNameKey, BorrowerName ?? "");
 			zdo.Set(RevisionKey, Revision);
 		}
+		internal bool CanOrderLoan(long actor) => Borrower == actor && !AwaitingSlot && CanControl(actor);
+
 		internal bool CanControl(long player) => player != 0 && !Lost
 			&& (Borrower != 0 ? Borrower == player : Owner == 0 || Owner == player)
 			&& (Controller == 0 || Controller == player);
@@ -206,6 +226,13 @@ namespace Kratyr.Companions
 			=> controller==0 && actor!=0 && actor==rider;
 		internal static bool ConfirmedRide(bool attached, bool ownsMountData, long riderPeer, long saddleUser)
 			=> attached && ownsMountData && riderPeer != 0L && riderPeer == saddleUser;
+		// Character.UpdateFlying multiplies the input vector by fly speed.
+		// Slow near the anchor so a fast flyer does not oscillate across it.
+		internal static float HoverCorrection(float distance, float speed)
+		{
+			if (!(distance > 0.12f) || !(speed > 0f)) return 0f;
+			return Math.Min(1f, Math.Min(2f, distance * 2f) / speed);
+		}
 		internal static bool ParkedByOwner(long actor,long owner,long controller,long borrower)
 			=> actor!=0 && actor==owner && controller==0 && borrower==0;
 		internal static bool CanGiveTacticalOrder(long actor, CompanionState state, long stationedBy)
@@ -280,11 +307,13 @@ namespace Kratyr.Companions
 			{
 				if (!current.Lost || actor == 0 || current.Controller != actor) return "This creature is no longer one of your lost followers.";
 				next = SetLost(current, false);
-				next.Controller = 0;
+				next.StopFollowing();
 				return null;
 			}
 			if (current.Lost) return "This follower is lost. Move within range to regain its attention.";
 			bool owner = actor != 0 && current.Owner == actor;
+			if (current.Community && action is Command.Release or Command.OfferLoan or Command.ReturnLoan or Command.RecallLoan or Command.Transfer)
+				return "Make this community follower yours first.";
 			if (action == Command.Release && owner && current.Borrower != 0) return "Recall the loan before releasing this claim.";
 			bool allowed = action == Command.RecallLoan || action == Command.Transfer ? owner
 				: action == Command.Follow ? current.CanFollow(actor, unclaimedFollow)
@@ -297,9 +326,19 @@ namespace Kratyr.Companions
 			{
 				case Command.Reassure:
 					break;
+				case Command.CommunityClaim:
+					if (!claiming) return "Claiming is disabled by the host.";
+					if (!current.CanShare(actor)) return "Only unclaimed or personally owned permanent companions can be shared.";
+					next.Owner = actor;
+					next.OwnerName = actorName;
+					next.Community = next.Loanable = true;
+					break;
 				case Command.Claim:
 					if (!claiming) return "Claiming is disabled by the host.";
-					if (current.Owner != 0) return "Already claimed.";
+					if (!current.CanTakeClaim(actor)) return current.Community ? "This community creature must follow you first." : "Already claimed.";
+					next.Community = next.Loanable = false;
+					next.Borrower = 0;
+					next.BorrowerName = "";
 					if (Full(claims, maxClaims)) return "Claim limit reached.";
 					next.Owner = actor;
 					next.OwnerName = actorName;
@@ -334,7 +373,7 @@ namespace Kratyr.Companions
 						next.Borrower = actor;
 						next.BorrowerName = actorName;
 					}
-					else next.Loanable = false;
+					else next.Loanable = current.Community;
 					break;
 				case Command.Aggressive:
 				case Command.Passive:
@@ -372,7 +411,7 @@ namespace Kratyr.Companions
 					break;
 				case Command.Wander:
 					if (current.Controller != actor) return "This creature is not following you.";
-					next.Controller = 0;
+					next.StopFollowing();
 					break;
 				case Command.OfferLoan:
 					if (!owner) return "Only the owner can make a companion loanable.";

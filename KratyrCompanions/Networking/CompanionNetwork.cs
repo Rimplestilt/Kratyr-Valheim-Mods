@@ -161,7 +161,7 @@ namespace Kratyr.Companions
 		internal static string PriceLabel(long units) => !WeightedFollowers ? "" : units < 0 ? "[pending] " : $"[{CommandCosts.Format(units)} pt] ";
 		private const string RequestRpc = "KC_Request_v12", ApplyRpc = "KC_Apply_v12", ResultRpc = "KC_Result_v12";
 		// Phase 8 owners preserve saved temperament during growth even with simulation paused.
-		private const int Protocol = 114;
+		private const int Protocol = 115;
 		private const string ProtocolMismatch = "Companions version mismatch.";
 		internal const float DefaultBackstabLimit = 1.5f;
 		private const string BoundsRequestRpc = "KC_BoundsRequest_v12", BoundsResultRpc = "KC_BoundsResult_v12", SpawnRpc = "KC_Summon_v12";
@@ -787,7 +787,7 @@ namespace Kratyr.Companions
 					if(checkParty && following && !data.GetBool(ZDOVars.s_dead) && !LeadershipAbilities.Holding(data,actor))
 						party|=8;
 					if (roster != null && roster.Count < MaximumRosterSize && !summons
-						&& (view == RosterView.Claimed ? constructState.Owner == actor : following))
+						&& (view == RosterView.Claimed ? !constructState.Community && constructState.Owner == actor : following))
 						roster.Add(new RosterEntry(data.m_uid, Construct.DisplayName(data), data.GetPrefab(), false, false, true, false,
 							Rules.GroupSummon(constructState, actor), (data.GetPosition() - position).sqrMagnitude, false, StarsOf(data), usage.Quote(data)));
 					if (followers != null && followers.Count < MaximumRosterSize && following && (!unloadedHudOnly || !GameAccess.Instance(data.m_uid)))
@@ -798,7 +798,7 @@ namespace Kratyr.Companions
 					}
 					{
 						pending.TryGetValue(data.m_uid, out var change);
-						if (constructState.Owner == actor || change?.After.Owner == actor) usage.Claims++;
+						if (constructState.CountsClaim(actor) || change?.After.CountsClaim(actor) == true || change?.Before.CountsClaim(actor) == true) usage.Claims++;
 						if (following || change?.After.Controller == actor || change?.Before.Controller == actor) usage.Add(data);
 						else if (constructState.Controller==0) usage.CountRide(data,actor);
 					}
@@ -811,7 +811,7 @@ namespace Kratyr.Companions
 				{
 					if (summons && GameAccess.SummonedBy(data, actor, legacyName) && GameAccess.IsSummon(data))
 						roster.Add(DescribeRosterEntry(usage, data, actor, playerName, position, true));
-					else if (view == RosterView.Claimed && actor != 0L && data.GetLong(CompanionState.OwnerKey, 0L) == actor)
+					else if (view == RosterView.Claimed && actor != 0L && data.GetLong(CompanionState.OwnerKey, 0L) == actor && data.GetLong(CompanionState.CommunityKey)==0)
 						roster.Add(DescribeRosterEntry(usage, data, actor, playerName, position, GameAccess.IsSummon(data)));
 					else if (view == RosterView.Following && data.GetLong(CompanionState.ControllerKey, 0L) == actor)
 						roster.Add(DescribeRosterEntry(usage, data, actor, playerName, position, GameAccess.IsSummon(data)));
@@ -828,8 +828,9 @@ namespace Kratyr.Companions
 					followers.Add(DescribeFollowerHud(data));
 				if (CompanionFading.PermanentlyLost(data)) continue;
 				pending.TryGetValue(data.m_uid, out var reservation);
-				long owner = reservation?.After.Owner ?? data.GetLong(CompanionState.OwnerKey, 0L);
-				if ((owner == actor || reservation?.Before.Owner == actor) && (reservation != null ? !reservation.After.AwaitingSlot : data.GetLong(CompanionState.AwaitingSlotKey)==0)) usage.Claims++;
+				if (reservation != null ? reservation.Before.CountsClaim(actor) || reservation.After.CountsClaim(actor)
+					: data.GetLong(CompanionState.OwnerKey) == actor && data.GetLong(CompanionState.CommunityKey) == 0
+						&& data.GetLong(CompanionState.AwaitingSlotKey) == 0) usage.Claims++;
 				long controller = reservation?.After.Controller ?? data.GetLong(CompanionState.ControllerKey, 0L);
 				if (controller == actor || reservation?.Before.Controller == actor
 					|| (reservation?.After.Revision ?? data.GetLong(CompanionState.RevisionKey, 0L)) == 0
@@ -1177,7 +1178,7 @@ namespace Kratyr.Companions
 					|| CompanionFading.Blocking(zdo)
 					|| !(construct || (command == Command.RemoveLost ? GameAccess.Tamed(zdo) : GameAccess.Eligible(zdo))))
 				{ Reply(sender, "Not a supported tame or summon."); return; }
-				if (construct && !Rules.IsCombatOrder(command) && command is not (Command.Claim or Command.Release or Command.Follow or Command.Wander
+				if (construct && !Rules.IsCombatOrder(command) && command is not (Command.CommunityClaim or Command.Claim or Command.Release or Command.Follow or Command.Wander
 					or Command.OfferLoan or Command.ReturnLoan or Command.RecallLoan or Command.Transfer or Command.ConstructService
 					or Command.SetDistance or Command.PrioritizeClosest or Command.PrioritizeWeak or Command.PrioritizeStrong
 					or Command.IgnoreDeer or Command.TargetDeer))
@@ -1189,14 +1190,18 @@ namespace Kratyr.Companions
 				{ Reply(sender, "Creature is outside host command range."); return; }
 				Tick();
 				if (HasPendingCommand(id) || RecallNetwork.TargetBusy(id)) { Reply(sender, "A command is already pending for this creature."); return; }
-				if (command is Command.Transfer or Command.Release && SoulEssence.TargetPending(id))
+				if (command is Command.Transfer or Command.Release or Command.Claim or Command.CommunityClaim && SoulEssence.TargetPending(id))
 				{ Reply(sender, "Wait for the Soul Essence transfer before changing this companion's owner."); return; }
 				var stored = CompanionState.Read(zdo);
 				string nativeFollow = GameAccess.SavedFollow(zdo);
 				bool summon = GameAccess.IsSummon(zdo);
 				var current = construct ? Construct.State(zdo, readNames: true) : GameAccess.ControlState(stored, summon, nativeFollow, actor, playerName);
-				if (command is not (Command.Follow or Command.Wander or Command.RemoveLost or Command.Release or Command.Claim or Command.OfferLoan or Command.RecallLoan or Command.ReturnLoan or Command.Transfer)
+				if (command is not (Command.Follow or Command.Wander or Command.RemoveLost or Command.Release or Command.Claim or Command.CommunityClaim or Command.OfferLoan or Command.RecallLoan or Command.ReturnLoan or Command.Transfer)
 					&& BlockOrderFor(player,sender)) return;
+				if (command == Command.CommunityClaim && (summon || GameAccess.SummonerId(zdo) != 0L))
+				{ Reply(sender, "Summons cannot be community claimed."); return; }
+				if ((command == Command.CommunityClaim || command == Command.Claim && current.Community) && zdo.GetLong(ZDOVars.s_user) != 0)
+				{ Reply(sender, "Dismount before changing a community claim."); return; }
 				if (command == Command.ConstructService)
 				{
 					if (sender != 0L && player.GetOwner() != sender || PlayerResurrection.IsDownedRecord(player)
@@ -1321,7 +1326,7 @@ namespace Kratyr.Companions
 					payload.Write(Protocol); payload.Write(id); payload.Write(stored.Revision);
 					payload.Write(next.Owner); payload.Write(next.Controller); payload.Write(next.Revision);
 					payload.Write(next.Combat); payload.Write(next.Priority); payload.Write(next.DistanceCm); payload.Write(next.Summon);
-					payload.Write(next.Borrower); payload.Write(next.Loanable); payload.Write(next.AwaitingSlot);
+					payload.Write(next.Borrower); payload.Write(next.Loanable); payload.Write(next.Community); payload.Write(next.AwaitingSlot);
 					payload.Write(next.Lost); payload.Write(next.IgnoreDeer);
 					payload.Write(next.OwnerName ?? ""); payload.Write(next.BorrowerName ?? "");
 					payload.Write(movement); payload.Write((int)command); payload.Write(actor);
@@ -1348,7 +1353,7 @@ namespace Kratyr.Companions
 				{
 					Owner = payload.ReadLong(), Controller = payload.ReadLong(), Revision = payload.ReadLong(),
 					Combat = payload.ReadLong(), Priority = payload.ReadLong(), DistanceCm = payload.ReadLong(), Summon = payload.ReadLong(),
-					Borrower = payload.ReadLong(), Loanable = payload.ReadBool(), AwaitingSlot = payload.ReadBool(),
+					Borrower = payload.ReadLong(), Loanable = payload.ReadBool(), Community = payload.ReadBool(), AwaitingSlot = payload.ReadBool(),
 					Lost = payload.ReadBool(), IgnoreDeer = payload.ReadBool(),
 					OwnerName = payload.ReadString(), BorrowerName = payload.ReadString()
 				};
@@ -1487,6 +1492,7 @@ namespace Kratyr.Companions
 				case Command.Follow: return name + " follows you.";
 				case Command.Wander: return name + " stopped following you.";
 				case Command.RemoveLost: return name + " was removed from your followers.";
+				case Command.CommunityClaim: return name + " is now community claimed.";
 				case Command.Claim: return name + " is now yours.";
 				case Command.Release: return name + " is now unclaimed.";
 				case Command.Transfer: return name + " now belongs to " + state.OwnerName + ".";
@@ -1557,7 +1563,7 @@ namespace Kratyr.Companions
 					if (s.Revision == p.After.Revision && s.Owner == p.After.Owner && s.Controller == p.After.Controller
 						&& s.Combat == p.After.Combat && s.DistanceCm == p.After.DistanceCm && s.Summon == p.After.Summon
 						&& s.Priority == p.After.Priority && s.IgnoreDeer == p.After.IgnoreDeer
-						&& s.Borrower == p.After.Borrower && s.Loanable == p.After.Loanable && s.AwaitingSlot == p.After.AwaitingSlot
+						&& s.Borrower == p.After.Borrower && s.Loanable == p.After.Loanable && s.Community == p.After.Community && s.AwaitingSlot == p.After.AwaitingSlot
 						&& s.Lost == p.After.Lost
 						&& s.OwnerName == (p.After.OwnerName ?? "") && s.BorrowerName == (p.After.BorrowerName ?? ""))
 					{

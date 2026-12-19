@@ -62,7 +62,7 @@ namespace Kratyr.Companions
 			if (actor == 0 || !DirectsCombat(data,actor) || !CompanionNetwork.CanUseAbilities
 				|| !GameAccess.IsCompanion(data) || AbilityEffects.FearActive(data) || Holding(data)
 				|| CompanionMood.Current(data) != CreatureMood.Normal || CompanionFading.Blocking(data)
-				|| data.GetLong(CompanionState.BorrowerKey) != 0
+				|| data.GetLong(CompanionState.BorrowerKey) != 0 && !LoanHandler(data, actor)
 				|| data.GetLong(CompanionState.LostKey) != 0 || data.GetLong(CompanionState.AwaitingSlotKey) != 0)
 			{ ClearTacticalFocus(data); return false; }
 			var id = data.GetZDOID(FocusTarget);

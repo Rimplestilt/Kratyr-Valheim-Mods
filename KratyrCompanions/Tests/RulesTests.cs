@@ -604,6 +604,28 @@ internal static class Program
 		Check(!Rules.ConfirmedRide(false,true,7,7) && !Rules.ConfirmedRide(true,false,7,7)
 			&& !Rules.ConfirmedRide(true,true,7,8) && !Rules.ConfirmedRide(true,true,0,0),
 			"reservations, pending ownership, other riders and empty seats cannot release Hold");
+		var borrowedDrake = new CompanionState { Owner = 1, Borrower = 2, Summon = 1 };
+		Check(borrowedDrake.CanOrderLoan(2) && !borrowedDrake.CanOrderLoan(1) && !borrowedDrake.CanOrderLoan(3), "parked loan permits only borrower");
+		borrowedDrake.Controller = 2;
+		Check(borrowedDrake.CanOrderLoan(2) && Rules.CanGiveTacticalOrder(2, borrowedDrake, 0), "borrowed summon accepts orders");
+		borrowedDrake.OwnerName = "Caster";
+		borrowedDrake.BorrowerName = "Handler";
+		Check(borrowedDrake.CanOrderLoan(2) && !borrowedDrake.CanOrderLoan(1), "original caster does not control a loaned follower");
+		borrowedDrake.Lost = true;
+		Check(!borrowedDrake.CanOrderLoan(2), "lost loan cannot be commanded");
+		borrowedDrake.Lost = false;
+		borrowedDrake.Controller = 3;
+		Check(!borrowedDrake.CanOrderLoan(2), "another controller blocks borrower");
+		borrowedDrake.Controller = 0;
+		borrowedDrake.AwaitingSlot = true;
+		Check(!borrowedDrake.CanOrderLoan(2), "pending loan blocked");
+		borrowedDrake.AwaitingSlot = false;
+		borrowedDrake.Borrower = 0;
+		Check(!borrowedDrake.CanOrderLoan(2) && !borrowedDrake.CanOrderLoan(0), "returned loan revokes access");
+		Check(Rules.HoverCorrection(0f, 10f) == 0 && Rules.HoverCorrection(0.1f, 10f) == 0 &&
+			Rules.HoverCorrection(1f, 0f) == 0, "held flyer stops at the saved post");
+		Check(Nearly(Rules.HoverCorrection(0.25f, 10f), 0.05f) && Nearly(Rules.HoverCorrection(1.9f, 10f), 0.2f)
+			&& Rules.HoverCorrection(2f, 1f) == 1f, "held flyers correct drift without full-speed overshoot");
 		Check(Rules.ParkedByOwner(1,1,0,0) && !Rules.ParkedByOwner(2,1,0,0)
 			&& !Rules.ParkedByOwner(1,1,2,0) && !Rules.ParkedByOwner(1,1,0,2)
 			&& !Rules.ParkedByOwner(0,0,0,0),"only the owner retains Hold on an idle claimed companion outside a loan");
@@ -743,8 +765,75 @@ internal static class Program
 		var disabled = TamedStatRules.Calculate(profile, 100f, 100f, 100f);
 		Check(disabled.Health == 0f && disabled.Damage == 0f, "disabled profiles contribute no stats");
 	}
+	private static void CheckCommunityClaims()
+	{
+		Check(Decide(Command.CommunityClaim,1,default,out var shared,claims:10,actorName:"A")==null &&
+			shared.Community && !shared.CountsClaim(1) && shared.Owner==1, "community ignores personal cap");
+		Check(Decide(Command.CommunityClaim,1,new CompanionState {Owner=1,Controller=1},out var converted)==null &&
+			converted.Controller==1 && !converted.CountsClaim(1), "share personal follower in place");
+		Check(Decide(Command.CommunityClaim,1,new CompanionState {Owner=1,Summon=1},out _)!=null &&
+			Decide(Command.CommunityClaim,1,new CompanionState {Owner=2},out _)!=null &&
+			Decide(Command.CommunityClaim,1,new CompanionState {Owner=1,Borrower=2},out _)!=null, "no summons, loans or theft");
+		Check(Decide(Command.Claim,1,shared,out _)!=null && Decide(Command.Follow,2,shared,out _,followers:6)!=null, "idle claim and follower cap");
+		Check(Decide(Command.Follow,2,shared,out var active,allowUnclaimed:false)==null &&
+			active.Controller==2 && active.CanControl(2) && !active.CountsClaim(2), "public follow");
+		var data = new ZDO();
+		active.Write(data);
+		active = CompanionState.Read(data);
+		Check(active.Community && active.Controller==2 && Decide(Command.Follow,3,active,out _)!=null &&
+			Decide(Command.RecallLoan,1,active,out _)!=null && Decide(Command.Release,1,active,out _)!=null, "exclusive after reload");
+		Check(Decide(Command.Claim,2,active,out _,claims:10)!=null && Decide(Command.Claim,1,active,out _)!=null, "private claim checks");
+		Check(Decide(Command.Claim,2,active,out var personal)==null && personal.CountsClaim(2) &&
+			personal.Controller==2 && personal.Borrower==0 && !personal.Loanable, "handler takes personal claim");
+		personal.Write(data);
+		Check(!CompanionState.Read(data).Community, "clear community on disk");
+		Check(Decide(Command.Wander,2,active,out var parked)==null && parked.Borrower==0 && parked.CanFollow(3,false), "released to pool");
+		Check(CompanionBond.SplitReward(data,100,active.Handler)[0]==(2L,100) &&
+			CompanionBond.SplitReward(data,100,parked.Handler)[0]==(1L,100), "zero bond fallback");
+		CompanionBond.Gain(data,active,1,10,Loyalty.Now);
+		CompanionBond.Gain(data,active,2,30,Loyalty.Now);
+		var shares = CompanionBond.SplitReward(data,active.DeathRewardPool(100),active.Handler);
+		Check(shares.Length==2 && Array.Exists(shares,x=>x==(1L,25)) && Array.Exists(shares,x=>x==(2L,75)), "community pays one full pool");
+	}
+
 	private static void CheckBondsAndTransfer()
 	{
+		Check(new CompanionState().IdleForBondReward && !new CompanionState { Owner = 1 }.IdleForBondReward &&
+			!new CompanionState { Controller = 2 }.IdleForBondReward && !new CompanionState { Lost = true }.IdleForBondReward &&
+			!new CompanionState { AwaitingSlot = true }.IdleForBondReward, "only idle unclaimed companions split by bond");
+		Check(new CompanionState { Owner = 7 }.DeathRewardPool(100) == 100 &&
+			new CompanionState { Controller = 7 }.DeathRewardPool(100) == 80 &&
+			new CompanionState().DeathRewardPool(101) == 80 &&
+			new CompanionState().DeathRewardPool(1000000000) == 800000000, "unclaimed pool reduced once before sharing");
+		var pool = new ZDO();
+		Loyalty.Now = 1800L;
+		Check(CompanionBond.SplitReward(pool, 100).Length == 0, "no payout without positive bond");
+		void AddBond(long id, float value) => CompanionBond.Gain(pool, new CompanionState { Owner = id }, id, value, Loyalty.Now);
+		AddBond(2, 30);
+		AddBond(1, 30);
+		var equal = CompanionBond.SplitReward(pool, 100);
+		Check(equal.Length == 2 && equal[0].Amount == 50 && equal[1].Amount == 50, "equal bonds share one 100 point reward");
+		var reduced = CompanionBond.SplitReward(pool, new CompanionState().DeathRewardPool(100));
+		Check(reduced.Length == 2 && reduced[0].Amount == 40 && reduced[1].Amount == 40, "equal bonds split 80 percent once");
+		var odd = CompanionBond.SplitReward(pool, 101);
+		Check(Array.Exists(odd, s => s.Player == 1 && s.Amount == 51) && Array.Exists(odd, s => s.Player == 2 && s.Amount == 50), "tie goes to lower player ID");
+		AddBond(2, 30);
+		AddBond(3, 10);
+		var split = CompanionBond.SplitReward(pool, 100);
+		Check(split.Length == 3 && Array.Exists(split, s => s.Player == 2 && s.Amount == 60) && Array.Exists(split, s => s.Player == 1 && s.Amount == 30) && Array.Exists(split, s => s.Player == 3 && s.Amount == 10), "proportional bonds");
+		for (int id = 4; id <= 8; id++) AddBond(id, id * 0.73f);
+		for (int n = 0; n <= 1001; n++)
+		{
+			int budget = n == 1001 ? 1000000000 : n;
+			var seen = new System.Collections.Generic.HashSet<long>();
+			int allocated = 0;
+			foreach (var share in CompanionBond.SplitReward(pool, budget))
+			{
+				Check(share.Amount >= 0 && seen.Add(share.Player), "unique bond shares");
+				allocated += share.Amount;
+			}
+			Check(allocated == budget, "bond rewards conserve the budget");
+		}
 		var data = new ZDO();
 		var loan = new CompanionState { Owner = 1L, OwnerName = "Owner", Controller = 2L, Borrower = 2L, BorrowerName = "Borrower",
 			Loanable = true, Revision = 8 };
@@ -1699,6 +1788,13 @@ internal static class Program
 				"Independent offline and Sustain pauses, online=" + online + ", sustained=" + sustained);
 		}
 		var offlineGrant = restoredGrant;
+		var handoff = restoredGrant;
+		Check(handoff.Update(0, true, true, 2001d) && handoff.Update(0, true, false, 2008d)
+			&& handoff.Update(0, true, true, 2011d) && handoff.Cast == 42L
+			&& !handoff.Update(0, true, false, 2015d), "A cached warm sample must not cancel the reconnect window or extend it forever");
+		var interrupted = restoredGrant;
+		Check(!interrupted.Update(0, false, true, 2001d) && interrupted.Cast == 0,
+			"Reconnect cannot preserve a released, damaged or transferred summon");
 		var savedMark = new SummonRestMark();
 		savedMark.Sustains(41, offlineGrant.Cast, 7);
 		Check(savedMark.Matches(41, offlineGrant.Cast, 7) &&
@@ -1872,6 +1968,7 @@ internal static class Program
 		CheckCreatureTraining();
 		CheckTacticalOrders();
 		CheckLostFollowers();
+		CheckCommunityClaims();
 		CheckBondsAndTransfer();
 		var empty = new CompanionState();
 		Check(Decide(Command.Claim, 1, empty, out var owned, actorName: "Owner") == null && owned.Owner == 1 && owned.OwnerName == "Owner" && owned.Controller == 0, "claim independent of follow");
@@ -2092,6 +2189,13 @@ internal static class Program
 			&& Rules.FollowSpacing(19.5f, 20f) == FollowMovement.Hold
 			&& Rules.FollowSpacing(20.6f, 20f) == FollowMovement.Approach,
 			"followers settle in a half-meter band and resume following outside it");
+		Check(FollowRecovery.SeparationSquared(3, 250, 4, true) == 25
+			&& FollowRecovery.SeparationSquared(3, 250, 4, false) == 62525
+			&& FollowRecovery.SeparationSquared(101, 250, 0, true) > 10000,
+			"Airborne Drake tracking ignores altitude but retains horizontal loss distance");
+		Check(FollowRecovery.RemoteDrakeFlight(7, 7, 0) && !FollowRecovery.RemoteDrakeFlight(7, 7, 7)
+			&& !FollowRecovery.RemoteDrakeFlight(7, 8, 0) && !FollowRecovery.RemoteDrakeFlight(0, 0, 0),
+			"Remote Drake tracking requires the attached rider and ends when landed");
 		var detours = Enumerable.Range(0, FollowRecovery.DetourCount).Select(i => FollowRecovery.Detour(i, 1, 0.5f)).ToArray();
 		Check(detours.Select(step => Math.Sign(step.Side)).SequenceEqual(new[] { 1, 1, -1, -1, 1, 1, -1, -1 })
 			&& detours.Where(step => step.Side > 0).Select(step => step.Side).SequenceEqual(new[] { 3f, 5.5f, 9.5f, 14.5f })
@@ -2416,6 +2520,13 @@ internal static class Program
 
 	private static void CheckSummonLifetime()
 	{
+		var paidFirst = new StaffRefreshGate();
+		Check(!paidFirst.Ready(true,false) && paidFirst.Ready(true,true) && !paidFirst.Ready(true,true), "one refresh per paid staff cast");
+		var triggerFirst = new StaffRefreshGate();
+		Check(!triggerFirst.Ready(false,true) && !triggerFirst.Ready(false,true) && triggerFirst.Ready(true,false)
+			&& !triggerFirst.Ready(true,false), "early trigger waits for payment and never duplicates");
+		Check(!StaffRefreshGate.CanExtend(0, 600) && !StaffRefreshGate.CanExtend(600, 600)
+			&& StaffRefreshGate.CanExtend(300, 600), "manual refill excludes full and expired timers");
 		var profile = SummonLifetimeProfile.Default;
 		foreach (var (level, full, refresh) in new[] { (-12, 600, 60), (0, 600, 60), (50, 1350, 110),
 			(100, 2100, 160), (200, 3600, 260), (300, 5100, 360), (500, 8100, 560) })
@@ -2550,6 +2661,17 @@ internal static class Program
 			&& !FadingRules.RestoreAsLost(FadingStage.Cooldown, 22L, 0L, 50f)
 			&& !FadingRules.RestoreAsLost(FadingStage.Cooldown, 22L, 21L, 0f)
 			&& !FadingRules.RestoreAsLost(FadingStage.Restoring, 22L, 0L, 0f), "saved deaths cannot revive and living or still-restoring companions remain intact");
+		Check(FadingRules.DrakeVerticalSpeed(float.PositiveInfinity, false) == -2f &&
+			FadingRules.DrakeVerticalSpeed(30f, true) == -2f &&
+			Nearly(FadingRules.DrakeVerticalSpeed(0.1f, false), -0.3f) &&
+			FadingRules.DrakeVerticalSpeed(-1f, false) == 0f &&
+			FadingRules.DrakeVerticalSpeed(-5f, true) == 1.5f, "Drakes descend slowly, only water lifts them");
+		foreach (bool water in new[] { false, true })
+		{
+			float clearance = 40f;
+			for (int tick = 0; tick < 1200; tick++) clearance += 0.02f * FadingRules.DrakeVerticalSpeed(clearance, water);
+			Check(clearance >= 0f && clearance <= 0.04f, "fading Drake settles at surface");
+		}
 		Check(FadingRules.CanRevive(1L, 1L, 2L) && FadingRules.CanRevive(2L, 1L, 2L)
 			&& !FadingRules.CanRevive(3L, 1L, 2L) && !FadingRules.CanRevive(0L, 0L, 0L), "only owner and active borrower can revive");
 		Check(FadingRules.CanRevive(1L, 0L, 0L, allowUnclaimed: true)

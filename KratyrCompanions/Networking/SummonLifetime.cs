@@ -14,6 +14,8 @@ namespace Kratyr.Companions
 		private const string SavedLinkKey = "KratyrCompanions.LifetimeSavedLink";
 		private const string CastKey = "KratyrCompanions.SustainCast", QualityKey = "KratyrCompanions.SustainQuality";
 		private const string RevivalKey = "KratyrCompanions.LifetimeRevival";
+		private const string FireLinkKey = "KC.HeldSustain.FireLink";
+		private static readonly Dictionary<long, (ZDOID Ledger, ZDOID Fire)> pendingTimers = new();
 		private static readonly Dictionary<ZDOID, Record> records = new Dictionary<ZDOID, Record>();
 		private static readonly HashSet<ZDOID> candidates = new HashSet<ZDOID>();
 		private static readonly List<ZDOID> removed = new List<ZDOID>();
@@ -48,7 +50,7 @@ namespace Kratyr.Companions
 			internal SustainState Sustain;
 			internal SummonRestMark RestMark, OwnerRestMark;
 			internal HeldSummonRest HeldRest;
-			internal bool WasOnline;
+			internal bool WasOnline, AwaitingFire;
 			internal double NextSoulweaverPulse;
 		}
 
@@ -106,7 +108,7 @@ namespace Kratyr.Companions
 		}
 		internal static void Reset()
 		{
-			anchors.Clear(); charges.Clear(); completedCharges.Clear(); records.Clear(); candidates.Clear(); removed.Clear(); knownPeers.Clear(); online.Clear(); receipts.Clear(); warnings.Clear(); remoteTimes.Clear();
+			anchors.Clear(); charges.Clear(); completedCharges.Clear(); records.Clear(); pendingTimers.Clear(); candidates.Clear(); removed.Clear(); knownPeers.Clear(); online.Clear(); receipts.Clear(); warnings.Clear(); remoteTimes.Clear();
 			timingOrigins.Clear(); visibleTimes.Clear();
 			revision = 1; remoteRevision = 0; remoteInspection = ZDOID.None;
 			indexed = active = remoteEnabled = loggedUnavailable = false; sequence = 0; nextTick = 0d;
@@ -203,7 +205,11 @@ namespace Kratyr.Companions
 				if (fading || !CompanionNetwork.CanUseAbilities || previousCast != 0L &&
 					(!LeadershipAbilities.Holding(data, handler) || !record.RestMark.Matches(handler, previousCast, data.GetLong(RestDamageKey))))
 					record.HeldRest = default;
-				if (handlerOnline && !record.WasOnline) record.HeldRest.Reconnect(now);
+				if (handlerOnline && !record.WasOnline && record.HeldRest.Cast != 0L)
+				{
+					record.HeldRest.Reconnect(now);
+					Plugin.Log.LogInfo($"Held Sustain rejoined {pair.Key}, awaiting fire={record.AwaitingFire}.");
+				}
 				record.WasOnline = handlerOnline;
 				var sustain = SustainState.None;
 				if (hasLifetime)
@@ -232,7 +238,18 @@ namespace Kratyr.Companions
 						anchors.Add((data.GetPosition(), radius * radius));
 					}
 				}
-				if (record.HeldRest.Cast != previousCast) Save(record, now);
+				if (record.HeldRest.Cast != previousCast)
+				{
+					if (record.HeldRest.Cast == 0L)
+					{
+						string reason = fading ? "fading" : !CompanionNetwork.CanUseAbilities ? "abilities disabled"
+							: handler != record.RestMark.Handler ? "handler changed" : !LeadershipAbilities.Holding(data, handler) ? "Hold ended"
+							: data.GetLong(RestDamageKey) != record.RestMark.Damage ? "damage" : "no valid fire";
+						Plugin.Log.LogInfo($"Held Sustain ended for {pair.Key}: {reason}, online={handlerOnline}.");
+					}
+					else Plugin.Log.LogInfo($"Held Sustain secured for {pair.Key}.");
+					Save(record, now);
+				}
 				if (record.Sustain != sustain)
 				{
 					record.Sustain = sustain;
@@ -335,8 +352,14 @@ namespace Kratyr.Companions
 			var objects = GameAccess.Objects;
 			// The loader assigns fresh ZDO IDs. Resolve the saved pair before enrolling unmatched summons.
 			var savedCreatures = new Dictionary<long, ZDOID>();
+			var fires = new Dictionary<long, ZDOID>();
 			foreach (var pair in objects)
 			{
+				if (!indexed && pair.Value.GetPrefab() != LedgerHash)
+				{
+					long fire = pair.Value.GetLong(FireLinkKey);
+					if (fire != 0L) fires[fire] = fires.ContainsKey(fire) ? ZDOID.None : pair.Key;
+				}
 				if (!IsCandidate(pair.Value)) continue;
 				candidates.Add(pair.Key);
 				if (indexed) continue;
@@ -352,31 +375,65 @@ namespace Kratyr.Companions
 				long token = ledger.GetLong(SavedLinkKey, 0L);
 				var id = token == 0L ? ledger.GetZDOID(CreatureKey)
 					: savedCreatures.TryGetValue(token, out var linked) ? linked : ZDOID.None;
+				fires.TryGetValue(ledger.GetLong(FireLinkKey), out var fireId);
 				if (id == ZDOID.None || !candidates.Contains(id) || records.ContainsKey(id))
 				{
+					if (token != 0 && !savedCreatures.ContainsKey(token))
+						pendingTimers[token] = pendingTimers.ContainsKey(token) ? default : (pair.Key, fireId);
 					unlinked++;
 					continue;
 				}
-				ledger.SetOwner(ZNet.GetUID());
-				var record = new Record
-				{
-					LedgerId = pair.Key, Token = token != 0L ? token : NewLink(),
-					Clock = SummonClock.FromSnapshot(ledger.GetLong(SecondsKey, 0L)),
-					AnchorCaster = ledger.GetLong(AnchorCasterKey),
-					LastLevel = ledger.GetFloat(LevelKey, 0f), Warnings = ledger.GetInt(WarningKey, 0) & 7
-				};
-				ledger.Set(SavedLinkKey, record.Token);
-				long grant = ledger.GetLong(HeldCastKey);
-				if (grant != 0L)
-				{
-					record.RestMark.Sustains(ledger.GetLong(HeldHandlerKey), grant, ledger.GetLong(RestDamageKey));
-					record.HeldRest.Restore(grant);
-					record.HeldRest.Reconnect(Now);
-				}
-				records.Add(id, record);
+				RestoreTimer(id, ledger, token, fireId);
 			}
-			if (unlinked > 0) Plugin.Log.LogInfo($"Skipped {unlinked} summon timers without a matching saved creature.");
+			if (unlinked > 0) Plugin.Log.LogInfo($"{unlinked} summon timers unmatched at load, retrying unique saved links on join.");
 			indexed = true;
+		}
+
+		private static void RestoreTimer(ZDOID id, ZDO ledger, long token, ZDOID fireId)
+		{
+			ledger.SetOwner(ZNet.GetUID());
+			var record = new Record
+			{
+				LedgerId = ledger.m_uid, Token = token != 0L ? token : NewLink(),
+				Clock = SummonClock.FromSnapshot(ledger.GetLong(SecondsKey, 0L)),
+				AnchorCaster = ledger.GetLong(AnchorCasterKey),
+				LastLevel = ledger.GetFloat(LevelKey, 0f), Warnings = ledger.GetInt(WarningKey, 0) & 7
+			};
+			ledger.Set(SavedLinkKey, record.Token);
+			long grant = ledger.GetLong(HeldCastKey);
+			if (grant != 0L)
+			{
+				record.RestMark.Sustains(ledger.GetLong(HeldHandlerKey), grant, ledger.GetLong(RestDamageKey));
+				record.HeldRest.Restore(grant);
+				record.HeldRest.Reconnect(Now);
+				var summon = ZDOMan.instance.GetZDO(id);
+				// World loading remaps object IDs. Never trust the old fireplace ID.
+				summon.Set(RestFireKey, fireId);
+				record.AwaitingFire = fireId == ZDOID.None && ledger.GetLong(FireLinkKey) == 0L;
+				Plugin.Log.LogInfo($"Restored held Sustain for {id}, fire linked={fireId != ZDOID.None}.");
+			}
+			records.Add(id, record);
+		}
+
+		private static void RetrySavedTimers()
+		{
+			if (pendingTimers.Count == 0) return;
+			var matches = new Dictionary<long, ZDOID>();
+			foreach (var data in RosterIndex.Entries(GameAccess.Objects))
+			{
+				long token = data.GetLong(SavedLinkKey);
+				if (token == 0L || !pendingTimers.ContainsKey(token) || !IsCandidate(data)) continue;
+				matches[token] = matches.ContainsKey(token) ? ZDOID.None : data.m_uid;
+			}
+			foreach (var match in matches)
+			{
+				var pending = pendingTimers[match.Key];
+				if (match.Value == ZDOID.None || records.ContainsKey(match.Value) || pending.Ledger == ZDOID.None
+					|| ZDOMan.instance.GetZDO(pending.Ledger) is not ZDO ledger || ledger.GetLong(SavedLinkKey) != match.Key) continue;
+				RestoreTimer(match.Value, ledger, match.Key, pending.Fire);
+				pendingTimers.Remove(match.Key);
+				revision++;
+			}
 		}
 		private static long NewLink() => (BitConverter.ToInt64(Guid.NewGuid().ToByteArray(), 0) & long.MaxValue) | 1L;
 
@@ -430,7 +487,11 @@ namespace Kratyr.Companions
 				if (!peer.IsReady()) continue;
 				var player = ZDOMan.instance.GetZDO(peer.m_characterID);
 				long actor = GameAccess.PlayerId(player);
-				if (actor != 0L) knownPeers[peer.m_uid] = actor;
+				if (actor != 0L)
+				{
+					if (!knownPeers.ContainsKey(peer.m_uid)) RetrySavedTimers();
+					knownPeers[peer.m_uid] = actor;
+				}
 				else knownPeers.TryGetValue(peer.m_uid, out actor);
 				if (actor != 0L) online[actor] = peer.m_uid;
 				if (allowSustain) UpdateRemoteResting(peer, player, actor);
@@ -493,7 +554,16 @@ namespace Kratyr.Companions
 				Save(pair.Value, now);
 				// The host writes the saved link even when another peer is simulating this creature.
 				var creature = ZDOMan.instance.GetZDO(pair.Key);
-				if (creature != null && creature.GetLong(SavedLinkKey, 0L) != pair.Value.Token) creature.Set(SavedLinkKey, pair.Value.Token);
+				if (creature == null) continue;
+				if (creature.GetLong(SavedLinkKey, 0L) != pair.Value.Token) creature.Set(SavedLinkKey, pair.Value.Token);
+				if (pair.Value.HeldRest.Cast == 0L || ZDOMan.instance.GetZDO(pair.Value.LedgerId) is not ZDO ledger) continue;
+				// Share a single stable token among all summons using this exact fireplace.
+				if (ZDOMan.instance.GetZDO(creature.GetZDOID(RestFireKey)) is ZDO fire)
+				{
+					long link = fire.GetLong(FireLinkKey);
+					if (link == 0L) fire.Set(FireLinkKey, link = NewLink());
+					if (ledger.GetLong(FireLinkKey) != link) ledger.Set(FireLinkKey, link);
+				}
 			}
 		}
 
@@ -556,7 +626,11 @@ namespace Kratyr.Companions
 				if (!Enroll(id, Now, record?.LastLevel ?? savedLevel) || !records.TryGetValue(id, out record)) return false;
 				ledger = ZDOMan.instance.GetZDO(record.LedgerId);
 			}
-			if (ledger?.IsOwner() != true) return false;
+			if (ledger == null || ledger.GetLong(SavedLinkKey) != record.Token ||
+				ledger.GetLong(SummonActions.ReservationActor) != 0L) return false;
+			bool reclaim = !ledger.IsOwner();
+			if (!CompanionFading.EnsureHostLedger(ledger, LedgerHash)) return false;
+			if (reclaim) Plugin.Log.LogInfo($"Reacquired summon timer for {id} during revival.");
 			if (ledger.GetLong(RevivalKey, 0L) == revival) return true;
 			if (Specializations.TrySummonerLevel(GameAccess.SummonerId(data), out float level)) record.LastLevel = level;
 			var profile = LifetimeProfile(family, GameAccess.SummonerId(data));
@@ -745,14 +819,19 @@ namespace Kratyr.Companions
 
 		private static bool Matches(ZDO data, SummonStaffCatalog.Family family, long actor)
 			=> IsCandidate(data) && !CompanionFading.Blocking(data) && !SummonActions.IsRetiring(data.m_uid) && CountsForStaff(data, family, actor);
-		internal static bool HasNearbyMatch(Player caster, SummonStaffCatalog.Family family)
+		internal static bool HasNearbyMatch(Player caster, SummonStaffCatalog.Family family, bool requireRoom = false)
 		{
 			long actor = caster.GetPlayerID();
 			float range = Rules.SummonRefreshRange;
 			var position = caster.transform.position;
 			foreach (var creature in Character.GetAllCharacters())
 				if (creature && !creature.IsPlayer() && (creature.transform.position - position).sqrMagnitude <= range * range
-					&& Matches(GameAccess.Data(creature), family, actor)) return true;
+					&& Matches(GameAccess.Data(creature), family, actor))
+				{
+					if (!requireRoom) return true;
+					var timer = View(creature.GetZDOID());
+					if (!timer.Managed || StaffRefreshGate.CanExtend(timer.Seconds, timer.Maximum)) return true;
+				}
 			return false;
 		}
 		private static bool CountsForStaff(ZDO data, SummonStaffCatalog.Family family, long actor)

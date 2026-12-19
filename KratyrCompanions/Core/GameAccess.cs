@@ -261,9 +261,10 @@ namespace Kratyr.Companions
 			if (state.IsSummon)
 				return state.Owner != 0 ? "Summoned by " + PlayerName(state.Owner, state.OwnerName)
 					: string.IsNullOrEmpty(state.OwnerName) ? "Summoner unknown" : "Summoned by " + state.OwnerName;
+			if (state.Community) return "Community claim";
 			return state.Owner == 0 ? "Unclaimed" : "Claimed by " + PlayerName(state.Owner, state.OwnerName);
 		}
-		internal static string LoanText(CompanionState state) => state.Borrower != 0
+		internal static string LoanText(CompanionState state) => state.Community ? "" : state.Borrower != 0
 			? "Loaned to " + PlayerName(state.Borrower, state.BorrowerName) : state.Loanable ? "Loanable" : "";
 		internal static string CommandLabel(Tameable tame, ZDO data)
 		{

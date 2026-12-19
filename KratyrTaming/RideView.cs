@@ -449,19 +449,25 @@ namespace Kratyr.Taming
                 player==Player.m_localPlayer && RideHandling.OwnsRide()
                     ? RideHandling.Current.Controller.GetStamina() : player.GetStamina();
 
+            // Match the held and toggle state machine before other input patches rewrite it.
+            [HarmonyPriority(Priority.First)]
             internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
             {
                 var code=new List<CodeInstruction>(instructions);
-                int start=code.FindIndex(i=>i.opcode==OpCodes.Ldstr && Equals(i.operand,"Run"));
-                int end=code.FindIndex(start+1,i=>i.opcode==OpCodes.Ldstr && Equals(i.operand,"AutoRun"));
+                bool ReadsField(CodeInstruction op,string name) =>
+                    op.opcode==OpCodes.Ldfld && op.operand is FieldInfo field &&
+                    field.DeclaringType==typeof(PlayerController) && field.Name==name;
+                int start=code.FindIndex(i=>ReadsField(i,"m_lastRunPressed"));
+                int end=code.FindIndex(start+1,i=>ReadsField(i,"m_runPressedWhileStamina"));
                 var reads=new List<CodeInstruction>();
                 for(int i=start+1;start>=0 && i<end;i++)
-                    if(code[i].operand is MethodInfo call && call.DeclaringType==typeof(Player) &&
+                    if((code[i].opcode==OpCodes.Callvirt || code[i].opcode==OpCodes.Call) &&
+                        code[i].operand is MethodInfo call && call.DeclaringType==typeof(Player) &&
                         call.Name==nameof(Player.GetStamina) && call.ReturnType==typeof(float) &&
                         !call.IsStatic && call.GetParameters().Length==0) reads.Add(code[i]);
                 if(reads.Count!=3)
                 {
-                    Plugin.Log.LogWarning("Mounted sprint input unavailable. PlayerController run checks changed.");
+                    Plugin.Log.LogWarning($"Mounted sprint input unavailable. Run state {start}..{end}, stamina reads {reads.Count}/3.");
                     return code;
                 }
                 foreach(var read in reads)

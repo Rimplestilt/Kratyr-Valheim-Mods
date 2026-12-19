@@ -704,11 +704,11 @@ namespace Kratyr.Companions
 					float constructDistance = (character.transform.position - position).sqrMagnitude;
 					float constructRange = CompanionNetwork.LocalCommandRange(data);
 					bool inRange = constructDistance <= constructRange * constructRange;
-					bool follows = ownership.Controller == actor, claimed = ownership.Owner == actor;
+					bool follows = ownership.Controller == actor, claimed = !ownership.Community && ownership.Owner == actor;
 					if (tab != Tab.Summons && (tab != Tab.Following || follows) && (tab != Tab.Claimed || claimed) && (tab != Tab.Nearby || inRange))
 					{
 						string prefix = tab == Tab.Claimed ? (inRange ? "[N] " : "") + (follows ? "[F] " : "")
-							: tab != Tab.Nearby ? "" : ownership.Owner == 0L ? "[U] " : ownership.Loanable && ownership.Borrower == 0L ? "[L] " : "";
+							: tab != Tab.Nearby ? "" : ownership.Community ? "[C] " : ownership.Owner == 0L ? "[U] " : ownership.Loanable && ownership.Borrower == 0L ? "[L] " : "";
 						roster.Add(new RosterRow
 						{
 							Creature = character, Id = data.m_uid, Eligible = inRange && !follows && ownership.CanFollow(actor, Plugin.Settings.UnclaimedFollow.Value), Name = PartyPrice(data) + prefix + construct.GetHoverName()
@@ -730,7 +730,7 @@ namespace Kratyr.Companions
 				var state = GameAccess.ControlState(CompanionState.Read(data, readNames: false), GameAccess.IsSummon(tame, data), nativeFollow, actor, actorName);
 				bool following = state.Controller == actor;
 				if (tab == Tab.Following && !following
-					|| tab == Tab.Claimed && state.Owner != actor) continue;
+					|| tab == Tab.Claimed && (state.Community || state.Owner != actor)) continue;
 				if (tab == Tab.Summons && (!state.IsSummon || !GameAccess.SummonedBy(data, actor, legacyName))) continue;
 				string markers = "";
 				Group group = Group.Followers;
@@ -741,9 +741,10 @@ namespace Kratyr.Companions
 					bool followsOther = !following && (state.Controller != 0 || state.Revision == 0 && nativeFollow.Length != 0);
 					group = following ? Group.Followers
 						: followsOther || state.Borrower != 0 && state.Borrower != actor ? Group.Others
-						: state.Owner == actor ? Group.Claimed
+						: !state.Community && state.Owner == actor ? Group.Claimed
 						: unclaimed ? Group.Unclaimed : Group.Others;
 					if (unclaimed) markers = "[U] ";
+					else if (state.Community) markers = "[C] ";
 					else if (state.Loanable && state.Borrower == 0) markers = "[L] ";
 				}
 				int? loyalty = Loyalty.Display(character, data);
@@ -1927,7 +1928,7 @@ namespace Kratyr.Companions
 						$"Resting {rest / 60}:{rest % 60:00}", restingStatusStyle);
 				if (!detail.Wild)
 				{
-					string owner = string.IsNullOrEmpty(detail.Loan) ? classes[(int)detail.Kind] : $"{detail.Ownership}  ·  {detail.Loan}";
+					string owner = detail.State.Community ? $"{classes[(int)detail.Kind]}  ·  Community claim" : string.IsNullOrEmpty(detail.Loan) ? classes[(int)detail.Kind] : $"{detail.Ownership}  ·  {detail.Loan}";
 					BookText(new Rect(identity.x, identity.y, remaining - speciesWidth, identity.height), owner, bookLeft);
 				}
 			}
@@ -2115,7 +2116,7 @@ namespace Kratyr.Companions
 		private static void ChooseBookPage(CreatureTab choice)
 		{
 			if (Wide && GuardEdit()) return;
-			overviewOptions=false; releasePending=false;
+			overviewOptions=false; releasePending=false; sharePending=ZDOID.None;
 			RememberScroll();
 			if (choice!=CreatureTab.Mount) CancelMountAction();
 			CreatureAbilityUi.Reset();
@@ -2315,7 +2316,7 @@ namespace Kratyr.Companions
 			{
 				BookHeading("Companion management",theme);
 				if(GUILayout.Button("Back to overview",theme.Button)) queuedAction=()=>{overviewOptions=releasePending=false;detailScroll=Vector2.zero;};
-				if(Wide && controls.Owner && !detail.State.IsSummon)
+				if(Wide && controls.Owner && !detail.State.IsSummon && !detail.State.Community)
 				{
 					var data=GameAccess.Data(selected);
 					bool safe=controls.CanClaim && data!=null && data.GetLong(ZDOVars.s_user)==0 && !detail.State.AwaitingSlot &&
@@ -2399,6 +2400,7 @@ namespace Kratyr.Companions
 		}
 		private static string MoodDurationTooltip(long seconds) => $"{seconds / 60}:{seconds % 60:D2} remaining";
 
+		private static ZDOID sharePending;
 		private static void DrawOverviewActions(Inspection detail, CreaturePageStyle theme, OverviewControls options)
 		{
 			var state = detail.State;
@@ -2426,6 +2428,33 @@ namespace Kratyr.Companions
 					queuedAction = () => CompanionActivity.SetAutomatic(sleepData,!automatic);
 				if (FixedButton(GridCell(row,2,3),wake ? "Wake" : "Sleep",allowed && CompanionNetwork.CanUseAbilities,theme.Button,"Sleep or wake this companion"))
 					queuedAction = () => LeadershipAbilities.RequestOrder(CompanionAbility.Sleep,sleepData.m_uid);
+			}
+			if (state.Community)
+			{
+				var row = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
+				bool busy = state.Controller != 0 && !options.Following;
+				CommandCell(GridCell(row,0,2), busy ? "In use" : options.Following ? "Stop following" : "Follow",
+					options.Following ? Command.Wander : Command.Follow, options.Following ? options.Control : options.CanFollow,
+					theme.Button, "Community companion. Only one player can lead it at a time.");
+				CommandCell(GridCell(row,1,2), "Make personal", Command.Claim, options.CanClaim, theme.Button,
+					"Requires this creature to follow you and a free personal claim slot.");
+				return;
+			}
+			if (CompanionNetwork.ClaimingAllowed && state.CanShare(actor) && sleepData != null)
+			{
+				var id = sleepData.m_uid;
+				bool confirm = sharePending == id;
+				if (confirm) GUILayout.Label("Anyone who leads this companion can claim it permanently.",theme.Note);
+				var shareRow = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
+				if (FixedButton(confirm ? GridCell(shareRow,0,2) : shareRow, confirm ? "Confirm community claim" : "Community claim",
+					options.Control && sleepData.GetLong(ZDOVars.s_user)==0, theme.Button,
+					"Anyone can follow when idle and then claim permanently. Uses no personal slot. Full death rewards split by bond.") && !GuardEdit())
+				{
+					if (confirm) { sharePending = ZDOID.None; QueueCommand(Command.CommunityClaim); }
+					else queuedAction = () => { sharePending = id; releasePending = false; };
+				}
+				if (confirm && FixedButton(GridCell(shareRow,1,2),"Cancel",true,theme.Button))
+					queuedAction = () => sharePending = ZDOID.None;
 			}
 			if (!overviewOptions && !options.Owner && !options.Borrower && !options.BorrowOnFollow) return;
 			if (overviewOptions && !Wide)

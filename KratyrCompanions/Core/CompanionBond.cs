@@ -28,6 +28,49 @@ namespace Kratyr.Companions
 			return 0f;
 		}
 
+		// Allocate one whole-number pool by largest remainder. Equal remainders
+		// use stable player IDs so reconnects and slot order cannot change the split.
+		internal static (long Player, int Amount)[] SplitReward(ZDO data, int total, long fallback = 0L)
+		{
+			if (total <= 0) return Array.Empty<(long, int)>();
+			var weights = new (long Player, double Weight)[Capacity];
+			int count = 0;
+			double sum = 0;
+			for (int i = 0; i < Capacity; i++)
+			{
+				long player = data.GetLong(Players[i], 0L);
+				if (player == 0) continue;
+				float bond = Value(data, player);
+				if (!(bond > 0f) || !TamedStatRules.Finite(bond)) continue;
+				int j = 0;
+				while (j < count && weights[j].Player != player) j++;
+				if (j != count) continue;
+				weights[count++] = (player, bond);
+				sum += bond;
+			}
+			if (count == 0) return fallback == 0L ? Array.Empty<(long, int)>() : new[] { (fallback, total) };
+			var shares = new (long Player, int Amount)[count];
+			int remaining = total;
+			for (int i = 0; i < count; i++)
+			{
+				double exact = total * weights[i].Weight / sum;
+				int amount = Math.Min(remaining, (int)Math.Floor(exact));
+				shares[i] = (weights[i].Player, amount);
+				remaining -= amount;
+				weights[i].Weight = exact - amount;
+			}
+			while (remaining-- > 0)
+			{
+				int best = 0;
+				for (int i = 1; i < count; i++)
+					if (weights[i].Weight > weights[best].Weight ||
+						weights[i].Weight == weights[best].Weight && weights[i].Player < weights[best].Player) best = i;
+				shares[best].Amount++;
+				weights[best].Weight = -1;
+			}
+			return shares;
+		}
+
 		private static float Effective(ZDO data, int slot, long now)
 		{
 			float saved = data.GetFloat(Values[slot], 0f);

@@ -52,7 +52,8 @@ namespace Kratyr.Companions
 					&& CompanionNetwork.TryBounds(out var bounds))
 				{
 					float limit=Rules.LostDistance(CompanionNetwork.FollowerLoss.Distance,range,bounds.Effective(data.GetLong(CompanionState.DistanceKey))/100f);
-					BeyondLossDistance=distanceSquared>limit*limit;
+					BeyondLossDistance=FollowerNavigation.Separation(follower.Position-origin,
+						FollowerNavigation.DrakeFlight(Player.m_localPlayer, null))>limit*limit;
 				}
 				Effects = follower.Effects;
 				Context = CompanionContext.Read(Id, creature, data, Effects, follower.Mood, follower.Lost, follower.Kind, follower.Summary.Stage,creature ? CompanionCare.Published(data) : follower.Summary.Exceptional);
