@@ -53,6 +53,10 @@ namespace Kratyr.Taming
         internal static bool StabilizeRider;
         internal static bool Correctable(float squared) => squared>0.000001f && squared<=0.64f;
 
+        // Only after RemoteMatch verifies both replicated sides of the attachment.
+        // A network sample can be many metres behind a fast, animated saddle.
+        internal static bool RemoteCorrection(float squared) => squared>0.000001f && squared<float.PositiveInfinity;
+
         internal static bool RemoteMatch(long peer,long occupant,long owner,bool attached) =>
             peer!=0 && peer==occupant && peer==owner && attached;
 
@@ -119,8 +123,8 @@ namespace Kratyr.Taming
                 float size=mount.Fit?.VisualSize??1;
                 var delta=seat.position-rider.transform.position;
                 float limit=Mathf.Clamp(size,1,3);
-                if (!Correctable(delta.sqrMagnitude/(limit*limit))) { initialized=false; return; }
-                if(size>1.02f)
+                if (user!=0 ? !RemoteCorrection(delta.sqrMagnitude) : !Correctable(delta.sqrMagnitude/(limit*limit))) { initialized=false; return; }
+                if(user==0 && size>1.02f)
                 {
                     // Filter only bone motion in the moving mount frame. No lag
                     // when travelling, steering, jumping or crossing a slope.

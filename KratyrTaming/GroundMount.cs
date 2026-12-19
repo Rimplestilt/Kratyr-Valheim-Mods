@@ -334,6 +334,7 @@ namespace Kratyr.Taming
 			if (d?.IsOwner() != true)
 				return;
 			d.Set(ZDOVars.s_user, 0L);
+			if (Species=="Hatchling" && d.GetLong(LandedRider)!=0) d.Set(LandedRider,0L);
 			d.Set(Session, "");
 			missingSince = 0;
 			if (Controller)
@@ -396,6 +397,39 @@ namespace Kratyr.Taming
 			d.SetOwner(sender);
 			ZDOMan.instance.ForceSendZDO(d.m_uid);
 		}
+		private const string LandedRider="KT.DrakeLanded.v1";
+		private bool remoteLanded;
+		internal static bool ShowLanded(long occupant,long owner,long landed) =>
+			occupant!=0 && occupant==owner && occupant==landed;
+
+		// Character.Land/TakeOff trigger the owner's Animator directly. Mirror only
+		// the pose, without running flight physics or spawning takeoff effects.
+		internal void SyncAppearance()
+		{
+			var d=Data;
+			if (d==null || !Body || Native) return;
+			long occupant=d.GetLong(ZDOVars.s_user);
+			if (observer!=null || (occupant!=0 && RideView.StabilizeRider))
+				Observe(RideView.StabilizeRider && Fit!=null ? occupant : 0);
+			if (Species!="Hatchling" || Body.IsDead()) return;
+			long landed=d.GetLong(LandedRider);
+			if (d.IsOwner())
+			{
+				remoteLanded=false;
+				long next=occupant!=0 && occupant==d.GetOwner() && !Body.IsFlying() ? occupant : 0;
+				if (next!=landed) d.Set(LandedRider,next);
+				return;
+			}
+			bool ground=ShowLanded(occupant,d.GetOwner(),landed);
+			if (ground==remoteLanded) return;
+			var animator=Body.GetComponentInChildren<Animator>();
+			if (!animator) return;
+			animator.ResetTrigger(ground ? "fly_takeoff" : "fly_land");
+			animator.SetBool("flying",!ground);
+			animator.SetTrigger(ground ? "fly_land" : "fly_takeoff");
+			remoteLanded=ground;
+		}
+
 		private RideView.RiderVisual observer;
 		private void Observe(long peer)
 		{
@@ -413,7 +447,6 @@ namespace Kratyr.Taming
 		{
 			var d = Data;
 			long occupant=d?.GetLong(ZDOVars.s_user) ?? 0;
-			if (observer!=null || (occupant!=0 && RideView.StabilizeRider)) Observe(occupant);
 			if (d == null || occupant==0)
 			{
 				missingSince = 0;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.23
+
+- Other riders now stay aligned with their saddles through larger network position changes. Mounted Drakes, including summons, share their landing and takeoff animations with nearby players.
+
 ## 0.9.22
 
 - Summoned Drakes now have consistent proportions and use the regular Drake saddle fit at their actual size, preventing false saddle distortion warnings.

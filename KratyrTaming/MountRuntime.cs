@@ -17,7 +17,7 @@ namespace Kratyr.Taming
 		private static readonly Dictionary<MonsterAI, GroundMount> managedAi = new();
 		private static readonly HashSet<GroundMount> changed = new();
 		private static readonly HashSet<GroundMount> independent=new();
-		private static float nextSync;
+		private static float nextSync,nextAppearance;
 		private static GroundMount forced, pending;
 		private static string operation, nonce;
 		private static ItemDrop.ItemData pendingItem;
@@ -192,7 +192,7 @@ namespace Kratyr.Taming
 			foreach (var m in mounts.Values)
 				m.Dispose();
 			mounts.Clear();
-			independent.Clear(); nextSync=0;
+			independent.Clear(); nextSync=nextAppearance=0;
 			Controllers.Clear();
 			managedAi.Clear();
 			changed.Clear();
@@ -243,6 +243,13 @@ namespace Kratyr.Taming
 		{
 			RideTraining.Tick();
             MountedPortal.Remount();
+			// TamingUpdate runs only every three seconds. Poll only registered
+			// saddles for rider changes. Per-frame pose alignment stays in RideView.
+			if (Controllers.Count!=0 && Time.unscaledTime>=nextAppearance)
+			{
+				nextAppearance=Time.unscaledTime+.1f;
+				foreach (var mount in Controllers.Values) mount.SyncAppearance();
+			}
 			if (independent.Count!=0 && Time.unscaledTime>=nextSync)
 			{
 				nextSync=Time.unscaledTime+.5f;

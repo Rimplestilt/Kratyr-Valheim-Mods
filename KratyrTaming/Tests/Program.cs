@@ -651,6 +651,13 @@ internal static class Program
             !RideView.RemoteMatch(41,41,41,false),"observer requires matching rider, seat and attachment");
         Check(RideView.Correctable(.01f) && !RideView.Correctable(0) && !RideView.Correctable(float.NaN) &&
             !RideView.Correctable(1f),"rider compensation ignores tiny movements and discontinuities");
+        Check(RideView.RemoteCorrection(.63f) && RideView.RemoteCorrection(.65f) &&
+            RideView.RemoteCorrection(9f) && RideView.RemoteCorrection(144f),"remote saddle alignment survives large offsets");
+        Check(!RideView.RemoteCorrection(0) && !RideView.RemoteCorrection(float.PositiveInfinity) &&
+            !RideView.RemoteCorrection(float.NaN),"skip invalid remote corrections");
+        Check(GroundMount.ShowLanded(41,41,41) && !GroundMount.ShowLanded(41,41,0) &&
+            !GroundMount.ShowLanded(0,41,41) && !GroundMount.ShowLanded(41,42,41) &&
+            !GroundMount.ShowLanded(42,42,41),"Drake landing ends on launch, dismount or handoff");
         Check(RideView.Permitted(ItemDrop.ItemData.ItemType.Bow,Attack.AttackType.Projectile,true,Skills.SkillType.Bows) &&
             RideView.Permitted(ItemDrop.ItemData.ItemType.OneHandedWeapon,Attack.AttackType.Horizontal,false,Skills.SkillType.Swords),"rider bows and swings");
         Check(RideView.Permitted(ItemDrop.ItemData.ItemType.TwoHandedWeapon,Attack.AttackType.Horizontal,false,Skills.SkillType.Axes) &&
