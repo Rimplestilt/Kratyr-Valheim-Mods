@@ -57,6 +57,8 @@ namespace Kratyr.Companions
 	internal struct SummonRestMark
 	{
 		private long handler, cast, damageAtStart;
+		internal long Handler => handler;
+		internal long Damage => damageAtStart;
 
 		internal bool Sustains(long activeHandler, long activeCast, long damage)
 		{
@@ -76,6 +78,19 @@ namespace Kratyr.Companions
 	{
 		internal long Cast { get; private set; }
 		private double lastWarm;
+		private double reconnectUntil;
+
+		internal void Restore(long cast)
+		{
+			Cast = cast;
+			lastWarm = double.NegativeInfinity;
+			reconnectUntil = double.NegativeInfinity;
+		}
+
+		internal void Reconnect(double now)
+		{
+			if (Cast != 0L) reconnectUntil = now + 12d;
+		}
 
 		internal bool Update(long nearbyCast, bool sameGrant, bool warm, double now)
 		{
@@ -83,10 +98,11 @@ namespace Kratyr.Companions
 			{
 				if (nearbyCast != 0L) Cast = nearbyCast;
 				lastWarm = now;
+				reconnectUntil = double.NegativeInfinity;
 				return true;
 			}
 			// Give the creature owner's warmth sample time to reach the host when the caster gets up.
-			if (sameGrant && now - lastWarm <= 3d) return true;
+			if (sameGrant && (now - lastWarm <= 3d || now < reconnectUntil)) return true;
 			this = default;
 			return false;
 		}

@@ -8,12 +8,12 @@ namespace Kratyr.Companions
 {
 	internal static partial class ConstructWorkbench
 	{
-		private enum Page { Craft, Assemble, Repair, Storage, Augment, Disassemble }
+		private enum Page { Craft, Assemble, Repair, Storage, Augment, Disassemble, Presets }
 		private const float Gap = 4f;
 		private const float InventorySlotSize = 48f;
 		internal const string StationName = "$kc_artificer_station";
 		private static readonly ConstructPart[] CraftTabs = { ConstructPart.Chassis, ConstructPart.Joints, ConstructPart.Core };
-		private static readonly string[] Pages = { "Craft", "Golem Assembly", "Repair / Mod", "Bench Storage", "Augment", "Unbind Golem" };
+		private static readonly string[] Pages = { "Craft", "Golem Assembly", "Repair / Mod", "Bench Storage", "Augment", "Unbind Golem", "Presets" };
 		private static CraftingStation bench;
 		private static bool useNearby;
 		internal static CraftingStation MaterialBench => !tinkering && useNearby ? bench : null;
@@ -190,7 +190,7 @@ namespace Kratyr.Companions
 			action?.Invoke();
 			var nearbyStatus=NearbyBenchCraft.Tick(MaterialBench);
 			if(nearbyStatus!=null) status=nearbyStatus;
-			if (!tinkering && (page is Page.Storage or Page.Augment or Page.Repair or Page.Assemble))
+			if (!tinkering && (page is Page.Storage or Page.Augment or Page.Repair or Page.Assemble or Page.Presets))
 			{
 				string result = ConstructStorage.Update();
 				if (result != null) status = result;
@@ -264,16 +264,18 @@ namespace Kratyr.Companions
 				Array.Clear(usePlan,0,usePlan.Length);
 				Array.Clear(modules,0,modules.Length);
 			}
-			if (!tinkering && (page is Page.Storage or Page.Augment or Page.Repair or Page.Assemble)) ConstructStorage.Close();
+			if (!tinkering && (page is Page.Storage or Page.Augment or Page.Repair or Page.Assemble or Page.Presets)) ConstructStorage.Close();
 			selectedGems.Clear(); showGems=false;
 			seeAugments = false; augmentChoice = null; augmentConfirmation = null; augmentResult = null; expectedRoll = null; resultSlot = -1;
 			storagePicker = false;
 			page = value;
+			ResetPresets();
+			if (value == Page.Presets) ReadPresets(Player.m_localPlayer);
 			craftViewport = default;
 			selectedKit = null;
 			SelectService(null);
 			scroll = personalScroll = Vector2.zero;
-			status = !tinkering && (page is Page.Storage or Page.Augment or Page.Repair or Page.Assemble) ? ConstructStorage.Open(Player.m_localPlayer, bench) : "";
+			status = !tinkering && (page is Page.Storage or Page.Augment or Page.Repair or Page.Assemble or Page.Presets) ? ConstructStorage.Open(Player.m_localPlayer, bench) : "";
 			personalHeld = null;
 			confirmScrap = false;
 		}
@@ -377,7 +379,7 @@ namespace Kratyr.Companions
 				{
 					GUILayout.Space(6f);
 					DrawTabRow(Page.Craft, Page.Storage);
-					DrawTabRow(Page.Augment, Page.Disassemble);
+					DrawTabRow(Page.Augment, Page.Presets);
 				}
 				Divider();
 				if (page == Page.Storage) DrawStorage(player, pack, frame);
@@ -391,6 +393,7 @@ namespace Kratyr.Companions
 						switch (page)
 						{
 							case Page.Craft: DrawCraft(player, pack); break;
+							case Page.Presets: DrawPresets(player, pack); break;
 							case Page.Assemble: DrawAssembly(player, pack); break;
 							case Page.Repair: DrawService(player, pack); break;
 							case Page.Disassemble: DrawDisassembly(player, pack); break;
@@ -1026,6 +1029,7 @@ namespace Kratyr.Companions
 			bool complete = ConstructAssembly.QuotePart(pack, chosen, input, costs, out _)
 				&& (!plan.UsePlating || plating.Length == input.Shape.Plates);
 			if (complete) GUILayout.Label(CostText(pack, costs), label);
+			if (Button("Save component preset",complete)) pending=()=>SavePlan(chosen,plan,combined);
 			if (Button(plan.Blank == null ? "Craft component" : "Finish component", complete && !ConstructStorage.Opening && CanCraft(pack,costs)))
 				QueueCraft(costs,() =>
 				{
@@ -1230,6 +1234,7 @@ namespace Kratyr.Companions
 				&& CoreFabrication.WithinInfusionRank(input.Additions, ConstructAssembly.InfusionLimit(player));
 			GUILayout.Label(CoreFabrication.Preview(input.Additions), label);
 			if (ready) GUILayout.Label(CostText(pack, costs), label);
+			if (Button("Save component preset",ready)) pending=()=>SavePlan(ConstructPart.Core,plan,input.Additions);
 			if (Button("Craft component", ready && CanCraft(pack,costs)))
 				QueueCraft(costs,() =>
 				{
@@ -1504,6 +1509,12 @@ namespace Kratyr.Companions
 					GUILayout.Label($"{ConstructModules.Name(kind)} · {effect}", label);
 				}
 				if (costs.Count > 0) GUILayout.Label(CostText(pack, costs), label);
+			}
+			if (!tinkering && Button("Save kit preset",complete))
+			{
+				var frame = inputs[(int)ConstructPart.Chassis];
+				int slots = frame.Item == null ? frame.Slots : ConstructPockets.Purchased(frame.Item,frame.Shape);
+				pending=()=>SavePreset(KitCode(spec,slots));
 			}
 			if (Button(tinkering ? $"Assemble kit · {TinkerSeconds:0.#}s" : "Assemble portable kit", complete && (tinkering || !ConstructStorage.Opening) && CanCraft(pack,costs)))
 				{

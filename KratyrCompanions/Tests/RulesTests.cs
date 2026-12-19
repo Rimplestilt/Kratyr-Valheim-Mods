@@ -918,6 +918,22 @@ internal static class Program
 		Check(TamedStatRules.SneakFactor("Hatchling", 4f, 2f, false) == 1.5f && TamedStatRules.SneakFactor("Bjorn", 4f, 2f, false) == 2f
 			&& TamedStatRules.SneakFactor("BMP_BjornFriendly", 1.2f, 2f, true) == 1.2f && TamedStatRules.CopiedSkill("Skeleton_Friendly", 2f, true) == 2f, "ordinary summons and lower sneak factors preserved");
 		TestMenuMetrics();
+		var formRecipe = new BenchRecipe(ConstructPart.Chassis,new string('0',ConstructChassis.Greydwarf.Materials),"",ConstructChassis.Greydwarf,0);
+		Check(BenchRecipe.Parse(formRecipe.Code)?.Code == formRecipe.Code && BenchRecipe.Parse("1:0:0:Hbad:")==null,
+			"Preset form round trip and malformed core rejection");
+		var coreRecipe = new BenchRecipe(ConstructPart.Core,"H22222.010.000.");
+		Check(BenchRecipe.Parse(coreRecipe.Code)?.Code == new BenchRecipe(ConstructPart.Core,"H22222.100.000.").Code,
+			"Equivalent core recipes match independent of material order within a category");
+		char hideCode=ConstructMaterial.Code(Array.FindIndex(ConstructMaterial.All,x=>x.Group==ConstructMaterialGroup.Hide));
+		var jointsRecipe=new BenchRecipe(ConstructPart.Joints,new string(hideCode,ConstructMaterials.JointUnits),JointMaterials.DefaultBindings);
+		Check(BenchRecipe.Parse(jointsRecipe.Code)?.Code==jointsRecipe.Code && BenchRecipe.Parse(jointsRecipe.Code+"?")==null,
+			"Preset joints retain bindings and reject corrupted reinforcement");
+		foreach(var shape in ConstructChassis.All)
+		{
+			var fitted=new BenchRecipe(ConstructPart.Chassis,new string('0',shape.Materials),"",shape,shape.MaxSlots);
+			Check(BenchRecipe.Parse(fitted.Code)?.Shape==shape && !new BenchRecipe(ConstructPart.Chassis,fitted.Mix,"",shape,shape.MaxSlots+1).Valid,
+				"Preset forms preserve the exact species and enforce socket limits");
+		}
 		foreach (string drake in new[] { "Hatchling", "BMP_HatchlingFriendly" })
 			Check(TamedStatRules.SneakFactor(drake, 1f, 2f, drake != "Hatchling", true) == 1.5f
 				&& TamedStatRules.SneakFactor(drake, 4f, 1f, drake != "Hatchling", true) == 1f,
@@ -1659,6 +1675,13 @@ internal static class Program
 			&& grant.Update(0L, true, false, 11d) && grant.Update(0L, true, true, 12d)
 			&& grant.Update(0L, true, true, 600d), "held Sustain survives a missed warmth sample when the caster stops");
 		var damagedGrant = grant;
+		var restoredGrant = new HeldSummonRest();
+		restoredGrant.Restore(grant.Cast);
+		restoredGrant.Reconnect(2000d);
+		var coldGrant = restoredGrant;
+		Check(restoredGrant.Cast == 42L && restoredGrant.Update(0, true, false, 2006d)
+			&& restoredGrant.Update(0, true, true, 2009d) && !restoredGrant.Update(0, false, true, 2010d)
+			&& !coldGrant.Update(0, true, false, 2013d), "Rejoined held summons wait briefly for fire sync, never bypass Hold or damage");
 		Check(!damagedGrant.Update(0L, false, true, 601d) && damagedGrant.Cast == 0L
 			&& !grant.Update(0L, true, false, 604d) && grant.Cast == 0L
 			&& !grant.Update(0L, false, true, 605d), "damage or releasing Hold ends Sustain immediately, and expired heat needs a new cast");

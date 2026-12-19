@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.17
+
+- Save component recipes and complete kit presets at the Golem Workbench. Match existing parts from inventory, storage and nearby chests.
+- Held summons by a lit fire remember Sustain across reconnects and world saves.
+
 ## 0.34.16
 
 - The Creature Book shows command cost beside the name on every tab, including wild creatures and summons.

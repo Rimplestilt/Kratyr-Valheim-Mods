@@ -324,7 +324,7 @@ namespace Kratyr.Companions
 		}
 
 		internal static string Assemble(Player player,CraftingStation station,ConstructAssembly.PartInput[] parts,
-			ItemDrop.ItemData[] modules,Inventory[] sources,Action completed)
+			ItemDrop.ItemData[] modules,Inventory[] sources,Action completed,HashSet<Inventory> chests=null)
 		{
 			var shared=view;
 			var selections=new List<(int Index,int Slot,string Fingerprint)>();
@@ -342,6 +342,9 @@ namespace Kratyr.Companions
 					if(selection.Index<0) { modules[~selection.Index]=item; sources[~selection.Index]=live; }
 					else parts[selection.Index]=new ConstructAssembly.PartInput(item,"",source:live);
 				}
+				if(chests?.Count>0 && (ConstructWorkbench.MaterialBench!=station ||
+					!chests.IsSubsetOf(NearbyBenchCraft.Supplies(player.GetInventory(),station,true))))
+					return "Nearby chest access changed. Check the parts again.";
 				var error=ConstructAssembly.Assemble(player,station,parts,modules,sources);
 				if(error!=null) return error;
 				completed();

@@ -14,13 +14,14 @@ namespace Kratyr.Companions
 		private static CraftingStation station;
 		private static float refreshAt, deadline, retryAt;
 		private static Action waiting;
+		private static HashSet<Inventory> requiredChests;
 		private static Dictionary<string,int> pendingCosts;
 		internal static bool Busy => waiting!=null;
 
 		internal static void Register(ZRoutedRpc rpc) => rpc.Register<ZDOID,ZDOID,ZDOID>(ShareRpc,Share);
 		internal static void Reset()
 		{
-			station=null; chests.Clear(); stock.Clear(); waiting=null; pendingCosts=null; refreshAt=0;
+			station=null; chests.Clear(); stock.Clear(); waiting=null; pendingCosts=null; requiredChests=null; refreshAt=0;
 		}
 
 		private static bool Accessible(CraftingStation bench,Container chest,long actor)
@@ -89,12 +90,13 @@ namespace Kratyr.Companions
 			}
 		}
 
-		internal static string Start(CraftingStation bench,Dictionary<string,int> costs,Action action)
+		internal static string Start(CraftingStation bench,Dictionary<string,int> costs,Action action,HashSet<Inventory> exact=null)
 		{
 			if(Busy) return "Waiting for chest access.";
-			if(!bench || ConstructAssembly.CanAfford(Player.m_localPlayer.GetInventory(),costs)) { action(); return null; }
+			if(exact?.Count>0 && !bench) return "Enable Use nearby to assemble from chests.";
+			if(!(exact?.Count>0) && (!bench || ConstructAssembly.CanAfford(Player.m_localPlayer.GetInventory(),costs))) { action(); return null; }
 			Scan(bench);
-			waiting=action; pendingCosts=new Dictionary<string,int>(costs);
+			requiredChests=exact; waiting=action; pendingCosts=new Dictionary<string,int>(costs);
 			deadline=Time.unscaledTime+5f; retryAt=0;
 			return Tick(bench);
 		}
@@ -114,7 +116,7 @@ namespace Kratyr.Companions
 			{
 				if(!Accessible(bench,chest,Player.m_localPlayer.GetPlayerID())) continue;
 				var data=GameAccess.Data(chest);
-				bool needed=false;
+				bool needed=requiredChests?.Contains(chest.GetInventory())==true;
 				foreach(var id in pendingCosts.Keys)
 				{
 					int take=Math.Min(missing[id],ConstructAssembly.CountMaterial(chest.GetInventory(),id));
@@ -128,7 +130,7 @@ namespace Kratyr.Companions
 			}
 			if(missing.Values.Any(n=>n>0)) { Reset(); return "Missing crafting materials."; }
 			if(requested) return "Waiting for nearby chest access.";
-			var commit=waiting; waiting=null; pendingCosts=null;
+			var commit=waiting; waiting=null; pendingCosts=null; requiredChests=null;
 			commit(); refreshAt=0;
 			return null;
 		}

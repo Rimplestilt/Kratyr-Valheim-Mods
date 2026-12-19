@@ -48,6 +48,7 @@ namespace Kratyr.Companions
 			internal SustainState Sustain;
 			internal SummonRestMark RestMark, OwnerRestMark;
 			internal HeldSummonRest HeldRest;
+			internal bool WasOnline;
 			internal double NextSoulweaverPulse;
 		}
 
@@ -198,7 +199,12 @@ namespace Kratyr.Companions
 				long sustainingActor = handler;
 				bool hasLifetime = !fading && family != null && record.Clock.At(now) > 0d;
 				bool handlerOnline = online.TryGetValue(handler, out peer);
-				if (fading || !CompanionNetwork.CanUseAbilities) record.HeldRest = default;
+				long previousCast = record.HeldRest.Cast;
+				if (fading || !CompanionNetwork.CanUseAbilities || previousCast != 0L &&
+					(!LeadershipAbilities.Holding(data, handler) || !record.RestMark.Matches(handler, previousCast, data.GetLong(RestDamageKey))))
+					record.HeldRest = default;
+				if (handlerOnline && !record.WasOnline) record.HeldRest.Reconnect(now);
+				record.WasOnline = handlerOnline;
 				var sustain = SustainState.None;
 				if (hasLifetime)
 				{
@@ -224,6 +230,7 @@ namespace Kratyr.Companions
 						anchors.Add((data.GetPosition(), radius * radius));
 					}
 				}
+				if (record.HeldRest.Cast != previousCast) Save(record, now);
 				if (record.Sustain != sustain)
 				{
 					record.Sustain = sustain;
@@ -353,6 +360,12 @@ namespace Kratyr.Companions
 					LastLevel = ledger.GetFloat(LevelKey, 0f), Warnings = ledger.GetInt(WarningKey, 0) & 7
 				};
 				ledger.Set(SavedLinkKey, record.Token);
+				long grant = ledger.GetLong(HeldCastKey);
+				if (grant != 0L)
+				{
+					record.RestMark.Sustains(ledger.GetLong(HeldHandlerKey), grant, ledger.GetLong(RestDamageKey));
+					record.HeldRest.Restore(grant);
+				}
 				records.Add(id, record);
 			}
 			if (unlinked > 0) Plugin.Log.LogInfo($"Skipped {unlinked} summon timers without a matching saved creature.");
@@ -432,8 +445,10 @@ namespace Kratyr.Companions
 					foreach (var pair in records)
 					{
 						var record = pair.Value;
-						if (!record.Clock.Running || ZDOMan.instance?.GetZDO(pair.Key) is not ZDO data
+						if (ZDOMan.instance?.GetZDO(pair.Key) is not ZDO data
 							|| SummonLifetimeRules.Handler(CompanionState.Read(data, readNames: false), GameAccess.SummonerId(data)) != actor) continue;
+						record.WasOnline = false;
+						if (!record.Clock.Running) continue;
 						record.Clock.Change(now, false);
 						Save(record, now);
 						revision++;
@@ -444,12 +459,19 @@ namespace Kratyr.Companions
 			nextTick = 0d;
 		}
 
+		private const string HeldCastKey = "KC.HeldSustain.Cast", HeldHandlerKey = "KC.HeldSustain.Handler";
 		private static void Save(Record record, double now)
 		{
 			var ledger = ZDOMan.instance.GetZDO(record.LedgerId);
 			if (ledger == null) return;
 			if (!ledger.IsOwner()) ledger.SetOwner(ZNet.GetUID());
 			ledger.Set(SecondsKey, record.Clock.Snapshot(now));
+			if (ledger.GetLong(HeldCastKey) != record.HeldRest.Cast)
+			{
+				ledger.Set(HeldCastKey, record.HeldRest.Cast);
+				ledger.Set(HeldHandlerKey, record.HeldRest.Cast == 0L ? 0L : record.RestMark.Handler);
+				ledger.Set(RestDamageKey, record.RestMark.Damage);
+			}
 			ledger.Set(LevelKey, record.LastLevel);
 			ledger.Set(WarningKey, record.Warnings);
 			if (ledger.GetLong(AnchorCasterKey) != record.AnchorCaster) ledger.Set(AnchorCasterKey, record.AnchorCaster);

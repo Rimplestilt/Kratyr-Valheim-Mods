@@ -22,6 +22,7 @@
 		<Compile Include="..\Artificer\CoreFabrication.cs" Link="CoreFabrication.cs" />
 		<Compile Include="..\Artificer\JointMaterials.cs" Link="JointMaterials.cs" />
 		<Compile Include="..\Artificer\ConstructMaterials.cs" Link="ConstructMaterials.cs" />
+		<Compile Include="..\Artificer\BenchRecipe.cs" Link="BenchRecipe.cs" />
 		<Compile Include="..\Artificer\ConstructChassis.cs" Link="ConstructChassis.cs" />
 		<Compile Include="..\Artificer\WoodGreydwarf.cs" Link="WoodGreydwarf.cs" />
 		<Compile Include="..\Artificer\ConstructOperationRules.cs" Link="ConstructOperationRules.cs" />
