@@ -23,7 +23,7 @@ namespace Kratyr.Taming
 			bool construct=id.StartsWith("KC_Construct_",StringComparison.Ordinal);
 			var a=new ImpactStats {
 				Range=range,Flight=flight && !RideFlight.Supported(id) && !rules.ImpactRanges.ContainsKey(id),
-				Construct=construct,Temporary=d!=null && !construct && MountAccess.ManagedSource?.Invoke(d)!=null,
+				Construct=construct,Temporary=d!=null && !construct && !RideFlight.Supported(id) && MountAccess.ManagedSource?.Invoke(d)!=null,
 				Fall=ImpactRules.Value(range[0],range[1],entry?.FallRoll??0),
 				Carry=ImpactRules.Value(range[2],range[3],entry?.CarryRoll??0)
 			};
@@ -92,7 +92,7 @@ namespace Kratyr.Taming
 			internal ZDO Data;
 			internal Rigidbody Rigid;
 			internal BaseAI AI;
-			internal bool Flight,Eligible,Support,Controlled;
+			internal bool Flight,Eligible,MountedFlyer,Support,Controlled;
 			internal string Id,Seed;
 			internal long Gear;
 			internal int Revision,Weight;
@@ -107,6 +107,8 @@ namespace Kratyr.Taming
 			internal bool Published;
 		}
 		internal static bool Supported(Character c)=>bodies.TryGetValue(c,out var b)?b.Support:c.IsOnGround();
+		internal static bool TrackImpact(bool eligible,bool summonedFlyer,bool mounted) =>
+			eligible || summonedFlyer && mounted;
 		internal static void Launch(Character c,float height)
 		{
 			if (bodies.TryGetValue(c,out var b)) { b.Hop=Math.Max(0,height-4); b.Support=false; }
@@ -137,7 +139,8 @@ namespace Kratyr.Taming
 			var id=prefab.name.StartsWith("KC_Construct_",StringComparison.Ordinal)?prefab.name:MountIdentity.Species(prefab.name,d);
 			if (string.IsNullOrEmpty(id)) return null;
 			var result=new Body { Data=d,Rigid=rigid,AI=ai,Id=id,Flight=original.m_flying || ai && ai.m_randomFly,
-				Eligible=d.Persistent && c.IsTamed() && MountAccess.ManagedSource?.Invoke(d)==null };
+				Eligible=d.Persistent && c.IsTamed() && MountAccess.ManagedSource?.Invoke(d)==null,
+				MountedFlyer=RideFlight.Supported(id) && MountIdentity.Managed(d) };
 			bodies.Add(c,result);
 			return result;
 		}
@@ -203,7 +206,7 @@ namespace Kratyr.Taming
 			}
 			bool mounted=riding || d.GetLong(ZDOVars.s_user)!=0;
 			if (PhysicsRecord.On && mounted) PhysicsRecord.Sample(c,b.Id,d,b.Stats,b.Path,pos,velocity,support,b.Event);
-			if (!rules.FallDamage || !b.Eligible || b.Stats.Effective==0 && !b.Path.Air)
+			if (!rules.FallDamage || !TrackImpact(b.Eligible,b.MountedFlyer,mounted || b.Path.Mounted) || b.Stats.Effective==0 && !b.Path.Air)
 			{
 				if (b.Path.Armed || b.Published) { b.Path=default; b.Last=0; Clear(b); }
 				return;
@@ -244,7 +247,7 @@ namespace Kratyr.Taming
 			Clear(b);
 			var takeoff=b.Start;
 			b.Start=b.Stats; b.Hop=0;
-			if (RideFlight.Supported(b.Id) && priorY>=-4 || drop<=4 || rules.MountedFallsOnly && !wasMounted || !d.IsOwner() || !c.IsTamed()) return;
+			if (RideFlight.Supported(b.Id) && priorY>=-4 || drop<=4 || rules.MountedFallsOnly && !wasMounted || !d.IsOwner() || !(c.IsTamed() || b.MountedFlyer && MountIdentity.Managed(d))) return;
 			float damage=c.GetMaxHealth()*ImpactRules.Loss(drop,takeoff.Effective,rules.FallReferenceHP);
 			if (!(damage>0)) return;
 			var hit=new HitData{m_hitType=HitData.HitType.Fall,m_point=pos};

@@ -50,7 +50,7 @@ namespace Kratyr.Taming
                 text+=$"\nStamina per second   Sprint {1/v.RunSeconds:P1}     Swim {1/v.SwimSeconds:P1}     Fed refill {v.RefillSeconds:0.#} s";
                 text+=$"\nDrowning   {v.Drown:P1} HP per tick     Rider protection   {v.CoverLow:0.#} to {v.CoverHigh:0.#}%";
             }
-            else if (id=="Hatchling") text+=$"\nJump   {move.JumpHeight:0.##} m     Swim   {move.SwimSpeed:0.##} m/s. Flight has no timer. Double-tap Space to start or stop. Hold Space to climb, Ctrl to descend. Attacks only in flight. Land to recover stamina.";
+            else if (id=="Hatchling") text+=$"\nJump   {move.JumpHeight:0.##} m     Swim   {move.SwimSpeed:0.##} m/s. Flight has no timer. Double-tap Space to fly, land or cancel landing. Hold Space to climb, Ctrl to descend. Land before stamina runs out to avoid falling.";
             else text+=$"\nJump   {move.JumpHeight:0.##} m     Swim   {move.SwimSpeed:0.##} m/s";
             if (RideFlight.Supported(id))
             {

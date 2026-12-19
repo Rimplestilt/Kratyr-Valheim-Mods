@@ -279,7 +279,7 @@ namespace Kratyr.Taming
 			{
 				float max=maximum;
 				float Rate(float v) => RideMobility.Cost(saddle,v)*riderCost;
-				float airborne=RideFlight.Recovery(species,actual && c.IsFlying());
+				float airborne=actual ? RideFlight.Recovery(species,c) : 1f;
 				float gait=actual ? RideHandling.RecoveryFactor(saddle) : 1f;
 				float Recover(float v) => (Recovery?.Invoke(saddle,v) ?? v)*result.Regen*airborne*gait;
 				Add("Stamina",$"{saddle.GetStamina():0.#} / {max:0.#}",(tame && tame.IsHungry()?"Hungry":"Fed")+

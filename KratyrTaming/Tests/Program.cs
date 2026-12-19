@@ -641,8 +641,19 @@ internal static class Program
             "bear attack motion preserves small lunges and limits animation spikes");
         Check(RideHandling.DrakeWalk(0,1)==0 && RideHandling.DrakeWalk(.1f,1)==0 &&
             RideHandling.DrakeWalk(2,.8f)==4.5f && RideHandling.DrakeWalk(6,1)==6,"Drake walk blend and idle");
-        Check(RideFlight.DescentLimit(0)==1 && RideFlight.DescentLimit(.8f)==2 &&
-            RideFlight.DescentLimit(1.6f)==5,"Drake drop eases into gravity");
+        Check(RideFlight.Exhausted(true,0) && !RideFlight.Exhausted(true,.01f) &&
+            !RideFlight.Exhausted(false,0),"only empty powered flight with drain enabled loses lift");
+        Check(Landings.TrackImpact(false,true,true) && !Landings.TrackImpact(false,true,false) &&
+            !Landings.TrackImpact(false,false,true) && Landings.TrackImpact(true,false,false),"mounted flying summons participate in impact tracking");
+        foreach (var flyer in new[]{"Hatchling","Seeker"})
+        {
+            var fall=new Trajectory{Armed=true,Peak=18,Mounted=true};
+            fall.Sample(false,14,-8,true);
+            float drop=fall.Sample(true,6,0,true);
+            float factor=ImpactRules.Range(flyer,new RidingPolicy())[0];
+            Check(drop==12 && ImpactRules.Loss(drop,factor,100)>0 && ImpactRules.Loss(4,factor,100)==0 &&
+                fall.Sample(true,6,0,true)==0,"one damaging exhausted fall and safe short drop "+flyer);
+        }
         Check(RideHandling.StrideFactor(.5f)==1 && RideHandling.StrideFactor(1)==1 &&
             RideHandling.StrideFactor(2)<1 && RideHandling.StrideFactor(4)>.55f &&
             RideHandling.StrideFactor(float.NaN)==1,"visual stride compensation only for oversized mounts");
@@ -1651,9 +1662,11 @@ internal static class Program
                 Math.Abs(2*TimeFor(AirMode.Boost)-row[8])<.01 && Math.Abs(bug.Power-row[9])<.001 && Math.Abs(bug.Glide-row[10])<.001,"flight reference builds");
         }
         Check(FlightStats.Additional(.01f)>.5f && FlightStats.Additional(1.1f)==1.1f,"discount knee");
-        Check(RideFlight.Recovery("Seeker",true)==0 && RideFlight.Recovery("Hatchling",true)==0 &&
-            RideFlight.Recovery("Seeker",false)==1 && RideFlight.Recovery("Hatchling",false)==1 &&
-            RideFlight.Recovery("Wolf",true)==1,"mounted flight recovery only");
+        foreach (var id in new[]{"Seeker","Hatchling"})
+            Check(RideFlight.Recovery(id,true,false,false)==0 && RideFlight.Recovery(id,false,false,false)==0 &&
+                RideFlight.Recovery(id,true,true,false)==0 && RideFlight.Recovery(id,false,true,false)==1 &&
+                RideFlight.Recovery(id,false,false,true)==1,"no airborne recovery after switching out of flight "+id);
+        Check(RideFlight.Recovery("Wolf",false,false,false)==1,"preserve ground mounts");
         Check(RideFlight.CanBoost(RideFlight.Stage.Powered,true,1) &&
             !RideFlight.CanBoost(RideFlight.Stage.Powered,false,1) &&
             !RideFlight.CanBoost(RideFlight.Stage.Powered,true,0) &&

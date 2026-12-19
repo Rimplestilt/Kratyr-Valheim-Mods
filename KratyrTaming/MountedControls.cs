@@ -494,7 +494,7 @@ namespace Kratyr.Taming
 			{
 				var ride=RideHandling.Current;
 				if (ride==null || ride.Controller!=__instance || !ride.Body) return;
-				if (ride.Body.InAttack() || RideFlight.Recovery(ride.Species,ride.Body.IsFlying())==0)
+				if (ride.Body.InAttack() || RideFlight.Recovery(ride.Species,ride.Body)==0)
 					___m_staminaRegenTimer=Mathf.Max(___m_staminaRegenTimer,__0+.01f);
 			}
 		}

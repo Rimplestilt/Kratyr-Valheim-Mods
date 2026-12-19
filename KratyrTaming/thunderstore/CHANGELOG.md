@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.25
+
+- Double-tap Space on a flying Drake for a steerable landing. Double-tap again to resume flight before the low-stamina reserve takes over.
+- Drakes and Seekers cannot recover stamina while falling. At zero stamina they lose lift and can take fall damage, including mounted Drake summons.
+
 ## 0.9.24
 
 - Mount an alert companion while it pursues an enemy. Wait for an attack in progress to finish before boarding.
