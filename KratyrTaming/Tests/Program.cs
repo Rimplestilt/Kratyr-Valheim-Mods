@@ -591,6 +591,15 @@ internal static class Program
 	{
 		using var game=Mono.Cecil.AssemblyDefinition.ReadAssembly(typeof(Sadle).Assembly.Location);
 		PassiveChecks.Verify(game,Check);
+        var codes=typeof(System.Reflection.Emit.OpCodes).GetFields(BindingFlags.Static|BindingFlags.Public)
+            .Select(f=>(System.Reflection.Emit.OpCode)f.GetValue(null)).ToDictionary(c=>c.Value);
+        var sprintInput=game.MainModule.GetType("PlayerController").Methods.Single(m=>m.Name=="FixedUpdate").Body.Instructions
+            .Select(i=>new CodeInstruction(codes[i.OpCode.Value],
+                i.Operand is Mono.Cecil.MethodReference call && call.DeclaringType.Name=="Player" && call.Name=="GetStamina"
+                    ? typeof(Player).GetMethod("GetStamina",Type.EmptyTypes) : i.Operand));
+        Check(RideView.SprintInput.Transpiler(sprintInput).Count(i=>i.operand is MethodInfo method &&
+            method.DeclaringType==typeof(RideView.SprintInput) && method.Name=="Available")==3,
+            "Mount stamina gates both toggle and held sprint input");
         var use=game.MainModule.GetType("Player").Methods.Single(m=>m.Name=="Update").Body.Instructions;
         var keyboard=use.Where(i=>i.Operand is string key && key=="Use")
             .Select(i=>i.Next.Operand as Mono.Cecil.MethodReference).ToArray();
@@ -629,6 +638,10 @@ internal static class Program
         Check(RideMobility.Wade(.6f,.55f,.8f) && !RideMobility.Wade(2,.55f,.8f) &&
             !RideMobility.Wade(.3f,.55f,.2f),"shore needs shallow walkable footing");
         var fastSwim=RideMobility.SwimFactors(true,true,1);
+        Check(RideHandling.Pace(true)==.5f && RideHandling.Pace(false)==1f &&
+            RideHandling.SprintCost(true,false)==1f && RideHandling.SprintCost(false,true)==1f &&
+            RideHandling.SprintCost(true,true)==2f && fastSwim.Drain*RideHandling.SprintCost(true,true)==3f &&
+            fastSwim.Speed*RideHandling.Pace(true)==.65f,"Rider weight halves travel and doubles only fast travel costs");
         Check(Math.Abs(fastSwim.Speed/fastSwim.Drain-13f/15f)<.00001f,"fast swim range per stamina bar");
         Check(fastSwim==(1.3f,1.5f) &&
             RideMobility.SwimFactors(true,false,1)==(1f,1f) &&

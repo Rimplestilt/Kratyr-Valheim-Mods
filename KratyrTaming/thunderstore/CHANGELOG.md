@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.28
+
+- Overweight riders move at half speed on land, in water and in flight. Sprinting, fast swimming and boosting cost twice their normal mount stamina. Mounted sprint uses mount stamina even when the rider is exhausted.
+
 ## 0.9.27
 
 - Double-tap Space in flight to glide at cruise stamina cost. Drakes also glide at 5% stamina. Ctrl during a glide starts free fall. Tap Space to glide again or double-tap to fly above reserve.

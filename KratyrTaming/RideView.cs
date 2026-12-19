@@ -23,7 +23,7 @@ namespace Kratyr.Taming
 
         internal static void Install(Harmony h)
         {
-            foreach(var patch in new[]{typeof(RemoteSeat),typeof(Use),typeof(Hover),typeof(HoverRay),typeof(Pickup),typeof(Buttons),typeof(Bow),typeof(Cost),typeof(Aim),typeof(Water),typeof(Anchor),typeof(Horizon),typeof(Panel),typeof(Overhead)})
+            foreach(var patch in new[]{typeof(RemoteSeat),typeof(Use),typeof(Hover),typeof(HoverRay),typeof(Pickup),typeof(SprintInput),typeof(Buttons),typeof(Bow),typeof(Cost),typeof(Aim),typeof(Water),typeof(Anchor),typeof(Horizon),typeof(Panel),typeof(Overhead)})
                 h.PatchAll(patch);
         }
 
@@ -441,6 +441,38 @@ namespace Kratyr.Taming
             }
         }
 
+        // Both toggle and held run check stamina before the saddle sees the input.
+        [HarmonyPatch(typeof(PlayerController),"FixedUpdate")]
+        internal static class SprintInput
+        {
+            private static float Available(Player player) =>
+                player==Player.m_localPlayer && RideHandling.OwnsRide()
+                    ? RideHandling.Current.Controller.GetStamina() : player.GetStamina();
+
+            internal static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                var code=new List<CodeInstruction>(instructions);
+                int start=code.FindIndex(i=>i.opcode==OpCodes.Ldstr && Equals(i.operand,"Run"));
+                int end=code.FindIndex(start+1,i=>i.opcode==OpCodes.Ldstr && Equals(i.operand,"AutoRun"));
+                var reads=new List<CodeInstruction>();
+                for(int i=start+1;start>=0 && i<end;i++)
+                    if(code[i].operand is MethodInfo call && call.DeclaringType==typeof(Player) &&
+                        call.Name==nameof(Player.GetStamina) && call.ReturnType==typeof(float) &&
+                        !call.IsStatic && call.GetParameters().Length==0) reads.Add(code[i]);
+                if(reads.Count!=3)
+                {
+                    Plugin.Log.LogWarning("Mounted sprint input unavailable. PlayerController run checks changed.");
+                    return code;
+                }
+                foreach(var read in reads)
+                {
+                    read.opcode=OpCodes.Call;
+                    read.operand=typeof(SprintInput).GetMethod(nameof(Available),Methods);
+                }
+                return code;
+            }
+        }
+
         // Jump ownership is resolved earlier. Suppress native dismount on jump,
         // attack and dodge without changing how other mods handle those inputs.
         [HarmonyPatch(typeof(Player),nameof(Player.SetControls),typeof(Vector3),typeof(bool),typeof(bool),typeof(bool),
@@ -588,7 +620,8 @@ namespace Kratyr.Taming
             float s=Mathf.Min(scale,(Screen.width-20f)/500f,Screen.height/360f);
             string flight=RideFlight.Hint(m);
             float pricing=power>=0 ? 19 : 0;
-            float extra=pricing+(string.IsNullOrEmpty(actions) ? 0 : 21)+(flight==null ? 0 : 21);
+            bool heavy=RideHandling.Overweight;
+            float extra=(heavy ? 21 : 0)+pricing+(string.IsNullOrEmpty(actions) ? 0 : 21)+(flight==null ? 0 : 21);
             float h=118+extra;
             panel.Begin(s,h);
             panel.Image(new Rect(0,0,500,h),line);
@@ -605,7 +638,8 @@ namespace Kratyr.Taming
                 panel.Label(sword ? new Rect(81,25,333,20) : new Rect(6,25,408,20),actions,12,gold,TextAnchor.MiddleCenter,true);
             }
             if(pricing>0) panel.Price(quote,power,gold);
-            if(flight!=null) panel.Label(new Rect(6,4+extra,488,20),flight,13,cream,TextAnchor.MiddleCenter);
+            if(flight!=null) panel.Label(new Rect(6,4+extra-(heavy?21:0),488,20),flight,13,cream,TextAnchor.MiddleCenter);
+            if(heavy) panel.Label(new Rect(6,4+extra,488,20),"OVERWEIGHT    Half speed    Sprint and boost cost 2x stamina",13,gold,TextAnchor.MiddleCenter);
             float y=38+extra;
             panel.Image(new Rect(11,y,71,71),line);
             panel.Image(new Rect(12,y+1,69,69),dark);

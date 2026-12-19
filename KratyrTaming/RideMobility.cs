@@ -263,7 +263,7 @@ namespace Kratyr.Taming
 		{
 			if (RideHandling.Unruly || !MountedControls.Movement() || rider.IsDead() || rider.IsTeleporting()) return;
 			var c=ride.Body;
-			if (rider.IsEncumbered() || c.IsDead() || c.IsTeleporting() || rider.GetPlayerID()==0 ||
+			if (rider.IsEncumbered() && !RideFlight.Supported(ride.Species) || c.IsDead() || c.IsTeleporting() || rider.GetPlayerID()==0 ||
 				!c.IsTamed() && !MountIdentity.Managed(ride.Data)) return;
 			bool water=c.IsSwimming();
 			if (water)
@@ -453,6 +453,7 @@ namespace Kratyr.Taming
                     __instance.m_swimSpeed=Math.Max(__instance.m_swimSpeed,Math.Min(result.Speed*load,1f));
                     __instance.m_swimAcceleration=Math.Max(.5f,__instance.m_swimAcceleration);
                 }
+				__instance.m_swimSpeed*=RideHandling.Pace(RideHandling.Overweight);
                 if (ride.Species=="Hatchling")
                 {
                     __instance.m_swimDepth=DrakeDepth;

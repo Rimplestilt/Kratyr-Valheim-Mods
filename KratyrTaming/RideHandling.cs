@@ -166,7 +166,7 @@ namespace Kratyr.Taming
                 var id=active.Species;
                 var air=RideTraining.Result.Air;
                 float pace=RideFlight.Cruise(id,__state.Slow,0)*Landings.Motion(c,active.LoadFactor).Speed;
-                c.m_flyFastSpeed=c.m_flySlowSpeed=pace*(sprint?air.Boost:air.Speed);
+                c.m_flyFastSpeed=c.m_flySlowSpeed=pace*(sprint?air.Boost:air.Speed)*Pace(Overweight);
                 c.m_flyTurnSpeed*=RideFlight.Handling(id)*air.Turn;
                 bool brake=c.GetMoveDir().sqrMagnitude<.001f;
                 float gain=brake?air.Brake:air.Acceleration;
@@ -487,14 +487,17 @@ namespace Kratyr.Taming
                         __state=(true,__instance.m_runStaminaDrain,__instance.m_swimStaminaDrain);
                         __instance.m_runStaminaDrain=__instance.m_swimStaminaDrain=0;
                     }
-                    else if (moving && active.Body.IsSwimming())
+                    else
                     {
-                        float multiplier=RideMobility.SwimRates(__instance).Drain;
-                        if (multiplier>1f)
+                        // Native UpdateRiding selects one travel cost. Restore both fields in the finalizer.
+                        bool swimming=active.Body.IsSwimming();
+                        float swim=moving && swimming ? RideMobility.SwimRates(__instance).Drain : 1f;
+                        float multiplier=SprintCost(Overweight,!swimming || swim>1f);
+                        if (swim>1f || multiplier>1f)
                         {
-                            // Native UpdateRiding chooses exactly one travel cost. Keep its skill discounts.
                             __state=(true,__instance.m_runStaminaDrain,__instance.m_swimStaminaDrain);
-                            __instance.m_swimStaminaDrain*=multiplier;
+                            if (swimming) __instance.m_swimStaminaDrain*=swim*multiplier;
+                            else __instance.m_runStaminaDrain*=multiplier;
                         }
                     }
                     return true;
@@ -519,6 +522,10 @@ namespace Kratyr.Taming
         internal static float StrideFactor(float size)=>size>1.02f ? (float)(1/Math.Sqrt(Math.Min(size,3f))) : 1f;
         internal static float Blend(float seconds,float response) => (float)(1-Math.Exp(-seconds*response));
         internal static bool CanSprint(float stamina) => stamina>0f;
+        // Read live inventory weight. This stacks with the creature's existing size and bag limits.
+        internal static bool Overweight => Player.m_localPlayer && Player.m_localPlayer.IsEncumbered();
+        internal static float Pace(bool heavy) => heavy ? .5f : 1f;
+        internal static float SprintCost(bool heavy,bool fast) => heavy && fast ? 2f : 1f;
         internal static bool HasInput(float x,float z,bool auto) => auto || x*x+z*z>.04f;
 
         [HarmonyPatch(typeof(Sadle),nameof(Sadle.ApplyControlls),typeof(Vector3),typeof(Vector3),typeof(bool),typeof(bool),typeof(bool))]
@@ -671,7 +678,7 @@ namespace Kratyr.Taming
                 if (!CanSprint(active.Controller.GetStamina())) c.SetRun(false);
                 bool roaming=Automatic && !moving && active.Species!="Hatchling";
                 var mass=Landings.Motion(c,active.LoadFactor);
-				float load=mass.Speed;
+				float load=mass.Speed*Pace(Overweight);
                 if (roaming && load>=1f) return;
                 __state=new Saved { Applied=true,Jog=c.m_speed,Run=c.m_runSpeed,Turn=c.m_turnSpeed,
                     RunTurn=c.m_runTurnSpeed,Acceleration=c.m_acceleration };

@@ -55,7 +55,7 @@ namespace Kratyr.Taming
 			if (m.Species=="Hatchling" && m.Body.IsSwimming() && !RideHandling.Steering && (!RideHandling.Automatic || m.Body.GetMoveDir().sqrMagnitude<.01f)) return;
 			if (m.Body.GetVelocity().sqrMagnitude<.04f && !(RideFlight.Supported(m.Species) && m.Body.IsSwimming())) return;
 			float rate=m.Body.IsSwimming() ? m.Controller.m_swimStaminaDrain :
-				m.Body.IsRunning() ? m.Controller.m_runStaminaDrain : 0f;
+				m.Body.IsRunning() ? m.Controller.m_runStaminaDrain*RideHandling.SprintCost(RideHandling.Overweight,true) : 0f;
 			if (rate>0) spend(m.Controller,rate*RiderProfile.TravelFactor(m.Controller.GetRiderSkill())*dt);
 		}
 
