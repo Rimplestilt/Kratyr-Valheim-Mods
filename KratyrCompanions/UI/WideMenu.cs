@@ -203,6 +203,7 @@ namespace Kratyr.Companions
 			Trim(new Rect(2,2,1636,946),Gold,38);
 			FillChronicle(new Rect(16,52,1608,1),CompanionPalette.Divider);
 			var header=new Rect(16,12,1608,30);
+			float titleRight=1100f;
 			bool sub=ShowsSettings||compendiumOpen;
 			if (WideButton(new Rect(16,12,122,30),compendiumOpen?"Back  (Esc)":sub?"Back":"Settings"))
 				queuedAction=()=>{ if(compendiumOpen) GuideBack(); else SelectRosterPage(ShowsSettings?previousRosterTab:Tab.Settings); };
@@ -212,17 +213,16 @@ namespace Kratyr.Companions
 				if (Plugin.Settings.ShowCompendium.Value && WideButton(new Rect(146,12,164,30),"     Compendium"))
 					queuedAction=()=>{if(!GuardEdit()) OpenGuide(null);};
 				if (Plugin.Settings.ShowCompendium.Value) InkIcon(new Rect(157,17,20,20),TemperamentIcons.Get(TemperamentIcons.Glyph.Book),Gold);
-				if (!ShowsPlayer || !AbilityUi.ClassesPage)
-				{
-					DrawHeaderCurrency(new Rect(1110,10,102,34),1,SoulEssence.Dust);
-					DrawHeaderCurrency(new Rect(1214,10,104,34),0,SoulEssence.LocalWallet(Player.m_localPlayer).Balance);
-				}
+				float essenceLeft=DrawHeaderCurrency(1316,header.center.y,0,SoulEssence.LocalWallet(Player.m_localPlayer).Balance);
+				titleRight=DrawHeaderCurrency(essenceLeft-8,header.center.y,1,SoulEssence.Dust)-10;
 				if (WideButton(new Rect(1328,12,116,30),"Party",!ShowsPlayer) && ShowsPlayer) queuedAction=()=>SelectRosterPage(lastScope);
 				if (WideButton(new Rect(1452,12,116,30),"Player",ShowsPlayer) && !ShowsPlayer) queuedAction=()=>SelectRosterPage(Tab.Player);
 			}
 			string title=compendiumOpen?"Kratyr Compendium":ShowsSettings?"Kratyr Settings":"Kratyr Companions";
-			TitleFrill.Draw(header.center,145,400,1100);
-			GUI.Label(new Rect(660,9,320,36),title,wideTitle);
+			var titleCenter=header.center;
+			titleCenter.x=Mathf.Min(titleCenter.x,titleRight-160);
+			TitleFrill.Draw(titleCenter,145,400,titleRight);
+			GUI.Label(new Rect(titleCenter.x-160,9,320,36),title,wideTitle);
 			if (WideButton(new Rect(1580,12,44,30),"\u00d7")) queuedAction=()=>{if(!GuardEdit()) Close();};
 			if (sub || ShowsPlayer)
 			{

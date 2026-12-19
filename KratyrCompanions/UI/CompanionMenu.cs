@@ -1401,8 +1401,11 @@ namespace Kratyr.Companions
 				GUILayout.Label($"Leadership   ·   Lv. {Leadership.Level(Player.m_localPlayer)}", titleStyle);
 				GUILayout.Label($"{LeadershipAbilities.Points} pts", labelStyle, GUILayout.ExpandWidth(false));
 				GUILayout.FlexibleSpace();
-				DrawCurrency(GUILayoutUtility.GetRect(155,26,GUILayout.ExpandWidth(false)),1,SoulEssence.DustText);
-				DrawCurrency(GUILayoutUtility.GetRect(170,26,GUILayout.ExpandWidth(false)),0,balance<0 ? "Soul Essence unavailable" : $"Soul Essence  {balance:N0}");
+				if (!Wide)
+				{
+					DrawCurrency(GUILayoutUtility.GetRect(155,26,GUILayout.ExpandWidth(false)),1,SoulEssence.DustText);
+					DrawCurrency(GUILayoutUtility.GetRect(170,26,GUILayout.ExpandWidth(false)),0,balance<0 ? "Soul Essence unavailable" : $"Soul Essence  {balance:N0}");
+				}
 				if (AllocationButton(buyingPoints ? "Cancel Soul Essence" : "Use Soul Essence", !AbilityUi.HasSubclassDraft && balance >= 0 && CompanionNetwork.CanUseAbilities, buttonStyle, GUILayout.Width(155f)))
 					queuedAction = () => { if (buyingPoints) CancelClassEdits(); else { converting = false; buyingPoints = true; } };
 				if (AllocationButton(converting ? "Close conversion" : "Convert", !AbilityUi.HasSubclassDraft && balance >= 0 && SoulEssence.Dust >= 0 && ConstructFeature.Enabled, buttonStyle, GUILayout.Width(120f)))

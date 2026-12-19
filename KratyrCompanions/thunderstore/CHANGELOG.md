@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.15
+
+- Anima Dust and Soul Essence now show their icons, names and balances beside Party on both the Party and Player pages.
+
 ## 0.34.14
 
 - MagicPlugin summons no longer multiply attack damage by the caster's copied skill. Their sneak attacks deal at most 1.5 times normal damage. Tamed and summoned Drakes gain no sneak bonus.

@@ -110,8 +110,15 @@ internal static class CompatibilityContracts
 		var boarding = Method(taming, "Kratyr.Taming.GroundMount", "RideProblem");
 		Calls(boarding, "Character", "InAttack", 1);
 		Calls(boarding, "BaseAI", "IsAlerted", 0);
+		var hud = ReadInstructions(Method(Load(references["assembly_valheim"]), "EnemyHud", "UpdateHuds"), out _);
+		var align = Method(taming, "Kratyr.Taming.RideView+Overhead", "Transpiler");
+		var aligned = ((IEnumerable<CodeInstruction>)align.Invoke(null, new object[] { hud })).ToArray();
+		Check(aligned.Count(op => op.opcode == OpCodes.Call && op.operand is MethodInfo m && m.Name == "RiderHead") == 1 &&
+			aligned.Any(op => op.operand is MethodInfo m && m.Name == "WorldToScreenPointScaled"), "Rider head offset precedes native HUD projection");
 		const string menu = "Kratyr.Companions.CompanionMenu";
 		Calls(Method(companions, menu, "DrawOverview"), menu, "DistanceControls", 1);
+		Calls(Method(companions, menu, "DrawWideMenu"), menu, "DrawHeaderCurrency", 2);
+		Calls(Method(companions, menu, "DrawHeaderCurrency"), menu, "DrawCurrency", 1);
 		var staff = ReadInstructions(Method(companions, menu, "DrawStaffControls"), out _);
 		Check(staff.All(op => !Equals(op.operand, "Apply distance")) && staff.Any(op => op.operand is MethodInfo m && m.Name == "get_rawType"), "Staff distance commits on release");
 	}

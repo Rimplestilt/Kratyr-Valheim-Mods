@@ -80,13 +80,18 @@ namespace Kratyr.Companions
 			}
 			GUI.enabled=enabled;
 		}
-		private static void DrawHeaderCurrency(Rect rect,int index,int value)
+		// Lay out right-to-left from Party. Reserve the usual width so earning
+		// a point doesn't shift the icons, and allow larger balances to grow.
+		private static float DrawHeaderCurrency(float right, float centerY, int index, int value)
 		{
-			string text=value<0 ? "—" : value>=1000000 ? (value/1000000d).ToString("0.#")+"m" :
-				value>=1000 && rect.width<90 ? (value/1000d).ToString("0.#")+"k" : value.ToString("N0");
-			DrawCurrency(rect,index,text);
-			if(rect.Contains(Event.current.mousePosition))
-				GUI.Label(rect,new GUIContent("",currencyNames[index]+" · "+(value<0 ? "Unavailable" : value.ToString("N0"))));
+			string label = currencyNames[index] + "  " + (value < 0 ? "—" : value.ToString("N0"));
+			var size = labelStyle.CalcSize(new GUIContent(label));
+			float width = Mathf.Max(index == 0 ? 170f : 155f, Mathf.Ceil(size.x) + 31f);
+			var rect = new Rect(right - width, centerY - size.y / 2f, width, size.y);
+			DrawCurrency(rect, index, label);
+			if (value < 0 && rect.Contains(Event.current.mousePosition))
+				GUI.Label(rect, new GUIContent("", currencyNames[index] + " unavailable"));
+			return rect.x;
 		}
 		internal static Texture2D CurrencyIcon(int currency)
 		{

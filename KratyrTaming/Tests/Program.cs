@@ -693,6 +693,8 @@ internal static class Program
         Check(Calls("Player","FindHoverObject").Contains("Physics.RaycastNonAlloc"),"mounted hover uses the native nonallocating ray");
         Check(Calls("Player","AutoPickup").Contains("Physics.OverlapSphereNonAlloc") && Calls("Player","AutoPickup").Contains("Vector3.get_up"),"mounted pickup keeps native overlap and origin");
         Check(RideView.Permitted(ItemDrop.ItemData.ItemType.Bow,Attack.AttackType.Projectile,false,Skills.SkillType.Crossbows),"rider crossbow primary");
+        Check(Calls("EnemyHud","UpdateHuds").Count(call=>call=="Character.GetHeadPoint")==1,
+            "remote rider name and health bar use the native HUD head point");
         Check(Calls("EnemyHud","UpdateHuds").Contains("Player.GetHoverCreature") &&
 			typeof(Player).GetField("m_hoveringCreature",BindingFlags.NonPublic|BindingFlags.Instance)?.FieldType==typeof(Character),
 			"mounted hover restores the creature reference used by health bars");

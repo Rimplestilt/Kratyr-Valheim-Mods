@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.26
+
+- Other riders' names and health bars now follow their seated position, including on flying Drakes.
+
 ## 0.9.25
 
 - Double-tap Space on a flying Drake for a steerable landing. Double-tap again to resume flight before the low-stamina reserve takes over.

@@ -61,6 +61,7 @@ namespace Kratyr.Taming
             peer!=0 && peer==occupant && peer==owner && attached;
 
         private static RiderVisual localVisual;
+        private static readonly Dictionary<Player,RiderVisual> observers=new();
         // Player.UpdateAttach samples the seat in FixedUpdate. The animated rig can move
         // again before rendering. Correct each rider visual for the main camera only.
         internal sealed class RiderVisual
@@ -83,7 +84,11 @@ namespace Kratyr.Taming
                 this.mount=mount;
                 this.model=model;
                 this.user=user;
-                if (user!=0) remoteView=rider.GetComponent<ZNetView>();
+                if (user!=0)
+                {
+                    remoteView=rider.GetComponent<ZNetView>();
+                    observers[rider]=this;
+                }
                 camera=Camera.main;
                 Camera.onPreCull+=Align;
                 Camera.onPostRender+=Finish;
@@ -102,10 +107,23 @@ namespace Kratyr.Taming
                 if (!camera) camera=Camera.main;
                 if (current!=camera) return;
                 Restore();
-                if (!model || !rider || !mount.Body || !mount.Controller || rider.IsDead() || rider.IsTeleporting()) return;
+                if (!TryOffset(out var delta)) return;
+                prior=model.localPosition;
+                shifted=true;
+                model.position+=delta;
+            }
+            // EnemyHud runs before camera pre-cull. Apply the same offset to
+            // the head point only if the model has not already been shifted.
+            internal Vector3 HudHead(Vector3 head) =>
+                !shifted && TryOffset(out var delta) ? head+delta : head;
+
+            private bool TryOffset(out Vector3 delta)
+            {
+                delta=default;
+                if (!model || !rider || !mount.Body || !mount.Controller || rider.IsDead() || rider.IsTeleporting()) return false;
                 if (user==0)
                 {
-                    if (!RideHandling.Mounted || mount!=RideHandling.Current || !rider.IsAttached()) return;
+                    if (!RideHandling.Mounted || mount!=RideHandling.Current || !rider.IsAttached()) return false;
                 }
                 else
                 {
@@ -116,14 +134,14 @@ namespace Kratyr.Taming
                     if (data==null || playerData==null || rider==Player.m_localPlayer ||
                         !RemoteMatch(user,data.GetLong(ZDOVars.s_user),playerData.GetOwner(),
                             playerData.GetConnectionZDOID(ZDOExtraData.ConnectionType.SyncTransform)==data.m_uid))
-                    { initialized=false; return; }
+                    { initialized=false; return false; }
                 }
                 var seat=mount.Controller.m_attachPoint;
-                if (!seat) return;
+                if (!seat) return false;
                 float size=mount.Fit?.VisualSize??1;
-                var delta=seat.position-rider.transform.position;
+                delta=seat.position-rider.transform.position;
                 float limit=Mathf.Clamp(size,1,3);
-                if (user!=0 ? !RemoteCorrection(delta.sqrMagnitude) : !Correctable(delta.sqrMagnitude/(limit*limit))) { initialized=false; return; }
+                if (user!=0 ? !RemoteCorrection(delta.sqrMagnitude) : !Correctable(delta.sqrMagnitude/(limit*limit))) { initialized=false; return false; }
                 if(user==0 && size>1.02f)
                 {
                     // Filter only bone motion in the moving mount frame. No lag
@@ -137,9 +155,7 @@ namespace Kratyr.Taming
                     delta+=root.rotation*correction;
                 }
                 else initialized=false;
-                prior=model.localPosition;
-                shifted=true;
-                model.position+=delta;
+                return true;
             }
             private void Finish(Camera current)
             {
@@ -152,6 +168,8 @@ namespace Kratyr.Taming
             }
             internal void Stop()
             {
+                if (user!=0 && observers.TryGetValue(rider,out var active) && ReferenceEquals(active,this))
+                    observers.Remove(rider);
                 Camera.onPreCull-=Align;
                 Camera.onPostRender-=Finish;
                 Restore();
@@ -527,6 +545,31 @@ namespace Kratyr.Taming
         [HarmonyPatch(typeof(EnemyHud),"UpdateHuds",typeof(Player),typeof(Sadle),typeof(float))]
         private static class Overhead
         {
+            // Keep native head animation, label padding, visibility and projection.
+            // Only the HUD uses this point. Combat and interaction rays stay native.
+            private static Vector3 RiderHead(Character character)
+            {
+                var head=character.GetHeadPoint();
+                return character is Player player && observers.TryGetValue(player,out var view)
+                    ? view.HudHead(head) : head;
+            }
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                var original=typeof(Character).GetMethod(nameof(Character.GetHeadPoint),Methods);
+                var replacement=typeof(Overhead).GetMethod(nameof(RiderHead),Methods);
+                bool patched=false;
+                foreach (var op in instructions)
+                {
+                    if (op.Calls(original))
+                    {
+                        op.opcode=OpCodes.Call;
+                        op.operand=replacement;
+                        patched=true;
+                    }
+                    yield return op;
+                }
+                if (!patched) Plugin.Log.LogWarning("Remote rider nameplate alignment unavailable. EnemyHud head lookup changed.");
+            }
             private static readonly FieldInfo gui=AccessTools.Field(AccessTools.Inner(typeof(EnemyHud),"HudData"),"m_gui");
             private static void Postfix(IDictionary ___m_huds)
             {
