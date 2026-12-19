@@ -24,7 +24,7 @@ namespace Kratyr.Companions
 	[BepInDependency(FeedingTroughCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.34.11";
+		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.34.12";
 		internal static CompanionConfig Settings;
 		internal static ManualLogSource Log;
 		internal static bool Active;
@@ -160,6 +160,7 @@ namespace Kratyr.Companions
 					Run(Construct.UpdatePendingService);
 					Run(ConstructRepairSupplies.Tick);
 					Run(TamedProgression.Tick);
+					Run(ProgressionPatches.CheckStarPools);
 				}
 				Run(CompanionFading.Tick);
 				if (Time.timeScale > 0f) Run(PlayerResurrection.Update);

@@ -55,7 +55,7 @@ namespace Kratyr.Companions
 			internal Tameable Tame;
 			internal string Prefab, AdultPrefab;
 			internal bool NaturalPrefab, InheritsTame;
-			internal float BaseHealth, Damage, RangedDamage, StarScalingBlend, Movement, AttackSpeed, NextStarHealthCheck;
+			internal float BaseHealth, Damage, RangedDamage, StarScalingBlend, Movement, AttackSpeed;
 		}
 		private readonly struct StatEvaluation
 		{
@@ -522,19 +522,6 @@ namespace Kratyr.Companions
 			float previous = entry.Character.GetMaxHealth();
 			float native = nativeMaximum ?? NativeMaximum(data, previous);
 			float reference = EngineMaximum(entry.Character);
-			if (tamed && !nativeMaximum.HasValue && !fraction.HasValue && ProgressionPatches.StarHealthActive
-				&& Time.unscaledTime >= entry.NextStarHealthCheck && UsesHealth(entry.Character))
-			{
-				entry.NextStarHealthCheck = Time.unscaledTime + 10f;
-				if ((ZephyrHealthBridge.HasUnscaledMaximum(entry.Character, data, native)
-					|| ProgressionPatches.AllowVanillaStarHealthOverride(false, entry.Character))
-					&& ProgressionPatches.RecheckStarHealth(entry.Character, data, native))
-				{
-					Plugin.Log.LogInfo($"Restored star-scaled health on {entry.Prefab} (level {entry.Character.GetLevel()}): " +
-						$"baseline {native:0.##} to {NativeMaximum(entry.Character):0.##}.");
-					return;
-				}
-			}
 			bool repair = !nativeMaximum.HasValue && NeedsZephyrRepair(data, previous, native, reference);
 			if (repair) native = RecoveredProviderMaximum(entry.Character, data, reference);
 			if (origin == DomesticOrigin.Unknown && tamed && session.Enabled && session.Existing && entry.NaturalPrefab
@@ -783,12 +770,13 @@ namespace Kratyr.Companions
 			float nativeHp = NativeMaximum(data, maximum);
 			float hp = TamedStatRules.AppliedHealth(maximum, data.GetFloat(AppliedMaxKey, 0f), data.GetFloat(AppliedHpKey, 0f));
 			float bonusBase = TamedStatRules.HealthBonusBase(entry.BaseHealth, nativeHp, stats.Blend, summoned);
-			float engineMaximum = EngineMaximum(character);
+			float starPool = ProgressionPatches.BookStarPool(character, data);
 			book.Progression = ProgressionPatches.LevelDamageActive ? (stats.Total.Damage,stats.Blend) : (0f,0f);
 			var health = book.Health;
 			health.Notes.Add(stats.Preset == null ? label : label + " · " + stats.Preset);
 			health.Add("Species base HP",StatPreviewText.Amount(entry.BaseHealth));
-			health.Add("Engine scaled HP",StatPreviewText.Amount(engineMaximum));
+			if (starPool > 0f) health.Add("Star-scaled HP",StatPreviewText.Amount(starPool));
+			else health.Add("Vanilla reference",StatPreviewText.Amount(EngineMaximum(character)));
 			health.Add("Provider baseline",StatPreviewText.Amount(nativeHp));
 			health.Add("HP bonus base",StatPreviewText.Amount(bonusBase));
 			float epicFactor = ProgressionPatches.EpicHealthFactor(character);

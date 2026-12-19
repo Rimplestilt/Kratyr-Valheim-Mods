@@ -712,6 +712,16 @@ internal static class Program
 			totalMax = reappliedZephyrfit + krBonus;
 		}
 		Check(Nearly(totalMax, 80f), "compound modifiers remain stable across repeated refreshes");
+		float bjorn = 500f * (1f + 11 * .5f);
+		float colossal = TamedStatRules.StarPool(bjorn, 1.15f, 0f);
+		Check(Nearly(colossal, 3737.5f) && Nearly(TamedStatRules.StarPool(bjorn, 1.15f, 40f), 3777.5f),
+			"11-star Bjorn keeps Colossal and flat health once");
+		Check(Nearly(TamedStatRules.StarPool(5f * (1f + 12 * 1f), 1f, 0f), 65f)
+			&& Nearly(TamedStatRules.StarPool(bjorn, 1f, 0f), 3250f), "Neck and ordinary wild species preserve provider rates");
+		float trained = colossal + TamedStatRules.ExtraHealth(colossal, TamedStatRules.HealthBonusBase(500f, colossal, .25f, false), .4f);
+		Check(Nearly(trained, 4261.25f) && Nearly(TamedStatRules.HealthFraction(3000, 6000) * trained, 2130.625f)
+			&& Nearly(TamedStatRules.NativeMaximum(trained, trained, trained - colossal), colossal), "tame recalculation preserves injury and strips old bonus");
+		Check(TamedStatRules.StarPool(float.NaN, 1, 0) == 0 && TamedStatRules.StarPool(100, -1, 0) == 0, "reject invalid pools");
 		Check(Nearly(TamedStatRules.RecoveredHealthFraction(boarAHealth * 0.4f, boarAHealth, 80f), 0.4f) &&
 			TamedStatRules.RecoveredHealthFraction(float.PositiveInfinity, float.PositiveInfinity, 80f) == 1f &&
 			TamedStatRules.RecoveredHealthFraction(0f, float.PositiveInfinity, 80f) == 0f,

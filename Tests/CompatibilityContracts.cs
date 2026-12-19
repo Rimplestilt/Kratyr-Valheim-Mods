@@ -46,7 +46,8 @@ internal static class CompatibilityContracts
 	{
 		bool measure=args.FirstOrDefault()=="--measure-release";
 		bool checkFallback=args.FirstOrDefault()=="--check-optional-fallback";
-		if (measure || checkFallback) args=args.Skip(1).ToArray();
+		bool checkStars=args.FirstOrDefault()=="--check-star-health";
+		if (measure || checkFallback || checkStars) args=args.Skip(1).ToArray();
 		string companionsPath = "KratyrCompanions/bin/Compatibility/KratyrCompanions.dll";
 		if (!File.Exists(companionsPath)) companionsPath = "KratyrCompanions/bin/Release/net48/KratyrCompanions.dll";
 		if (args.Length >= 2 && args[args.Length - 2] == "--companions")
@@ -69,6 +70,11 @@ internal static class CompatibilityContracts
 			? context.LoadFromAssemblyPath(path) : null;
 		try
 		{
+			if (checkStars)
+			{
+				CheckStarProviders(Load(Path.GetFullPath(companionsPath)));
+				return 0;
+			}
 			if (checkFallback)
 			{
 				VerifyAbsentAdapters(Load(Path.GetFullPath(companionsPath)));
@@ -88,6 +94,23 @@ internal static class CompatibilityContracts
 			System.Console.Error.WriteLine(ex);
 			return 1;
 		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void CheckStarProviders(Assembly companions)
+	{
+		const string patches = "Kratyr.Companions.ProgressionPatches";
+		var sls = ReadInstructions(Method(Load(references["StarLevelSystem"]),
+			"StarLevelSystem.modules.Health.HealthModifications", "ApplyHealthModifications"), out _);
+		Check((bool)Method(companions, "Kratyr.Companions.StarHealthContract","ValidStarHealthContract")
+			.Invoke(null, new object[] { sls }), "SLS health write");
+		Check(sls.Any(i => i.operand is FieldInfo f && f.Name == "OverrideCreatureModifiedHealth"), "SLS modified health guard");
+		var elite = ReadInstructions(Method(Load(references["EliteCreaturesReborn"]),
+			"EliteCreaturesReborn.Scaling.StatApplier", "ApplyHealth"), out var gen);
+		var patched = (IEnumerable<CodeInstruction>)Method(companions, patches, "EliteStarTranspiler")
+			.Invoke(null, new object[] { elite, gen });
+		Check(patched.Count(i => i.operand is MethodInfo m && m.Name == "EliteStarPool") == 1, "ECR pool hook");
+		System.Console.WriteLine("PASS installed SLS health contract and Elite Creatures Reborn health rewrite");
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]

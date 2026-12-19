@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
-	internal static class ProgressionPatches
+	internal static partial class ProgressionPatches
 	{
 		private const string SlsGuid = "MidnightsFX.StarLevelSystem";
 		internal const string EpicLootGuid = "randyknapp.mods.epicloot";
@@ -83,6 +83,7 @@ namespace Kratyr.Companions
 							scaleIndoors = assembly.GetType("StarLevelSystem.common.ValConfig")?.GetField("EnableScalingInDungeons",
 								BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(null) as BepInEx.Configuration.ConfigEntry<bool>;
 							starHealth = method;
+							InstallEliteScaling(harmony);
 							starCacheSetLevel = cache.GetProperty("Level", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetSetMethod(true);
 						}
 					}
@@ -226,7 +227,7 @@ namespace Kratyr.Companions
 			var getter = AccessTools.DeclaredMethod(typeof(Character), nameof(Character.GetMaxHealth), Type.EmptyTypes);
 			var setter = AccessTools.DeclaredMethod(typeof(Character), nameof(Character.SetMaxHealth), new[] { typeof(float) });
 			int write = code.FindIndex(i => i.Calls(setter));
-			var getNative = AccessTools.DeclaredMethod(typeof(TamedProgression), nameof(TamedProgression.StarComparisonMaximum));
+			var getNative = AccessTools.DeclaredMethod(typeof(ProgressionPatches), nameof(ComparisonHealth));
 			var call = code.Single(i => i.Calls(getter));
 			call.opcode = OpCodes.Call;
 			call.operand = getNative;
@@ -239,29 +240,31 @@ namespace Kratyr.Companions
 			code[write + 1].labels.Add(continueNative);
 			code.Insert(write + 1, new CodeInstruction(OpCodes.Brfalse_S, continueNative));
 			code.Insert(write + 2, new CodeInstruction(OpCodes.Ret));
-			// The vanilla starred pool is safe for SLS to replace on regular Necks and MagicPlugin summons.
+			// SLS still owns species, biome, boss and exclusion rules. Re-evaluate saved starred pools too.
 			code.Insert(guard + 2, new CodeInstruction(OpCodes.Ldarg_0));
 			code.Insert(guard + 3, new CodeInstruction(OpCodes.Call, AccessTools.DeclaredMethod(typeof(ProgressionPatches), nameof(AllowVanillaStarHealthOverride))));
 			return code;
 		}
 
-		internal static bool AllowVanillaStarHealthOverride(bool configured, Character creature)
-		{
-			if (configured) return true;
-			if (!Plugin.Active || !creature || creature.GetLevel() <= 1) return false;
-			string prefab = TamedProgression.PrefabName(creature.gameObject);
-			var data = GameAccess.Data(creature);
-			if (prefab == "Neck")
-			{
-				if (data == null || GameAccess.Tamed(data) && TamedProgression.HealthWritesPaused(data)) return false;
-			}
-			else if (!prefab.StartsWith("BMP_", StringComparison.Ordinal) || !TamedProgression.UsesHealth(creature) || !GameAccess.IsSummon(data)) return false;
-			return TamedStatRules.SameMaximum(TamedProgression.StarComparisonMaximum(creature), TamedProgression.EngineMaximum(creature));
-		}
+		private static bool AllowVanillaStarHealthOverride(bool configured, Character creature)
+			=> configured || CanScaleStars(creature, GameAccess.Data(creature));
+
+		// This read is only used by SLS's equality checks. Even an equal maximum
+		// needs to reach our setter once so later elite changes have a clean base.
+		private static float ComparisonHealth(Character creature)
+			=> CanScaleStars(creature, GameAccess.Data(creature)) ? -1f : TamedProgression.StarComparisonMaximum(creature);
 
 		private static bool SetSlsMaximum(Character creature, float maximum)
 		{
 			if (!ConstructPatches.AllowPrefabHealth(creature)) return true;
+			if (Plugin.Active && creature.GetLevel() > 1 && StarHealthActive)
+			{
+				var data = GameAccess.Data(creature);
+				if (!CanScaleStars(creature, data)) return true;
+				if (maximum > 0 && TamedStatRules.Finite(maximum))
+					AcceptStarPool(creature, data, maximum);
+				return true;
+			}
 			bool managesHealth = Plugin.Active && TamedProgression.UsesHealth(creature);
 			if (!Plugin.Active || !TamedProgression.HealthSupported || !ZephyrHealthBridge.Safe
 				|| !TamedStatRules.Finite(maximum) || maximum <= 0f)

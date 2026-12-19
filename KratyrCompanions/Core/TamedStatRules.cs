@@ -95,6 +95,14 @@ namespace Kratyr.Companions
 			result.AttackSpeed = Math.Max(-0.9f, Math.Min(0.5f, result.AttackSpeed));
 			return result;
 		}
+		// Elite Creatures computes its multiplicative effects against vanilla HP.
+		// Replace that base once, leaving additive devoured HP outside the multiplier.
+		internal static float StarPool(float scaled, float factor, float flat)
+		{
+			float result = scaled * factor + flat;
+			return scaled > 0f && factor > 0f && flat >= 0f && Finite(result) ? result : 0f;
+		}
+
 		internal static float HealthBonusBase(float zeroStar, float native, float blend, bool summon)
 			=> summon ? native : BlendedBaseline(zeroStar, native, blend);
 		internal static float ExtraHealth(float native, float bonusBase, float bonus)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.12
+
+- New and existing wild creatures and tames use the configured star health when loaded. Injuries keep their percentage, and elite modifiers and companion bonuses apply on top of the corrected health.
+- Health Details shows the star-scaled pool separately from the final baseline.
+
 ## 0.34.11
 
 - Fixed stack clicks and Ctrl-click transfers in Haul, forage packs and golem pockets. Held items stay visible over the Creature Book.
