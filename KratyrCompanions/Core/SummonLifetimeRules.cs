@@ -108,7 +108,7 @@ namespace Kratyr.Companions
 		}
 	}
 
-	internal enum SustainState : byte { None, Active, Offline, SoulAnchor }
+	internal enum SustainState : byte { None, Active, Offline, SoulAnchor, HeldOffline }
 
 	internal static class SummonLifetimeRules
 	{
@@ -117,9 +117,13 @@ namespace Kratyr.Companions
 		internal static bool CanSustain(CompanionState state,long original,long actor)
 			=> actor!=0 && (Claimant(state,original)==actor || Handler(state,original)==actor);
 
+		internal static bool Sustained(SustainState state) => state is SustainState.Active or SustainState.HeldOffline;
+		internal static bool OfflinePaused(SustainState state) => state is SustainState.Offline or SustainState.HeldOffline;
+		internal static bool TimerRuns(bool online, SustainState state) => online && (state is SustainState.None or SustainState.SoulAnchor);
+
 		internal static SustainState PauseReason(long handler, bool online, bool anchor, bool cast)
 		{
-			if (!online) return handler == 0L ? SustainState.None : SustainState.Offline;
+			if (!online) return handler == 0L ? SustainState.None : cast ? SustainState.HeldOffline : SustainState.Offline;
 			return anchor ? SustainState.SoulAnchor : cast ? SustainState.Active : SustainState.None;
 		}
 

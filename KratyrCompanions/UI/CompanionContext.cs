@@ -97,7 +97,7 @@ namespace Kratyr.Companions
 			if ((effects.Care & CareStatus.Conduit) != 0) result.Add("Conduit", Sky);
 			var lifetime = SummonLifetime.View(id);
 			if (lifetime.Sustained) result.Add(SummonLifetime.SustainingLabel, SummonLifetime.SustainingHex);
-			else if (lifetime.OfflinePaused) result.Add("Handler offline", Cream);
+			if (lifetime.OfflinePaused) result.Add("Handler offline", Cream);
 			return result;
 		}
 	}

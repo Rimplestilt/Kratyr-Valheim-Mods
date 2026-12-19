@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.19
+
+- Held summons by a lit fire show both Sustaining and Handler offline across world reloads. Losing either pause leaves the other in effect. Offline time grants no practice or bonus lifetime.
+
 ## 0.34.18
 
 - Mounted golem melee attacks can connect with wild creatures under manual control and retain their original Auto target through the swing.

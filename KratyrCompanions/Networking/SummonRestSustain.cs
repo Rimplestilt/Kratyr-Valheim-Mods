@@ -83,7 +83,7 @@ namespace Kratyr.Companions
 			}
 			if (!ManagesNativeTimer(data)) return;
 			data.Set(RestDamageKey, data.GetLong(RestDamageKey, 0L) + 1L);
-			if (View(data.m_uid).ActivelySustained) ZDOMan.instance.ForceSendZDO(data.m_uid);
+			if (View(data.m_uid).Sustained) ZDOMan.instance.ForceSendZDO(data.m_uid);
 		}
 
 		internal static int NearbyToSustain(Player player,long actor)
@@ -202,6 +202,21 @@ namespace Kratyr.Companions
 			long now = ZNet.instance.GetTime().Ticks;
 			double elapsed = Math.Max(0L, now - source.GetLong(ZDOVars.s_lastTime, now)) / (double)TimeSpan.TicksPerSecond;
 			return SummonLifetimeRules.HasRestFuel(fuelSeconds == -1f, source.GetFloat(ZDOVars.s_fuel, 0f), fuelSeconds, elapsed);
+		}
+
+		// The host already validated Hold, handler and damage. Keep only an existing
+		// grant here. An offline caster cannot issue one or earn online rewards.
+		private static bool OfflineHeldRest(Record record, ZDO summon, double now)
+		{
+			if (record.HeldRest.Cast == 0L) return false;
+			// A saved fire ID can be stale after a world reload. Don't treat a zone
+			// that has not streamed in as a cold sample. Recheck on load or login.
+			if (!GameAccess.Instance(summon.m_uid) && ZDOMan.instance.GetZDO(summon.GetZDOID(RestFireKey)) == null)
+			{
+				record.HeldRest.Reconnect(now);
+				return true;
+			}
+			return record.HeldRest.Update(0L, true, InHeldRestArea(summon), now);
 		}
 
 		private static bool RestingNear(Record record, long handler, ZDO summon, double now)

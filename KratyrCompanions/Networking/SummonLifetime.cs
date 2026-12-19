@@ -66,9 +66,9 @@ namespace Kratyr.Companions
 				Maximum = maximum;
 			}
 			internal bool Anchored => sustain == SustainState.SoulAnchor;
-			internal bool Sustained => ActivelySustained;
+			internal bool Sustained => SummonLifetimeRules.Sustained(sustain);
 			internal bool ActivelySustained => sustain == SustainState.Active;
-			internal bool OfflinePaused => sustain == SustainState.Offline;
+			internal bool OfflinePaused => SummonLifetimeRules.OfflinePaused(sustain);
 			internal int Seconds => !Managed ? -1 : WholeSeconds(Running ? (untilOrRemaining - Now) * (Anchored ? 2d : 1d) : untilOrRemaining);
 			internal bool IsLow => Seconds is >= 0 and <= 120;
 			internal bool RedTimer => SummonLifetimeRules.RedTimer(Seconds);
@@ -214,7 +214,9 @@ namespace Kratyr.Companions
 						? CompanionAbilities.Rank(Specializations.PlayerRecord(record.AnchorCaster), CompanionAbility.SoulAnchor) : 0;
 					// A loan keeps its handler's ordinary clock and fire grant. An owner can
 					// also pause it nearby without taking control or resetting the borrower's damage mark.
-					bool nearby = handlerOnline && anchorRank == 0 && RestingNear(record, handler, data, now);
+					bool nearby = handlerOnline
+						? anchorRank == 0 && RestingNear(record, handler, data, now)
+						: OfflineHeldRest(record, data, now);
 					if (!nearby && handlerOnline && anchorRank==0 && claimant!=0 && claimant!=handler &&
 						restingCasters.TryGetValue(claimant,out var ownerCast) &&
 						(data.GetPosition()-ownerCast.Position).sqrMagnitude<=RestSustainRange*RestSustainRange &&
@@ -238,7 +240,7 @@ namespace Kratyr.Companions
 					if (sustain == SustainState.Active) AwardSustainPractice(sustainingActor, now);
 				}
 				bool anchored = sustain == SustainState.SoulAnchor;
-				bool canRun = hasLifetime && handlerOnline && (anchored || sustain == SustainState.None);
+				bool canRun = hasLifetime && SummonLifetimeRules.TimerRuns(handlerOnline, sustain);
 				float rate = anchored ? 2f : 1f;
 				if (canRun != record.Clock.Running || rate != record.Clock.Rate)
 				{
@@ -365,6 +367,7 @@ namespace Kratyr.Companions
 				{
 					record.RestMark.Sustains(ledger.GetLong(HeldHandlerKey), grant, ledger.GetLong(RestDamageKey));
 					record.HeldRest.Restore(grant);
+					record.HeldRest.Reconnect(Now);
 				}
 				records.Add(id, record);
 			}

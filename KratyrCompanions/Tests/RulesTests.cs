@@ -1679,6 +1679,25 @@ internal static class Program
 		restoredGrant.Restore(grant.Cast);
 		restoredGrant.Reconnect(2000d);
 		var coldGrant = restoredGrant;
+		foreach (bool online in new[] { false, true })
+		foreach (bool sustained in new[] { false, true })
+		{
+			var reason = SummonLifetimeRules.PauseReason(41, online, false, sustained);
+			Check(SummonLifetimeRules.Sustained(reason) == sustained && SummonLifetimeRules.OfflinePaused(reason) == !online &&
+				SummonLifetimeRules.TimerRuns(online, reason) == (online && !sustained),
+				"Independent offline and Sustain pauses, online=" + online + ", sustained=" + sustained);
+		}
+		var offlineGrant = restoredGrant;
+		var savedMark = new SummonRestMark();
+		savedMark.Sustains(41, offlineGrant.Cast, 7);
+		Check(savedMark.Matches(41, offlineGrant.Cast, 7) &&
+			SummonLifetimeRules.PauseReason(41, false, false, offlineGrant.Update(0, true, false, 2001d)) == SustainState.HeldOffline &&
+			SummonLifetimeRules.PauseReason(41, false, false, offlineGrant.Update(0, true, true, 2010d)) == SustainState.HeldOffline &&
+			SummonLifetimeRules.PauseReason(41, true, false, offlineGrant.Update(0, true, true, 2200d)) == SustainState.Active &&
+			!savedMark.Matches(41, offlineGrant.Cast, 8) && !savedMark.Matches(42, offlineGrant.Cast, 7),
+			"Host reload keeps held Sustain visible through offline and rejoin without offline rewards");
+		Check(SummonLifetimeRules.PauseReason(41, false, false, offlineGrant.Update(0, true, false, 2210d)) == SustainState.Offline &&
+			offlineGrant.Cast == 0, "A cold fireplace ends a held grant even while the handler is offline");
 		Check(restoredGrant.Cast == 42L && restoredGrant.Update(0, true, false, 2006d)
 			&& restoredGrant.Update(0, true, true, 2009d) && !restoredGrant.Update(0, false, true, 2010d)
 			&& !coldGrant.Update(0, true, false, 2013d), "Rejoined held summons wait briefly for fire sync, never bypass Hold or damage");
