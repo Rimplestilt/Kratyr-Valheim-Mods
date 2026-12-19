@@ -17,6 +17,8 @@ namespace Kratyr.Companions
 		internal static void Install(Harmony harmony)
 		{
 			var awake = AccessTools.Method(typeof(Tameable), "Awake", Type.EmptyTypes);
+			harmony.Patch(AccessTools.Method(typeof(Sadle),nameof(Sadle.Interact),new[]{typeof(Humanoid),typeof(bool),typeof(bool)}),
+				prefix:Patch(nameof(CheckRide)));
 			var interact = AccessTools.Method(typeof(Tameable), "Interact", new[] { typeof(Humanoid), typeof(bool), typeof(bool) });
 			var command = AccessTools.Method(typeof(Tameable), "RPC_Command", new[] { typeof(long), typeof(ZDOID), typeof(bool) });
 			var staffLimit = AccessTools.DeclaredMethod(typeof(Tameable), "UnsummonMaxInstances", new[] { typeof(int) });
@@ -174,6 +176,17 @@ namespace Kratyr.Companions
 			call.operand = replace;
 			return code;
 		}
+		private static bool CheckRide(Sadle __instance,Humanoid __0,bool __1,bool __2,ref bool __result)
+		{
+			if (!Plugin.Active || __1 || __2 || __0 is not Player p || p!=Player.m_localPlayer ||
+				!CompanionNetwork.WeightedFollowers || p.GetDoodadController()!=null) return true;
+			var data=GameAccess.Data(__instance.GetCharacter());
+			if (data==null || KratyrTamingIntegration.MountAdmissionV1(data,p.GetPlayerID())) return true;
+			Plugin.Notify(CompanionNetwork.LocalLocked ? CompanionNetwork.LockMessage : "Claim this mount or have it follow you. Shared rides require an active owner follower.");
+			__result=false;
+			return false;
+		}
+
 		private static bool InteractPrefix(Tameable __instance, Humanoid __0, bool __1, bool __2, ref bool __result, out bool? __state)
 		{
 			__state = null;

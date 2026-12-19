@@ -102,6 +102,13 @@ namespace Kratyr.Companions
 				__result = RefillCast(__instance, caster, family, ___m_weapon.m_quality, limit, cooldownRefill);
 				return false;
 			}
+			if (capacity && CompanionNetwork.ClaimsFull(caster))
+			{
+				caster.Message(MessageHud.MessageType.Center,CompanionNetwork.ClaimsMessage);
+				if (!__instance.m_spawnOnAwake) UnityEngine.Object.Destroy(__instance.gameObject);
+				__result=Array.Empty<object>().GetEnumerator();
+				return false;
+			}
 			if (capacity)
 			{
 				__state = new StaffCast
@@ -114,6 +121,14 @@ namespace Kratyr.Companions
 			if (!__instance.m_spawnOnAwake) UnityEngine.Object.Destroy(__instance.gameObject);
 			__result = Array.Empty<object>().GetEnumerator();
 			return false;
+		}
+
+		internal static bool CanRefillAtCapacity(Player player,ItemDrop.ItemData weapon,SummonStaffCatalog.Family family)
+		{
+			if (!SustainAvailable || !SummonLifetime.Enabled || !family.Ability) return false;
+			int limit=CastLimit(family.Ability,weapon,player);
+			return CompanionNetwork.StaffCapacityFull(family.PrefabHash,"",player.GetPlayerID(),player.GetPlayerName(),limit,verifiedFamily:family.Id)
+				|| MagicTotemCoolingDown(player,family,weapon) && SummonLifetime.HasNearbyMatch(player,family);
 		}
 
 		private static bool MagicTotemCoolingDown(Player caster, SummonStaffCatalog.Family family, ItemDrop.ItemData weapon)

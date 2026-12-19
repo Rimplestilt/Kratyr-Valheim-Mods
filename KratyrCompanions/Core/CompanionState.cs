@@ -112,7 +112,7 @@ namespace Kratyr.Companions
 	}
 	internal sealed class FollowerProgression
 	{
-		internal const string DefaultMilestones = "4:2, 8:3, 12:4, 16:4, 20:5, 25:6, 30:7, 40:8, 50:9, 60:10, 70:11, 80:12, 90:13, 100:14, 120:15, 150:16, 200:17, 300:18, 400:19, 500:20";
+		internal const string DefaultMilestones = "4:2, 8:3, 12:4, 16:5, 20:6, 25:7, 30:8, 36:9, 42:10, 50:11, 60:12, 70:13, 80:14, 90:15, 100:16, 120:17, 150:18, 200:19, 300:20, 400:21, 500:22";
 		internal static readonly FollowerProgression Default = Parse(DefaultMilestones);
 		private readonly (int Level, int Slots)[] milestones;
 
@@ -197,9 +197,13 @@ namespace Kratyr.Companions
 			float range = (baseRange + bonus * fraction) * (1f + Math.Max(0f, creatureBonus));
 			return float.IsNaN(range) ? 0f : Math.Max(0f, Math.Min(maximum, range));
 		}
-		// A guest borrows the ride only. The owner must still be spending the points.
+		// A new guest ride requires the owner to be spending the points. Stopping Follow shifts the charge until dismount.
 		internal static bool SharedMountSlot(long controller,long grantedBy,long eligibleOwner)
 			=> controller!=0 && controller==grantedBy && controller==eligibleOwner;
+		internal static bool CanStopSharedRide(long actor,long owner,long controller,long grant,long rider)
+			=> actor!=0 && actor==owner && SharedMountSlot(controller,grant,owner) && rider!=0 && rider!=actor;
+		internal static bool ChargeRider(long actor,long controller,long rider)
+			=> controller==0 && actor!=0 && actor==rider;
 		internal static bool ConfirmedRide(bool attached, bool ownsMountData, long riderPeer, long saddleUser)
 			=> attached && ownsMountData && riderPeer != 0L && riderPeer == saddleUser;
 		internal static bool ParkedByOwner(long actor,long owner,long controller,long borrower)

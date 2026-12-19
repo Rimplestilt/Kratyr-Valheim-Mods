@@ -72,6 +72,7 @@ namespace Kratyr.Companions
 
 		internal void RequestOperation(Player player, CompanionAbility order)
 		{
+			if (CompanionNetwork.BlockLocalOrder()) return;
 			string issue = OperationBlock(player, this, order);
 			if (issue != null) { Plugin.Notify(issue); return; }
 			if (!Data.IsOwner()) { QueueService(player, null, false, operation: () => RequestOperation(player, order)); return; }

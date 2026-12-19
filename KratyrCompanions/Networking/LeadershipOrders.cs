@@ -163,6 +163,7 @@ namespace Kratyr.Companions
 			if (data == null || !Rules.ConfirmedRide(player.IsAttached(), data.IsOwner(),
 				player.GetZDOID().UserID, data.GetLong(ZDOVars.s_user))) return;
 			mountedSaddle = saddle;
+			CompanionNetwork.MountFollow(data);
 			var holder = data.GetLong(HoldKey);
 			if (holder == 0L) return;
 			holdTravelGuards.Remove(data.m_uid);
@@ -312,6 +313,7 @@ namespace Kratyr.Companions
 			long actor = GameAccess.PlayerId(player);
 			int rank = Rank(player, ability);
 			if (actor == 0L) return;
+			if (CompanionNetwork.BlockOrderFor(player,sender)) return;
 			if (rank == 0 || pendingOrders.ContainsKey(actor))
 			{
 				SummonLifetime.Notify(sender == ZNet.GetUID() ? 0L : sender, rank == 0 ? "Unlock this Leadership ability first." : "The previous Leadership order is still pending.");

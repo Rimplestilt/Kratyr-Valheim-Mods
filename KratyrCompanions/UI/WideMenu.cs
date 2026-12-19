@@ -295,7 +295,7 @@ namespace Kratyr.Companions
 			}
 			else
 			{
-				bool over=usage.Budget>=0 && usage.Spent>usage.Budget;
+				bool over=usage.Locked;
 				BookText(new Rect(16,56,196,32),partySummary,wideGold,"Each numbered slot is one command point.");
 				BookText(new Rect(216,56,331,32),partyBalance,over?wideWarning:wideMeta);
 				BookText(new Rect(550,56,148,32),partyActive,wideLabel,"Active followers have a separate creature limit.");
@@ -358,6 +358,7 @@ namespace Kratyr.Companions
 				}
 				if (card.Health>=0 && r.width>8) FillChronicle(new Rect(r.x+3,r.yMax-4,(r.width-6)*card.Health,3),CompanionPalette.HealthFill(card.Health));
 				if(active) { CompanionPalette.Outline(r,Gold); Trim(r,Honey,9); }
+				if (usage.Locked) FollowerHud.LimitBorder(r,1f);
 				if(hoverId==item.Id) BookText(new Rect(875,56,595,32),card.Label+"   "+card.Price+"   "+card.Condition,wideLabel);
 			}
 			if(e.rawType==EventType.MouseUp) dragRecruit=ZDOID.None;
@@ -369,7 +370,7 @@ namespace Kratyr.Companions
 				if(GUI.Button(free,GUIContent.none,GUIStyle.none)) queuedAction=()=>SelectRosterPage(Tab.Nearby);
 				if(free.Contains(e.mousePosition)) bookHint="Browse nearby creatures";
 			}
-			if(!pending && usage.Budget>=0 && usage.Spent>usage.Budget)
+			if(!pending && usage.Locked)
 			{
 				float limit=X(usage.Budget);
 				var over=new Color32(195,75,60,255);
@@ -383,7 +384,7 @@ namespace Kratyr.Companions
 				float end=X(total);
 				for(float x=start;x<end;x+=6) FillChronicle(new Rect(x,bar.y,Math.Min(3,end-x),5),Gold);
 				string projection=$"Projected {Amount(total)}/{(usage.Budget<0?"Unlimited":Amount(usage.Budget))}";
-				if (usage.Budget>=0 && total>usage.Budget) projection+=$"   Need {Amount(total-usage.Budget)} more";
+				if (CommandCosts.Over(total,usage.Budget)) projection+="   Orders lock";
 				if (Rules.Full(usage.Followers,usage.FollowerLimit)) projection+="   Body limit";
 				BookText(new Rect(875,56,420,32),projection,wideLabel);
 			}

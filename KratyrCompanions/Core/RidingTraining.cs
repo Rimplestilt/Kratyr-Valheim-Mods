@@ -34,9 +34,9 @@ namespace Kratyr.Companions
 		public static bool MountAdmissionV1(ZDO data, long actor)
 		{
 			if (!Plugin.Active || !CompanionNetwork.WeightedFollowers) return true;
-			if (data==null || actor==0) return false;
+			if (data==null || actor==0 || CompanionNetwork.RideLocked(actor)) return false;
 			long controller=data.GetLong(CompanionState.ControllerKey);
-			if (controller==actor) return true;
+			if (controller==actor || controller==0 && MountSharingOwnerV1(data)==actor) return true;
 			return Rules.SharedMountSlot(controller,data.GetLong(CompanionState.GuestRidingKey),MountSharingOwnerV1(data));
 		}
 

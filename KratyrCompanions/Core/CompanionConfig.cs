@@ -117,7 +117,7 @@ namespace Kratyr.Companions
 			Weighted = config.Bind("Leadership", "WeightedFollowers", true,
 				"Host: charge command points for active followers. BaseFollowerSlots, FollowerMilestones and MaxTameFollowers become point budgets. Restart after editing KratyrCompanions/CommandCosts.txt (one Prefab=points per line).");
 			StarCosts = config.Bind("Leadership", "StarPricing", StarPricing.Off,
-				"Host: weighted parties only. PerStar adds 0.2 points per displayed star. FullFive adds 1 for each complete five stars per creature. Construct training is excluded.");
+				"Host: weighted parties only. PerStar adds 0.1 per star. Orders and riding lock at one full point over budget. FullFive adds 1 for each complete five stars per creature. Trained construct stars count too.");
 			BodyCap = config.Bind("Leadership", "MaxActiveBodies", 8, new ConfigDescription(
 				"Host: separate body limit in weighted mode. -1 unlimited.", new AcceptableValueRange<int>(-1, 10000)));
 			var prices = System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "KratyrCompanions", "CommandCosts.txt");

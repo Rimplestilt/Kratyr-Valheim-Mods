@@ -230,6 +230,7 @@ namespace Kratyr.Companions
 		private static void ReceiveSpellRequest(long sender, ZPackage packet)
 		{
 			if (!Host || !CompanionNetwork.CanUseAbilities || packet == null || packet.Size() != 16) return;
+			if (CompanionNetwork.BlockOrderFor(PlayerData(sender),sender)) return;
 			var spell = (CompanionAbility)packet.ReadInt();
 			var id = packet.ReadZDOID();
 			if (CompanionAbilities.SummonAura(spell)) { BeginAura(sender, PlayerData(sender), spell, new List<ZDOID> { id }, false); return; }

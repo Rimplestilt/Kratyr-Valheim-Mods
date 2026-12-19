@@ -51,6 +51,11 @@ namespace Kratyr.Companions
 			var data = GameAccess.Data(creature);
 			var player = Player.m_localPlayer;
 			if (data == null || !player) return;
+			if (CompanionNetwork.LocalOrdersBlocked)
+			{
+				GUILayout.Label(CompanionNetwork.TravelOnly ? CompanionNetwork.TravelMessage : CompanionNetwork.LockMessage,label);
+				return;
+			}
 			PrepareTiles(label, heading);
 			var construct = Construct.Valid(data) ? creature.GetComponent<Construct>() : null;
 			if (construct)

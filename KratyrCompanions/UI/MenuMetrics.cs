@@ -27,11 +27,11 @@ namespace Kratyr.Companions
 			int edge = protect ? 24 : 0;
 			return Math.Min(Request(height,auto,preference),Math.Min((width-edge)/(double)Width,(height-edge)/(double)Height));
 		}
-		// Host quotes are fifths of a command point. Keep fractional card boundaries exact.
-		internal const int Point=5;
+		// Host quotes are tenths of a command point. Keep fractional card boundaries exact.
+		internal const int Point=CommandCosts.Point;
 		internal static long RailUnits(long budget,long spent,int bodies,bool pending)
-			=> pending ? bodies*5L : budget<0 ? spent+Point : Math.Max(budget,spent);
-		internal static long RailStep(long units) => Point*Math.Max(1L,(units+399)/400);
+			=> pending ? (long)bodies*Point : budget<0 ? spent+Point : Math.Max(budget,spent);
+		internal static long RailStep(long units) => Point*Math.Max(1L,(units+799)/800);
 		internal static float Meter(long units,long scale) => scale <= 0 ? 0 : (float)Math.Max(0,Math.Min(1,(double)units/scale));
 	}
 }

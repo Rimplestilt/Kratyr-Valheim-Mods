@@ -147,6 +147,7 @@ namespace Kratyr.Companions
 				if (actor == 0 || !(actorData.GetFloat(ZDOVars.s_health, 25f) > 0f)) return;
 				var action = (Request)packet.ReadInt();
 				if (action < Request.List || action > Request.Staff) return;
+				if (action == Request.Staff && CompanionNetwork.BlockOrderFor(actorData,sender)) return;
 				var monument = action == Request.Staff ? null : ZDOMan.instance.GetZDO(packet.ReadZDOID());
 				var origin = actorData.GetPosition();
 				if (action != Request.Staff && !AtMonument(monument, origin))

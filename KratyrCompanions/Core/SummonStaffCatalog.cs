@@ -109,6 +109,9 @@ namespace Kratyr.Companions
 			}
 		}
 
+		internal static bool Casts(ItemDrop.ItemData weapon,bool secondary,Family family)
+			=> AbilityFor(secondary ? weapon.m_shared.m_secondaryAttack : weapon.m_shared.m_attack)==family.Ability;
+
 		private static SpawnAbility AbilityFor(Attack attack)
 		{
 			if (attack == null) return null;

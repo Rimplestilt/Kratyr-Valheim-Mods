@@ -258,10 +258,32 @@ namespace Kratyr.Companions
 				{
 					if (y >= end) break;
 					float rowHeight = RowHeight(row, rowWidth);
-					if (y + rowHeight > top) DrawRow(row, new Rect(x, y, rowWidth, rowHeight), scale, modeGutter, now);
+					if (y + rowHeight > top)
+					{
+						var rect=new Rect(x,y,rowWidth,rowHeight);
+						DrawRow(row,rect,scale,modeGutter,now);
+						if (CompanionNetwork.LocalLocked) LimitBorder(rect,scale);
+					}
 					y += rowHeight + gap;
 				}
 			}
+		}
+
+		internal static void LimitBorder(Rect r,float scale)
+		{
+			if (Event.current.type!=EventType.Repaint || r.width<2) return;
+			float b=Mathf.Min(r.width/2,Mathf.Max(3,4*scale));
+			Color red=new Color32(232,49,39,255);
+			Fill(new Rect(r.x,r.y,r.width,b),red);
+			Fill(new Rect(r.x,r.yMax-b,r.width,b),red);
+			Fill(new Rect(r.x,r.y,b,r.height),red);
+			Fill(new Rect(r.xMax-b,r.y,b,r.height),red);
+			float size=Mathf.Min(16*scale,Mathf.Min(r.height,r.width));
+			if(size<7) return;
+			var badge=new Rect(r.xMax-size,r.y,size,size);
+			Fill(badge,red);
+			Fill(new Rect(badge.x+size*.4f,badge.y+size*.12f,size*.2f,size*.48f),Color.white);
+			Fill(new Rect(badge.x+size*.4f,badge.y+size*.72f,size*.2f,size*.18f),Color.white);
 		}
 
 		private static void DrawRow(Row row, Rect bounds, float scale, float modeGutter, long now)

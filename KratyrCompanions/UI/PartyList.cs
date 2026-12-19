@@ -36,7 +36,7 @@ namespace Kratyr.Companions
 				string reason=row.Lost ? "Lost" : !row.Creature || d==null ? "Out of range" :
 					CompanionFading.Blocking(d) ? "Fading" : row.Holding ? "Holding" :
 					tab==Tab.Nearby ? !available ? row.Group==Group.Followers?"Already following":row.Group==Group.Others?"Check ownership":"Unavailable" :
-					fits?"Fits party":!haveUsage||units<0?"Pending":Rules.Full(usage.Followers,usage.FollowerLimit)?"Body limit":"Insufficient points" :
+					fits?"Fits party":!haveUsage||units<0?"Pending":Rules.Full(usage.Followers,usage.FollowerLimit)?"Body limit":"Would lock orders" :
 					summon ? SummonGroups[(int)row.SummonGroup] : tab==Tab.Claimed ? "Owned" : "Following";
 				float hp=row.Creature?row.Creature.GetHealth():-1;
 				int stars=d==null ? row.Stars : CompanionNetwork.StarsOf(d);
@@ -48,6 +48,11 @@ namespace Kratyr.Companions
 				roster[count++]=row;
 			}
 			if (count<roster.Count) roster.RemoveRange(count,roster.Count-count);
+		}
+		private static bool IsPartyMember(ZDOID id)
+		{
+			foreach (var card in partyCards) if (card.Entry.Id==id) return true;
+			return false;
 		}
 		private static void DrawWideList()
 		{
@@ -133,6 +138,7 @@ namespace Kratyr.Companions
 					FillChronicle(new Rect(0,r.y,3,r.height),active?Honey:accent);
 					if(active) CompanionPalette.Outline(r,Gold);
 					PartyPortraitFrame(new Rect(10,r.y+5,44,44),meta.Portrait,(int)row.Kind,active);
+					if (usage.Locked && (tab==Tab.Following || IsPartyMember(row.Id))) FollowerHud.LimitBorder(r,1f);
 					BookText(new Rect(65,r.y+3,302,24),meta.Name,wideStrong,meta.Name);
 					BookText(new Rect(65,r.y+27,155,22),meta.Info,row.Holding?wideGold:meta.Available?wideMeta:wideSmall);
 					if(row.Kind==CompanionKind.Summon) BookText(new Rect(222,r.y+27,145,22),SummonLifetime.View(row.Id).Label,wideSmall);
@@ -164,16 +170,19 @@ namespace Kratyr.Companions
 			FillChronicle(new Rect(17,633,708,192),Color.Lerp(PanelInk,accent,.07f));
 			FillChronicle(new Rect(17,633,708,3),accent);
 			PartyPortraitFrame(new Rect(30,646,172,172),meta.Portrait,(int)d.Kind,true);
+			if (usage.Locked && IsPartyMember(selectedRosterId)) FollowerHud.LimitBorder(new Rect(30,646,172,172),1f);
 			var controls=new OverviewControls(d.State,d.Actor,d.Mood,d.Allowed,d.InRange,CompanionNetwork.ClaimingAllowed,
 				Plugin.Settings.UnclaimedFollow.Value,Plugin.Settings.Claiming.Value,CompanionNetwork.CanOrderFollowerCombat);
 			long units=meta.Units;
 			bool mounted=data.GetLong(ZDOVars.s_user)!=0;
+			bool guestRide=mounted && controls.Following && CompanionNetwork.GuestCanStayMounted(data,d.Actor);
 			bool pending=d.State.AwaitingSlot || CompanionNetwork.HasPendingCommand(data.m_uid) || RecallNetwork.TargetBusy(data.m_uid);
-			string reason=d.State.Lost?"Lost":CompanionFading.Blocking(data)?"Fading":pending?"Waiting for command or staff":mounted?"Dismount first":
+			string reason=d.State.Lost?"Lost":CompanionFading.Blocking(data)?"Fading":pending?"Waiting for command or staff":mounted&&!guestRide?"Dismount first":
 				!d.InRange?$"Move within {d.CommandRange:0} m":!d.Allowed?"No permission":
 				!controls.Following && !controls.CanFollow?"Check ownership and mood":!haveUsage||units<0||usage.PendingRank?"Price pending":
 				controls.Following?"":Rules.Full(usage.Followers,usage.FollowerLimit)?"Active follower limit reached":
-				!usage.Fits(units)?$"Need {Amount(usage.Spent+units-usage.Budget)} more points":"";
+				"";
+			bool willLock=!controls.Following && reason.Length==0 && CommandCosts.Over(usage.Spent+units,usage.Budget);
 			long basis=usage.Quote(data.GetPrefab(),0);
 			string breakdown=!haveUsage||units<0?"Waiting for host":units<basis?Amount(units)+" points (host quote)":$"{Amount(basis)} base + {Amount(units-basis)} stars = {Amount(units)} points";
 			BookText(new Rect(218,644,345,26),classes[(int)d.Kind],wideGold);
@@ -185,17 +194,17 @@ namespace Kratyr.Companions
 			FillChronicle(new Rect(221,737,484*Mathf.Clamp01(d.HealthFraction),6),CompanionPalette.HealthFill(d.HealthFraction));
 			BookText(new Rect(218,748,235,24),d.Stats,wideStrong);
 			BookText(new Rect(457,748,251,24),d.Ownership,wideRight);
-			string line=reason.Length>0?reason:!string.IsNullOrEmpty(Status)?Status:d.Training;
+			string line=reason.Length>0?reason:willLock?"Adding locks orders and riding":!string.IsNullOrEmpty(Status)?Status:d.Training;
 			bool swap=!controls.Following && controls.CanFollow && CanPlan(selected) && !usage.Fits(units);
-			BookText(new Rect(218,782,swap?338:490,26),line,reason.Length>0?wideGold:wideSmall,line);
+			BookText(new Rect(218,782,swap?338:490,26),line,willLock?wideWarning:reason.Length>0?wideGold:wideSmall,line);
 			if(swap && WideButton(new Rect(565,779,143,34),planning?"Close plan":"Plan swap",planning))
 				queuedAction=()=>{if(GuardEdit()) return; planning=!planning; showPartyOrders=stanceOpen=false;};
 			var primary=new Rect(30,832,682,40);
 			bool claim=!d.State.IsSummon && !controls.Owner && controls.CanClaim;
 			int count=claim?5:4;
 			bool safe=!pending&&!mounted&&!d.State.Lost&&!CompanionFading.Blocking(data);
-			if(WideButton(GridCell(primary,0,count),controls.Following?"Stop following":controls.BorrowOnFollow?"Borrow and follow":"Add to party",
-				false,controls.Following?safe&&controls.Control:reason.Length==0,reason) && !GuardEdit())
+			if(WideButton(GridCell(primary,0,count),controls.Following?"Stop following":willLock?"Add over limit":controls.BorrowOnFollow?"Borrow and follow":"Add to party",
+				false,controls.Following?(safe || guestRide && !pending && !d.State.Lost && !CompanionFading.Blocking(data))&&controls.Control:reason.Length==0,reason) && !GuardEdit())
 				QueueCommand(controls.Following?Command.Wander:Command.Follow);
 			if(claim && WideButton(GridCell(primary,4,count),"Claim",false,
 				safe && haveUsage && !Rules.Full(usage.Claims,usage.ClaimLimit)) && !GuardEdit()) QueueCommand(Command.Claim);

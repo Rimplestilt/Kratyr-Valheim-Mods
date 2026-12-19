@@ -171,6 +171,7 @@ namespace Kratyr.Companions
 		{
 			if (!CanUseTactics || command < TacticalOrder.Follow || command > TacticalOrder.Rally || !BeginCommand(sender)) return;
 			if (actor == 0 || player == null || player.GetBool(ZDOVars.s_dead, false)) return;
+			if (BlockOrderFor(player,sender)) return;
 			if (command == TacticalOrder.Attack && !CanAttackTactically) { Reply(sender, "Attack orders are disabled by the host."); return; }
 			int leadership = sender == 0 ? Leadership.Level(Player.m_localPlayer) : Leadership.Level(player);
 			Vector3 origin = player.GetPosition();

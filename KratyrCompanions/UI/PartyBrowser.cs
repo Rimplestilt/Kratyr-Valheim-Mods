@@ -71,19 +71,19 @@ namespace Kratyr.Companions
 			string budget = usage.Budget < 0 ? "Unlimited" : Amount(usage.Budget);
 			long left = usage.Budget - usage.Spent;
 			string remaining = usage.PendingRank ? "Rank pending" : usage.Budget < 0 ? "Unlimited" :
-				left < 0 ? Amount(-left) + " over" : Amount(left) + " free";
-			if (usage.FollowerLimit >= 0 && usage.Followers >= usage.FollowerLimit)
+				usage.Locked ? usage.TemporaryRide!=ZDOID.None ? "Travel only  ·  Dismount to clear" : "Orders & riding locked  ·  Reduce party" : left < 0 ? "Within allowance" : Amount(left) + " free";
+			if (!usage.Locked && usage.FollowerLimit >= 0 && usage.Followers >= usage.FollowerLimit)
 				remaining += usage.Followers == usage.FollowerLimit ? "   Active follower limit reached" : $"   {usage.Followers-usage.FollowerLimit} over body limit";
 			partySummary = $"Command   {Amount(usage.Spent)} / {budget}";
 			partyBalance = remaining;
-			partyActive = $"Active   {usage.Followers} / {Capacity(usage.FollowerLimit)}";
+			partyActive = usage.TemporaryRide!=ZDOID.None ? $"{usage.Followers-1} + ride / {Capacity(usage.FollowerLimit)}" : $"Active   {usage.Followers} / {Capacity(usage.FollowerLimit)}";
 			partyClaims = $"Claimed   {usage.Claims} / {Capacity(usage.ClaimLimit)}";
 			foreach (var member in usage.Party)
 			{
 				string name = member.Name;
 				if (Localization.instance != null && name.StartsWith("$",StringComparison.Ordinal)) name = Localization.instance.Localize(name);
 				partyCards.Add(new PartyCard { Entry = member, Portrait = PartyPortrait(member.Prefab,member.Summon),
-					Label = name, Cost = member.Units<0 ? "?" : Amount(member.Units)+" pt", Price = member.Units < 0 ? "Pending" : (member.Stars<0?"?":member.Stars.ToString())+"\u2605   "+Amount(member.Units)+" pt" });
+					Label = member.Id==usage.TemporaryRide ? "Riding · "+name : name, Cost = member.Units<0 ? "?" : Amount(member.Units)+" pt", Price = member.Units < 0 ? "Pending" : (member.Stars<0?"?":member.Stars.ToString())+"\u2605   "+Amount(member.Units)+" pt" });
 			}
 			UpdateCardHealth();
 		}
@@ -115,7 +115,7 @@ namespace Kratyr.Companions
 			var data = GameAccess.Data(creature);
 			if (!haveUsage || data == null || !Player.m_localPlayer || data.GetLong(ZDOVars.s_user) != 0) return false;
 			long units = DisplayQuote(data);
-			return units >= 0 && (usage.Budget < 0 || units <= usage.Budget) &&
+			return units >= 0 && !CommandCosts.Over(units,usage.Budget) &&
 				data.GetLong(CompanionState.ControllerKey) != Player.m_localPlayer.GetPlayerID();
 		}
 		private static bool CanStay(ZDOID id)
@@ -174,7 +174,7 @@ namespace Kratyr.Companions
 			{
 				var data=GameAccess.Data(selected);
 				if (GuardEdit()) return true;
-				if (data!=null && rowMeta.TryGetValue(data.m_uid,out var candidate) && candidate.Available && usage.Fits(candidate.Units)) QueueCommand(Command.Follow);
+				if (data!=null && rowMeta.TryGetValue(data.m_uid,out var candidate) && candidate.Available && candidate.Units>=0 && !usage.PendingRank && !Rules.Full(usage.Followers,usage.FollowerLimit)) QueueCommand(Command.Follow);
 				else planning = CanPlan(selected);
 				return true;
 			}
@@ -199,7 +199,7 @@ namespace Kratyr.Companions
 					queuedAction = () => { if (!staying.Remove(id)) staying.Add(id); };
 				if (marked) { projected -= card.Entry.Units; bodies--; }
 			}
-			string result = (usage.Budget < 0 || projected <= usage.Budget) && (usage.FollowerLimit < 0 || bodies <= usage.FollowerLimit) ? "Fits" : "Still over limit";
+			string result = !CommandCosts.Over(projected,usage.Budget) && (usage.FollowerLimit < 0 || bodies <= usage.FollowerLimit) ? "Fits" : "Still over limit";
 			GUILayout.Label($"{result}    {Amount(projected)} points    {bodies} active",labelStyle);
 			GUILayout.Label("Use Following to stop each member separately, then add this creature.",labelStyle);
 		}

@@ -160,7 +160,20 @@ namespace Kratyr.Companions
 			dodge = true;
 			if (movedir.sqrMagnitude < 0.01f) movedir = Vector3.back;
 		}
-		private static bool BlockStartAttack(Humanoid __instance) => !Plugin.Active || __instance is not Player player || !Equipped(player);
+		private static bool BlockStartAttack(Humanoid __instance, bool __1)
+		{
+			if (!Plugin.Active || __instance is not Player player) return true;
+			if (Equipped(player)) return false;
+			if (player!=Player.m_localPlayer || !CompanionNetwork.TracksSummons || !Plugin.Settings.Summons.Value) return true;
+			var item=player.GetCurrentWeapon();
+			if (item?.m_shared==null || string.IsNullOrEmpty(item.m_shared.m_name) ||
+				SummonStaffCatalog.Find(item.m_shared.m_name.GetStableHashCode()) is not { } family ||
+				!SummonStaffCatalog.Casts(item,__1,family) || !CompanionNetwork.ClaimsFull(player)) return true;
+			// Replenishing a full staff's existing summons does not create a new claim.
+			if (StaffCastingPatches.CanRefillAtCapacity(player,item,family)) return true;
+			Plugin.Notify(CompanionNetwork.ClaimsMessage);
+			return false;
+		}
 
 		internal static void Reset()
 		{
@@ -191,6 +204,11 @@ namespace Kratyr.Companions
 				return;
 			}
 			lastHeld=Time.unscaledTime;
+			if (CompanionNetwork.LocalOrdersBlocked)
+			{
+				if (user || CompanionMenu.StaffMenuOpen) Reset();
+				return;
+			}
 			if (user != player) { Reset(); user = player; }
 			if (Time.unscaledTime >= nextPrune)
 			{
@@ -264,6 +282,7 @@ namespace Kratyr.Companions
 			var player=Player.m_localPlayer;
 			if (!Plugin.Active || !player || !body || !Equipped(player) || !CompanionNetwork.IsReady ||
 				player.GetDoodadController() is not Sadle seat || seat.GetCharacter()!=body) return false;
+			if (CompanionNetwork.LocalOrdersBlocked) return false;
 			if (!toggle) return true;
 			if (CompanionMenu.BlockInput || CompanionMenu.NativeUiOpen()) return false;
 			if (user!=player) { Reset(); user=player; }

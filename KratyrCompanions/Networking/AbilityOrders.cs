@@ -261,6 +261,7 @@ namespace Kratyr.Companions
 
 		internal static void RequestAbility(CompanionAbility ability, ZDOID target, ZDOID worker = default)
 		{
+			if (BlockLocalOrder()) return;
 			var player = Player.m_localPlayer;
 			if (!player || !CanUseAbilities || CompanionAbilities.IsPassive(ability) || CompanionAbilities.LocalRank(ability) == 0) return;
 			if (ability == CompanionAbility.Conditioning) { BeastConditioning.Request(player, worker == ZDOID.None ? target : worker); return; }
@@ -318,6 +319,7 @@ namespace Kratyr.Companions
 			long actor = GameAccess.PlayerId(player);
 			int rank = CompanionAbilities.Rank(player, ability);
 			if (actor == 0L || rank == 0) { Reply(sender, "Unlock this ability from the Player tab."); return; }
+			if (BlockOrderFor(player,sender)) return;
 			if (ability == CompanionAbility.Conditioning) return; // Paid locally when the beast is simulated by the caster.
 			if (CompanionAbilities.GolemOrder(ability))
 			{

@@ -13,6 +13,7 @@ namespace Kratyr.Companions
 
 		internal static void RequestStaffOrder(StaffOrder order, int value, int argument, ZDOID[] workers, ZDOID[] targets)
 		{
+			if (BlockLocalOrder()) return;
 			var player = Player.m_localPlayer;
 			if (!IsReady || !player || player.IsDead() || player.IsTeleporting() || !CommandStaff.Equipped(player)) return;
 			workers ??= Array.Empty<ZDOID>();
@@ -51,6 +52,7 @@ namespace Kratyr.Companions
 			if (player == null || player.GetBool(ZDOVars.s_dead, false) || !CommandStaff.Equipped(player)) return;
 			long actor = GameAccess.PlayerId(player);
 			if (actor == 0L) return;
+			if (BlockOrderFor(player,sender)) return;
 			long peer = sender == 0L ? ZNet.GetUID() : sender;
 			if (order == StaffOrder.Ability)
 			{

@@ -346,7 +346,7 @@ namespace Kratyr.Companions
 						blocked = "This form is unavailable. Your kit is on the ground.";
 					else if (ZoneSystem.instance.IsZoneLoaded(permit.Point) && !VerifyGround(permit.Point, itemObject, materials.Chassis))
 						blocked = "The kit needs a clear landing spot with room for its form.";
-					else if (!CompanionNetwork.CanDeployConstruct(player, sender, out follow, materials.Chassis.Prefab.GetStableHashCode()))
+					else if (!CompanionNetwork.CanDeployConstruct(player, sender, out follow, materials.Chassis.Prefab.GetStableHashCode(),KitStars(item)))
 						blocked = "Free a claim slot first. Your kit is on the ground.";
 					else if (Spawn(sender, permit, player, drop, itemObject, prefab, materials, ConstructAssembly.KitCondition(item), ConstructPockets.KitTier(item), follow, item)) return;
 					else blocked = "The golem could not deploy. Your kit is on the ground.";
@@ -355,6 +355,10 @@ namespace Kratyr.Companions
 			ReleaseKit(drop);
 			CompanionNetwork.ConstructResult(sender, blocked);
 		}
+
+		private static int KitStars(ItemDrop.ItemData kit)
+			=> kit.m_customData.TryGetValue(Construct.KitTrainingKey,out var raw) && !string.IsNullOrEmpty(raw)
+				&& CreatureTrainingRecord.Decode(raw) is CreatureTrainingRecord record ? Mathf.Max(0,record.TrainedLevel-1) : 0;
 
 		private static bool Spawn(long sender, Permit permit, ZDO player, ZDO drop, GameObject item, GameObject prefab, ConstructMaterials materials, Vector3 condition, int storageTier, bool follow, ItemDrop.ItemData kit)
 		{
@@ -390,6 +394,7 @@ namespace Kratyr.Companions
 					construct.Data.Set(Construct.KitTrainingKey, kit.m_customData.TryGetValue(Construct.PaidTrainingKey,out var paid) ? paid : training);
 				}
 				if (!construct.Initialize(permit.Actor, name, skill, materials, condition, storageTier, follow)) throw new InvalidOperationException("Could not initialize golem.");
+				construct.ApplyTrainedLevel(construct.Data,KitStars(kit)+1);
 				construct.Data.Set(ConstructPockets.FormSlots, ConstructPockets.Purchased(kit, materials.Chassis));
 				ConstructModules.DeployKit(kit, construct.Data);
 			}
@@ -405,7 +410,7 @@ namespace Kratyr.Companions
 			Chronicle.Animated(permit.Actor, spawned.GetComponent<Construct>().Data, kit);
 			try { LandingEffects?.Create(permit.Point, rotation); }
 			catch (Exception error) { Plugin.Log.LogDebug("Golem landing effect unavailable: " + error.Message); }
-			CompanionNetwork.ConstructResult(sender, follow ? $"{materials.ChassisName} deployed and following." : "Follower slots full. Golem is roaming.");
+			CompanionNetwork.ConstructResult(sender, follow ? $"{materials.ChassisName} deployed and following." : "Golem claimed and roaming. No room in your party.");
 			return true;
 		}
 

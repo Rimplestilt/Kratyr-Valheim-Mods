@@ -266,7 +266,9 @@ namespace Kratyr.Companions
 				for(int i=0;i<count-layout.Overflow;i++)
 				{
 					bool second=i>=layout.First;
-					Paint(list[i],Slot(second,second ? i-layout.First : i),line,scale,detailed,gutterOnRight);
+					var rect=Slot(second,second ? i-layout.First : i);
+					Paint(list[i],rect,line,scale,detailed,gutterOnRight);
+					if (!preview && CompanionNetwork.LocalLocked) LimitBorder(rect,scale);
 				}
 				if(guides)
 				{

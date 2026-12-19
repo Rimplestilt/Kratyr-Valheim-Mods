@@ -728,7 +728,7 @@ namespace Kratyr.Companions
 				var state = GameAccess.ControlState(CompanionState.Read(data, readNames: false), GameAccess.IsSummon(tame, data), nativeFollow, actor, actorName);
 				bool following = state.Controller == actor;
 				if (tab == Tab.Following && !following
-					|| tab == Tab.Claimed && (state.IsSummon || state.Owner != actor)) continue;
+					|| tab == Tab.Claimed && state.Owner != actor) continue;
 				if (tab == Tab.Summons && (!state.IsSummon || !GameAccess.SummonedBy(data, actor, legacyName))) continue;
 				string markers = "";
 				Group group = Group.Followers;

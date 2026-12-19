@@ -107,7 +107,7 @@ namespace Kratyr.Companions
 		{
 			destination.Clear();
 			if (IsHost)
-				CountRoster(player.GetPlayerID(), player.GetPlayerName(), 0, followers: destination, displayOnly: true, unloadedHudOnly: true);
+				CountRoster(player.GetPlayerID(), player.GetPlayerName(), Leadership.Level(player), followers: destination, unloadedHudOnly: true);
 			else destination.AddRange(remoteFollowerHud);
 		}
 

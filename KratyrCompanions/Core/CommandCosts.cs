@@ -20,7 +20,7 @@ namespace Kratyr.Companions
 			}
 			Add(1, "BMP_FierySlime_Friendly BMP_IcycleSlime_Friendly BMP_LightningSlime_Friendly BMP_ToxicSlime_Friendly Bat Bat_Swamp Blob BlobMorkMini Boar Deer Fox_TW Greydwarf Greyling Hare Hen KC_Construct_Boar KC_Construct_Greydwarf_Wood KC_Construct_Greyling KC_Construct_Neck Leech Neck Seal Sheep_TW Tick");
 			Add(2, "BMP_ArmoredSkellies BlobElite BlobFrost BlobLava BlobTar Crawler_TW Deathsquito Draugr Draugr_Ranged ECP_GreydwarfSlinger EL_HelThrall Ghost GreydwarfMage_TW Greydwarf_Elite Greydwarf_Frozen Greydwarf_Shaman Greydwarf_Shaman_Frozen Hatchling KC_Construct_Draugr KC_Construct_Greydwarf_Elite KC_Construct_Greydwarf_Shaman KC_Construct_Skeleton KC_Construct_Surtling KC_Construct_Wolf Razorback_TW SA_BlueTurtle SA_Dolphin SA_GreenTurtle SA_LeatherbackSeaTurtle SA_RedTurtle SA_YellowTurtle Skeleton SkeletonMage_TW Skeleton_Poison Surtling Ulv Volture Wolf Wraith");
-			Add(3, "Asksvin BMP_VileFriendly Bjorn BlobMork Charred_Archer Charred_Melee Charred_Twitcher Draugr_Elite Dverger DvergerMageFire DvergerMageIce DvergerMageSupport Elaking Fenring FenringMage_TW Fenring_Cultist Goblin GoblinArcher GoblinDeepNorth GoblinMage_TW KC_Construct_Charred_Archer KC_Construct_Charred_Melee KC_Construct_Draugr_Elite KC_Construct_Dverger KC_Construct_DvergerMageFire KC_Construct_DvergerMageIce KC_Construct_DvergerMageSupport KC_Construct_Elaking KC_Construct_Fenring KC_Construct_Goblin KC_Construct_Seeker Moose Prowler_TW RottingElk_TW SA_BlueShark SA_Crocodile SA_HammerHeadShark SA_HumboldtSquid SA_TigerShark SA_WhiteShark Seeker Unbjorn");
+			Add(3, "Asksvin BMP_BjornFriendly BMP_VileFriendly Bjorn BlobMork Charred_Archer Charred_Melee Charred_Twitcher Draugr_Elite Dverger DvergerMageFire DvergerMageIce DvergerMageSupport Elaking Fenring FenringMage_TW Fenring_Cultist Goblin GoblinArcher GoblinDeepNorth GoblinMage_TW KC_Construct_Charred_Archer KC_Construct_Charred_Melee KC_Construct_Draugr_Elite KC_Construct_Dverger KC_Construct_DvergerMageFire KC_Construct_DvergerMageIce KC_Construct_DvergerMageSupport KC_Construct_Elaking KC_Construct_Fenring KC_Construct_Goblin KC_Construct_Seeker Moose Prowler_TW RottingElk_TW SA_BlueShark SA_Crocodile SA_HammerHeadShark SA_HumboldtSquid SA_TigerShark SA_WhiteShark Seeker Unbjorn");
 			Add(4, "Abomination Charred_Mage GoblinBrute GoblinShaman JotunWitch KC_Construct_Abomination KC_Construct_Charred_Mage KC_Construct_GoblinBrute KC_Construct_GoblinShaman KC_Construct_JotunWitch KC_Construct_Lox KC_Construct_StoneGolem KC_Construct_Troll Lox ObsidianGolem_TW SA_Orca Serpent Shark_TW StoneGolem SummonedGolem_TW Troll TrollFrost");
 			Add(5, "Barka BonemawSerpent ElakingMole FallenValkyrie Gjall JotunWarrior JotunWarriorDualWield KC_Construct_ElakingMole KC_Construct_JotunWarrior KC_Construct_Morgen KC_Construct_SeekerBrute Morgen Morgen_NonSleeping SeekerBrute");
 			foreach (var raw in overrides)
@@ -74,13 +74,17 @@ namespace Kratyr.Companions
 		internal static long Units(int price, int stars, StarPricing mode)
 		{
 			long rank = Math.Max(0, stars);
-			return 5L * price + (mode == StarPricing.PerStar ? rank : mode == StarPricing.FullFive ? rank / 5 * 5 : 0);
+			return (long)Point * price + (mode == StarPricing.PerStar ? rank : mode == StarPricing.FullFive ? rank / 5 * Point : 0);
 		}
 
-		internal static string Format(long units) => units % 5 == 0 ? (units / 5).ToString()
-			: (units / 5m).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+		internal const int Point = 10;
+		// Only the completed whole points count against the budget. Never round individual creatures.
+		internal static bool Over(long spent, long budget) => budget >= 0 && spent - budget >= Point;
+
+		internal static string Format(long units) => units % Point == 0 ? (units / Point).ToString()
+			: (units / (decimal)Point).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
 
 		internal static bool Fits(int bodies, int cap, long spent, long budget, long cost)
-			=> (cap < 0 || bodies < cap) && (budget < 0 || cost <= budget - spent);
+			=> (cap < 0 || bodies < cap) && cost >= 0 && !Over(spent + cost, budget);
 	}
 }

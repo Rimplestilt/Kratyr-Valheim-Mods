@@ -585,6 +585,10 @@ internal static class Program
 			&& !Rules.SharedMountSlot(42,0,42) && !Rules.SharedMountSlot(42,42,0)
 			&& !Rules.SharedMountSlot(17,42,42) && !Rules.SharedMountSlot(0,0,0),
 			"guest riding requires a current grant and an active owner slot");
+		Check(Rules.CanStopSharedRide(42,42,42,42,17) && !Rules.CanStopSharedRide(42,42,42,42,42)
+			&& !Rules.CanStopSharedRide(17,42,42,42,17) && !Rules.CanStopSharedRide(42,42,42,0,17),"only the owner can stop following during a guest ride");
+		Check(!Rules.ChargeRider(17,42,17) && Rules.ChargeRider(17,0,17) && !Rules.ChargeRider(42,0,17)
+			&& !Rules.ChargeRider(17,0,0) && !Rules.ChargeRider(17,17,17),"guest costs move once on stop and disappear on dismount");
 		Check(Rules.ConfirmedRide(true,true,7,7), "confirmed rider can release Hold regardless of handler");
 		Check(!Rules.ConfirmedRide(false,true,7,7) && !Rules.ConfirmedRide(true,false,7,7)
 			&& !Rules.ConfirmedRide(true,true,7,8) && !Rules.ConfirmedRide(true,true,0,0),
@@ -861,15 +865,15 @@ internal static class Program
 			&& Math.Abs(1-MenuMetrics.Meter(45,rail)-2d/11)<.00001,"three-slot Seeker and two open slots");
 		Check(MenuMetrics.RailUnits(55,65,6,false)==65 && MenuMetrics.RailUnits(100,0,0,false)==100
 			&& MenuMetrics.RailUnits(0,0,0,false)==0,"overflow, empty party and zero budget");
-		Check(MenuMetrics.RailUnits(-1,50,10,false)==55 && MenuMetrics.RailUnits(55,10,3,true)==15,
+		Check(MenuMetrics.RailUnits(-1,50,10,false)==60 && MenuMetrics.RailUnits(55,10,3,true)==30,
 			"unlimited shows add space and unknown ranks show bodies only");
-		Check(MenuMetrics.RailStep(100)==5 && 500000L/MenuMetrics.RailStep(500000)<=80,"bounded slot drawing");
+		Check(MenuMetrics.RailStep(100)==10 && 500000L/MenuMetrics.RailStep(500000)<=80,"bounded slot drawing");
 		long spent=0;
 		foreach (int price in new[]{1,1,2,2}) spent+=CommandCosts.Units(price,0,StarPricing.Off);
 		long wolf=CommandCosts.Units(2,0,StarPricing.Off);
-		Check(spent==30 && CommandCosts.Fits(4,8,spent,55,wolf) &&
-			Math.Abs(MenuMetrics.Meter(spent+wolf,55)-8d/11)<0.00001 && spent==30,"6/11 to 8/11 projection");
-		Check(!CommandCosts.Fits(8,8,spent,55,wolf) && !CommandCosts.Fits(4,8,55,55,wolf),"body and command limits");
+		Check(spent==60 && CommandCosts.Fits(4,8,spent,110,wolf) &&
+			Math.Abs(MenuMetrics.Meter(spent+wolf,110)-8d/11)<0.00001 && spent==60,"6/11 to 8/11 projection");
+		Check(!CommandCosts.Fits(8,8,spent,110,wolf) && !CommandCosts.Fits(4,8,110,110,wolf),"body and command limits");
 		Check(Math.Abs(MenuMetrics.Meter(26,55)-5.2/11)<.00001 && MenuMetrics.Meter(1,0)==0,"exact meter");
 	}
 
@@ -878,21 +882,22 @@ internal static class Program
 		TestMenuMetrics();
 		foreach (int stars in new[] {0,1,4,5,6,9,10,11,60})
 		{
-			Check(CommandCosts.Units(3,stars,StarPricing.Off)==15, "off");
-			Check(CommandCosts.Units(3,stars,StarPricing.PerStar)==15L+stars, "fifths");
-			Check(CommandCosts.Units(3,stars,StarPricing.FullFive)==15L+stars/5*5, "whole groups");
+			Check(CommandCosts.Units(3,stars,StarPricing.Off)==30, "off");
+			Check(CommandCosts.Units(3,stars,StarPricing.PerStar)==30L+stars, "tenths");
+			Check(CommandCosts.Units(3,stars,StarPricing.FullFive)==30L+stars/5*10, "whole groups");
 		}
-		Check(CommandCosts.Format(26)=="5.2" && CommandCosts.Format(70)=="14" && CommandCosts.Format(-1)=="-0.2", "exact display");
+		Check(CommandCosts.Format(52)=="5.2" && CommandCosts.Format(140)=="14" && CommandCosts.Format(-1)=="-0.1", "exact display");
 		Check(CommandCosts.Units(100,int.MaxValue,StarPricing.PerStar)>int.MaxValue, "provider overflow");
-		Check(5*CommandCosts.Units(1,1,StarPricing.PerStar)==30 && 5*CommandCosts.Units(1,1,StarPricing.FullFive)==25, "separate one-star units");
-		Check(CommandCosts.Fits(0,8,0,5,5) && !CommandCosts.Fits(0,8,0,5,6) && !CommandCosts.Fits(0,8,0,70,CommandCosts.Units(5,46,StarPricing.PerStar)), "starter and high star limits");
-		Check(CommandCosts.Fits(8,9,40,100,5) && !CommandCosts.Fits(0,0,0,-1,5) && CommandCosts.Fits(3,8,75,100,25), "custom and zero caps");
-		Check(CommandCosts.Fits(3,8,60,70,10) && !CommandCosts.Fits(4,8,70,70,5), "four classes at fourteen");
-		Check(70-2*CommandCosts.Units(3,11,StarPricing.PerStar)==18 && 75-2*CommandCosts.Units(3,11,StarPricing.PerStar)==23 &&
-			100-3*CommandCosts.Units(3,11,StarPricing.PerStar)==22 && 75==3*CommandCosts.Units(3,11,StarPricing.FullFive), "bear comparisons");
-		Check(CommandCosts.Units(2,1,StarPricing.PerStar) != CommandCosts.Units(2,4,StarPricing.PerStar), "same prefab different ranks");
-		Check(!CommandCosts.Fits(2,8,80,70,5) && CommandCosts.Fits(2,-1,80,-1,5), "over budget and unlimited");
-		Check(CommandCosts.Fits(0,8,0,70,70) && !CommandCosts.Fits(1,8,70,70,5), "exact and exceeded");
+		for (int stars=0;stars<=20;stars++)
+		{
+			long cost=CommandCosts.Units(2,stars,StarPricing.PerStar);
+			Check(CommandCosts.Fits(3,8,60,80,cost)==(stars<10) && CommandCosts.Over(60+cost,80)==(stars>=10),"whole point grace "+stars);
+		}
+		Check(!CommandCosts.Over(4*CommandCosts.Units(2,1,StarPricing.PerStar),80) &&
+			CommandCosts.Over(4*CommandCosts.Units(2,3,StarPricing.PerStar),80),"sum fractions before grace");
+		Check(CommandCosts.Fits(0,8,0,10,19) && !CommandCosts.Fits(0,8,0,10,20) && !CommandCosts.Fits(0,0,0,-1,10),"starter and cap");
+		Check(!CommandCosts.Fits(8,8,80,220,10) && CommandCosts.Fits(2,-1,800,-1,10),"body cap and unlimited");
+		Check(CommandCosts.Fits(3,8,120,140,20) && !CommandCosts.Fits(4,8,140,140,10),"exact and exceeded");
 		var commandPrices = new CommandCosts(Array.Empty<string>());
 		int Price(string id) => commandPrices.Get(id.GetStableHashCode());
 		Check(Price("Boar") == 1, "command cost Boar");
@@ -906,6 +911,7 @@ internal static class Program
 		Check(Price("Skeleton") == 2, "command cost Skeleton");
 		Check(Price("Draugr") == 2, "command cost Draugr");
 		Check(Price("Bjorn") == 3, "command cost Bjorn");
+		Check(Price("BMP_BjornFriendly")==Price("Bjorn") && CommandCosts.Units(Price("BMP_BjornFriendly"),4,StarPricing.PerStar)==34,"summoned bear matches natural bear before star pricing");
 		Check(Price("Draugr_Elite") == 3, "command cost Draugr_Elite");
 		Check(Price("Goblin") == 3, "command cost Goblin");
 		Check(Price("Troll") == 4, "command cost Troll");
@@ -958,7 +964,7 @@ internal static class Program
 		Check(Price("Morgen") == 5, "command cost Morgen");
 		Check(Price("Morgen_NonSleeping") == 5, "command cost Morgen_NonSleeping");
 		Check(Price("SeekerBrute") == 5, "command cost SeekerBrute");
-		Check(commandPrices.Prices.Count == 141 && Enumerable.Range(1,5).Select(n => commandPrices.Prices.Values.Count(x => x == n)).SequenceEqual(new[] {24,39,42,22,14}), "base price distribution");
+		Check(commandPrices.Prices.Count == 142 && Enumerable.Range(1,5).Select(n => commandPrices.Prices.Values.Count(x => x == n)).SequenceEqual(new[] {24,39,43,22,14}), "base price distribution");
 		var variants = new CommandCosts(new[]{"Troll=5","Troll_Variant_B=2"});
 		variants.RegisterVariants(new[]{"Troll_Variant_A","Troll_Variant_B","FakeTroll_Variant_A"});
 		Check(variants.Get("Troll_Variant_A".GetStableHashCode()) == 5 && variants.Get("Troll_Variant_B".GetStableHashCode()) == 2 && variants.Get("FakeTroll_Variant_A".GetStableHashCode()) == 2, "exact overrides and recognized variants");
@@ -967,10 +973,10 @@ internal static class Program
 		var exactPrices = new CommandCosts(new[]{"Troll=100","Neck=2"});
 		Check(exactPrices.Get("Troll".GetStableHashCode())==100 && exactPrices.Get("Neck".GetStableHashCode())==2 && exactPrices.Version!=commandPrices.Version, "custom price boundaries and policy revision");
 		Check(Price("UnknownPrefab") == 2 && new CommandCosts(new[]{"Troll=5"}).Get("Troll".GetStableHashCode()) == 5, "fallback and override");
-		Check(CommandCosts.Fits(2,8,Price("Troll")+Price("Bjorn"),8,Price("Neck")), "mixed party fits");
-		Check(!CommandCosts.Fits(2,8,6,8,3) && !CommandCosts.Fits(8,8,8,12,1), "independent ceilings");
-		Check(CommandCosts.Fits(7,8,7,8,1) && !CommandCosts.Fits(8,8,8,-1,1) && CommandCosts.Fits(9,-1,9,-1,4), "unlimited per limit");
-		Check(CommandCosts.Fits(1,8,4,8,3) && !CommandCosts.Fits(2,8,7,8,3), "reserved cost blocks second admission");
+		Check(CommandCosts.Fits(2,8,10*(Price("Troll")+Price("Bjorn")),80,10*Price("Neck")), "mixed party fits");
+		Check(!CommandCosts.Fits(2,8,60,80,30) && !CommandCosts.Fits(8,8,80,120,10), "independent ceilings");
+		Check(CommandCosts.Fits(7,8,70,80,10) && !CommandCosts.Fits(8,8,80,-1,10) && CommandCosts.Fits(9,-1,90,-1,40), "unlimited per limit");
+		Check(CommandCosts.Fits(1,8,40,80,30) && !CommandCosts.Fits(2,8,70,80,30), "reserved cost blocks second admission");
 
 		var trollForm = ConstructChassis.Find(11);
 		Check(trollForm.AttackSource=="troll_punch troll_groundslam troll_throw" &&
@@ -2014,8 +2020,8 @@ internal static class Program
 		Check((movementFlags & 1) != 0 && FollowRecovery.Unpack(movementFlags) == navigation
 			&& FollowRecovery.Unpack(1) == FollowNavigation.None && FollowRecovery.Pack(true, FollowNavigation.None) == 1,
 			"host navigation flags preserve Auto Fill and understand older hosts");
-		var milestones = new[] { 4, 8, 12, 16, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 120, 150, 200, 300, 400, 500 };
-		var partyTotals = new[] { 2, 3, 4, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 };
+		var milestones = new[] { 4, 8, 12, 16, 20, 25, 30, 36, 42, 50, 60, 70, 80, 90, 100, 120, 150, 200, 300, 400, 500 };
+		var partyTotals = new[] { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22 };
 		var progression = FollowerProgression.Default;
 		for (int level = -1; level <= 501; level++)
 		{

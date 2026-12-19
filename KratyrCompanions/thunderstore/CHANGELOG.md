@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.34.9
+
+- Leadership grants up to 22 command points. Per-star pricing adds 0.1 per star. Fractions below one point over budget are allowed.
+- Manual Follow can exceed the budget up to the active follower cap. Red warnings mark locked parties. Stop following to regain orders, abilities and mounting.
+- Claimed mounts join your party when space permits. Otherwise the ride uses temporary capacity and allows travel only. Shared followers count against their handler until Follow stops, then the guest pays until dismount.
+- Summoned Bjorns cost 3 base points. Summons now use claim slots. Summons and golems stay claimed and roam when there is no room to follow.
+
 ## 0.34.8
 
 - The standalone Creature Book now matches the party view, with class-colored tabs, slimmer headings and thicker progress bars.

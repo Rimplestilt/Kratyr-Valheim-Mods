@@ -33,6 +33,7 @@ namespace Kratyr.Companions
 
 		internal static void OpenStaffMenu(ZDOID[] companions)
 		{
+			if (CompanionNetwork.BlockLocalOrder()) return;
 			if (StaffMenuOpen || IsOpen || companions.Length == 0) return;
 			staffSelection = companions;
 			staffUsesMarks = CommandStaff.IsCompanionMarked(companions[0]);

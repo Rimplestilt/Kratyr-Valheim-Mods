@@ -559,6 +559,7 @@ namespace Kratyr.Companions
 		private static float enrageConfirmUntil = -1f;
 		private static bool Activate(CompanionAbility ability)
 		{
+			if (ability!=CompanionAbility.PersonalGolemStorage && CompanionNetwork.BlockLocalOrder()) return false;
 			var offer = offers[(int)ability];
 			if (!CompanionNetwork.CanUseAbilities) return false;
 			if (CompanionAbilities.LocalRank(ability) <= 0) { Plugin.Notify("Unlock this ability from the Player tab."); return false; }
