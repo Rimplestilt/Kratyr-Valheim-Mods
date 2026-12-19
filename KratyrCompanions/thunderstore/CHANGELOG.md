@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.22
+
+- The Steps slider now controls wing flaps for tamed and summoned Drakes. Their calls and attacks still use Audio.
+
 ## 0.34.21
 
 - Mounted golem swings skip friendly riders before contact, including with MobFriendlyFire installed. Restored the original Brute swing geometry.

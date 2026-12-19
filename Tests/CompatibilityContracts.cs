@@ -154,6 +154,7 @@ internal static class CompatibilityContracts
 		Calls(Method(game, "Attack", "DoMeleeAttack"), "BaseAI", "IsEnemy", 1);
 		var meleeType = game.GetType("Attack", true);
 		CheckMountedObjects(game, companions);
+		VerifyCompanionVolume(game, companions);
 		var swing = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(meleeType);
 		void SetSwing(string name, float v) => meleeType.GetField(name).SetValue(swing, v);
 		float Swing(string name) => (float)meleeType.GetField(name).GetValue(swing);
@@ -359,6 +360,11 @@ internal static class CompatibilityContracts
 	private static void VerifyCompanionVolume(Assembly game, Assembly companions)
 	{
 		const string volume = "Kratyr.Companions.CompanionVolume";
+		bool Flap(string soundName) => (bool)Method(companions,volume,"DrakeFlap").Invoke(null,new object[]{soundName});
+		Check(Flap("sfx_hatchling_flap(Clone)") && Flap("sfx_hatchling_flap") && !Flap("sfx_hatchling_idle(Clone)") &&
+			!Flap("sfx_hatchling_coldball_launch(Clone)") && !Flap("sfx_dragon_flap(Clone)"), "Steps isolates Drake wingbeats");
+		Calls(Method(companions, volume, "Remember"), volume, "MovementSound", 1);
+		Calls(Method(companions, volume, "NetworkEffectCreated"), volume, "MovementSound", 1);
 		var mix = Method(companions, volume, "Mix");
 		foreach (var name in new[] { "Play", "CustomUpdate" })
 		{

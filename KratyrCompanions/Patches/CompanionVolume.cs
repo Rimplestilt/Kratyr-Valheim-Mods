@@ -106,8 +106,17 @@ namespace Kratyr.Companions
 		{
 			var actor = origin.GetComponentInParent<Character>();
 			if (actor && !actor.IsPlayer() && GameAccess.Data(actor) is ZDO data)
-				BindSource(sound, Chronicle.Identity(data), origin is FootStep);
+				BindSource(sound, Chronicle.Identity(data), MovementSound(origin, sound, data));
 		}
+
+		// Hatchling and BMP_HatchlingFriendly share the FlyForward animation event.
+		// Classify the exact sound at creation, never all effects from the animation.
+		private static bool DrakeFlap(string name) =>
+			name == "sfx_hatchling_flap(Clone)" || name == "sfx_hatchling_flap";
+
+		private static bool MovementSound(Component origin, ZSFX sound, ZDO actor) =>
+			origin is FootStep || (origin is AnimationEffect && DrakeFlap(sound.name)
+				&& (GameAccess.Tamed(actor) || GameAccess.IsSummon(null, actor)));
 
 		private static ZDOID Origin(ZDOID id)
 		{
@@ -139,8 +148,8 @@ namespace Kratyr.Companions
 			var data = GameAccess.Data(actor);
 			if (data == null || data.m_uid == effect.m_uid ||
 				(!data.GetBool(ZDOVars.s_tamed, false) && !Construct.IsPrefab(data) && !GameAccess.IsSummon(null, data))) return;
-			if (__instance.GetComponentInChildren<ZSFX>(true))
-				Stamp(effect, data.m_uid, emitter is FootStep);
+			var sound = __instance.GetComponentInChildren<ZSFX>(true);
+			if (sound) Stamp(effect, data.m_uid, MovementSound(emitter, sound, data));
 		}
 
 		private static void Stamp(ZDO effect, ZDOID actor, bool step)
