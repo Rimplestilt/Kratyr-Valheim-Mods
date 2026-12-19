@@ -11,10 +11,16 @@ namespace Kratyr.Companions
 		{
 			ConstructAppearance.ExcludeExternalColors(harmony);
 			ConstructStorage.Install(harmony);
+			MountedObjects.Install(harmony);
 			harmony.Patch(Method(typeof(Humanoid), nameof(Humanoid.StartAttack), new[] { typeof(Character), typeof(bool) }),
 				postfix: Hook(nameof(RecordSwing)));
-			harmony.Patch(Method(typeof(Attack), "DoMeleeAttack", Type.EmptyTypes),
-				prefix: Hook(nameof(BeginSwing), Priority.First), finalizer: Hook(nameof(EndSwing), Priority.Last));
+			// MobFriendlyFire treats the untamed construct as wild and enables ally hits.
+			// Let the native cast skip allies before they can stop a ray at the rider.
+			var swing = Hook(nameof(BeginSwing), Priority.Last);
+			swing.after = new[] { "hergey.MobFriendlyFire" };
+			foreach (var name in new[] { "DoMeleeAttack", "DoAreaAttack" })
+				harmony.Patch(Method(typeof(Attack), name, Type.EmptyTypes),
+					prefix: swing, finalizer: Hook(nameof(EndSwing), Priority.Last));
 			PersonalGolemStorage.Install(harmony);
 			Before(typeof(Humanoid), nameof(Humanoid.UseItem), new[] { typeof(Inventory), typeof(ItemDrop.ItemData), typeof(bool) }, nameof(UseKit));
 			harmony.Patch(Method(typeof(Inventory), "TopFirst", new[] { typeof(ItemDrop.ItemData) }), postfix: Hook(nameof(PreferKitHotbar)));
@@ -29,7 +35,7 @@ namespace Kratyr.Companions
 			harmony.Patch(Method(typeof(Character), nameof(Character.GetLevel), Type.EmptyTypes), postfix: Hook(nameof(GetLevel), Priority.Last));
 			Before(typeof(Character), "SetupMaxHealth", Type.EmptyTypes, nameof(AllowPrefabHealth));
 			Before(typeof(Character), nameof(Character.OnDeath), Type.EmptyTypes, nameof(Death));
-			harmony.Patch(Method(typeof(Character), nameof(Character.Damage), new[] { typeof(HitData) }), prefix: Hook(nameof(Damage), Priority.First));
+			harmony.Patch(Method(typeof(Character), nameof(Character.Damage), new[] { typeof(HitData) }), prefix: Hook(nameof(Damage), Priority.First), postfix: Hook(nameof(TraceDispatch), Priority.Last));
 			harmony.Patch(Method(typeof(Character), "RPC_Damage", new[] { typeof(long), typeof(HitData) }), prefix: Hook(nameof(ReceiveDamage), Priority.First));
 			harmony.Patch(Method(typeof(Character), nameof(Character.ApplyDamage), new[] { typeof(HitData), typeof(bool), typeof(bool), typeof(HitData.DamageModifier) }),
 				prefix: Hook(nameof(BeforeAppliedDamage), Priority.First), postfix: Hook(nameof(AfterAppliedDamage)));
@@ -213,7 +219,7 @@ namespace Kratyr.Companions
 
 		// Manual StartAttack has no AI target. Auto supplies the target approved by MonsterAI.DoAttack.
 		// Match the actual attack clone so a cancelled animation cannot authorize a later strike.
-		private static int starts, swings, outgoing, applied;
+		private static int starts, swings, outgoing, applied, dispatched;
 		[ThreadStatic] private static Construct striking;
 		private static void RecordSwing(Humanoid __instance, Character __0, Attack ___m_currentAttack, bool __result)
 		{
@@ -225,7 +231,7 @@ namespace Kratyr.Companions
 			g.SwingRider = data.GetLong(ZDOVars.s_user);
 			g.RiddenSwing = ___m_currentAttack;
 			g.RiddenTarget = __0;
-			if (g.Shape.Id == 3 && ___m_currentAttack != null) FitBruteSwing(___m_currentAttack);
+			MountedObjects.RestoreTerrain(___m_currentAttack, __instance.GetCurrentWeapon());
 			if (starts < 16)
 			{
 				starts++;
@@ -233,17 +239,7 @@ namespace Kratyr.Companions
 			}
 		}
 
-		// Only the mounted runtime clone. Valheim merges character casts into the same
-		// hit list and subtracts each sphere radius from the travel distance.
-		private static void FitBruteSwing(Attack swing)
-		{
-			if (swing.m_attackHeightChar1 != 0f || swing.m_attackHeightChar2 != 0f ||
-				swing.m_attackRayWidthCharExtra != 0f || swing.m_attackRayWidth <= .35f) return;
-			// The regular .7 m sweep can start inside a close target. Keep it, plus
-			// one smaller sphere near a Neck's centre. Equal heights skip the third cast.
-			swing.m_attackHeightChar1 = swing.m_attackHeightChar2 = -.55f;
-			swing.m_attackRayWidthCharExtra = .35f - swing.m_attackRayWidth;
-		}
+		private static void FilterAllies(Attack attack) => attack.m_hitFriendly = false;
 
 		private static string SwingGeometry(Construct g)
 		{
@@ -278,14 +274,24 @@ namespace Kratyr.Companions
 			if (Construct.Loaded == 0 || Identify(___m_character) is not Construct g || g.RiddenSwing != __instance ||
 				g.Data?.IsOwner() != true || g.SwingRider != g.Data.GetLong(ZDOVars.s_user)) return;
 			striking = g;
+			bool friendly = __instance.m_hitFriendly;
+			FilterAllies(__instance);
 			if (swings < 16)
 			{
 				swings++;
-				Plugin.Log.LogInfo($"Mounted golem melee {g.Data.m_uid} multiplier={__instance.m_damageMultiplier:0.###} reach={__instance.m_attackRange:0.##}m {SwingGeometry(g)}.");
+				Plugin.Log.LogInfo($"Mounted golem melee {g.Data.m_uid} friendlyBefore={friendly} multiplier={__instance.m_damageMultiplier:0.###} reach={__instance.m_attackRange:0.##}m {SwingGeometry(g)}.");
 			}
 		}
 
 		private static void EndSwing(Construct __state) => striking = __state;
+
+		private static void TraceDispatch(Character __instance, HitData __0, bool __runOriginal)
+		{
+			if (ReferenceEquals(striking, null) || dispatched >= 24 || __0 == null || __0.GetAttacker() != striking.Body) return;
+			dispatched++;
+			Plugin.Log.LogInfo($"Mounted golem dispatch {striking.Data?.m_uid} target={__instance.name} sent={__runOriginal} damage={__0.GetTotalDamage():0.##}.");
+		}
+
 
 		internal static bool RiddenHit(ZDO data, Character target)
 		{
@@ -366,7 +372,7 @@ namespace Kratyr.Companions
 			return true;
 		}
 
-		private static bool ProtectStructures(HitData __0) => Construct.Loaded == 0 || __0 == null || !Identify(__0.GetAttacker());
+		private static bool ProtectStructures(HitData __0) => Construct.Loaded == 0 || __0 == null || MountedObjects.Matches(__0.GetAttacker()) || !Identify(__0.GetAttacker());
 
 		private static bool Damage(Character __instance, ref HitData __0)
 		{

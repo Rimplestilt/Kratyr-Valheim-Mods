@@ -763,6 +763,7 @@ namespace Kratyr.Companions
 		{
 			if (!Plugin.Active || __0 == null) return true;
 			var attacker = __0.GetAttacker();
+			if (MountedObjects.Matches(attacker)) return true;
 			return !FollowPlayerCombat.Assigned(GameAccess.Data(attacker)) && !IsPassiveCompanion(attacker)
 				&& (!TryHostileMood(attacker, out _) || !(__instance.GetComponentInParent<Piece>()?.IsPlacedByPlayer() ?? false));
 		}

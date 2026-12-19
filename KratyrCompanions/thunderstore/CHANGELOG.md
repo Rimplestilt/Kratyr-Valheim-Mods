@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.21
+
+- Mounted golem swings skip friendly riders before contact, including with MobFriendlyFire installed. Restored the original Brute swing geometry.
+- Mounted attacks can damage structures and resources in Manual and Auto. Golem object hits use the original creature weapon, including its damage types and tool capabilities. Unridden golems still protect structures.
+
 ## 0.34.20
 
 - Mounted Greydwarf Brute golems check for short creatures close to their feet during the same club swing. Reach and damage are unchanged.

@@ -154,6 +154,7 @@ namespace Kratyr.Companions
 				KratyrTamingIntegration.AttackSources[key]=id;
 				var weapon = item.ItemDrop.m_itemData.m_shared;
 				if (ReferenceEquals(weapon,original.m_itemData.m_shared)) throw new InvalidOperationException("Shared attack data " + id);
+				MountedObjects.Register(weapon, original.m_itemData.m_shared);
 				if (chassis.Id == 8)
 				{
 					var strike = weapon.m_attack = weapon.m_attack.Clone();

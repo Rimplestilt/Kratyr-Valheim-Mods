@@ -103,6 +103,40 @@ internal static class CompatibilityContracts
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void CheckMountedObjects(Assembly game, Assembly companions)
+	{
+		const string hooks = "Kratyr.Companions.MountedObjects";
+		var restore = Method(companions, hooks, "NativeDamage");
+		var damage = restore.ReturnType;
+		object Profile(float slash, float chop = 0, float mine = 0, float props = 0)
+		{
+			var d = Activator.CreateInstance(damage);
+			damage.GetField("m_slash").SetValue(d, slash);
+			damage.GetField("m_chop").SetValue(d, chop);
+			damage.GetField("m_pickaxe").SetValue(d, mine);
+			damage.GetField("m_nonPlayer").SetValue(d, props);
+			return d;
+		}
+		float Read(object d, string name) => (float)damage.GetField(name).GetValue(d);
+		var source = Profile(30);
+		var brute = restore.Invoke(null, new[] { Profile(32), Profile(32), source });
+		Check(Read(brute, "m_slash") == 30 && Read(brute, "m_chop") == 0, "Brute uses original object damage without gaining tool damage");
+		var tool = Profile(40, 60, 20, 10);
+		var hit = restore.Invoke(null, new[] { Profile(25, 30, 10), Profile(50, 60, 20), tool });
+		Check(Read(hit, "m_slash")==20 && Read(hit, "m_chop")==30 && Read(hit, "m_pickaxe")==10 &&
+			Read(hit, "m_nonPlayer")==5 && Read(tool, "m_chop")==60, "Tool and object damage scale once and preserve source");
+		foreach (var name in new[] {"Aoe", "Projectile"})
+		{
+			var parameters = Method(game, name, "Setup").GetParameters();
+			Check(parameters.Length==6 && parameters[0].ParameterType.Name=="Character" && parameters[3].ParameterType.Name=="HitData" &&
+				parameters[4].ParameterType.Name=="ItemData" && Method(game, name, "OnHit") != null, name+" mounted launch and impact hooks");
+		}
+		foreach (var name in new[] {"WearNTear", "TreeBase", "TreeLog", "MineRock", "MineRock5", "Destructible"})
+			Check(Method(game, name, "Damage").GetParameters().Single().ParameterType.Name=="HitData", name+" object damage hook");
+		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "PieceDamagePrefix"), hooks, "Matches", 1);
+		Calls(Method(companions, "Kratyr.Companions.ConstructPatches", "ProtectStructures"), hooks, "Matches", 1);
+	}
+
 	private static void CheckCombat(Assembly companions, string tamingPath)
 	{
 		CheckSummonDamage(Load(references["assembly_valheim"]), companions);
@@ -119,6 +153,7 @@ internal static class CompatibilityContracts
 		var game = Load(references["assembly_valheim"]);
 		Calls(Method(game, "Attack", "DoMeleeAttack"), "BaseAI", "IsEnemy", 1);
 		var meleeType = game.GetType("Attack", true);
+		CheckMountedObjects(game, companions);
 		var swing = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(meleeType);
 		void SetSwing(string name, float v) => meleeType.GetField(name).SetValue(swing, v);
 		float Swing(string name) => (float)meleeType.GetField(name).GetValue(swing);
@@ -126,14 +161,12 @@ internal static class CompatibilityContracts
 		SetSwing("m_attackRayWidth", .7f);
 		SetSwing("m_attackHeight", 1.2f);
 		SetSwing("m_damageMultiplier", 1f);
-		var fit = Method(companions, "Kratyr.Companions.ConstructPatches", "FitBruteSwing");
-		fit.Invoke(null, new[] { swing });
-		Check(Swing("m_attackRange")==3f && Swing("m_attackRayWidth")==.7f && Swing("m_attackHeight")==1.2f &&
-			Swing("m_damageMultiplier")==1f && Swing("m_attackHeightChar1")==-.55f && Swing("m_attackHeightChar2")==-.55f &&
-			Swing("m_attackRayWidthCharExtra")==-.35f, "Brute adds one low close sweep while preserving the original attack");
-		SetSwing("m_attackHeightChar1", .1f);
-		fit.Invoke(null, new[] { swing });
-		Check(Swing("m_attackHeightChar1")==.1f, "Preserve other mods' character sweeps");
+		meleeType.GetField("m_hitFriendly").SetValue(swing, true);
+		Method(companions, "Kratyr.Companions.ConstructPatches", "FilterAllies").Invoke(null, new[] { swing });
+		Check(!(bool)meleeType.GetField("m_hitFriendly").GetValue(swing) && Swing("m_attackRange")==3f &&
+			Swing("m_attackRayWidth")==.7f && Swing("m_attackHeight")==1.2f && Swing("m_damageMultiplier")==1f &&
+			Swing("m_attackHeightChar1")==0f && Swing("m_attackHeightChar2")==0f && Swing("m_attackRayWidthCharExtra")==0f,
+			"Mounted golem skips allies before ray termination without altering the native hitbox or power");
 		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "CanEngage"), "Kratyr.Companions.ConstructPatches", "RiddenHit", 1);
 		var taming = Load(Path.GetFullPath(tamingPath));
 		var boarding = Method(taming, "Kratyr.Taming.GroundMount", "RideProblem");
