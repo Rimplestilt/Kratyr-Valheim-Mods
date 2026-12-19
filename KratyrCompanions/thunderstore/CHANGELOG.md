@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.34.16
+
+- The Creature Book shows command cost beside the name on every tab, including wild creatures and summons.
+- Tamed and summoned Drakes can sneak attack again, up to 1.5×. New configurations default to a 1.5× companion sneak cap.
+- Tames, summons and golems ignore the world enemy damage multiplier when attacking. Wild enemies retain their full difficulty scaling.
+- Eligible summons now return Soul Essence when their lifetime expires and their revival window ends, or immediately on expiry if no window is available.
+- Local hosts can use kc_repay to correct a missed Soul Essence payment once per wallet and loss ID.
+
 ## 0.34.15
 
 - Anima Dust and Soul Essence now show their icons, names and balances beside Party on both the Party and Player pages.

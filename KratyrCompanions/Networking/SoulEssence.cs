@@ -313,7 +313,13 @@ namespace Kratyr.Companions
 		internal static bool FinalizedDeath(ZDO data, long fadingToken = 0L)
 		{
 			if (!Host) return true;
-			if (TryReward(data, out var reward)) return Credit(data.m_uid, reward, fadingToken,snapshot:CaptureRecovery(data));
+			if (TryReward(data, out var reward))
+			{
+				if (!Credit(data.m_uid, reward, fadingToken,snapshot:CaptureRecovery(data))) return false;
+				Plugin.Log.LogInfo($"Settled loss {data.m_uid}, training XP={CreatureTraining.Read(data)?.TotalTrainingXP(CreatureTraining.Settings.LevelCurve):0.##}, " +
+					$"recovered XP={RecoveredXP(data):0.##}, eligible owner={reward.OwnerAmount}, borrower={reward.BorrowerAmount} {(reward.Dust ? "Dust" : "Essence")}.");
+				return true;
+			}
             ArchiveDeath(data.m_uid,CaptureRecovery(data),CompanionLoss.Recipient(data),0,0,0,Construct.IsPrefab(data));
 			Plugin.Log.LogInfo($"No death payout for {data.m_uid}. Recipient={CompanionLoss.Recipient(data) != 0}, " +
 				$"training rewards enabled={Enabled}, persistent={data.Persistent}, tamed={GameAccess.Tamed(data)}, " +
@@ -509,6 +515,27 @@ namespace Kratyr.Companions
 			wallet.Set(CreditKey, recorded + (receipt == identity ? identity : identity + "~" + receipt) + "|");
 			Chronicle.Account(wallet, wallet.GetLong(ActorKey), dust ? "dust.recovered" : "essence.recovered", credited);
 			return credited;
+		}
+
+		internal static string RepayLoss(string[] args)
+		{
+			if (!Host || !Ready) return "Host wallet unavailable.";
+			if (!KeeperRules.Repayment(args, out long actor, out string loss, out int amount))
+				return "kc_repay <player ID> <lost creature user:serial> <Soul Essence>";
+			var wallet = Wallet(actor, false);
+			if (wallet == null || !wallet.IsOwner()) return "No existing host wallet for that player ID.";
+			string marker = "KC.RepaidLoss." + loss;
+			if (wallet.GetInt(marker) != 0 || HasDeathReceipt(wallet.GetString(CreditKey, "|"),loss,loss))
+				return "This loss already has a payment receipt.";
+			if (amount > MaximumBalance - wallet.GetInt(BalanceKey)) return "Insufficient wallet capacity.";
+			int paid = Credit(wallet, loss, loss, amount, false);
+			if (paid <= 0) return "No credit issued.";
+			// Keep the manual repair idempotent even after the normal receipt ring rolls over.
+			wallet.Set(marker, paid);
+			Notify(actor, $"Recovered {paid:N0} Soul Essence for a previous companion loss.");
+			string result = $"Credited {paid} Soul Essence to {actor} for {loss}. Balance {wallet.GetInt(BalanceKey)}.";
+			Plugin.Log.LogInfo(result);
+			return result;
 		}
 
 		private static bool HasDeathReceipt(string recorded, string receipt, string identity)

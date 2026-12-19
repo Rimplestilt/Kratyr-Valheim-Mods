@@ -641,8 +641,11 @@ internal static class Program
             "bear attack motion preserves small lunges and limits animation spikes");
         Check(RideHandling.DrakeWalk(0,1)==0 && RideHandling.DrakeWalk(.1f,1)==0 &&
             RideHandling.DrakeWalk(2,.8f)==4.5f && RideHandling.DrakeWalk(6,1)==6,"Drake walk blend and idle");
-        Check(RideFlight.Exhausted(true,0) && !RideFlight.Exhausted(true,.01f) &&
-            !RideFlight.Exhausted(false,0),"only empty powered flight with drain enabled loses lift");
+        Check(RideFlight.Exhausted(0) && !RideFlight.Exhausted(.01f) && RideFlight.Exhausted(float.NaN),"flight requires positive stamina");
+        Check(RideFlight.CanCatch(true,false,.1f) && !RideFlight.CanCatch(true,false,0) &&
+            !RideFlight.CanCatch(true,true,10) && !RideFlight.CanCatch(false,false,10),"catch free fall with stamina only while airborne");
+        Check(RideFlight.Drop(true,true,false) && !RideFlight.Drop(true,true,true) && !RideFlight.Drop(false,true,false)
+            && !RideFlight.Drop(true,false,false),"Ctrl drops only from glide and must be released after catching");
         Check(Landings.TrackImpact(false,true,true) && !Landings.TrackImpact(false,true,false) &&
             !Landings.TrackImpact(false,false,true) && Landings.TrackImpact(true,false,false),"mounted flying summons participate in impact tracking");
         foreach (var flyer in new[]{"Hatchling","Seeker"})
@@ -1633,6 +1636,8 @@ internal static class Program
             var wind=WithWings("Seeker",new[]{0f,.08f,-.04f,0f,0f,0f,0f,0f,0f}).Air;
             Check(CloseTo(wind.Power,neutralAir.Power*1.08f) && CloseTo(wind.Brake,.96f),"Windrider power and braking");
             var windDrake=WithWings("Hatchling",new[]{0f,0f,-.04f,0f,0f,0f,0f,0f,-.08f}).Air;
+            foreach(bool reserve in new[]{false,true})
+                Check(CloseTo(windDrake.Rate(AirMode.Glide,125,150,.85f,reserve),windDrake.Rate(AirMode.Cruise,125,150,.85f)),"manual and reserve glide pay full discounted Drake cruise cost");
             Check(CloseTo(windDrake.Rate(AirMode.Boost,100,100,1),1.84f) && CloseTo(windDrake.Rate(AirMode.Cruise,100,100,1),.92f) &&
                 CloseTo(windDrake.Rate(AirMode.Climb,100,100,1),1.35f) && CloseTo(windDrake.Rate(AirMode.Hover,100,100,1),.1f),"Drake cruise and boost only");
             flightRules.FlightStaminaDrain=false;

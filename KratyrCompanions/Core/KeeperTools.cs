@@ -29,10 +29,10 @@ namespace Kratyr.Companions
         internal static void Install(ConfigFile config)
         {
             trusted=config.Bind("Host tools","TrustedAccounts","","Comma-separated exact network account IDs allowed to use all companion host tools. Never use player names.");
-            foreach(var name in new[]{"companiongod","kc_stats","kc_set","kc_mountgod","kc_mounttp","kc_losses","kc_restore","kc_help"})
+            foreach(var name in new[]{"companiongod","kc_stats","kc_set","kc_mountgod","kc_mounttp","kc_losses","kc_restore","kc_repay","kc_help"})
                 new Terminal.ConsoleCommand(name,"Kratyr host tools. Use kc_help for syntax.",(Terminal.ConsoleEvent)(args=>{
                     if(name=="kc_help"){
-                        args.Context.AddString("companiongod | kc_stats | kc_set <field> <integer> | kc_mountgod [player] | kc_mounttp <x> <y> <z> [player] | kc_losses [page] | kc_restore <id> [confirm]");
+                        args.Context.AddString("companiongod | kc_stats | kc_set <field> <integer> | kc_mountgod [player] | kc_mounttp <x> <y> <z> [player] | kc_losses [page] | kc_restore <id> [confirm] | kc_repay <player ID> <loss user:serial> <essence> (local host only)");
                         args.Context.AddString(string.Join(", ",Fields.Concat(KeeperRules.Axes))+" | trait.<id> 0-3");
                         return;
                     }
@@ -133,6 +133,11 @@ namespace Kratyr.Companions
                     Plugin.Log.LogInfo($"Host tools: {sender} requested {args[0]} for {rider}.");
                     Answer(rider,guard?"@guard":"@move "+string.Join(" ",args.Skip(1).Take(3)));
                     if(rider!=sender)Answer(sender,"Request sent to "+name+".");
+                    return;
+                }
+                if(args[0]=="kc_repay"){
+                    if(local) Answer(sender,SoulEssence.RepayLoss(args));
+                    else Answer(sender,"Local host only.");
                     return;
                 }
                 if(args[0]=="kc_losses" || args[0]=="kc_restore"){Answer(sender,SoulEssence.RecoveryCommand(player,args,id));return;}

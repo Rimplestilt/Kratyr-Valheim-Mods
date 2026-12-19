@@ -267,7 +267,9 @@ namespace Kratyr.Companions
 				}
 				if (time <= 0d)
 				{
-					if (record.CleanupAfter != 0d || !CompanionFading.ExpiredSummon(data, ExpiredRevivalLifetime(data)))
+					// Without a revival window, settle the reward before sending RPC_UnSummon.
+					if (record.CleanupAfter != 0d || (!CompanionFading.ExpiredSummon(data, ExpiredRevivalLifetime(data))
+						&& SoulEssence.FinalizedDeath(data)))
 						Expire(data, record, now);
 					continue;
 				}

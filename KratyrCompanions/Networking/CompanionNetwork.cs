@@ -136,6 +136,16 @@ namespace Kratyr.Companions
 			return true;
 		}
 		internal static bool WeightedFollowers => IsHost ? Plugin.Settings.Weighted.Value : remoteCosts != null;
+
+		// Inspecting a wild creature only needs the pricing table, not a fresh world scan.
+		internal static long BookCost(ZDO data)
+		{
+			if (data == null) return -1;
+			if (!IsHost) return hasRoster ? remoteRoster.Quote(data) : -1;
+			var settings = Plugin.Settings;
+			return new RosterUsage { Costs = settings.Weighted.Value ? settings.Costs : null,
+				Mode = settings.StarCosts.Value }.Quote(data);
+		}
 		private static void UnknownCost(int hash)
 		{
 			var prefab = ZNetScene.instance ? ZNetScene.instance.GetPrefab(hash) : null;
@@ -153,7 +163,7 @@ namespace Kratyr.Companions
 		// Phase 8 owners preserve saved temperament during growth even with simulation paused.
 		private const int Protocol = 114;
 		private const string ProtocolMismatch = "Companions version mismatch.";
-		internal const float DefaultBackstabLimit = 2f;
+		internal const float DefaultBackstabLimit = 1.5f;
 		private const string BoundsRequestRpc = "KC_BoundsRequest_v12", BoundsResultRpc = "KC_BoundsResult_v12", SpawnRpc = "KC_Summon_v12";
 		private const string KillRpc = "KC_CompanionKill_v12", KillXpRpc = "KC_CompanionKillXp_v12";
 		private const string FollowerOrderRpc = "KC_FollowerOrder_v1";
@@ -256,7 +266,7 @@ namespace Kratyr.Companions
 			nextBoundsRequest = Time.realtimeSinceStartup + 2f;
 			var server = ZNet.instance.GetServerPeer();
 			if (server == null) return;
-			var packet = new ZPackage(); packet.Write(Protocol); packet.Write(CompanionMenu.RequestsRoster);
+			var packet = new ZPackage(); packet.Write(Protocol); packet.Write(CompanionMenu.RequestsRoster || CompanionMenu.NeedsBookPrices);
 			packet.Write(remoteLoyaltyVersion);
 			packet.Write(TamedProgression.Revision);
 			packet.Write(TamingExperience.Revision);

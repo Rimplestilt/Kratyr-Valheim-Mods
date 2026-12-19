@@ -60,11 +60,13 @@ namespace Kratyr.Companions
 	{
 		internal static bool MagicSummon(string prefab) => prefab != null && prefab.StartsWith("BMP_", StringComparison.Ordinal);
 
-		internal static float SneakFactor(string prefab, float raw, float limit, bool summon)
+		internal static float SneakFactor(string prefab, float raw, float limit, bool summon, bool frostProjectile = false)
 		{
+			bool drake = prefab == "Hatchling" || prefab == "BMP_HatchlingFriendly";
+			if (drake && frostProjectile) return Math.Min(1.5f, limit);
 			if (raw <= 1f) return raw;
-			if (prefab == "Hatchling" || prefab == "BMP_HatchlingFriendly") return 1f;
-			if (summon && MagicSummon(prefab)) limit = Math.Min(limit, 1.5f);
+			if (drake || summon && MagicSummon(prefab))
+				limit = Math.Min(limit, 1.5f);
 			return Math.Min(raw, limit);
 		}
 

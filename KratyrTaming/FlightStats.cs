@@ -63,6 +63,9 @@ namespace Kratyr.Taming
         internal float Rate(AirMode mode,float basis,float max,float discount,bool forced=false)
         {
             if(!Capacity(basis)||!Capacity(max)) return 0;
+            // Drake gliding is normal cruise, including all movement discounts.
+            // Seeker gliding retains its timed, lower-cost phase.
+            if (!Seeker && mode==AirMode.Glide) { mode=AirMode.Cruise; forced=false; }
             float unit=.01f*basis*Price;
             float rate=Seeker ? unit*(mode switch {AirMode.Boost=>12,AirMode.Climb=>8,AirMode.Cruise=>7,AirMode.Glide=>4,_=>5}) :
                 mode switch {AirMode.Hover=>max/(1000*(float)Math.Sqrt(max/basis/Price)),AirMode.Boost=>2*unit,

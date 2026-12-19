@@ -367,7 +367,7 @@ namespace Kratyr.Taming
                         Rate(AirMode.Boost,air.Seeker?12:2);
                         Rate(AirMode.Climb,air.Seeker?8:1.35f);
                         Rate(AirMode.Descend,air.Seeker?5:.75f);
-                        if(air.Seeker) Rate(AirMode.Glide,4);
+                        Rate(AirMode.Glide,air.Seeker?4:1);
                         float rate=air.Rate(AirMode.Cruise,pool,maximum,cost);
                         float seconds=Math.Max(0,stamina-.05f*maximum)/rate;
                         if(air.Seeker) seconds=Math.Min(seconds,actual && c.IsFlying()?RideFlight.Remaining:air.Power);

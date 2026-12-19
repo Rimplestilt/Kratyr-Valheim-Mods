@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.27
+
+- Double-tap Space in flight to glide at cruise stamina cost. Drakes also glide at 5% stamina. Ctrl during a glide starts free fall. Tap Space to glide again or double-tap to fly above reserve.
+- At zero stamina you cannot catch a fall. Only uncontrolled drops can cause flying mount impact damage.
+
 ## 0.9.26
 
 - Other riders' names and health bars now follow their seated position, including on flying Drakes.

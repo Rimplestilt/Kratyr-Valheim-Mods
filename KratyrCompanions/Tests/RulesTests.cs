@@ -785,6 +785,11 @@ internal static class Program
 		var wildBear = new ZDO();
 		var summonedBear = new ZDO();
 		summonedBear.Set(GameAccess.OriginalSummonerKey.GetStableHashCode(), 42L);
+		foreach (var ally in new[] { bear, summonedBear, new ZDO { Construct = true } })
+			Check(GameAccess.EnemyDamageRate(2f, ally) == 1f && GameAccess.EnemyDamageRate(0.5f, ally) == 1f,
+				"Allied attackers ignore world enemy damage settings");
+		Check(GameAccess.EnemyDamageRate(2f, boar) == 2f && GameAccess.EnemyDamageRate(2f, wildBear) == 2f && GameAccess.EnemyDamageRate(2f, null) == 2f,
+			"Wild and unknown attackers keep world difficulty against any target");
 		foreach (var record in new[] { bear, boar, wildBear, summonedBear }) record.Set("faction".GetStableHashCode(), "Predators");
 		Check(GameAccess.IsCompanion(bear) && GameAccess.IsCompanion(summonedBear) && GameAccess.IsCompanion(new ZDO { Construct = true })
 			&& !GameAccess.IsCompanion(boar) && !GameAccess.IsCompanion(wildBear), "A shared bear/boar faction cannot confer or revoke allegiance");
@@ -899,15 +904,27 @@ internal static class Program
 
 	private static void Main()
 	{
+		Check(KeeperRules.Repayment(new[]{"kc_repay","5000000000","01:00042","160"},out long account,out string lossRef,out int repaid)
+			&& account==5000000000L && lossRef=="1:42" && repaid==160 && CreatureTrainingRecord.SoulEssenceReward(321.084, .5f)==160,"canonical loss reference and training repayment");
+		foreach(var invalid in new[]{"1:1|","0:1","1:0","1:2:3","1:-1"})
+			Check(!KeeperRules.Repayment(new[]{"kc_repay","42",invalid,"1"},out _,out _,out _),"reject invalid payment reference");
+		Check(!KeeperRules.Repayment(new[]{"kc_repay","42","1:123","-1"},out _,out _,out _),"no negative repayment");
 		foreach (string prefab in new[] { "BMP_BjornFriendly", "BMP_ArmoredSkellies", "BMP_ToxicSlime_Friendly", "BMP_HatchlingFriendly" })
 		{
 			Check(TamedStatRules.CopiedSkill(prefab, 3.9985936f, true) == 1f && TamedStatRules.CopiedSkill(prefab, 3.96f, false) == 3.96f, "copied caster skill only removed from MagicPlugin summons");
-			Check(TamedStatRules.SneakFactor(prefab, 4f, 2f, true) == (prefab == "BMP_HatchlingFriendly" ? 1f : 1.5f)
+			Check(TamedStatRules.SneakFactor(prefab, 4f, 2f, true) == 1.5f
 				&& TamedStatRules.SneakFactor(prefab, 4f, 1f, true) == 1f, "summon sneak limits respect stricter host settings");
 		}
-		Check(TamedStatRules.SneakFactor("Hatchling", 4f, 2f, false) == 1f && TamedStatRules.SneakFactor("Bjorn", 4f, 2f, false) == 2f
+		Check(TamedStatRules.SneakFactor("Hatchling", 4f, 2f, false) == 1.5f && TamedStatRules.SneakFactor("Bjorn", 4f, 2f, false) == 2f
 			&& TamedStatRules.SneakFactor("BMP_BjornFriendly", 1.2f, 2f, true) == 1.2f && TamedStatRules.CopiedSkill("Skeleton_Friendly", 2f, true) == 2f, "ordinary summons and lower sneak factors preserved");
 		TestMenuMetrics();
+		foreach (string drake in new[] { "Hatchling", "BMP_HatchlingFriendly" })
+			Check(TamedStatRules.SneakFactor(drake, 1f, 2f, drake != "Hatchling", true) == 1.5f
+				&& TamedStatRules.SneakFactor(drake, 4f, 1f, drake != "Hatchling", true) == 1f,
+				"Drake cold balls receive 1.5x sneak damage unless restricted by the host");
+		Check(TamedStatRules.SneakFactor("Hatchling", 4f, 1f, false) == 1f
+			&& TamedStatRules.SneakFactor("Bjorn", 4f, 1.5f, false) == 1.5f
+			&& TamedStatRules.SneakFactor("BMP_HatchlingFriendly", 1f, 1.5f, true) == 1f, "Host sneak cap and non-sneak hits preserved");
 		foreach (int stars in new[] {0,1,4,5,6,9,10,11,60})
 		{
 			Check(CommandCosts.Units(3,stars,StarPricing.Off)==30, "off");

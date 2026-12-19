@@ -59,7 +59,7 @@ namespace Kratyr.Companions
 			if (receive != null)
 				harmony.Patch(receive, prefix: Hook(nameof(BeforeHit), Priority.First),
 					postfix: Hook(nameof(AfterHit), Priority.Last), transpiler: Hook(nameof(BackstabTranspiler), Priority.Last));
-			else Plugin.Log.LogWarning("Companion backstab cap unavailable. Character.RPC_Damage signature changed.");
+			else Plugin.Log.LogWarning("Companion damage adjustments unavailable. Character.RPC_Damage signature changed.");
 
 			var send = AccessTools.DeclaredMethod(typeof(Character), nameof(Character.Damage), new[] { typeof(HitData) });
 			var modify = AccessTools.DeclaredMethod(typeof(Attack), "ModifyDamage", new[] { typeof(HitData), typeof(float) });
@@ -69,11 +69,28 @@ namespace Kratyr.Companions
 
 		private static HarmonyMethod Hook(string name, int priority) => new HarmonyMethod(typeof(SummonDamageTrace), name) { priority = priority };
 
+		private static float OutgoingRate(float rate, HitData hit)
+		{
+			if (!Plugin.Active || rate == 1f) return rate;
+			return GameAccess.EnemyDamageRate(rate, GameAccess.Data(hit.GetAttacker()));
+		}
+
 		private static IEnumerable<CodeInstruction> BackstabTranspiler(IEnumerable<CodeInstruction> source)
 		{
 			var code = source.ToList();
 			var field = typeof(HitData).GetField(nameof(HitData.m_backstabBonus));
 			var apply = typeof(HitData).GetMethod(nameof(HitData.ApplyModifier), new[] { typeof(float) });
+			// The native non-player branch also includes allies. Filter only this hit's world rate.
+			int rate = code.FindIndex(op => op.opcode == OpCodes.Ldsfld && op.operand is FieldInfo f
+				&& f.DeclaringType == typeof(Game) && f.Name == "m_enemyDamageRate");
+			if (rate >= 0 && rate + 1 < code.Count && code[rate + 1].Calls(apply))
+			{
+				code.Insert(rate + 1, new CodeInstruction(OpCodes.Ldarg_2));
+				code.Insert(rate + 2, new CodeInstruction(OpCodes.Call,
+					typeof(SummonDamageTrace).GetMethod(nameof(OutgoingRate), BindingFlags.Static | BindingFlags.NonPublic)));
+			}
+			else Plugin.Log?.LogWarning("Companion difficulty exemption unavailable. The native enemy damage branch changed.");
+
 			var reads = code.Select((instruction, index) => (instruction, index))
 				.Where(entry => entry.instruction.LoadsField(field)).Select(entry => entry.index).ToArray();
 			backstabHook = reads.Length == 2 && reads[1] + 1 < code.Count
@@ -123,13 +140,15 @@ namespace Kratyr.Companions
 		private static float BackstabFactor(HitData hit)
 		{
 			float factor = hit.m_backstabBonus;
-			if (!Plugin.Active || factor <= 1f) return factor;
+			if (!Plugin.Active) return factor;
+			bool frostProjectile = hit.m_ranged && hit.m_damage.m_frost > 0f;
+			if (factor <= 1f && !frostProjectile) return factor;
 			var attacker = hit.GetAttacker();
 			if (!attacker || attacker.IsPlayer() || !attacker.IsTamed()) return factor;
 			var data = GameAccess.Data(attacker);
 			string prefab = data != null ? GameAccess.Prefab(data)?.name : null;
 			return TamedStatRules.SneakFactor(prefab, factor, CompanionNetwork.CompanionBackstabLimit,
-				TamedStatRules.MagicSummon(prefab) && data != null && GameAccess.HasNativeSummonOrigin(data));
+				TamedStatRules.MagicSummon(prefab) && data != null && GameAccess.HasNativeSummonOrigin(data), frostProjectile);
 		}
 
 		private static float RecordBackstab(HitData hit)

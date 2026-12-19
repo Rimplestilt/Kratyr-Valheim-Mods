@@ -134,6 +134,11 @@ internal static class CompatibilityContracts
 		var nativeDamage = ReadInstructions(Method(game, "Character", "RPC_Damage"), out _);
 		var backstab = Method(companions, damageTrace, "BackstabTranspiler");
 		var cappedDamage = ((IEnumerable<CodeInstruction>)backstab.Invoke(null, new object[] { nativeDamage })).ToArray();
+		int rate = Array.FindIndex(cappedDamage, op => op.operand is FieldInfo field && field.Name == "m_enemyDamageRate");
+		Check(rate >= 0 && cappedDamage[rate + 1].opcode == OpCodes.Ldarg_2
+			&& cappedDamage[rate + 2].operand is MethodInfo filter && filter.Name == "OutgoingRate"
+			&& cappedDamage[rate + 3].operand is MethodInfo scale && scale.Name == "ApplyModifier",
+			"Companion exemption filters the enemy world rate before native application");
 		int condition = Array.FindIndex(cappedDamage, instruction => instruction.operand is MethodInfo method && method.Name == "BackstabFactor");
 		int applied = Array.FindIndex(cappedDamage, instruction => instruction.operand is MethodInfo method && method.Name == "RecordBackstab");
 		Check(condition >= 0 && applied > condition && cappedDamage[applied + 1].operand is MethodInfo applyBackstab

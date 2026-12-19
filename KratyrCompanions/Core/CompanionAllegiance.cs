@@ -9,6 +9,9 @@ namespace Kratyr.Companions
 		internal static bool IsCompanion(ZDO data) => (Tamed(data) || Construct.Valid(data)
 			|| IsPlayerSummon(data)) && !Loyalty.BondBroken(data);
 
+		internal static float EnemyDamageRate(float rate, ZDO attacker) =>
+			attacker != null && IsCompanion(attacker) ? 1f : rate;
+
 		// An absent level on an incoming record must not overwrite an existing visual level.
 		internal static bool TryGetRemoteLevel(ZDO data, int current, out int level) =>
 			data.GetInt(ZDOVars.s_level, out level) && level >= 1 && level != current

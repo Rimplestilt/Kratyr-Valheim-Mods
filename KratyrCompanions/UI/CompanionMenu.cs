@@ -185,6 +185,7 @@ namespace Kratyr.Companions
 		internal static ZDOID LifetimeInspection => IsOpen && !compendiumOpen && !ShowsSettings && !commanding && monument == ZDOID.None
 			? GameAccess.Data(selected)?.m_uid ?? selectedRosterId : ZDOID.None;
 		internal static bool RequestsRoster => monument == ZDOID.None && (ShowsSlots || ShowsSummons || ShowsNearby);
+		internal static bool NeedsBookPrices => targeted && LifetimeInspection != ZDOID.None;
 		internal static bool IsOpen { get; private set; }
 		internal static string Status = "";
 
@@ -1875,6 +1876,8 @@ namespace Kratyr.Companions
 			if (detail.State.IsSummon && data!=null) nameArea=WithSummonTimer(nameArea,data.m_uid);
 			InkIcon(new Rect(row.x+5,row.center.y-12,24,24),TemperamentIcons.Get(classGlyphs[(int)detail.Kind]),theme.Accent);
 			nameArea.xMin+=38;
+			float badgeWidth = Mathf.Min(164f, nameArea.width * 0.45f);
+			nameArea.width -= badgeWidth + 8f;
 			var content = new GUIContent(detail.Name, detail.Name);
 			int originalSize = title.fontSize;
 			while (title.fontSize > 14 && title.CalcSize(content).x > nameArea.width) title.fontSize--;
@@ -1893,6 +1896,17 @@ namespace Kratyr.Companions
 				if (nameArea.Contains(Event.current.mousePosition)) bookHint=fullName;
 			}
 			GUI.Label(nameArea, content, title);
+			if (Event.current.type == EventType.Repaint)
+			{
+				long units = !targeted && haveUsage && data != null ? DisplayQuote(data) : CompanionNetwork.BookCost(data);
+				float x = nameArea.x + Mathf.Min(nameArea.width, title.CalcSize(content).x) + 8f;
+				var badge = new Rect(x, row.center.y - 13f, badgeWidth, 26f);
+				FillChronicle(badge, Dusk);
+				FillChronicle(new Rect(x, badge.y, 3f, badge.height), Honey);
+				BookText(new Rect(x + 9f, badge.y, badge.width - 11f, badge.height),
+					"Command cost  " + (units < 0 ? "…" : Amount(units)), wideGold,
+					units < 0 ? "Waiting for host pricing" : "Command points to follow you, including star cost");
+			}
 			title.fontSize = originalSize;
 
 			int available = Math.Max(0, detail.Points - detail.PreviewPoints);

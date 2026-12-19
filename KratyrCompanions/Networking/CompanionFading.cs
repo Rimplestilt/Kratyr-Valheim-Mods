@@ -451,7 +451,9 @@ namespace Kratyr.Companions
 		{
 			bool cooldownDeath = entry.Stage == FadingStage.Cooldown;
 			entry.Unsummon = !cooldownDeath && (entry.RestoredLife >= 0f || abandoned && GameAccess.IsSummon(data));
-			if (entry.RewardPending || !entry.Unsummon && !abandoned)
+			// Expiry still removes the summon through its native unsummon path.
+			// Settle training before cleanup, including retries after a reload.
+			if (entry.RewardPending || !abandoned)
 			{
 				if (!entry.RewardPending)
 				{
@@ -460,7 +462,6 @@ namespace Kratyr.Companions
 				}
 				if (!SoulEssence.FinalizedDeath(data, entry.Token)) return;
 				entry.RewardPending = false;
-				entry.Unsummon = false;
 			}
 			entry.Stage = FadingStage.Lost;
 			entry.Clock = default;
@@ -485,7 +486,8 @@ namespace Kratyr.Companions
 			else Chronicle.HallUpdate(data,CompanionLoss.Recipient(data),entry.Unsummon?HallStatus.Expired:HallStatus.Former);
 			CompanionLoss.Report(data);
 			NotifyKeepers(data, CompanionNetwork.SummonRosterName(data) + " was permanently lost.", borrowerOnly: true);
-			Plugin.Log.LogInfo($"Finalized companion loss for {CompanionNetwork.SummonRosterName(data)} ({data.m_uid}).");
+			Plugin.Log.LogInfo($"Finalized companion loss for {CompanionNetwork.SummonRosterName(data)} ({data.m_uid}). " +
+				$"Reason={(abandoned ? "abandoned" : entry.Unsummon ? "expired" : "death")}.");
 		}
 		private static bool CooldownDeathSaved(ZDO data, long token)
 			=> FadingRules.CooldownDeathSaved(token, data.GetLong(TerminalKey, 0L), data.GetFloat(ZDOVars.s_health, 1f));

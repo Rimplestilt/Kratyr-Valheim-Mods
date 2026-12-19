@@ -8,6 +8,17 @@ namespace Kratyr.Companions
             "Happiness","Anger","Fear","Stress","Excitement","Fatigue","Boredom","Loneliness","Confidence"};
         internal static bool Authorized(bool admin,string account,string allowed)=>!string.IsNullOrWhiteSpace(account) &&
             (admin || (allowed??"").Split(',').Any(s=>s.Trim()==account));
+        internal static bool Repayment(string[] args,out long actor,out string loss,out int amount)
+        {
+            actor=0; loss=null; amount=0;
+            if(args.Length!=4 || !long.TryParse(args[1],out actor) || actor==0 ||
+                !int.TryParse(args[3],out amount) || amount<=0 || amount>1000000000)return false;
+            var pair=args[2].Split(':');
+            if(pair.Length!=2 || !long.TryParse(pair[0],out long user) || user==0 ||
+                !uint.TryParse(pair[1],out uint serial) || serial==0)return false;
+            loss=FormattableString.Invariant($"{user}:{serial}");
+            return true;
+        }
         internal static bool CanReverse(int owner,int first,int borrower,int second,bool sharedWallet)=>
             first>=0 && second>=0 && owner>=first && (second==0 || !sharedWallet && borrower>=second);
         internal static bool ChangeTrait(CreatureTrainingRecord r,TraitDefinition trait,int rank)
