@@ -68,6 +68,8 @@ namespace Kratyr.Companions
 				session.HallLoaded=true;
 				session.Archive=player.m_customData.TryGetValue(HallKey,out var raw)?HallArchive.Decode(raw):new HallArchive();
 				if(session.Archive!=null && raw!=null) TryConfirmedLinks(player,session,raw);
+				if(session.Archive!=null)
+					session.Record.ImportHonors(session.Archive);
 				if(session.Archive==null) Plugin.Log.LogWarning("Preserving unreadable or newer Hall archive without changes.");
 			}
 			return session.Archive;
@@ -87,7 +89,7 @@ namespace Kratyr.Companions
 				if(!player.m_customData.ContainsKey(backup)) player.m_customData.Add(backup,raw);
 				player.m_customData["KC.Hall.BeforeLastLink.3"]=raw;
 				StoreHall(player,session.Archive,repaired.Encode());
-				repaired.Dirty=false;repaired.Legacy=false;repaired.Schema=3;
+				repaired.Dirty=false;repaired.Legacy=false;repaired.Schema=4;
 				session.Archive=repaired;
 				Plugin.Log.LogInfo("Hall linked "+removed+" confirmed aliases. Original retained.");
 			}
@@ -124,7 +126,7 @@ namespace Kratyr.Companions
 			var data=player.m_customData;
 			if(hall.Legacy && !data.ContainsKey(backup)) data.Add(backup,data[HallKey]);
 			data[HallKey]=raw;
-			hall.Legacy=false; hall.Schema=3;
+			hall.Legacy=false; hall.Schema=4;
 		}
 		internal static bool LinkHall(Player player,HallArchive.Entry a,HallArchive.Entry b)
 		{
@@ -143,6 +145,7 @@ namespace Kratyr.Companions
 				StoreHall(player,hall,copy.Encode());
 				copy.Dirty=false;
 				sessions.GetValue(player,Load).Archive=copy;
+				Record(player)?.ImportHonors(copy);
 				return true;
 			}
 			catch(Exception){ return false; }
@@ -191,6 +194,7 @@ namespace Kratyr.Companions
 				};
 				if(hallBodies.Count<4096 && GameAccess.Instance(data.m_uid) is GameObject obj && obj && obj.TryGetComponent<Character>(out var body))
 					hallBodies[h.Key]=new WeakReference<Character>(body);
+				CreatureHistory.ReadHonors(data,h,actor);
 				if(h.Name==null) h.Name="";
 				if(h.Name.Length>120) h.Name=h.Name.Substring(0,120);
 				if(h.Species.Length>160) h.Species=h.Species.Substring(0,160);
@@ -259,6 +263,7 @@ namespace Kratyr.Companions
 			if(data.GetBool(ZDOVars.s_dead) || CompanionFading.Blocking(data)) return;
 			PinOrigin(data);
 			hallSeen[data.m_uid]=owner;
+			ShareBeloved(data);
 			HallUpdate(data,owner,borrower!=0?HallStatus.Loaned:HallStatus.LastKnown,false);
 		}
 		internal static void HallUpdate(ZDO data,long actor,HallStatus status,bool durable=true)
@@ -268,7 +273,7 @@ namespace Kratyr.Companions
 		private static string PackHall(HallSnapshot h)
 		{
 			using var buffer=new MemoryStream();
-			using(var w=new BinaryWriter(buffer)){h.Write(w); if(h.DeathEvent!=0 || h.Details.Length!=0) h.WriteProfile(w);}
+			using(var w=new BinaryWriter(buffer)){h.Write(w); h.WriteProfile(w); if(h.BelovedReceipt) w.Write(true);}
 			return Convert.ToBase64String(buffer.ToArray());
 		}
 		private static HallSnapshot UnpackHall(string text)
@@ -276,6 +281,7 @@ namespace Kratyr.Companions
 			using var r=new BinaryReader(new MemoryStream(Convert.FromBase64String(text)));
 			var h=HallSnapshot.Read(r);
 			if(r.BaseStream.Position<r.BaseStream.Length) h.ReadProfile(r);
+			if(r.BaseStream.Position<r.BaseStream.Length) h.BelovedReceipt=r.ReadBoolean();
 			return h;
 		}
 		internal static void StageFarewell(ZDO ledger,ZDO data,long actor,bool recall)
@@ -304,7 +310,7 @@ namespace Kratyr.Companions
 				var archive=Hall(player);
 				if(archive==null) return;
 				bool full=archive.Full;
-				archive.Apply(h);
+				if(archive.Apply(h)) Record(player)?.CreditHonors(archive.Find(h.Key));
 				if(!full && archive.Full)
 				{
 					Plugin.Log.LogWarning("Hall archive full. Additional entries cannot be saved.");
@@ -314,6 +320,29 @@ namespace Kratyr.Companions
 			catch(Exception e){Plugin.ReportFault("Hall update",e);}
 		}
 		// Only committed lifecycle events require a durable outbox. Ordinary samples are replaceable.
+		// Deliver just the shared honor. A borrower should not inherit the owner's other awards.
+		private static void ShareBeloved(ZDO data)
+		{
+			var pair=CreatureHistory.DevotedPair(data);
+			if(pair.Second==0 || !CompanionNetwork.IsHost) return;
+			PinOrigin(data);
+			var id=Identity(data);
+			long world=World(data);
+			if(id==ZDOID.None || world==0) return;
+			var key=$"KC.Beloved.{world}.{id.UserID}.{id.ID}";
+			foreach(long actor in new[]{pair.First,pair.Second})
+			{
+				var wallet=SoulEssence.CargoJournal(actor);
+				if(wallet==null || wallet.GetBool(key)) continue;
+				var h=CaptureHall(data,actor,HallStatus.LastKnown);
+				if(h==null || !h.Beloved) continue;
+				var receipt=new HallSnapshot { Key=h.Key, Name=h.Name, Species=h.Species, Branch=h.Branch,
+					Stars=h.Stars, Origin=h.Origin, Summon=h.Summon, Observed=h.Observed, Beloved=true, BelovedReceipt=true };
+				long before=wallet.GetLong(Sequence);
+				PublishHall(actor,receipt);
+				if(wallet.GetLong(Sequence)>before) wallet.Set(key,true);
+			}
+		}
 		internal static void PublishHall(long actor,HallSnapshot h,bool durable=true)
 		{
 			if(!Enabled || !CompanionNetwork.IsHost || actor==0 || h==null || !h.Significant) return;
@@ -321,7 +350,7 @@ namespace Kratyr.Companions
 			{
 				var local=Player.m_localPlayer;
 				bool self=local && local.GetPlayerID()==actor;
-				if(self && h.Status!=HallStatus.Fallen){AcceptHall(local,h);return;}
+				if(self && !h.BelovedReceipt && h.Status!=HallStatus.Fallen){AcceptHall(local,h);return;}
 				var player=Specializations.PlayerRecord(actor);
 				var peer=player!=null && GameAccess.PlayerId(player)==actor?ZNet.instance.GetPeer(player.GetOwner()):null;
 				bool ready=peer!=null && peer.IsReady() && peer.m_characterID==player.m_uid;

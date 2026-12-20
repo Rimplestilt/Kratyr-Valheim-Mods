@@ -709,6 +709,12 @@ internal static class Program
             Check(recovery.Count(op=>op.OpCode.Code==Mono.Cecil.Cil.Code.Ldfld && op.Operand is Mono.Cecil.FieldReference f &&
                 f.DeclaringType.Name=="Sadle" && f.Name==field)==1,"single recovery read for "+field);
         Check(RideHandling.WalkRecovery(false,true,false,4)==.8f,"manual walking");
+        Check(RideHandling.Protect(0,10,false)==15 && RideHandling.Protect(0,10,true)==20 &&
+            RideHandling.Protect(20,12,false)==20 && RideHandling.Protect(20,19,false)==24,"rider input protection never shortens attack window");
+        Check(RideHandling.Reaction(0,false)==1 && RideHandling.Reaction(0,true)==0 &&
+            RideHandling.Reaction(1,false)==0 && RideHandling.Reaction(1,true)==0 &&
+            RideHandling.Reaction(2,false)==2 && RideHandling.Reaction(2,true)==0 &&
+            RideHandling.Reaction(3,true)==2 && RideHandling.Reaction(3,false)==2 && RideHandling.Reaction(9,false)==0,"per-mount damage response");
         Check(RideHandling.WalkRecovery(true,true,false,4)==.8f,"steering overrides Auto");
         Check(RideHandling.WalkRecovery(true,false,false,4)==1f,"creature-controlled Auto");
         Check(RideHandling.WalkRecovery(false,false,false,0)==1f && RideHandling.WalkRecovery(false,true,false,.001f)==1f,"rest and stationary jitter");
@@ -1440,6 +1446,13 @@ internal static class Program
 			Check(starts.Count(method => method?.DeclaringType == body && method.Name == "Start" &&
 				method.GetParameters().Length == 0) == 1, "restore saved gear at " + body.Name + " startup");
 		var mountId = new ZDOID(135L, 47U);
+        Check(MountedPortal.AllowCargo(1,true) && MountedPortal.AllowCargo(2,false) && !MountedPortal.AllowCargo(1,false),"saddlebags respect world and individual portal settings");
+        Check(MountedPortal.Depart(true,true) && !MountedPortal.Depart(false,true) && !MountedPortal.Depart(true,false),"no dismount until teleport accepted and underway");
+        Check(MountedPortal.ExitAngles[0]==0 && MountedPortal.ExitDistance(.8f,6)==7.5f && MountedPortal.ExitDistance(4,0)>4,"portal exit front and expanded search");
+        Check(MountedPortal.ExitWindow(1,3,3,false,0,0) && MountedPortal.ExitWindow(1,3,4,true,1,1) &&
+            !MountedPortal.ExitWindow(1,3,4,false,0,0) && !MountedPortal.ExitWindow(1,3,3,false,5,0) &&
+            !MountedPortal.ExitWindow(1,3,3,false,0,5) && !MountedPortal.ExitWindow(TimeSpan.TicksPerSecond*11,3,3,false,0,0),
+            "portal reach expires and follows only the original ride handoff");
         var tripPacket=MountedPortal.ArrivalPacket(new MountedPortal.Trip { Mount=mountId, Cargo=ZDOID.None, Stamp=37, Epoch=2, Gear=3 },new UnityEngine.Vector3(15,2,17));
         foreach (var sent in new[]{tripPacket,new ZPackage(tripPacket.GetArray())})
         {
@@ -1692,6 +1705,13 @@ internal static class Program
             var rawAir=new float[9]; rawAir[5]=row[5]/100; rawAir[7]=row[6]/100;
             FlightStats Stats(string id)=>new FlightStats(id,new RidingPolicy(),rawAir,0,0,5,pilot,row[1]/100,0,row[3]/100,row[2]/100,0,(RidingGear.Grade)(int)row[4],null,0);
             var drake=Stats("Hatchling"); var bug=Stats("Seeker");
+            var ghost=Stats("KC_Construct_Wraith"); var hauler=Stats("KC_Construct_Gjall");
+            foreach(var movement in new[]{AirMode.Hover,AirMode.Cruise,AirMode.Boost,AirMode.Climb,AirMode.Descend})
+            {
+                float cost=ghost.Rate(movement,b,b,1);
+                Check(cost>drake.Rate(movement,b,b,1) && cost<bug.Rate(movement,b,b,1),"Wraith flight drain between Drake and Seeker");
+                Check(hauler.Rate(movement,b,b,1)==0 && hauler.Speed==hauler.Boost,"Gjall has sustained slow flight");
+            }
             float max=b*(1+row[2]/200);
             float TimeFor(AirMode mode)=>max/drake.Rate(mode,b,max,1);
             double remainder=0;

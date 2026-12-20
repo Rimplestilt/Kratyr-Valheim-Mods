@@ -485,7 +485,7 @@ namespace Kratyr.Companions
 			return true;
 		}
 
-		internal static void Award(ZDO data, float experience, TrainingActivity activity, long receipt = 0, bool kill = false, bool boss = false, long victoryHandler = 0,bool verifiedVictory=false, float secondary=0f)
+		internal static void Award(ZDO data, float experience, TrainingActivity activity, long receipt = 0, bool kill = false, bool boss = false, long victoryHandler = 0,bool verifiedVictory=false, float secondary=0f,ZDOID victim=default)
 		{
 			if (data?.IsOwner() != true || !(activity == TrainingActivity.Revival ? TrainingEnabled(data) : EarnsExperience(data))
 				|| Read(data) is not CreatureTrainingRecord record || !(experience > 0f)
@@ -520,7 +520,8 @@ namespace Kratyr.Companions
 			record.Award(new TrainingAward(training, earned * learning, activity, kill, boss, secondary),
 				settings.LevelCurve, settings.AttributeCurve, settings.Points, settings.Natural ? settings.NaturalCap : 0, settings.Levels);
 			if (receipt != 0) record.LastCombatAward = receipt;
-			if(verifiedVictory && boss && receipt!=0 && activity==TrainingActivity.Combat) CreatureHistory.BossVictory(data,kill);
+			if(verifiedVictory && boss && receipt!=0 && activity==TrainingActivity.Combat) CreatureHistory.BossVictory(data,kill,victim);
+			if(kill && receipt!=0 && activity==TrainingActivity.Combat) CreatureHistory.Kill(data);
 			Save(data, record);
 			if(Chronicle.Enabled && (record.Level>priorLevel || HighestNatural(record)>priorNatural || Perfect(record)>priorPerfect || (priorBalanced==0 && Balanced(record)>0)))
 			{

@@ -74,10 +74,14 @@ namespace Kratyr.Companions
 			new GuideArticle("class.beastmaster", "Classes", "Beastmaster", "Care for your pack", "Use the Creature Book to check a tamed beast’s Bond, Rest and available skills. Prevent Breeding pauses mating and birth for designated beasts. Existing pregnancies can resume once the toggle is off.", "Field orders", "Forage gathers wild food between fights; open the beast’s pack for its harvest. For Pack Hunt, select two ready beasts and mark a hostile target. Inspect ability tiles for current requirements.", "treasure hunting pack taming forage babies", "care.rest_sleep start.staff"),
 			new GuideArticle("class.warden", "Classes", "Warden", "Assign work", "Select workers with the staff, then choose a target.\nWork Detail    Aim at or mark a tree, log, deposit or breakable boulder.\nHaul    Mark dropped items.\nStockpile    Mark a chest.", "Support orders", "Rations draws food from inventory or cargo. Revival Duty needs health mead and an eligible casualty. Check targeting settings before sending a medic.", "rations revive logistics chest deposit wood ore", "start.staff chronicle.records"),
 			new GuideArticle("class.artificer", "Classes", "Artificer", "Build and service a golem", "Prepare a form and the required components at the construct workbench, then assemble and animate the kit. The golem’s book shows its current mode, condition and modification options.", "Track your work", "Inspect the core and module requirements before spending Anima Dust. Repair restores missing health. Reclaim recovers the construct as a kit; waking or redeploying the same recorded construct does not earn another Stonewright animation.", "construct kit infuse reclaim dust repair modules", "chronicle.milestones start.staff"),
-			new GuideArticle("chronicle.hall", "Chronicle", "Hall of Companions", "Compare records", "Open Player > Chronicle > Hall of Companions. All Records shows each minimum and the top three companions. Select a badge for ranks or a portrait for the saved Creature Book.\n\nOnly combine duplicate records when you know they belong to the same creature. Names can change.", "Treasures and Memorial", "Select Treasure in an owned companion's live History. Edit its card to add a title or private note.\n\nMemorial records permanent losses. Your note stays with the companion.", "gallery records history", "chronicle.records"),
+			new GuideArticle("chronicle.honors", "Chronicle", "Companion Honors",
+				"How to earn points", "Each character earns the listed Medal Points once per companion and rank. Ranks stack. Legend counts each honor category once, regardless of rank. Legend itself does not count. Beloved pays both bonded players 25 MP each. Open Chronicle > Milestones > History to review credits. Claim Rewards lets you spend each point on one Soul Essence or one Anima Dust.",
+				"All honors and rewards", "Against All Odds requires a confirmed boss victory with combat credit. Falling or being revived during that fight disqualifies the attempt. Guardian Angel counts successful Revival Duty rescues of companions. Quartermaster counts whole stacks delivered to storage. Keeper of the Flame counts only time actually restored.",
+				"honours rewards ranks badges "+HallRank.Label(HallRank.AllRanks), "chronicle.hall chronicle.points"),
+			new GuideArticle("chronicle.hall", "Chronicle", "Hall of Companions", "Compare records", "Open Player > Chronicle > Hall of Companions. All Records shows each minimum and the top three companions. Select a badge for ranks or a portrait for the saved Creature Book.\n\nOnly combine duplicate records when you know they belong to the same creature. Names can change.", "Treasures and Memorial", "Select Treasure in an owned companion's live History. Edit its card to add a title or private note.\n\nMemorial records permanent losses. Your note stays with the companion.", "gallery records history", "chronicle.records chronicle.honors"),
 			new GuideArticle("chronicle.records", "Chronicle", "Your Chronicle", "Find a record", "Open Player > Chronicle and select a category. Use the buttons at the top to change views. Records travel with your character.", "Read totals", "Each count begins when tracking started. Kill categories can overlap. A hauled item can also count as deposited, so adding the totals counts it twice.", "statistics since world source unavailable", "chronicle.milestones class.leadership"),
 			new GuideArticle("chronicle.milestones", "Chronicle", "Milestones and Deeds", "Read your medals", "A Deed grants one medal. Tracks grant only the tiers listed. Some five-stage tracks unlock a final Mythic challenge. Archived medals stay in your collection.", "Find a goal", "Select Show filters to narrow by topic, class or progress. Q and E change pages. Open a card for requirements, rewards and dates.", "medal cabinet reward achievement", "chronicle.points chronicle.records"),
-			new GuideArticle("chronicle.points", "Chronicle", "Medal Points", "Standard medal rewards", "Milestones and Deeds award Medal Points (MP) once per medal. Some awards pay a different amount. Open the card for its exact value.", "Claim rewards", "Earned MP is your lifetime total. Unclaimed MP is available to spend. Each point buys one unit of either resource. You keep every medal.\n\nOpen Milestones > Claim Rewards. Enter an amount or select Claim all, choose a resource and confirm. Multiplayer hosts must allow portable payouts.", "medal currency claim achievement soul essence anima dust", "chronicle.milestones chronicle.records"),
+			new GuideArticle("chronicle.points", "Chronicle", "Medal Points", "Standard medal rewards", "Milestones and Deeds award Medal Points (MP) once per medal. Some awards pay a different amount. Open the card for its exact value.", "Claim rewards", "Earned MP is your lifetime total. Unclaimed MP is available to spend. Each point buys one unit of either resource. You keep every medal.\n\nOpen Milestones > Claim Rewards. Enter an amount or select Claim all, choose a resource and confirm. Multiplayer hosts must allow portable payouts.", "medal currency claim achievement soul essence anima dust", "chronicle.milestones chronicle.records chronicle.honors"),
 			});
 		}
 		private static bool compendiumOpen,guideTyping,clearGuideFocus;
@@ -218,6 +222,26 @@ namespace Kratyr.Companions
 			LoadBookmarks();
 			guideArticle=page;
 			if(page!=null) guideCategory=page.Category;
+		}
+		private static void DrawHonorGuide()
+		{
+			string family=null;
+			foreach(var rank in HallRank.All)
+			{
+				if(family!=rank.Family)
+				{
+					family=rank.Family;
+					GUILayout.Space(9);
+					GuideLabel((ulong)rank.Id>uint.MaxValue ? rank.Name : family,sectionStyle);
+				}
+				GUILayout.BeginHorizontal();
+				var badge=GUILayoutUtility.GetRect(32,26,GUILayout.Width(32));
+				if(Event.current.type==EventType.Repaint) DrawHonorBadge(badge,rank);
+				GUILayout.Label(rank.Caption,loyaltyStyle,GUILayout.Width(210));
+				GUILayout.Label(rank.Requirement,labelStyle,GUILayout.ExpandWidth(true));
+				GUILayout.Label($"+{rank.Points} MP",loyaltyStyle,GUILayout.Width(85));
+				GUILayout.EndHorizontal();
+			}
 		}
 		private static void GuideShortcut(Rect rect,string id)
 		{
@@ -406,6 +430,7 @@ namespace Kratyr.Companions
 				DrawGuidePictures(article.Id,1);
 				GuideLinks(article,1);GUILayout.Space(12);
 				GuideLabel(article.SecondHeading,sectionStyle);GuideBodyText(article.SecondBody,article.ColoredSecond);DrawGuidePictures(article.Id,2);
+				if(article.Id=="chronicle.honors") DrawHonorGuide();
 				if(article.Id=="chronicle.points" || article.Id=="creature.training") DrawGuideCurrencies();
 				GuideLinks(article,2);GUILayout.Space(16);
 				}

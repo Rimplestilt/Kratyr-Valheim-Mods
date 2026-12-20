@@ -1,9 +1,9 @@
 {
-    "name":  "Kratyr_Companions",
-    "version_number":  "0.34.47",
-    "website_url":  "https://discord.gg/EtU3YtV97t",
-    "description":  "Train beasts, lead tamed enemies, sustain summons and build golems. Issue group orders, develop unique traits and build trust with your companions.",
-    "dependencies":  [
-                         "denikson-BepInExPack_Valheim-5.4.2360"
-                     ]
+  "name": "Kratyr_Companions",
+  "version_number": "0.34.61",
+  "website_url": "https://discord.gg/EtU3YtV97t",
+  "description": "Train beasts, lead tamed enemies, sustain summons and build golems. Issue group orders, develop unique traits and build trust with your companions.",
+  "dependencies": [
+    "denikson-BepInExPack_Valheim-5.4.2360"
+  ]
 }

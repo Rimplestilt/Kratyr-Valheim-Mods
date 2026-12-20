@@ -12,7 +12,41 @@ namespace Kratyr.Companions
 			AutoKey = "KC.Construct.AutoRepairRank", AutoActor = "KC.Construct.AutoRepairActor", HandFuel = "KC.Construct.AutoRepairFromHandler",
 			BlastReady = "KC.Construct.DischargeReady", BurnUntil = "KC.Construct.BurnUntil",
 			BurnPoint = "KC.Construct.BurnPoint";
-		internal const string ChargeReady = "KC.Construct.ChargeReady", PreviousCharge = "KC.Construct.PreviousCharge";
+		private const string AutoChargeKey = "KC.Construct.AutoChargeHandler";
+		private static readonly HashSet<Construct> loadedGolems = new();
+		private static float nextAutoCheck;
+		internal static bool AutoCharge(ZDO data, long actor) => actor != 0 && data.GetLong(AutoChargeKey) == actor;
+		internal static void CheckAutoCharge()
+		{
+			if (Loaded == 0 || Time.unscaledTime < nextAutoCheck) return;
+			nextAutoCheck = Time.unscaledTime + 5f;
+			var player = Player.m_localPlayer;
+			if (!player || !SummonLifetime.Enabled || CompanionNetwork.LocalOrdersBlocked || CompanionAbilities.LocalRank(CompanionAbility.Recharge) <= 0) return;
+			long actor = player.GetPlayerID();
+			foreach (var golem in loadedGolems)
+			{
+				if (!golem || golem.Data is not ZDO data || !AutoCharge(data, actor) && !HasEscort(data, actor) ||
+					OperationBlock(player, golem, CompanionAbility.Recharge) != null) continue;
+				if (!SummonLifetimeRules.ChargeAllowed(true, HighCharge(data), golem.ChargeCombat())) continue;
+				var escort = Escort(data, actor);
+				float range = 10f * (1f + golem.CoreEffect(CoreStat.Range));
+				foreach (var creature in Character.GetAllCharacters())
+				{
+					if (!creature || (creature.transform.position - data.GetPosition()).sqrMagnitude > range * range) continue;
+					var candidate = GameAccess.Data(creature);
+					if (candidate == null) continue;
+					var time = SummonLifetime.View(candidate.m_uid);
+					if (!time.Managed || time.Seconds <= 0 || time.Seconds >= time.Maximum ||
+						!SummonLifetimeRules.RechargeEligible(FadingRules.CanRevive(actor, GameAccess.SummonerId(candidate), candidate.GetLong(CompanionState.BorrowerKey)), candidate.m_uid == escort)) continue;
+					// The host repeats this check using exact timers and current bonuses.
+					double amount = SummonLifetimeRules.RechargeAmount(golem.EffectiveRank(CompanionAbility.Recharge,
+						CompanionAbilities.LocalRank(CompanionAbility.Recharge)), golem.CoreEffect(CoreStat.Power));
+					if (time.Maximum - time.Seconds + 1 < amount && time.Seconds > 12) continue;
+					SummonLifetime.StartRecharge(data, true);
+					break;
+				}
+			}
+		}
 		private static long Clock => (long)(1000d * ZNet.instance.GetTimeSeconds());
 		internal CompanionAbility ActiveMode => ModeFor(Data);
 		internal static bool PoweredOverdrive(ZDO data) => ModeFor(data)==CompanionAbility.Overdrive && data.GetLong(FuelUntil)>Clock;
@@ -45,7 +79,7 @@ namespace Kratyr.Companions
 				CompanionAbility.DefenseMode => $"{stat.Show(r => 100f * ((1f - DefenseIncoming(r)) * modePower), "%")} less damage taken; {stat.Show(r => 100f * (1f - DefenseMovement(r)), "%")} slower movement; {stat.Show(r => 100f * (1f - DefenseSpeed(r)), "%")} slower attacks",
 				CompanionAbility.SpeedMode => $"+{20f * modePower:0.#}% movement; -10% damage; +15% damage taken; 2x joint wear and 1.25x other wear",
 				CompanionAbility.AttackMode => $"+{25f * modePower:0.#}% damage; +50% damage taken",
-				CompanionAbility.Recharge => $"5s charge; +{stat.Show(r => (30f + 10f * Math.Max(0, r - 1)) * (1f + (target ? target.CoreEffect(CoreStat.Power) : 0f)), "s")} per eligible summon in {(10f * (1f + (target ? target.CoreEffect(CoreStat.Range) : 0f))):0.##} m",
+				CompanionAbility.Recharge => $"{5f * (1f - (target ? CreatureTraining.Focus(target.Data) : 0f)):0.##}s charge; +{stat.Show(r => (float)SummonLifetimeRules.RechargeAmount(r, target ? target.CoreEffect(CoreStat.Power) : 0f), "s")} per eligible summon in {(10f * (1f + (target ? target.CoreEffect(CoreStat.Range) : 0f))):0.##} m",
 				CompanionAbility.Discharge => $"{(target ? target.BlastRadius : 6f):0.##} m fire blast and {(target ? target.BurnSeconds : 5f):0.##}s burn; {stat.Show(r => CoreCost(r) * (target ? target.DischargeWear : 1f - .1f * mechanist), "%")} maximum core durability; {stat.Show(r => BlastCooldown(r)*cooldown, "s")} cooldown",
 				_ => "Standard movement, damage and wear"
 			};
@@ -65,7 +99,7 @@ namespace Kratyr.Companions
 				if (data.GetLong(BlastReady, 0) > Clock) return $"Ready in {Math.Ceiling((data.GetLong(BlastReady, 0) - Clock) / 1000d)}s";
 				if (target.Condition(ConstructPart.Core) < CoreCost(rank) * target.DischargeWear) return "Insufficient core durability";
 			}
-			if (order == CompanionAbility.Recharge && data.GetLong(ChargeReady, 0) > Clock) return "Charging";
+			if (order == CompanionAbility.Recharge && SummonLifetime.Charging(data)) return "Recharging summons";
 			if ((order == CompanionAbility.Overdrive && target.ActiveMode != order || order == CompanionAbility.Recharge) && ConstructPockets.Tier(data) == 0) return "Requires Pockets";
 			return null;
 		}
@@ -75,6 +109,18 @@ namespace Kratyr.Companions
 			if (CompanionNetwork.BlockLocalOrder()) return;
 			string issue = OperationBlock(player, this, order);
 			if (issue != null) { Plugin.Notify(issue); return; }
+			if (order == CompanionAbility.Recharge)
+			{
+				if (!SummonLifetime.Enabled) { Plugin.Notify("Summon lifetime is disabled."); return; }
+				var marked = CommandStaff.TargetFor(CompanionAbility.Recharge, ZDOID.None);
+				if (Data.GetBool(UseEscortKey, true) && marked != ZDOID.None && marked != Escort(Data,player.GetPlayerID()))
+				{
+					AssignEscort(player, marked);
+					return;
+				}
+				SummonLifetime.StartRecharge(Data, false);
+				return;
+			}
 			if (!Data.IsOwner()) { QueueService(player, null, false, operation: () => RequestOperation(player, order)); return; }
 			int rank = EffectiveRank(order,CompanionAbilities.LocalRank(order));
 			if (order == CompanionAbility.Discharge)
@@ -88,17 +134,6 @@ namespace Kratyr.Companions
 				var parts = Integrity(Data);
 				parts.y = Mathf.Max(0f, parts.y - CoreCost(rank) * DischargeWear);
 				CommitCondition(Data, parts);
-				return;
-			}
-			if (order == CompanionAbility.Recharge)
-			{
-				if (!SummonLifetime.Enabled) { Plugin.Notify("Summon lifetime is disabled."); return; }
-				if (!Spend("Coal", 1) && !Spend("Resin", 3)) { Plugin.Notify("Requires one coal or three resin in Pockets."); return; }
-				Data.Set(PreviousCharge, Data.GetLong(ChargeReady, 0L));
-				Data.Set(ChargeReady, Clock + (long)(5000d * (1f - CreatureTraining.Focus(Data))));
-				CreatureTraining.PracticeCooldown(Data);
-				ZDOMan.instance.ForceSendZDO(Data.m_uid);
-				SummonLifetime.StartRecharge(Data);
 				return;
 			}
 			if (ActiveMode == order) order = CompanionAbility.NormalMode;
@@ -121,7 +156,11 @@ namespace Kratyr.Companions
 		{
 			if (!Data.IsOwner() || ConstructPockets.Tier(Data) == 0) return false;
 			var bag = WardenCargo.Read(Data);
-			if (bag == null) return false;
+			return bag != null && RemoveFuel(bag, prefab, amount) && WardenCargo.Write(Data, bag);
+		}
+
+		internal static bool RemoveFuel(Inventory bag, string prefab, int amount)
+		{
 			int total = 0;
 			foreach (var item in bag.GetAllItems()) if (Deployment.IsItem(item, prefab)) total += item.m_stack;
 			if (total < amount) return false;
@@ -133,7 +172,7 @@ namespace Kratyr.Companions
 				amount -= take;
 				if (amount == 0) break;
 			}
-			return WardenCargo.Write(Data, bag);
+			return amount == 0;
 		}
 
 		private bool BurnFuel(int left)
@@ -222,6 +261,21 @@ namespace Kratyr.Companions
 						Data.Set(HandFuel, !auto && !pockets);
 					}));
 				GUILayout.Label(pockets ? "Uses 1 resin or coal from Pockets." : "Uses 1 resin or coal from your inventory while you are within 5 m.");
+			}
+			if (pockets && CompanionAbilities.LocalRank(CompanionAbility.Recharge) > 0 && CreatureAbilityUi.Section("Recharge", button, queue))
+			{
+				long actor = player.GetPlayerID();
+				DrawRechargeSettings(player, button, queue, Change);
+				bool enabled = AutoCharge(Data, actor) || HasEscort(Data, actor);
+				if (GUILayout.Toggle(enabled, "Auto Charge") != enabled)
+					queue(() => Change(() => {
+						if (!enabled && CompanionNetwork.BlockLocalOrder()) return;
+						if (enabled) CancelRecharge(Data);
+						else Data.Set(AutoChargeKey, actor);
+						ZDOMan.instance.ForceSendZDO(Data.m_uid);
+					}));
+				GUILayout.Label("Checks every 5s. Waits for a full charge of missing time or imminent expiry.");
+				GUILayout.Label("Uses 1 coal or 3 resin from Pockets only when time is restored.");
 			}
 			if (!pockets || CompanionAbilities.LocalRank(CompanionAbility.Overdrive) <= 0 || !CreatureAbilityUi.Section("Overdrive", button, queue)) return;
 			int limit = Mathf.Clamp(Data.GetInt(LimitKey, 10), 1, 100);

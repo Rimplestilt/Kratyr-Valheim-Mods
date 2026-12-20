@@ -14,14 +14,16 @@ namespace Kratyr.Taming
 		private const string Departure="KT.PortalDeparture.v1";
 		private static CustomRPC rpc;
 		[ThreadStatic] private static int scope;
+		[ThreadStatic] private static string refusal;
 		private static Trip pending,arriving;
         private static float nextCheck;
 		internal sealed class Trip
 		{
 			internal ZDOID Mount, Cargo, Player;
-            internal bool Automatic, Requested;
+            internal bool Automatic;
 			internal long Stamp, Epoch, Gear;
-			internal Vector3 Origin, Start, Target;
+			internal Vector3 Origin, Start, Target, Forward;
+			internal float RiderTop, RetryLanding, LandingDeadline;
 			internal float Radius, Height, Deadline;
 		}
 
@@ -42,10 +44,17 @@ namespace Kratyr.Taming
 			var go=type!=null && info!=null ? AccessTools.DeclaredMethod(type,"Go",new[]{info,typeof(bool),typeof(long)}) : null;
 			if (go?.ReturnType==typeof(bool))
 				h.Patch(go,prefix:new HarmonyMethod(typeof(MountedPortal),nameof(Enter)){priority=Priority.First},
-					finalizer:new HarmonyMethod(typeof(MountedPortal),nameof(Leave)));
+					finalizer:new HarmonyMethod(typeof(MountedPortal),nameof(LeaveGreatest)));
 		}
 		private static void EnterNative(bool ___m_allowAllItems,out int __state) { __state=scope; scope=___m_allowAllItems ? 2 : 1; }
-		private static void Enter(out int __state) { __state=scope; scope=1; }
+		private static void Enter(bool __1, out int __state) { __state=scope; scope=__1 ? 2 : 1; refusal=null; }
+		// Travel.Go displays its generic item warning for any failed TeleportTo.
+		private static void LeaveGreatest(int __state)
+		{
+			scope=__state;
+			if (refusal != null) MountRuntime.Message(refusal);
+			refusal=null;
+		}
 		private static void Leave(int __state) => scope=__state;
 		private static void EnterDungeon(out int __state) { __state=scope; scope=2; }
         internal static void Clear() => pending=arriving=null;
@@ -59,18 +68,21 @@ namespace Kratyr.Taming
                 (p.transform.position-t.Target).sqrMagnitude>16) { arriving=null; return; }
             if (RideHandling.Current is GroundMount riding)
             {
-                if (riding.Data?.m_uid==t.Mount && RideHandling.OwnsRide() && t.Automatic && !RideHandling.Automatic) RideHandling.Toggle();
+                if (riding.Data?.m_uid==t.Mount && RideHandling.OwnsRide())
+                {
+                    riding.Data.Set(Departure+".arrived",0L);
+                    if (t.Automatic && !RideHandling.Automatic) RideHandling.Toggle();
+                }
                 arriving=null;
                 return;
             }
-            if (t.Requested || !ZNetScene.instance || p.IsAttached() || p.GetDoodadController()!=null) return;
+            if (!ZNetScene.instance || p.IsAttached() || p.GetDoodadController()!=null || MountRuntime.RequestPending) return;
             var obj=ZNetScene.instance.FindInstance(t.Mount);
             if (!obj || !obj.TryGetComponent<Character>(out var body)) return;
             var m=MountRuntime.Bind(body);
             var d=m?.Data;
             if (d==null || d.GetLong(GroundMount.Epoch)!=t.Epoch || d.GetLong(Departure)!=0 || d.GetLong(GroundMount.EquipmentRevision)!=t.Gear ||
-                !m.Near(p) || m.Occupied || !m.CanRide(p)) return;
-            t.Requested=true;
+                m.Occupied || !m.CanRide(p)) return;
             MountRuntime.ResumeAtExit(m);
         }
         internal static void KeeperTravel(Player player,Vector3 point)
@@ -81,9 +93,17 @@ namespace Kratyr.Taming
             try { scope=1; if(!player.TeleportTo(point,player.transform.rotation,true))MountRuntime.Message("Travel refused."); }
             finally { scope=previous; }
         }
-		private static bool Refuse(string reason) { MountRuntime.Message(reason); return false; }
+		private static bool Refuse(string reason)
+		{
+			if (scope!=0) refusal=reason;
+			Plugin.Log.LogInfo("Mounted portal refused: "+reason);
+			MountRuntime.Message(reason);
+			return false;
+		}
+		internal static bool AllowCargo(int portalScope, bool worldAllows) => portalScope==2 || worldAllows;
+		internal static bool Depart(bool accepted, bool teleporting) => accepted && teleporting;
 
-		internal static bool Begin(Player p,Vector3 destination,out Trip trip)
+		internal static bool Begin(Player p,Vector3 destination,Quaternion rotation,out Trip trip)
 		{
 			trip=null;
 			if (p!=Player.m_localPlayer || !(p.GetDoodadController() is Sadle saddle)) return true;
@@ -100,7 +120,8 @@ namespace Kratyr.Taming
 				return Refuse("Wait for control of your mount before travelling.");
 			var d=m.Data;
 			var size=m.Body.GetCollider().bounds.size;
-			var t=new Trip { Automatic=RideHandling.Automatic,Mount=d.m_uid,Player=p.GetZDOID(),Start=p.transform.position,Origin=m.Body.transform.position,Target=destination,
+			var t=new Trip { Automatic=RideHandling.Automatic,Mount=d.m_uid,Player=p.GetZDOID(),Start=p.transform.position,Origin=m.Body.transform.position,Target=destination,Forward=rotation*Vector3.forward,
+				RiderTop=Mathf.Max(size.y,p.transform.position.y-m.Body.transform.position.y+1.7f),
 				Stamp=ZNet.instance.GetTime().Ticks,Epoch=d.GetLong(GroundMount.Epoch),Gear=d.GetLong(GroundMount.EquipmentRevision),
 				Radius=Mathf.Max(.35f,Mathf.Max(size.x,size.z)*.5f),Height=size.y,Deadline=Time.unscaledTime+45f };
 			string token=d.GetString(MountCargo.Token);
@@ -109,7 +130,7 @@ namespace Kratyr.Taming
 				if (CreatureCargo.Busy(d)) return Refuse("Close the saddlebags first.");
 				try
 				{
-					if (d.GetInt(CreatureCargo.Count)>0 && !CreatureCargo.Decode(CreatureCargo.Bytes(d),CreatureCargo.Rows(d)).IsTeleportable(scope==2))
+					if (d.GetInt(CreatureCargo.Count)>0 && !CreatureCargo.Decode(CreatureCargo.Bytes(d),CreatureCargo.Rows(d)).IsTeleportable(AllowCargo(scope,ZoneSystem.instance && ZoneSystem.instance.GetGlobalKey(GlobalKeys.TeleportAll))))
 						return Refuse("Your saddlebags contain items that cannot pass through this portal.");
 				}
 				catch { return Refuse("Check saddlebag contents before travelling."); }
@@ -118,15 +139,21 @@ namespace Kratyr.Taming
 			{
 				return Refuse("Open the saddlebags once to import their contents before travelling.");
             }
-            p.StopDoodadControl();
-			if (p.GetDoodadController()!=null) return false;
+			// Stay seated until the game has accepted travel, including its cooldown check.
 			trip=t;
 			return true;
 		}
 
 		internal static void Accepted(Player p,Trip t,bool accepted)
 		{
-			if (t==null || !accepted || !p.IsTeleporting()) return;
+			if (t==null) return;
+			if (!Depart(accepted,p.IsTeleporting())) { Refuse("Portal not ready. Wait a moment and retry."); return; }
+			// Portal departure needs no standable spot beside the mount. Ordinary dismounts still do.
+			var mount=MountRuntime.Riding(p);
+			if (mount!=null && mount.Data?.m_uid==t.Mount) MountRuntime.ForceEnd(mount);
+			else if (p.GetDoodadController() is Sadle saddle && RideHandling.Current?.Controller==saddle &&
+				RideHandling.Current.Data?.m_uid==t.Mount) p.StopDoodadControl();
+			if (p.GetDoodadController()!=null) { Refuse("Mount could not disengage for portal travel."); return; }
 			var d=ZDOMan.instance.GetZDO(t.Mount);
 			if (d==null || !d.IsOwner()) return;
 			// A one-use stamp on the original, never a second copy of a creature or inventory.
@@ -149,11 +176,19 @@ namespace Kratyr.Taming
 			{
 				var t=pending;
 				if (t==null || __instance!=Player.m_localPlayer || __instance.IsTeleporting()) return;
-				pending=null;
 				var here=__instance.transform.position;
-				if (!Plugin.Ready || __instance.IsDead() || __instance.GetZDOID()!=t.Player || Time.unscaledTime>t.Deadline ||
-					!Arrived((here-t.Start).sqrMagnitude,(here-t.Target).sqrMagnitude)) return;
-				if (!Landing(here,t,out var point)) { Refuse("No clear ground for your mount at this portal."); return; }
+				float now=Time.unscaledTime;
+				if (!Plugin.Ready || __instance.IsDead() || __instance.GetZDOID()!=t.Player || now>t.Deadline ||
+					!Arrived((here-t.Start).sqrMagnitude,(here-t.Target).sqrMagnitude)) { pending=null; return; }
+				if (now<t.RetryLanding) return;
+				if (t.LandingDeadline==0f) t.LandingDeadline=now+2f;
+				if (!Landing(here,t,out var point))
+				{
+					if (now<t.LandingDeadline) { t.RetryLanding=now+.35f; return; }
+					pending=null;
+					Refuse("No clear ground for your mount at this portal."); return;
+				}
+				pending=null;
 				t.Target=here;
                 t.Deadline=Time.unscaledTime+10f;
                 arriving=t;
@@ -174,22 +209,59 @@ namespace Kratyr.Taming
 			packet.SetPos(0);
 			return packet;
 		}
+		internal static readonly float[] ExitAngles={0,22,-22,45,-45,68,-68,90,-90,120,-120,150,-150,180};
+		internal static float ExitDistance(float radius,int ring)
+		{
+			float first=Math.Min(9f,radius+1.1f);
+			return first+(Math.Min(9f,Math.Max(7.5f,first))-first)*ring/6f;
+		}
 		private static bool Landing(Vector3 here,Trip t,out Vector3 point)
 		{
 			int floor=LayerMask.GetMask("terrain","piece","Default","static_solid");
-			int obstacles=floor|LayerMask.GetMask("vehicle","character","character_net");
+			int solid=floor|LayerMask.GetMask("Default_small","vehicle");
+			int obstacles=solid|LayerMask.GetMask("character","character_net");
 			float r=t.Radius,h=Mathf.Max(2*r,t.Height);
-			for(int i=0;i<32;i++)
+			var forward=Vector3.ProjectOnPlane(t.Forward,Vector3.up).normalized;
+			if (forward.sqrMagnitude<.5f) forward=Vector3.forward;
+			// Prefer the exit fan, then use side and rear lanes only if the front is blocked.
+			for(int pass=0;pass<2;pass++)
+			for(int ring=0;ring<=6;ring++)
+			for(int lane=pass==0?0:7;lane<(pass==0?7:ExitAngles.Length);lane++)
 			{
-				float distance=Mathf.Min(10f,r+1.1f+(i/8)*.55f);
-				var offset=Quaternion.Euler(0,90+i*45+(i/8)*11,0)*Vector3.forward*distance;
+				var direction=Quaternion.AngleAxis(ExitAngles[lane],Vector3.up)*forward;
+				var offset=direction*ExitDistance(r,ring);
 				if (!Physics.Raycast(here+offset+Vector3.up*1.2f,Vector3.down,out var hit,3.7f,floor,QueryTriggerInteraction.Ignore) ||
 					hit.normal.y<.72f) continue;
 				point=hit.point+Vector3.up*.15f;
-				if (!Physics.CheckCapsule(point+Vector3.up*r,point+Vector3.up*(h-r),r,obstacles,QueryTriggerInteraction.Ignore)) return true;
+				if (Physics.Linecast(here+Vector3.up,point+Vector3.up,solid,QueryTriggerInteraction.Ignore) ||
+					Physics.CheckCapsule(point+Vector3.up*r,point+Vector3.up*(h-r),r,obstacles,QueryTriggerInteraction.Ignore) ||
+					Physics.CheckCapsule(point+Vector3.up*.35f,point+Vector3.up*(t.RiderTop-.35f),.35f,obstacles,QueryTriggerInteraction.Ignore)) continue;
+				float width=Mathf.Min(r*.7f,1.5f);
+				var side=Vector3.Cross(direction,Vector3.up)*width;
+				if (Supported(point+side) && Supported(point-side) && Supported(point+direction*width) && Supported(point-direction*width)) return true;
 			}
 			point=default;
 			return false;
+			bool Supported(Vector3 sample) => Physics.Raycast(sample+Vector3.up*.45f,Vector3.down,out var support,1.2f,floor,
+				QueryTriggerInteraction.Ignore) && support.normal.y>=.7f;
+		}
+
+		// Only the original rider can reach the just-delivered saddle, including the single
+		// epoch increment while the ride request transfers control to that rider.
+		internal static bool ExitWindow(long age,long expected,long epoch,bool granted,float riderSq,float mountSq) =>
+			age>=0 && age<=TimeSpan.TicksPerSecond*10 && (epoch==expected || granted && epoch==expected+1) &&
+			riderSq<=4f && mountSq<=4f;
+		internal static bool ExitReach(GroundMount mount,Player p)
+		{
+			var d=mount.Data;
+			if (!p || !mount.Body || d==null || !ZNet.instance || d.GetLong(Departure)!=0 ||
+				d.GetLong(Departure+".rider")!=p.GetPlayerID() || p.GetPlayerID()==0) return false;
+			long arrived=d.GetLong(Departure+".arrived");
+			if (arrived<=0 || !ExitWindow(ZNet.instance.GetTime().Ticks-arrived,d.GetLong(Departure+".epoch"),d.GetLong(GroundMount.Epoch),
+				d.GetLong(ZDOVars.s_user)==p.GetZDOID().UserID,(p.transform.position-d.GetVec3(Departure+".exit",Vector3.positiveInfinity)).sqrMagnitude,
+				(mount.Body.transform.position-d.GetVec3(Departure+".landing",Vector3.positiveInfinity)).sqrMagnitude)) return false;
+			return !Physics.Linecast(p.transform.position+Vector3.up,mount.Body.transform.position+Vector3.up,
+				LayerMask.GetMask("terrain","piece","Default","static_solid","vehicle"),QueryTriggerInteraction.Ignore);
 		}
 
 		private static IEnumerator Receive(long sender,ZPackage packet)
@@ -209,7 +281,7 @@ namespace Kratyr.Taming
 		private static IEnumerator Reply(long sender,ZPackage packet)
 		{
 			if (ZNet.instance && ZNet.instance.GetServerPeer()?.m_uid==sender && packet.Size()==4)
-				Refuse("Your mount could not complete the portal trip.");
+			{ arriving=null; Refuse("Your mount could not complete the portal trip."); }
 			yield break;
 		}
 		private static ZDO PlayerData(long sender) => ZNet.instance.GetAllCharacterZDOS().Find(x=>x.m_uid.UserID==sender && x.GetOwner()==sender);
@@ -217,7 +289,7 @@ namespace Kratyr.Taming
 		{
 			packet.SetPos(0);
 			if (Move(sender,packet)) return;
-			if (sender==ZNet.GetUID()) Refuse("Your mount could not complete the portal trip.");
+			if (sender==ZNet.GetUID()) { arriving=null; Refuse("Your mount could not complete the portal trip."); }
 			else { var reply=new ZPackage(); reply.Write(0); rpc.SendPackage(sender,reply); }
 		}
 		private static bool Move(long sender,ZPackage packet)
@@ -257,15 +329,15 @@ namespace Kratyr.Taming
 			else if (token.Length!=0 && RidingItems.Bags(d.GetString(GroundMount.Bags))) return false;
 			if (!d.IsOwner()) d.SetOwner(ZNet.GetUID());
 			d.Set(Departure,0L);
-			if (delivered && (d.GetPosition()-here).sqrMagnitude<=6.25f) point=d.GetPosition();
-			else
+			d.Set(Departure+".arrived",ZNet.instance.GetTime().Ticks);
+			d.Set(Departure+".epoch",epoch);
+			d.Set(Departure+".exit",here);
+			d.Set(Departure+".landing",point);
+			Relocate(d,point);
+			if (d.GetBool(ZDOVars.s_patrol))
 			{
-				Relocate(d,point);
-				if (d.GetBool(ZDOVars.s_patrol))
-				{
-					d.Set(ZDOVars.s_patrolPoint,point);
-					if (obj) obj.GetComponent<BaseAI>()?.SetPatrolPoint();
-				}
+				d.Set(ZDOVars.s_patrolPoint,point);
+				if (obj) obj.GetComponent<BaseAI>()?.SetPatrolPoint();
 			}
 			if (vault!=null) Relocate(vault,point+Vector3.up*.4f);
 			ZDOMan.instance.ForceSendZDO(d.m_uid);

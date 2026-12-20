@@ -154,12 +154,12 @@ internal static class Program
 		var unranked = CreatureTrainingRecord.Decode(Convert.ToBase64String(legacy.Concat(BitConverter.GetBytes((ushort)CreatureTrait.Hardy)).ToArray()));
 		Check(unranked?.Traits[0] == CreatureTrait.Hardy && unranked.TraitRank(0) == 1, "existing v2 traits keep their normal strength");
 		var upgrades = new CreatureTrainingRecord { Points = 40, Traits = new[] { CreatureTrait.Hardy, CreatureTrait.Swift } };
-		Check(upgrades.ReplaceTrait(0, CreatureTrait.Amphibious, 3, 100L) && upgrades.Points == 35
+		Check(upgrades.ReplaceTrait(0, CreatureTrait.Amphibious, 3, 100L) && upgrades.Points == 38
 			&& upgrades.Traits[1] == CreatureTrait.Amphibious && upgrades.TraitRank(1) == 3
 			&& !upgrades.ReplaceTrait(0, CreatureTrait.Hardy, 1, 100L), "trait replacement preserves rank through sorting and cannot apply twice");
 		Check(upgrades.StarPrice == 5 && upgrades.BuyStar(1, 50, 101L) && upgrades.StarPrice == 10
 			&& !upgrades.BuyStar(1, 50, 102L) && !upgrades.BuyStar(2, 1, 102L)
-			&& upgrades.BuyStar(2, 50, 102L) && upgrades.StarPrice == 15 && upgrades.Points == 20,
+			&& upgrades.BuyStar(2, 50, 102L) && upgrades.StarPrice == 15 && upgrades.Points == 23,
 			"star pricing follows paid upgrades and disallows a repeated level, receipt or purchase above the cap");
 		byte[] expanded = Convert.FromBase64String(upgrades.Encode());
 		byte[] twelve = expanded.Skip(1).Take(193).Concat(expanded.Skip(206)).ToArray();
@@ -213,9 +213,9 @@ internal static class Program
 		upgrades = CreatureTrainingRecord.Decode(upgrades.Encode());
 		Check(upgrades?.TrainedLevel == 3 && upgrades.StarPurchases == 2 && upgrades.TraitRank(1) == 3 && upgrades.LastSpecialSpend == 102L,
 			"star upgrades, ranks and special spend receipts survive a save");
-		Check(upgrades.AddTrait(CreatureTrait.Hardy, 1, 103L) && upgrades.Points == 17
+		Check(upgrades.AddTrait(CreatureTrait.Hardy, 1, 103L) && upgrades.Points == 20
 			&& upgrades.Traits.Length == 3 && !upgrades.AddTrait(CreatureTrait.Hardy, 1, 104L)
-			&& upgrades.SpecialSpend(CreatureTrainingRecord.ReliabilityPrice, 104L) && upgrades.Points == 16
+			&& upgrades.SpecialSpend(CreatureTrainingRecord.ReliabilityPrice, 104L) && upgrades.Points == 19
 			&& !upgrades.SpecialSpend(CreatureTrainingRecord.ReliabilityPrice, 104L), "trait additions cost three points and Reliability spends are idempotent");
 		var respec = new CreatureTrainingRecord { Points = 22, Level = 12, XP = 2.25f, LifetimeXP = 213, StarPurchases = 1, TrainedLevel = 2 };
 		respec.Attributes[3].Natural = 9;
@@ -903,6 +903,16 @@ internal static class Program
 			Gift(100,false,0,out _) != null && Gift(100,true,10,out _) != null, "summon needs unrounded full bond plus staff and claim space");
 		Check(Gift(100,true,9,out var gifted) == null && gifted.IsSummon && gifted.Owner == 2 && gifted.Borrower == 0 &&
 			gifted.Controller == summonLoan.Controller && !gifted.Loanable, "permanent gift preserves summon and follower state");
+		Check(SummonLifetimeRules.RechargeEligible(false,true) && !SummonLifetimeRules.RechargeEligible(false,false) &&
+			SummonLifetimeRules.RechargeEligible(true,false), "Recharge only adds the assigned foreign summon");
+		Check(!SummonLifetimeRules.ChargeAllowed(true,false,true) && SummonLifetimeRules.ChargeAllowed(true,true,true) &&
+			SummonLifetimeRules.ChargeAllowed(true,false,false) && SummonLifetimeRules.ChargeAllowed(false,false,true),
+			"Low priority pauses automatic charging in combat but permits manual orders");
+		Check(SummonLifetimeRules.RechargeAmount(3, .2)==60 && SummonLifetimeRules.RechargeAmount(1, 0)==30, "Recharge effective rank and core power");
+		Check(SummonLifetimeRules.RechargeGain(99.7,100,30)==0 && SummonLifetimeRules.RechargeGain(100,100,30)==0 && SummonLifetimeRules.RechargeGain(0,100,30)==0 &&
+			SummonLifetimeRules.RechargeGain(97,100,30)==3, "Recharge skips full and expired summons and caps gains");
+		Check(!SummonLifetimeRules.AutoRechargeDue(100,100,30,5) && !SummonLifetimeRules.AutoRechargeDue(98,100,30,5) &&
+			SummonLifetimeRules.AutoRechargeDue(70,100,30,5) && SummonLifetimeRules.AutoRechargeDue(10,20,30,5), "Auto Charge waits for useful time or imminent expiry");
 		Check(SummonLifetimeRules.TransferSeconds(300,600,900)==450 && SummonLifetimeRules.TransferSeconds(450,900,600)==300 &&
 			SummonLifetimeRules.TransferSeconds(0,900,600)==0, "gift preserves remaining lifetime fraction");
 		var orphan = loan;
@@ -1035,6 +1045,14 @@ internal static class Program
 
 	private static void Main()
 	{
+		var layout = new StaffLayout(new[]{"Feed","Hold","Sleep","Resize"}, "Hold,-Feed,Hold,Missing,-Sleep");
+		Check(layout.Encode()=="Hold,-Feed,-Sleep,Resize","staff layout retains hidden abilities and adds new abilities");
+		var draft = new StaffLayout(new[]{"Feed","Hold","Resize"},layout.Encode());
+		draft.Move(2,0);
+		draft.Hidden.Clear();
+		layout.Merge(draft);
+		Check(layout.Encode()=="Resize,Hold,-Sleep,Feed","staff layout reorders unlocked entries without losing locked preferences");
+
 		Check(KeeperRules.Resplit(new[]{"kc_resplit","01:0042","12","13","51","confirm"},out var corrected,out var payer,out var payee,out var delta)
 			&& corrected=="1:42" && payer==12 && payee==13 && delta==51
 			&& !KeeperRules.Resplit(new[]{"kc_resplit","1:42","12","12","51"},out _,out _,out _,out _)
@@ -1057,6 +1075,19 @@ internal static class Program
 		var formRecipe = new BenchRecipe(ConstructPart.Chassis,new string('0',ConstructChassis.Greydwarf.Materials),"",ConstructChassis.Greydwarf,0);
 		Check(BenchRecipe.Parse(formRecipe.Code)?.Code == formRecipe.Code && BenchRecipe.Parse("1:0:0:Hbad:")==null,
 			"Preset form round trip and malformed core rejection");
+		for (int i=1;i<=3;++i)
+			Check(BenchRecipe.Parse(formRecipe.Code + ":" + i)?.Paint == i, "painted Form recipe round trip");
+		Check(BenchRecipe.Parse(formRecipe.Code + ":12")==null && BenchRecipe.Parse(formRecipe.Code + ":0")==null
+			&& BenchRecipe.Dye(1)=="Raspberry" && BenchRecipe.Dye(2)=="Blueberries" && BenchRecipe.Dye(3)=="Dandelion", "valid Form dyes");
+		for (int i=0;i<ConstructMaterial.All.Length;i++)
+		{
+			var surface=ConstructMaterial.All[i];
+			bool valid=ConstructMaterial.CanFit(ConstructPart.Chassis,i);
+			Check((BenchRecipe.Parse(formRecipe.Code + ":" + (i+4)) != null) == valid, "material finish eligibility");
+			if (valid) Check(BenchRecipe.Dye(i+4)==surface.Prefab && (surface.Metallic > 0)==(surface.Group==ConstructMaterialGroup.Metal), "finish cost and metallic surface");
+		}
+		Check(ConstructMaterial.All[0].Smoothness < .2f && ConstructMaterial.All[2].Smoothness < .2f
+			&& ConstructMaterial.All[3].Smoothness > .8f && ConstructMaterial.All[17].Smoothness > .6f, "wood stone obsidian flint finish");
 		var coreRecipe = new BenchRecipe(ConstructPart.Core,"H22222.010.000.");
 		Check(BenchRecipe.Parse(coreRecipe.Code)?.Code == new BenchRecipe(ConstructPart.Core,"H22222.100.000.").Code,
 			"Equivalent core recipes match independent of material order within a category");
@@ -1105,7 +1136,10 @@ internal static class Program
 		Check(Price("Greydwarf_Elite") == 2, "command cost Greydwarf_Elite");
 		Check(Price("Greydwarf_Shaman") == 2, "command cost Greydwarf_Shaman");
 		Check(Price("Wolf") == 2, "command cost Wolf");
-		Check(Price("Skeleton") == 2, "command cost Skeleton");
+		Check(new[]{"Skeleton_Friendly","Skeleton_Poison","SkeletonMage_TW","BMP_ArmoredSkellies","KC_Construct_SkeletonArcher"}.All(id => Price(id)==1), "Skeleton command costs");
+		foreach(var body in ConstructChassis.All.Where(f=>f.Id>=45))
+			Check(Price(body.Prefab)==Price(body.Source), "New golem matches species command cost "+body.Name);
+		Check(Price("Skeleton") == 1, "command cost Skeleton");
 		Check(Price("Draugr") == 2, "command cost Draugr");
 		Check(Price("Bjorn") == 3, "command cost Bjorn");
 		Check(Price("BMP_BjornFriendly")==Price("Bjorn") && CommandCosts.Units(Price("BMP_BjornFriendly"),4,StarPricing.PerStar)==34,"summoned bear matches natural bear before star pricing");
@@ -1136,7 +1170,7 @@ internal static class Program
 		Check(Price("KC_Construct_Lox") == 4, "command cost KC_Construct_Lox");
 		Check(Price("KC_Construct_Neck") == 1, "command cost KC_Construct_Neck");
 		Check(Price("KC_Construct_Seeker") == 3, "command cost KC_Construct_Seeker");
-		Check(Price("KC_Construct_Skeleton") == 2, "command cost KC_Construct_Skeleton");
+		Check(Price("KC_Construct_Skeleton") == 1, "command cost KC_Construct_Skeleton");
 		Check(Price("KC_Construct_StoneGolem") == 4, "command cost KC_Construct_StoneGolem");
 		Check(Price("KC_Construct_Surtling") == 2, "command cost KC_Construct_Surtling");
 		Check(Price("KC_Construct_Troll") == 3 && Price("KC_Construct_TrollFull") == 4 && Price("KC_Construct_Hatchling") == Price("Hatchling"), "command cost KC_Construct_Troll");
@@ -1161,7 +1195,7 @@ internal static class Program
 		Check(Price("Morgen") == 5, "command cost Morgen");
 		Check(Price("Morgen_NonSleeping") == 5, "command cost Morgen_NonSleeping");
 		Check(Price("SeekerBrute") == 5, "command cost SeekerBrute");
-		Check(commandPrices.Prices.Count == 144 && Enumerable.Range(1,5).Select(n => commandPrices.Prices.Values.Count(x => x == n)).SequenceEqual(new[] {24,40,44,22,14}), "base price distribution");
+		Check(commandPrices.Prices.Count == 162 && Enumerable.Range(1,5).Select(n => commandPrices.Prices.Values.Count(x => x == n)).SequenceEqual(new[] {33,38,52,24,15}), "base price distribution");
 		var variants = new CommandCosts(new[]{"Troll=5","Troll_Variant_B=2"});
 		variants.RegisterVariants(new[]{"Troll_Variant_A","Troll_Variant_B","FakeTroll_Variant_A"});
 		Check(variants.Get("Troll_Variant_A".GetStableHashCode()) == 5 && variants.Get("Troll_Variant_B".GetStableHashCode()) == 2 && variants.Get("FakeTroll_Variant_A".GetStableHashCode()) == 2, "exact overrides and recognized variants");
@@ -1175,6 +1209,9 @@ internal static class Program
 		Check(CommandCosts.Fits(7,8,70,80,10) && !CommandCosts.Fits(8,8,80,-1,10) && CommandCosts.Fits(9,-1,90,-1,40), "unlimited per limit");
 		Check(CommandCosts.Fits(1,8,40,80,30) && !CommandCosts.Fits(2,8,70,80,30), "reserved cost blocks second admission");
 
+		var colored = CreatureTraits.DescribeEffects(new[]{(TraitEffect.Health,-.12f),(TraitEffect.Response,.06f),(TraitEffect.Drain,-.1f),(TraitEffect.TrustLoss,.1f)}, color:true);
+		Check(colored.Contains("#FF7979>-12% health") && colored.Contains("#79E68C>+6% mounted response")
+			&& colored.Contains("#79E68C>-10% mounted sprint") && colored.Contains("#FF7979>+10% Trust loss"), "Trait colors follow benefit, including reduced costs");
 		var trollForm = ConstructChassis.Find(11);
 		Check(trollForm.AttackSource=="troll_punch troll_groundslam troll_throw" &&
 			trollForm.AlternateAttacks=="troll_log_swing_h troll_log_swing_v" &&
@@ -1364,7 +1401,7 @@ internal static class Program
 					&& Nearly(ConstructConditionRules.SizeFactor(6,false,false,build.Size),1.35f*(1+build.Size)), "Form size modes tier "+tier);
 		}
 		Check(ConstructChassis.All.Where(x => x.FlightPace != 1f).Select(x => x.Source).OrderBy(x=>x)
-			.SequenceEqual(new[] { "Hatchling", "Seeker" }) && Nearly(ConstructChassis.Find(24).FlightPace, .8f)
+			.SequenceEqual(new[] { "Gjall", "Hatchling", "Seeker", "Wraith" }) && Nearly(ConstructChassis.Find(24).FlightPace, .8f)
 			&& Nearly(ConstructChassis.Find(24).Pace, WoodGreydwarf.MovementFactor)
 			&& ConstructChassis.Find(25).Source == "SeekerBrute", "Seeker flight reduction leaves land speed and Soldier intact");
 		var largeTroll = ConstructChassis.Find(34);
@@ -1380,16 +1417,23 @@ internal static class Program
 			&& !new BenchRecipe(ConstructPart.Chassis,new string('2',50),"",drakeForm,0).Valid
 			&& !ConstructMaterials.TryAssemble(new string('1',50), "1444","9999",out _,shape:drakeForm,frameUnits:50), "wood only Drake frames");
 		var forms = ConstructChassis.All;
-		Check(forms.Length == 35 && forms.Select(f => f.Id).Distinct().Count() == 35
-			&& forms.Select(f => f.Prefab).Distinct().Count() == 35 && forms.Count(f => f.Recipe) == 32
-			&& forms.Where(f => f.Recipe).GroupBy(f => f.Biome).Select(g => g.Count()).SequenceEqual(new[]{3,6,4,4,4,3,4,4}),
-			"35 distinct Forms, 32 biome recipes");
+		Check(forms.Length == 52 && forms.Select(f => f.Id).Distinct().Count() == 52
+			&& forms.Select(f => f.Prefab).Distinct().Count() == 52 && forms.Select(f => f.RecipeName).Distinct().Count() == 52
+			&& forms.GroupBy(f => f.Biome).Select(g => g.Count()).SequenceEqual(new[]{3,12,7,4,7,7,6,6}),
+			"52 distinct Forms and recipes");
+		Check(forms.Count(f => !f.LegacyRandom)==50 && forms.Where(f => f.Troll && !f.LegacyRandom).Select(f=>f.Id).OrderBy(id=>id).SequenceEqual(new[]{41,42,43,44}),
+			"Only Rock and Log Troll recipes per size");
+		Check(forms.Where(f=>f.Troll).All(f=>f.DisplayTrophy==ConstructChassis.FrostTrophy && !f.CraftChoice.LegacyRandom &&
+			f.CraftChoice.FullTroll==f.FullTroll && f.BaseStats.Contains("move speed")), "Blue Troll icons and compatible legacy forms");
+		Check(forms.Sum(f => forms.Count(f.CanSwitchTo)) == 40, "Only six compatible loadout groups");
+		Check(!mini.CanSwitchTo(largeTroll) && !ConstructChassis.Find(6).CanSwitchTo(ConstructChassis.Find(7))
+			&& !ConstructChassis.Find(20).CanSwitchTo(ConstructChassis.Find(28))
+			&& !ConstructChassis.Find(21).CanSwitchTo(ConstructChassis.Find(31))
+			&& !ConstructChassis.Find(16).CanSwitchTo(ConstructChassis.Find(17)), "No size, elite, biome or shaman conversions");
 		Check(forms.Where(f => f.MaxSlots == 6).Select(f => f.Id).SequenceEqual(new[]{29,32,33})
 			&& ConstructChassis.Find(8).Health == 1200 && ConstructChassis.Find(11).Scale == .5f
 			&& ConstructChassis.Find(13).Scale == .5f, "heavy Form balance");
-		for (int i=0; i<4; i++)
-			Check(ConstructChassis.RollDvergr(new double[]{1,1,1,1},i/4d).Id == 20+i, "Dvergr quartile "+i);
-		Check(ConstructChassis.RollDvergr(new double[]{0,1,0,0},1).Id==21, "inclusive endpoint skips zero weights");
+		Check(forms.Where(f => f.Dvergr).Select(f => f.RecipeName).Distinct().Count() == 4, "Four selectable Dvergr recipes");
 		foreach (var shape in ConstructChassis.All)
 		{
 			string frame = new string(shape.Drake ? '0' : '2', shape.Materials);
@@ -1400,10 +1444,11 @@ internal static class Program
 				&& restoredChassis.FrameUnits == shape.Materials && restoredChassis.Part(ConstructPart.Chassis) == frame
 				&& restoredChassis.Plating == plates && Nearly(restoredChassis.HealthFactor, (shape.Drake ? 1f : 1.5f) + .18f + .05f)
 				&& Nearly(restoredChassis.PlatingArmor, 0.18f), $"{shape.Name} saves its recipe, type, and fitted armor");
-			if (shape.Id == 20)
-				foreach (var variant in forms.Where(f => f.Dvergr))
-				{
-					var rolled = specimen.WithRank(ConstructPart.Chassis, 17).WithDvergr(variant);
+			foreach (var variant in forms.Where(shape.CanSwitchTo))
+			{
+				Check(variant.CanSwitchTo(shape) && Price(variant.Prefab) == Price(shape.Prefab)
+					&& specimen.WithVariant(variant).WithVariant(shape).Code == specimen.Code, "Reversible variant, same command cost " + variant.Name);
+					var rolled = specimen.WithRank(ConstructPart.Chassis, 17).WithVariant(variant);
 					Check(ConstructMaterials.TryDecode(rolled.Code,out var persisted) && persisted.Chassis == variant
 						&& persisted.Code == rolled.Code && persisted.QualityRank(ConstructPart.Chassis) == 17
 						&& persisted.Plating == plates, "permanent variant " + variant.Name);
@@ -1429,7 +1474,7 @@ internal static class Program
 			"breaking either Storage Module spills only its slots and keeps surviving cargo in order");
 		foreach (var shape in ConstructChassis.All)
 		{
-			float baseline = shape.Id switch { 11 or 13 => .5f, 8 or 19 or 25 or 33 => .8f, 29 => .75f, _ => 1f };
+			float baseline = shape.Id switch { 11 or 13 or 41 or 42 => .5f, 8 or 19 or 25 or 33 => .8f, 29 => .75f, _ => 1f };
 			Check(Nearly(shape.Scale * ConstructConditionRules.SizeFactor(1,false),baseline)
 				&& Nearly(shape.Scale * ConstructConditionRules.SizeFactor(6,false,true),baseline * .5f)
 				&& Nearly(shape.Scale * ConstructConditionRules.SizeFactor(6,true),baseline)
@@ -2267,8 +2312,24 @@ internal static class Program
 		Check(FollowRecovery.AcrossLip(10f, .12f, .9f) && FollowRecovery.AcrossLip(2f, 1f, 1f)
 			&& !FollowRecovery.AcrossLip(5f, .1f, .9f) && !FollowRecovery.AcrossLip(8f, -.2f, .5f)
 			&& !FollowRecovery.AcrossLip(12f, 0f, .4f), "cross a glancing ledge only for a goal on its far side");
+		Check(FollowRecovery.LandingLift(.64f,1f)==0f && Math.Abs(FollowRecovery.LandingLift(.64f,.8f)-.16f)<.001f,
+			"Brute capsule on flat stone and sloped dungeon landings");
+		Check(FollowRecovery.DungeonLanding(.75f,1f,3f,1f,1.64f) && !FollowRecovery.DungeonLanding(.75f,.1f,3f,1f,1.64f)
+			&& !FollowRecovery.DungeonLanding(.75f,1f,1f,.7f,1.64f) && !FollowRecovery.DungeonLanding(2.2f,3f,3f,1f,1.64f),
+			"dungeon recovery advances toward a lower goal without overshooting or exceeding drop limit");
+		Check(FollowRecovery.DropReach(1.2f,.8f,1f) > 2f && FollowRecovery.DropReach(1.2f,.8f,.7f) > FollowRecovery.DropReach(1.2f,.8f,1f),
+			"large followers clear the edge on straight and angled drops");
+		Check(FollowRecovery.CloserLanding(3f,.7f,2.5f) && !FollowRecovery.CloserLanding(1f,.5f,2.5f),
+			"side landings must make progress toward the order");
 		Check(FollowRecovery.ShortDrop(.45f, .4f) && !FollowRecovery.ShortDrop(.8f, .2f)
-			&& !FollowRecovery.ShortDrop(1.6f, 2f) && !FollowRecovery.ShortDrop(.02f, 1f), "short drops toward a lower goal only");
+			&& FollowRecovery.ShortDrop(1.6f, 2f) && FollowRecovery.ShortDrop(2.02f, 2f) && !FollowRecovery.ShortDrop(2.2f, 3f) && !FollowRecovery.ShortDrop(.02f, 1f), "short drops toward a lower goal only");
+		Check(FollowRecovery.CanLand(1.02f, FollowRecovery.ClimbJump(.65f), 2.3f, 2.5f)
+			&& !FollowRecovery.CanLand(1.3f, FollowRecovery.ClimbJump(.65f), 2.3f, 2.5f)
+			&& FollowRecovery.ClimbJump(0f) == 0f && FollowRecovery.ClimbJump(1.45f) == 1.45f, "bear step clearance without changing stronger jumpers");
+		Check(FollowRecovery.SeparateLevels(.5f,true) && FollowRecovery.SeparateLevels(-1f,true)
+			&& !FollowRecovery.SeparateLevels(.35f,true) && !FollowRecovery.SeparateLevels(.8f,false)
+			&& FollowRecovery.SeparateLevels(2f,false), "follow across built steps without crowding on slopes");
+		Check(FollowRecovery.WrongFloor(.5f) && FollowRecovery.WrongFloor(-1f) && !FollowRecovery.WrongFloor(.15f), "do not finish staff travel underneath a step");
 		Check(FollowRecovery.CanLand(.45f, 0, 1.5f, 0) && !FollowRecovery.CanLand(.55f, 0, 1.5f, 0), "small steps without a mount jump");
 		Check(FollowRecovery.CanLand(1.15f, 1.45f, 2, 5.6f) && !FollowRecovery.CanLand(1.4f, 1.45f, 2, 5.6f)
 			&& !FollowRecovery.CanLand(.8f, 1.45f, 3, 2) && !FollowRecovery.CanLand(2, 3, 2, 4), "jump height, clearance and reach");

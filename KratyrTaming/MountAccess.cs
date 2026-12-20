@@ -41,6 +41,9 @@ namespace Kratyr.Taming
 			var voluntary = ai == null ? null : AccessTools.DeclaredMethod(ai, "UpdatePostfix", new[] { typeof(MonsterAI), typeof(float), typeof(bool) });
 			var bridge=assembly.GetType("Kratyr.Companions.KratyrTamingIntegration");
 			RideMobility.Bind(bridge);
+			RideHandling.MayDefend=bridge?.GetMethod("RegisterRideResponseV1")?.Invoke(null,new object[]{
+				new Func<Character,int,int>(GroundMount.Response),new Func<MonsterAI,Character,bool>(RideHandling.OnHostileHit)
+			}) as Func<MonsterAI,Character,bool>;
 			if (bridge?.GetMethod("MountSharingOwnerV1",new[]{typeof(ZDO)}) is MethodInfo owner &&
 				bridge.GetMethod("RegisterGuestRidingV1",new[]{typeof(Func<Character,bool?,bool?>)}) is MethodInfo register)
 			{

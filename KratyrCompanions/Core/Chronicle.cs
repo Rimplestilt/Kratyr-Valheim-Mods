@@ -90,7 +90,7 @@ namespace Kratyr.Companions
 				postfix: new HarmonyMethod(typeof(Chronicle), nameof(AfterLoad)));
 			var loaded=AccessTools.DeclaredMethod(typeof(ZDO),"Load");
 			if(loaded!=null) harmony.Patch(loaded,postfix:new HarmonyMethod(typeof(Chronicle),nameof(PinLoadedOrigin)));
-			CompanionBond.ReachedMaximum = (data, actor) => Witness(data, actor, ChronicleFact.MaxBond);
+			CompanionBond.ReachedMaximum = (data, actor) => { CreatureHistory.PartnerReached(data,actor); Witness(data, actor, ChronicleFact.MaxBond); };
 		}
 		private static void AfterLoad(Player __instance) => sessions.Remove(__instance);
 		internal static bool SaveWithdrawal(Player player,ChronicleRecord record,long world,bool dust,int amount,long expectedSpent)
@@ -275,6 +275,7 @@ namespace Kratyr.Companions
 				var state=CompanionState.Read(data,false);
 				if (!CompanionBond.IsPartner(state, actor) || CompanionBond.Value(data, actor) < 100f) return false;
 				RememberMaximum(data,actor,state);
+				ShareBeloved(data);
 			}
 			else if (fact == ChronicleFact.MaxTrust)
 			{

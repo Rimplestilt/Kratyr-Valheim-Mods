@@ -83,6 +83,7 @@ namespace Kratyr.Taming
 				MountRuntime.Controllers.Add(Controller,this);
 			}
 			View.Register<long,bool>("KT_GuestRide1", ChangeGuestRiding);
+			View.Register<long,int>("KT_Response1", ChangeResponse);
 			View.Register<string, long>("KT_Ride1", RequestRide);
 			View.Register<string>("KT_Release1", Release);
 			View.Register<string>("KT_ResumeRide1", ResumeRide);
@@ -114,15 +115,38 @@ namespace Kratyr.Taming
 		internal bool CargoAllowed(Player p) => p && Body && Data!=null &&
 			MountCargo.InRange((p.transform.position-Body.transform.position).sqrMagnitude,Data.GetLong(ZDOVars.s_user),p.GetZDOID().UserID) &&
 			RidingItems.Bags(Data.GetString(Bags)) && Authorized(p);
+		internal const string ResponseKey = "KT.Response.v1";
+		internal static int Response(Character body,int value)
+		{
+			var m=MountRuntime.Known(body);
+			var player=Player.m_localPlayer;
+			if (!Plugin.Ready || m==null || m.Native || !player || m.Data is not ZDO d || !m.Profile(out _)) return -1;
+			int current=d.GetInt(ResponseKey,0);
+			if (value>=0 && value<=3 && value!=current && MountRuntime.ReadyForBook(m,player,d.GetLong(EquipmentRevision)))
+				m.View.InvokeRPC("KT_Response1",d.GetLong(Epoch),value);
+			return current;
+		}
+		private void ChangeResponse(long sender,long expected,int value)
+		{
+			var d=Data;
+			if (!Plugin.Ready || d==null || !d.IsOwner() || CreatureCargo.Busy(d) || value<0 || value>3
+				|| d.GetLong(Epoch)!=expected || expected==long.MaxValue || d.GetLong(ZDOVars.s_user)!=0
+				|| !MountRuntime.ReadyForBook(this,MountAccess.Sender(sender),d.GetLong(EquipmentRevision))) return;
+			d.Set(ResponseKey,value);
+			d.Set(Epoch,expected+1);
+			ZDOMan.instance.ForceSendZDO(d.m_uid);
+		}
+
 		private const string SharedBy = "KT.GuestRiding.Owner.v1";
 		private bool EligibleBody(ZDO d) => !Body.IsDead() && (Body.IsTamed() || MountIdentity.Managed(d)) &&
 			MountIdentity.Safe(Body,d) && !Body.GetComponent<Growup>();
 		private bool Authorized(Player p) => Data != null && MountAccess.Allows(Data,p) && EligibleBody(Data);
 
 		// Riding is a separate permission. Never use this for equipment, cargo or portal transport.
+		internal bool RideNear(Player p) => Near(p) || MountedPortal.ExitReach(this,p);
 		internal bool RideAllowed(Player p)
 		{
-			if (!Near(p) || p.IsDead() || p.IsTeleporting() || Data is not ZDO d) return false;
+			if (!RideNear(p) || p.IsDead() || p.IsTeleporting() || Data is not ZDO d) return false;
 			if (MountAccess.Allows(d,p)) return EligibleBody(d);
 			long granted=d.GetLong(SharedBy);
 			return !Native && granted!=0 && p.GetPlayerID()!=0 && MountAccess.SharingOwner?.Invoke(d)==granted && EligibleBody(d);
@@ -168,7 +192,7 @@ namespace Kratyr.Taming
 			if (TooSmall) return MountRuntime.Small;
 			Fit.SyncSeatScale();
 			if (Fit.SeatProblem(Body) is string problem) return problem;
-			if (Body.IsFlying() && Species!="Hatchling" || Brain.m_randomFly && !RideFlight.Supported(Species)) return "Wait for the creature to land.";
+			if (Body.IsFlying() && !RideFlight.Hoverer(Species) || Brain.m_randomFly && !RideFlight.Supported(Species)) return "Wait for the creature to land.";
 			if (Brain.IsSleeping()) return "Wait for the creature to wake up.";
 			if (Body.InAttack()) return "Wait for the creature to finish its attack.";
 			if (Body.InLiquid() && !Body.InWater() || Body.InLava() || Body.InWater() && Fit.Seat.position.y<Body.GetLiquidLevel()-1f) return "Move to clear water with the seat near the surface.";
@@ -336,7 +360,7 @@ namespace Kratyr.Taming
 			if (d?.IsOwner() != true)
 				return;
 			d.Set(ZDOVars.s_user, 0L);
-			if (Species=="Hatchling" && d.GetLong(LandedRider)!=0) d.Set(LandedRider,0L);
+			if (RideFlight.Hoverer(Species) && d.GetLong(LandedRider)!=0) d.Set(LandedRider,0L);
 			d.Set(Session, "");
 			missingSince = 0;
 			if (Controller)
@@ -413,7 +437,7 @@ namespace Kratyr.Taming
 			long occupant=d.GetLong(ZDOVars.s_user);
 			if (observer!=null || (occupant!=0 && RideView.StabilizeRider))
 				Observe(RideView.StabilizeRider && Fit!=null ? occupant : 0);
-			if (Species!="Hatchling" || Body.IsDead()) return;
+			if (!RideFlight.Hoverer(Species) || Body.IsDead()) return;
 			long landed=d.GetLong(LandedRider);
 			if (d.IsOwner())
 			{

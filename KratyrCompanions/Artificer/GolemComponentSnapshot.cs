@@ -19,13 +19,18 @@ namespace Kratyr.Companions
             inventory.Save(packet);
             return Convert.ToBase64String(packet.GetArray());
         }
-        internal static void Restore(string snapshot, ref ItemDrop.ItemData item)
+        internal static ItemDrop.ItemData Read(string snapshot)
         {
-            if (string.IsNullOrEmpty(snapshot) || item == null) return;
+            if (string.IsNullOrEmpty(snapshot)) return null;
             var inventory = new Inventory("Component",null,1,1);
             try { inventory.Load(new ZPackage(Convert.FromBase64String(snapshot))); }
-            catch (Exception ex) { Plugin.ReportFault("Golem component snapshot",ex); return; }
-            var copy = inventory.GetItemAt(0,0);
+            catch (Exception ex) { Plugin.ReportFault("Golem component snapshot",ex); return null; }
+            return inventory.GetItemAt(0,0);
+        }
+        internal static void Restore(string snapshot, ref ItemDrop.ItemData item)
+        {
+            if (item == null) return;
+            var copy = Read(snapshot);
             if (copy == null || copy.m_dropPrefab != item.m_dropPrefab) return;
             // These values can change during service. The reconstructed item contains the current values.
             foreach (string key in new[]{"KC_Construct.PartCondition",AugmentIntegrity.ItemKey,GolemAugments.Key})

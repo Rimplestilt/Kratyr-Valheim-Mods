@@ -525,7 +525,7 @@ namespace Kratyr.Companions
 				bool call = ability == CompanionAbility.CallFollower;
 				string blocked = call ? RecallNetwork.CallBlock(player, summon) : LeadershipAbilities.BlockOrder(GameAccess.Data(player), recipient, ability, resume);
 				int cooldown = LeadershipAbilities.Cooldown(ability, CompanionAbilities.LocalRank(ability));
-				offers[(int)ability] = new Offer(recipient?.m_uid ?? ZDOID.None, call ? "Free" : cooldown > 0 ? $"Free · {cooldown / 60}:{cooldown % 60:D2} cooldown" : "Free",
+				offers[(int)ability] = new Offer(recipient?.m_uid ?? ZDOID.None, ability == CompanionAbility.Feed ? "1 food per hungry companion" : call ? "Free" : cooldown > 0 ? $"Free · {cooldown / 60}:{cooldown % 60:D2} cooldown" : "Free",
 					blocked ?? (ability == CompanionAbility.Sleep && CompanionActivity.SleepRequested(recipient) ? "Wake" : resume ? "Resume following" : "Ready"), blocked == null, AbilitySwitch.For(ability, recipient));
 			}
 
@@ -1101,6 +1101,7 @@ namespace Kratyr.Companions
 				CompanionAbility.PreventBreeding => "Prevent mating and hold delivery until switched off",
 				CompanionAbility.Forage => $"{AbilityProgression.ForageSlots(rank)} food slots, {AbilityProgression.ForageRadius(rank)} m search radius, free toggle",
 				CompanionAbility.ClearOrders => "Cancel active assignments and resume normal behavior.",
+				CompanionAbility.Feed => "Give each hungry companion one suitable food from your inventory, including the hotbar.",
 				CompanionAbility.Sleep => "Indefinite while safe. Use again to wake.",
 				CompanionAbility.CallFollower => $"{Seconds(RecallRules.CallCooldown(rank), RecallRules.CallCooldown(previous))} cooldown per follower",
 				CompanionAbility.Enrage => $"+{Stat(4L + rank, 4L + previous, "%")} damage and attack speed  ·  +{Stat(8 + 2L * rank, 8 + 2L * previous, "%")} damage taken for 120s  ·  "

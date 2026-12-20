@@ -9,6 +9,7 @@ namespace Kratyr.Companions
 {
 	internal static class ConstructAppearance
 	{
+		internal static Color ModuleBlue => new Color32(196, 231, 255, 255);
 		internal static Color KitGold => new Color32(250, 225, 160, 255);
 		private const string FurRandomizer = "BalrondFurRandomizer.FurRandomizer";
 		private static readonly int ColorId = Shader.PropertyToID("_Color"), BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -98,30 +99,58 @@ namespace Kratyr.Companions
 			var fur = AccessTools.TypeByName(FurRandomizer);
 			if (fur != null)
 				foreach (var behavior in prefab.GetComponentsInChildren(fur, true)) UnityEngine.Object.DestroyImmediate(behavior);
-			MakeGrayscale(prefab);
+			MakeGrayscale(prefab, golem: true);
 		}
 
-		internal static void Tint(Renderer[] renderers, ConstructMaterials materials)
+		private static readonly int Metallic = Shader.PropertyToID("_Metallic"), Gloss = Shader.PropertyToID("_Glossiness"),
+			Smoothness = Shader.PropertyToID("_Smoothness"), GlossScale = Shader.PropertyToID("_GlossMapScale");
+		internal static (Color color,float metal,float shine) Finish(ConstructMaterials materials, int paint)
 		{
 			string mix = materials.Legacy ? materials.Code : materials.Part(ConstructPart.Chassis);
+			int coating = BenchRecipe.FinishIndex(paint);
+			if (coating >= 0) mix = ConstructMaterial.Code(coating).ToString();
+			if (string.IsNullOrEmpty(mix)) mix = "0";
 			Color color = Color.clear;
+			float metal = 0f, shine = 0f;
 			foreach (char value in mix)
 			{
-				uint rgb = ConstructMaterial.All[ConstructMaterial.Index(value)].Tint;
+				var material = ConstructMaterial.All[ConstructMaterial.Index(value)];
+				metal += material.Metallic / mix.Length;
+				shine += material.Smoothness / mix.Length;
+				uint rgb = material.Tint;
 				color += (Color)new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255) / mix.Length;
 			}
-			var block = new MaterialPropertyBlock();
+			if (paint == 0 || coating >= 0) return (color,metal,shine);
+			Color dye = paint switch {
+				1 => new Color32(235, 46, 51, 255),
+				2 => new Color32(40, 110, 250, 255),
+				3 => new Color32(255, 217, 30, 255),
+				_ => color
+			};
+			return (Color.Lerp(color, dye, .72f),metal,shine);
+		}
+
+		internal static void Tint(Renderer[] renderers, (Color color,float metal,float shine) finish, MaterialPropertyBlock block)
+		{
+			var (color,metal,shine) = finish;
 			foreach (var renderer in renderers)
 			{
 				if (!renderer || renderer is not (MeshRenderer or SkinnedMeshRenderer)) continue;
 				renderer.GetPropertyBlock(block);
+				if (block.GetColor(ColorId) == color && block.GetColor(BaseColorId) == color
+					&& block.GetFloat(Metallic) == metal && block.GetFloat(Gloss) == shine
+					&& block.GetFloat(Smoothness) == shine && block.GetFloat(GlossScale) == shine) continue;
+				block.SetFloat(Metallic,metal);
+				block.SetFloat(Gloss,shine);
+				block.SetFloat(Smoothness,shine);
+				block.SetFloat(GlossScale,shine);
 				block.SetColor(ColorId, color);
 				block.SetColor(BaseColorId, color);
 				renderer.SetPropertyBlock(block);
 			}
 		}
 
-		internal static void MakeGrayscale(GameObject prefab, bool bright = false, Color? tint = null)
+		internal static void MakeGrayscale(GameObject prefab, bool bright = false, Color? tint = null, bool golem = false)
 		{
 			if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
 			var materials = new Dictionary<Material, Material>();
@@ -139,6 +168,14 @@ namespace Kratyr.Companions
 						{
 							neutral = new Material(original);
 							materials.Add(original, neutral);
+							if (golem)
+							{
+								// Native hide maps can override the per-Form metallic and smoothness values.
+								neutral.DisableKeyword("_METALLICGLOSSMAP");
+								neutral.DisableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
+								if (neutral.HasProperty("_MetallicGlossMap")) neutral.SetTexture("_MetallicGlossMap",null);
+								if (neutral.HasProperty("_UseGlossmap")) neutral.SetFloat("_UseGlossmap",0f);
+							}
 							foreach (string slot in TextureSlots)
 								if (neutral.HasProperty(slot) && neutral.GetTexture(slot) is Texture2D texture && texture)
 									neutral.SetTexture(slot, Grayscale(texture, bright && slot != "_EmissionMap"));
@@ -191,7 +228,8 @@ namespace Kratyr.Companions
 				var pixel = pixels[i];
 				byte y = (byte)((54 * pixel.r + 183 * pixel.g + 19 * pixel.b + 128) >> 8);
 				if (bright) y = (byte)(205 + y * 50 / 255);
-				pixels[i] = solidWhite ? new Color32(255,255,255,pixel.a) : (Color32)((Color)new Color32(y,y,y,pixel.a) * (tint ?? Color.white));
+				if (solidWhite) y = 255;
+				pixels[i] = (Color32)((Color)new Color32(y,y,y,pixel.a) * (tint ?? Color.white));
 			}
 			copy.SetPixels32(pixels);
 			copy.Apply(true, true);

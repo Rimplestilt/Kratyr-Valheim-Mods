@@ -109,7 +109,7 @@ namespace Kratyr.Taming
             RideFooting.Begin(m.Body);
             RideView.Begin(m);
         }
-        internal static void Stop() { Shore.Reset(); RideFlight.Reset(); RideTraining.End(); RideFooting.Reset(); RideMobility.Reset(); active=null; outburst=null; lastIdle=-1f; rebelUntil=0; restoreManual=false; moving=false; Automatic=false; stats=null; RideView.Reset(); }
+        internal static void Stop() { defendTarget=null; protectedUntil=0f; Shore.Reset(); RideFlight.Reset(); RideTraining.End(); RideFooting.Reset(); RideMobility.Reset(); active=null; outburst=null; lastIdle=-1f; rebelUntil=0; restoreManual=false; moving=false; Automatic=false; stats=null; RideView.Reset(); }
         internal static bool Automatic {get;private set;}
         internal static GroundMount Current => active;
         internal static bool Mounted => active!=null && active.Body && active.Controller &&
@@ -204,6 +204,7 @@ namespace Kratyr.Taming
                         !player.IsTeleporting() && (player.transform.position-ai.transform.position).sqrMagnitude<16 &&
                         ai.CanSeeTarget(player)) { outburst=player; break; }
             }
+            defendTarget=null;
             restoreManual=!Automatic;
             Automatic=true;
             moving=false;
@@ -212,6 +213,49 @@ namespace Kratyr.Taming
             MountRuntime.Message("Your mount took control for 4 seconds!");
             return true;
         }
+        internal static Func<MonsterAI,Character,bool> MayDefend;
+        private static Character defendTarget;
+        private static float protectedUntil,defendUntil,nextValidation;
+        internal static bool Defending => !Automatic && defendTarget && Time.time<defendUntil;
+        internal static float Protect(float until,float now,bool attack) => Math.Max(until,now+(attack?10f:5f));
+        internal static void RiderInput(bool attack=false)
+        {
+            defendTarget=null;
+            protectedUntil=Protect(protectedUntil,Time.time,attack);
+        }
+        // Saved choices are stable per mount. A reaction of 1 assists in Manual, 2 requests Auto.
+        internal static int Reaction(int choice,bool busy) => choice switch
+        {
+            0 when !busy => 1,
+            2 when !busy => 2,
+            3 => 2,
+            _ => 0
+        };
+        internal static bool OnHostileHit(MonsterAI ai,Character attacker)
+        {
+            if (active==null || active.Brain!=ai || !OwnsRide() || Automatic || !attacker || active.Body.IsDead()) return false;
+            int reaction=Reaction(active.Data.GetInt(GroundMount.ResponseKey,0),moving || Time.time<protectedUntil || active.Body.InAttack());
+            if (reaction==2) return RequestAuto(ai,false);
+            if (reaction==1)
+            {
+                defendTarget=attacker;
+                defendUntil=Time.time+12f;
+                nextValidation=0f;
+            }
+            return false;
+        }
+        internal static Character DefenderTarget()
+        {
+            if (!Defending || moving || !OwnsRide() || defendTarget.IsDead() || active.Body.IsDead() ||
+                Time.time>=nextValidation && MayDefend?.Invoke(active.Brain,defendTarget)!=true)
+            {
+                defendTarget=null;
+                return null;
+            }
+            if (Time.time>=nextValidation) nextValidation=Time.time+.2f;
+            return defendTarget;
+        }
+
         internal static bool RequestAuto(MonsterAI ai,bool command)
         {
             if (active==null || ai!=active.Brain || !OwnsRide()) return false;
@@ -412,6 +456,8 @@ namespace Kratyr.Taming
             restoreManual=false;
             RideTraining.Interrupt();
 			Automatic=!Automatic;
+            defendTarget=null;
+            if (!Automatic) RiderInput(true);
             MountedControls.ModeChanged(active,Automatic);
             lastIdle=-1f;
             MountRuntime.Message(Automatic ? "Riding: Auto" : "Riding: Manual");
@@ -493,7 +539,8 @@ namespace Kratyr.Taming
                         bool swimming=active.Body.IsSwimming();
                         float swim=moving && swimming ? RideMobility.SwimRates(__instance).Drain : 1f;
                         float multiplier=SprintCost(Overweight,!swimming || swim>1f);
-                        if (swim>1f || multiplier>1f)
+                        if (swimming && RideMobility.Seal(active) && swim<=1f) swim=0;
+                        if (swim!=1f || multiplier>1f)
                         {
                             __state=(true,__instance.m_runStaminaDrain,__instance.m_swimStaminaDrain);
                             if (swimming) __instance.m_swimStaminaDrain*=swim*multiplier;
@@ -554,6 +601,7 @@ namespace Kratyr.Taming
                 float target=(Mathf.Atan2(look.x,look.z)+Mathf.Atan2(stick.x,auto ? 1 : stick.z))*Mathf.Rad2Deg;
                 heading=moving ? Mathf.LerpAngle(heading,target,Blend(Time.deltaTime,active.Body.IsFlying() && RideTraining.Result?.Air is FlightStats air ? RideTraining.Result.Base.Response.Value*RideFlight.Handling(active.Species)*air.Response : stats.Response.Value)) : target;
                 moving=true;
+                RiderInput();
                 lastIdle=-1f;
                 __0=Vector3.forward;
                 __1=Quaternion.Euler(0,heading,0)*Vector3.forward;

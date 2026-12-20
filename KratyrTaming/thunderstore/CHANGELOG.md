@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.35
+
+- Mounted portals check a wider area for safe landings and rider headroom, then retry remounting as the exit loads. You no longer need a clear dismount spot at the entrance. Refused trips keep you mounted and explain why.
+- Saddlebags follow the world's metal travel rules and The Greatest Portal's allowance.
+- With Kratyr Companions 0.34.61, choose how each Manual mount responds to attacks. Defensive Assist lets an idle mount defend in place without switching to Auto.
+- Wraith golems hover and fly with stamina costs between a Drake and a Seeker. Gjall golems sustain slow flight with five cargo rows and triple saddlebag weight ratings. Seal golems recover stamina while swimming normally and spend it only to boost.
+
 ## 0.9.31
 
 - Rejoining after saving in the saddle tries to put you back on the same mount. It must be within three metres of its saved position, available and still yours to ride. Dismount before logging out to cancel the return ride.

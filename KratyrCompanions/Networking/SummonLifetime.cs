@@ -105,13 +105,14 @@ namespace Kratyr.Companions
 
 		internal static void Register(ZRoutedRpc rpc)
 		{
-			rpc.Register<ZDOID, long>(RechargeRpc, QueueRecharge);
+			rpc.Register<ZDOID, bool>(RechargeRpc, QueueRecharge);
+			rpc.Register<ZDOID, float>(ChargeStatusRpc, ReceiveChargeStatus);
 			rpc.Register<ZPackage>(SustainRpc, ReceiveSustain);
 			rpc.Register<ZPackage>(TimeRpc, ReceiveNotice);
 		}
 		internal static void Reset()
 		{
-			anchors.Clear(); charges.Clear(); completedCharges.Clear(); records.Clear(); pendingTimers.Clear(); candidates.Clear(); removed.Clear(); knownPeers.Clear(); online.Clear(); receipts.Clear(); warnings.Clear(); remoteTimes.Clear();
+			anchors.Clear(); remoteCharges.Clear(); charges.Clear(); completedCharges.Clear(); records.Clear(); pendingTimers.Clear(); candidates.Clear(); removed.Clear(); knownPeers.Clear(); online.Clear(); receipts.Clear(); warnings.Clear(); remoteTimes.Clear();
 			timingOrigins.Clear(); visibleTimes.Clear();
 			revision = 1; remoteRevision = 0; remoteInspection = ZDOID.None;
 			indexed = active = remoteEnabled = loggedUnavailable = false; sequence = 0; nextTick = 0d;
@@ -187,6 +188,7 @@ namespace Kratyr.Companions
 				}
 				if (active)
 				{
+					charges.Clear();
 					foreach (var record in records.Values) { record.Sustain = SustainState.None; record.HeldRest = default; record.Clock.Change(now, false); Save(record, now); }
 					revision++;
 				}

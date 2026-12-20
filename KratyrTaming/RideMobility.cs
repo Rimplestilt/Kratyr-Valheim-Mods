@@ -99,6 +99,7 @@ namespace Kratyr.Taming
 			{
 				var m=RideHandling.Current;
 				if (m?.Controller!=saddle || !RideHandling.OwnsRide() || RideTraining.Result is not RidingResult result) return damage;
+				if (Seal(m)) return 0;
 				if (result.V3==null) return damage*result.Drown;
 				float carry=m.Data.GetFloat(Remainder), prior=carry;
 				float amount=Accumulate(result.Tick(m.Body.GetMaxHealth()),ref carry);
@@ -183,6 +184,7 @@ namespace Kratyr.Taming
 		internal static (float Speed,float Drain) SwimRates(Sadle saddle) =>
 			ride!=null && ride.Controller==saddle && swimSprint
 				? SwimFactors(RideHandling.Steering,true,saddle.GetStamina()) : (1f,1f);
+		internal static bool Seal(GroundMount m) => m?.prefabName == "KC_Construct_Seal";
 		internal static bool External => external;
 		internal static bool AutoSprint => autoSprint;
 		internal static (float Bonus,float Bond,float Cap) JumpInfo(ZDO data,long rider) => paired ? jumpMods(data,rider) : default;
@@ -241,6 +243,7 @@ namespace Kratyr.Taming
 			{
 				if (!jump || ride==null || __instance!=Player.m_localPlayer || !Owns(ride.Body)) return;
 				jump=false;
+				RideHandling.RiderInput();
 				Jump(__instance);
 			}
 		}
@@ -255,6 +258,7 @@ namespace Kratyr.Taming
 				autoSprint=!autoSprint;
 			}
 			// Read the player's sprint binding before applying the land auto-sprint toggle.
+			if (run) RideHandling.RiderInput();
 			swimSprint=run;
 			run|=autoSprint;
 		}
@@ -449,8 +453,8 @@ namespace Kratyr.Taming
 				var result=SwimmingInfo(Profile(),__instance.m_swimSpeed,ride.Data,RideTraining.Result?.WaterAcceleration ?? 1);
 				__state=(true,__instance.m_swimSpeed,__instance.m_swimAcceleration,__instance.m_swimDepth,___m_liquidLevel);
 				float load=Landings.Motion(__instance,ride.LoadFactor).Swim(RideTraining.Result?.V3?.Family=="Neck");
-				bool tired=(RideTraining.Result?.V3!=null || RideFlight.Supported(ride.Species)) && ride.Controller.GetStamina()<=0;
-				__instance.m_swimSpeed=result.Speed*load*(tired ? .4f : SwimRates(ride.Controller).Speed);
+				bool tired=!Seal(ride) && (RideTraining.Result?.V3!=null || RideFlight.Supported(ride.Species)) && ride.Controller.GetStamina()<=0;
+				__instance.m_swimSpeed=(Seal(ride)?Math.Max(6f,result.Speed):result.Speed)*load*(tired ? .4f : SwimRates(ride.Controller).Speed);
 				if (tired && __instance.GetMoveDir().sqrMagnitude>.01f)
                 {
                     __instance.m_swimSpeed=Math.Max(__instance.m_swimSpeed,Math.Min(result.Speed*load,1f));

@@ -292,6 +292,32 @@ namespace Kratyr.Companions
 				if(row.Contains(Event.current.mousePosition)) bookHint=(name+" · "+HallIdentity(h)+" · "+HallState(h)+"\nVerified "+HallStamp(h)+" · "+b.Format(value)).Replace('<','‹').Replace('>','›');
 			}
 		}
+		private static readonly Dictionary<int,HallRank> hallHonorRows=new();
+		private static readonly Dictionary<int,int> hallRecordRows=new();
+		private static void DrawHonorBadge(Rect hit, HallRank rank)
+		{
+			var glyph=rank.Family switch{
+			"Odds"=>TemperamentIcons.Glyph.Shield,
+			"Travel"=>TemperamentIcons.Glyph.Compass,
+			"Angel"=>TemperamentIcons.Glyph.Feather,
+			"Keeper"=>TemperamentIcons.Glyph.Flame,
+			"Cargo"=>TemperamentIcons.Glyph.Group,
+			"Defier"=>TemperamentIcons.Glyph.Spirit,
+			"Streak"=>TemperamentIcons.Glyph.Blades,
+			"Beloved"=>TemperamentIcons.Glyph.Happy,"Renown"=>TemperamentIcons.Glyph.Star,
+				"Combat"=>TemperamentIcons.Glyph.Blades,"Support"=>TemperamentIcons.Glyph.Shield,
+				"Bosses"=>TemperamentIcons.Glyph.Flame,"Training"=>TemperamentIcons.Glyph.Book,
+				"Family"=>TemperamentIcons.Glyph.Group,"Bond"=>TemperamentIcons.Glyph.Spirit,
+				"Trust"=>TemperamentIcons.Glyph.ShieldCheck,_=>TemperamentIcons.Glyph.Sun};
+			var gold=rank.Family switch{ "Combat"=>new Color(.92f,.59f,.38f),"Support"=>new Color(.62f,.82f,.89f),
+				"Family"=>new Color(.71f,.83f,.52f),"Training"=>new Color(.78f,.72f,.92f),_=>metals[2] };
+			InkIcon(new Rect(hit.x+6,hit.y,17,17),TemperamentIcons.Get(glyph),gold);
+			for(int p=0;p<rank.Rank;p++) FillChronicle(new Rect(hit.center.x-2*rank.Rank+p*4,hit.y+19,3,2),gold);
+		}
+		private static void DrawRecordBadge(Rect hit,int index,Color accent)
+		{
+			InkIcon(new Rect(hit.center.x-9,hit.center.y-9,18,18),ChronicleArt.Symbol(index==0?4:3),index==0?metals[2]:accent);
+		}
 		private static void DrawHallCard(Rect r,HallArchive.Entry e)
 		{
 			var h=e.History; int branch=Mathf.Clamp(h.Branch,0,3);
@@ -317,7 +343,7 @@ namespace Kratyr.Companions
 			for(int i=0;i<shownRecords;i++)
 			{
 				var line=Slice(r,y,i==0?24:20);
-				InkIcon(new Rect(r.x+4,line.center.y-9,18,18),ChronicleArt.Symbol(i==0?4:3),i==0?metals[2]:accent);
+				DrawRecordBadge(new Rect(r.x+4,line.center.y-9,18,18),i,accent);
 				var record=lines[i];
 				BookText(new Rect(r.x+28,line.y,r.width*.61f-28,line.height),record.Name,i==0?milestoneTitle:overviewLeft);
 				BookText(new Rect(r.x+r.width*.61f,line.y,r.width*.39f-5,line.height),record.Value,overviewRight);
@@ -339,16 +365,8 @@ namespace Kratyr.Companions
 				for(int i=0;i<shown;i++)
 				{
 					var rank=badges[i];
-					var glyph=rank.Family switch{
-						"Combat"=>TemperamentIcons.Glyph.Blades,"Support"=>TemperamentIcons.Glyph.Shield,
-						"Bosses"=>TemperamentIcons.Glyph.Flame,"Training"=>TemperamentIcons.Glyph.Book,
-						"Family"=>TemperamentIcons.Glyph.Group,"Bond"=>TemperamentIcons.Glyph.Spirit,
-						"Trust"=>TemperamentIcons.Glyph.ShieldCheck,_=>TemperamentIcons.Glyph.Sun};
 					var hit=new Rect(r.x+i*32,honors.y,30,22);
-					var gold=rank.Family switch{ "Combat"=>new Color(.92f,.59f,.38f),"Support"=>new Color(.62f,.82f,.89f),
-						"Family"=>new Color(.71f,.83f,.52f),"Training"=>new Color(.78f,.72f,.92f),_=>metals[2] };
-					InkIcon(new Rect(hit.x+6,hit.y,17,17),TemperamentIcons.Get(glyph),gold);
-					for(int p=0;p<rank.Rank;p++) FillChronicle(new Rect(hit.center.x-2*rank.Rank+p*4,hit.y+19,3,2),gold);
+					DrawHonorBadge(hit,rank);
 					if(Event.current.type==EventType.Repaint && hit.Contains(Event.current.mousePosition)) PlayerHint(hit,rank.Tip(h));
 					if(HallTarget(hit,e,rank) || GUI.Button(hit,GUIContent.none,GUIStyle.none)){ OpenHallBook(e,6);focusFamily=rank.Family; }
 				}
@@ -442,7 +460,8 @@ namespace Kratyr.Companions
 			int branch=Mathf.Clamp(h.Branch,0,3);
 			HallPortrait(new Rect(r.x+94,r.y,55,55),h,branch);
 			string state=available?"Current":h.Status==HallStatus.Former?"Former companion":HallState(h);
-			var title=new Rect(r.x+159,r.y,r.width-368,26);
+			if(bookTab==6) GuideShortcut(new Rect(r.xMax-238,r.y,30,27),"chronicle.honors");
+			var title=new Rect(r.x+159,r.y,r.width-(bookTab==6?402:368),26);
 			HallText(title,HallName(h)+(e.Title!=0?" · "+HallRank.Label(e.Title):""),creaturePageStyles[branch].Title);
 			HallText(new Rect(title.x,r.y+27,r.width-160,25),HallIdentity(h)+" · "+state+" · Partial record · "+HallStamp(h),labelStyle);
 			if(available && CanInspectTarget(available) && GUI.Button(new Rect(r.xMax-204,r.y,122,27),"Open live Book",buttonStyle))
@@ -458,6 +477,7 @@ namespace Kratyr.Companions
 				bool refresh=hallSource!=h || !ReferenceEquals(bookBody,available);
 				hallSource=h;drawnTab=bookTab;bookBody=available;hallScroll=Vector2.zero;
 				if(refresh) bookFacts=available?HallFacts.Read(GameAccess.Data(available),available,player.GetPlayerID()):HallFacts.Restore(h.Details);
+				hallHonorRows.Clear(); hallRecordRows.Clear();
 				hallHistory=bookTab==5?ArchivedHistory(h,hallSheet):new HistoryPage{Sheet=hallSheet};
 				void Add(string label,string value,string tip=null)=>hallHistory.Add(label,value??"Not recorded",tip);
 				if(bookTab==0)
@@ -494,11 +514,21 @@ namespace Kratyr.Companions
 				{
 					foreach(var rank in HallRank.Highest(e.Awards).OrderByDescending(x=>x.Family==focusFamily))
 					{
-						Add(rank.Caption,rank.Progress(h),rank.Tip(h));
+						hallHonorRows[hallHistory.Rows.Count]=rank;
+						Add($"{rank.Caption}   ·   {rank.Points} MP",rank.Progress(h),rank.Tip(h));
 						foreach(var prior in HallRank.Ranks(e.Awards).Where(p=>p.Family==rank.Family && p!=rank))
-							Add("Earlier rank",prior.Caption,prior.Requirement);
+							{
+							hallHonorRows[hallHistory.Rows.Count]=prior;
+							Add($"{prior.Caption}   ·   {prior.Points} MP","Earlier rank · "+prior.Requirement,prior.Tip(h));
+						}
 					}
-					if(e.Awards==0) Add("Honors","None recorded");
+					if(hallRecords.TryGetValue(e,out var titles))
+						for(int n=0;n<titles.Length;n++)
+						{
+							hallRecordRows[hallHistory.Rows.Count]=n;
+							Add(titles[n].Name,titles[n].Value,"Hall of Fame record");
+						}
+					if(e.Awards==0 && hallRecordRows.Count==0) Add("Honors","None recorded");
 				}
 				if(bookTab==5 && hallSheet==4 && e.Tribute.Length>0) Add("Dedication / epitaph",e.Tribute);
 				if(hallHistory.Rows.Count==0 || bookFacts==null && bookTab<=4)
@@ -513,7 +543,24 @@ namespace Kratyr.Companions
 			{
 				var row=Slice(content,i++*37,34);
 				FillChronicle(row,new Color(.21f,.19f,.16f,.96f));
-				HallText(GridCell(row,0,2),line.Label,labelStyle,line.Label+"\n"+line.Tip);
+				var label=GridCell(row,0,2);
+				if(bookTab==6)
+				{
+					var badge=new Rect(label.x+3,row.center.y-11,30,22);
+					if(hallHonorRows.TryGetValue(i-1,out var honor))
+					{
+						DrawHonorBadge(badge,honor);
+						PlayerHint(badge,line.Tip);
+						label.xMin+=38;
+					}
+					else if(hallRecordRows.TryGetValue(i-1,out int recordIndex))
+					{
+						DrawRecordBadge(badge,recordIndex,hallTab==2?metals[2]:creaturePageStyles[branch].Accent);
+						PlayerHint(badge,line.Tip);
+						label.xMin+=38;
+					}
+				}
+				HallText(label,line.Label,labelStyle,line.Label+"\n"+line.Tip);
 				HallText(GridCell(row,1,2),line.Value,labelStyle,line.Value+"\n"+line.Tip);
 			}
 			GUI.EndScrollView();

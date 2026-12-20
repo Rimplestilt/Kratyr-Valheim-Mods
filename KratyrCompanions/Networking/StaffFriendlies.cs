@@ -2,7 +2,7 @@ namespace Kratyr.Companions
 {
 	internal static class StaffFriendlies
 	{
-		internal static bool Supports(CompanionAbility ability) => ability is CompanionAbility.Guardian or CompanionAbility.RevivalDuty;
+		internal static bool Supports(CompanionAbility ability) => ability is CompanionAbility.Guardian or CompanionAbility.RevivalDuty or CompanionAbility.Recharge;
 
 		internal static bool FriendlyTo(Character observer, Character target)
 		{

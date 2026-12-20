@@ -215,6 +215,7 @@ namespace Kratyr.Taming
 			operation = nonce = null;
 			pendingItem = null;
 		}
+		internal static bool RequestPending => pending != null;
 		internal static void ResumeAtExit(GroundMount m) => Begin(m,"ride",null);
         private static void Begin(GroundMount m, string op, ItemDrop.ItemData item)
 		{
@@ -274,7 +275,7 @@ namespace Kratyr.Taming
 				return;
 			var m = pending;
 			var p = Player.m_localPlayer;
-			if (!p || !m.Body || m.Data == null || !(operation=="cargo" ? m.CargoAllowed(p) : m.Near(p)) || Time.unscaledTime > expires)
+			if (!p || !m.Body || m.Data == null || !(operation=="cargo" ? m.CargoAllowed(p) : operation=="ride" ? m.RideNear(p) : m.Near(p)) || Time.unscaledTime > expires)
 			{
 				Cancel();
 				Message("Mount request expired.");
@@ -562,7 +563,7 @@ namespace Kratyr.Taming
 			{
 				var m = Riding(__instance);
 				if (m?.Fit?.Seat)
-					detach(__instance) = m.Fit.Seat.InverseTransformPoint(m.Fit.Exit(__instance, out var pt) ? pt : __instance.transform.position);
+					detach(__instance) = m.Fit.Seat.InverseTransformPoint(!__instance.IsTeleporting() && m.Fit.Exit(__instance, out var pt) ? pt : __instance.transform.position);
 			}
 		}
 		[HarmonyPatch(typeof(Sadle), nameof(Sadle.OnUseStop), typeof(Player))]
@@ -591,8 +592,8 @@ namespace Kratyr.Taming
 		[HarmonyPatch(typeof(Player), nameof(Player.TeleportTo), typeof(Vector3), typeof(Quaternion), typeof(bool))]
 		private static class Portal
 		{
-			private static bool Prefix(Player __instance,Vector3 __0,out MountedPortal.Trip __state) =>
-				MountedPortal.Begin(__instance,__0,out __state);
+			private static bool Prefix(Player __instance,Vector3 __0,Quaternion __1,out MountedPortal.Trip __state) =>
+				MountedPortal.Begin(__instance,__0,__1,out __state);
 			private static void Postfix(Player __instance,bool __result,MountedPortal.Trip __state) =>
 				MountedPortal.Accepted(__instance,__state,__result);
 		}

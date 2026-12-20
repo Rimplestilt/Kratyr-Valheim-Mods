@@ -2577,6 +2577,7 @@ internal static class CompatibilityContracts
 			&& hud.GetField("m_huds", Members)?.FieldType.GetGenericArguments()[1] == hudData, "native overhead name anchor");
 		Calls(Method(companions, "Kratyr.Companions.CompanionOverhead", "Update"), "Kratyr.Companions.CompanionContext", "Read", 1);
 		Calls(Method(companions, "Kratyr.Companions.FadingPatches", "FixedUpdate"), "Kratyr.Companions.SummonActions", "UpdateHealing", 1);
+		Calls(Method(companions, "Kratyr.Companions.CompanionNetwork", "RosterName"), "Kratyr.Companions.Construct", "DisplayName", 1);
 		const string picker = "Kratyr.Companions.FollowerMapPicker";
 		Calls(Method(companions, "Kratyr.Companions.CompanionOverhead", "Update"), picker, "OutlineColor", 1);
 		Calls(Method(companions, picker, "MarkerColor"), picker, "SharedNameColor", 1);

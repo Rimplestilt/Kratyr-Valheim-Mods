@@ -84,6 +84,17 @@ namespace Kratyr.Companions
 		private readonly Dictionary<string, History> history = new(StringComparer.Ordinal);
 		private readonly List<ChronicleUnlock> notifications = new();
 		internal long EarnedPoints { get; private set; }
+		internal IEnumerable<PointAward> Awards()
+		{
+			foreach(var pair in history)
+			{
+				var track=System.Linq.Enumerable.FirstOrDefault(ChronicleCatalog.Tracks,t=>t.Id==pair.Key);
+				var h=pair.Value;
+				for(int i=0;i<h.Earned;i++)
+					if(h.Credits[i]>0) yield return new PointAward(h.Dates[i],h.Credits[i],track?.Title??pair.Key,
+						ChronicleCatalog.Tiers[h.Ranks[i]-1],false);
+			}
+		}
 		internal bool BankKnown { get; private set; } = true;
 		internal int Credit(ChronicleTrack track,int stage) => history.TryGetValue(track.Id,out var h) && stage<=h.Earned ? h.Credits[stage-1] : track.ProposedEssence(stage);
 		private static readonly long[] emptyDates = new long[6];

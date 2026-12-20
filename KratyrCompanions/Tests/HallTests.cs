@@ -123,7 +123,7 @@ internal static class HallTests
 		var owner=new HallArchive(); owner.Apply(owned);
 		owner.Edit(owned,true,0,"Mine",x=>{});
 		Check(departed.Find(owned.Key).Tribute=="" && departed.Find(owned.Key).History.Bond==12,"borrower privacy");
-		foreach(var rank in HallRank.All.Where(r=>r.Rank>0))
+		foreach(var rank in HallRank.All.Where(r=>r.Rank>0 && r.Family!="Renown"))
 		{
 			var h=Sample(901);
 			foreach(int delta in new[]{-1,0,1})
@@ -132,6 +132,47 @@ internal static class HallTests
 				Check(((HallRank.Observe(h)&rank.Id)!=0)==(delta>=0),"boundary "+rank.Name);
 			}
 		}
+		Check(HallRank.SurvivalRank(10,100,false)==0 && HallRank.SurvivalRank(5,100,false)==1 &&
+			HallRank.SurvivalRank(1,100,false)==2 && HallRank.SurvivalRank(.9,100,false)==3 &&
+			HallRank.SurvivalRank(.1,100,true)==0 && HallRank.SurvivalRank(0,100,false)==0,"strict survival thresholds and downing");
+		var groups=HallRank.All.Where(r=>r.Family!="Renown").GroupBy(r=>r.Family).ToArray();
+		Check(groups.Length==16 && HallRank.All.Length==56,"honor catalog");
+		for(int n=0;n<=groups.Length;n++)
+		{
+			var earned=groups.Take(n).SelectMany(g=>g).Aggregate(HallHonor.None,(bits,r)=>bits|r.Id);
+			var result=HallRank.IncludeLegend(earned);
+			Check(((result&HallHonor.Renowned)!=0)==(n>=10) && ((result&HallHonor.Celebrated)!=0)==(n>=14)
+				&& HallRank.IncludeLegend(result)==result,"Legend counts categories once at "+n);
+		}
+		Check(HallRank.Ranks(HallRank.LegendRanks).Sum(r=>r.Points)==350,"both Legend payouts");
+		Check(HallRank.All.Where(r=>r.Family=="Family").Select(r=>r.Minimum).SequenceEqual(new[]{1,5,10,20,50}),"birth thresholds");
+		var shared=Sample(913);
+		shared.Beloved=shared.BelovedReceipt=true;
+		for(int i=0;i<2;i++)
+		{
+			var recipient=new ChronicleRecord(clock);
+			var history=new HallArchive();
+			if(i==1) history.Apply(Sample(913,HallStatus.Fallen));
+			Check(history.Apply(shared.Copy()),"accept shared honor even after later memorial");
+			recipient.CreditHonors(history.Find(shared.Key));
+			recipient=ChronicleRecord.Decode(recipient.Encode());
+			recipient.ImportHonors(HallArchive.Decode(history.Encode()));
+			Check(recipient.Available==25 && recipient.Timeline(1).Count==1,"25 MP once per partner");
+		}
+		var elite=Sample(999);
+		elite.Beloved=true; elite.Revivals=50;
+		foreach(var r in HallRank.All.Where(r=>r.Rank>0 && r.Family!="Renown")) elite[r.Stat]=r.Minimum;
+		var book=new HallArchive();
+		Check(book.Apply(elite),"all honors sample");
+		book=HallArchive.Decode(book.Encode());
+		Check(HallRank.Ranks(book.Find(elite.Key).Awards).Count()==54,"all ranked honors plus beloved and legend");
+		var wallet=new ChronicleRecord(clock);
+		wallet.ImportHonors(book);
+		long credits=wallet.Available;
+		Check(credits>100 && wallet.Timeline(1).All(x=>x.When==0) && wallet.Reserve(123,true,(int)credits,0),"import and spend honors");
+		wallet=ChronicleRecord.Decode(wallet.Encode());
+		wallet.ImportHonors(book);
+		Check(wallet.Available==0 && wallet.HonorPoints==credits,"no repeated award after reload");
 		var hero=Sample(902);hero[HallStat.Kills]=5000;hero[HallStat.BossAssists]=60;
 		var awards=new HallArchive(); awards.Apply(hero);
 		Check(!awards.Apply(hero.Copy()) && HallRank.Highest(awards.Find(hero.Key).Awards).Count()==2,"rank jump");

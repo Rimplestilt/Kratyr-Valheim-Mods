@@ -6,7 +6,47 @@ namespace Kratyr.Companions
 {
 	internal static partial class CompanionMenu
 	{
-		private static bool bankOpen;
+		private static bool bankOpen,bankHistory;
+		private static readonly string[] pointFilters={"All","Companion Honors","Milestones"};
+		private static int pointFilter;
+		private static Vector2 pointScroll;
+		private static System.Collections.Generic.List<PointAward> pointRows;
+		private static void ShowPoints(ChronicleRecord record,int filter)
+		{
+			pointFilter=filter;
+			pointScroll=Vector2.zero;
+			pointRows=record.Timeline(filter);
+			bankHistory=bankOpen=true;
+		}
+		private static void DrawPoints(float width,float height)
+		{
+			GUI.Label(new Rect(16,8,width-64,28),"Medal Point History",titleStyle);
+			if(GUI.Button(new Rect(width-39,8,24,24),"×",buttonStyle)) queuedAction=()=>bankOpen=false;
+			float tab=(width-40)/3;
+			for(int i=0;i<3;i++)
+			{
+				int filter=i;
+				if(GUI.Button(new Rect(16+i*(tab+4),44,tab,30),pointFilters[i],i==pointFilter?activeButtonStyle:buttonStyle))
+					queuedAction=()=>ShowPoints(Chronicle.Record(Player.m_localPlayer),filter);
+			}
+			var view=new Rect(16,84,width-32,height-100);
+			float inner=view.width-20;
+			if(pointRows.Count==0) { GUI.Label(view,"No awards recorded yet.",labelStyle); return; }
+			pointScroll=GUI.BeginScrollView(view,pointScroll,new Rect(0,0,inner,pointRows.Count*54));
+			int start=Mathf.Max(0,(int)(pointScroll.y/54));
+			for(int i=start;i<pointRows.Count && i<=start+1+view.height/54;i++)
+			{
+				var row=pointRows[i];
+				float y=i*54;
+				string date=row.When==0?"Imported":new DateTime(row.When,DateTimeKind.Utc).ToLocalTime().ToString("g");
+				CompanionPalette.Fill(new Rect(0,y,inner,51),row.Honor?new Color(.25f,.52f,.46f,.18f):new Color(.68f,.48f,.2f,.16f));
+				GUI.Label(new Rect(8,y,inner-110,25),row.Title,loyaltyStyle);
+				GUI.Label(new Rect(inner-94,y,94,25),$"+{row.Points} MP",loyaltyStyle);
+				GUI.Label(new Rect(8,y+24,inner-195,24),(row.Honor?"Honor · ":"Milestone · ")+row.Source,labelStyle);
+				GUI.Label(new Rect(inner-180,y+24,180,24),date,labelStyle);
+			}
+			GUI.EndScrollView();
+		}
 		private static string bankAmount="", bankMessage="";
 		private static int bankCurrency=-1;
 		private static long shownWithdrawn;
@@ -17,29 +57,34 @@ namespace Kratyr.Companions
 		private static void DrawBankFooter(Rect row)
 		{
 			var player=Player.m_localPlayer;
+			Chronicle.Hall(player);
 			var record=Chronicle.Record(player);
 			string reason=SoulEssence.MedalBlock(player,record);
-			string totals=record?.Milestones.BankKnown==true ? $"{record.Milestones.EarnedPoints:N0} Earned MP   ·   {record.Available:N0} unclaimed MP" : "Medal Points unavailable";
+			string totals=record?.Milestones.BankKnown==true ? $"{record.Milestones.EarnedPoints:N0} medal + {record.HonorPoints:N0} honor MP   ·   {record.Available:N0} unclaimed MP" : "Medal Points unavailable";
+			if(row.width<650 && record!=null && record.Milestones.BankKnown) totals=$"{record.Available:N0} unclaimed MP";
 			long pending=SoulEssence.PendingRemoteMedals(record);
 			if(pending>0) { totals+=$" · {pending:N0} pending"; reason="Awaiting server wallet credit. Leave room in the destination wallet."; }
 			var button=new Rect(row.xMax-132,row.y,132,row.height);
-			GUI.Label(new Rect(row.x,row.y,row.width-140,row.height),totals,loyaltyStyle);
-			PlayerHint(row,reason ?? "MP = Medal Points. Spend points for currency and keep every medal.");
+			GUI.Label(new Rect(row.x,row.y,row.width-244,row.height),totals,loyaltyStyle);
+			PlayerHint(row,reason ?? "Earn MP from medals and companion honors. Redeeming points keeps your honors and medals.");
 			bool enabled=GUI.enabled;
+			if(record!=null && GUI.Button(new Rect(row.xMax-234,row.y,96,row.height),"History",buttonStyle))
+				queuedAction=()=>ShowPoints(record,0);
 			GUI.enabled=enabled && reason==null && record.Available>0;
 			if(GUI.Button(button,"Claim Rewards",buttonStyle))
-				queuedAction=()=>{bankAmount=""; bankMessage=""; bankCurrency=-1; shownWithdrawn=record.Withdrawn; bankOpen=true;};
+				queuedAction=()=>{bankHistory=false; bankAmount=""; bankMessage=""; bankCurrency=-1; shownWithdrawn=record.Withdrawn; bankOpen=true;};
 			GUI.enabled=enabled;
 		}
 
 		private static void DrawBankOverlay()
 		{
-			float width=Mathf.Min(420,window.width-16), height=Mathf.Min(256,window.height-12);
+			float width=Mathf.Min(bankHistory?680:420,window.width-16), height=Mathf.Min(bankHistory?540:256,window.height-12);
 			GUI.ModalWindow(912638,new Rect(window.center.x-width/2,window.center.y-height/2,width,height),DrawBankDialog,"",windowStyle);
 		}
 
 		private static void DrawBankDialog(int id)
 		{
+			if(bankHistory) { DrawPoints(Mathf.Min(680,window.width-16),Mathf.Min(540,window.height-12)); return; }
 			float width=Mathf.Min(420,window.width-16), inner=width-32;
 			CompanionPalette.Fill(new Rect(2,2,width-4,Mathf.Min(256,window.height-12)-4),CompanionPalette.Menu.Dark);
 			var player=Player.m_localPlayer;

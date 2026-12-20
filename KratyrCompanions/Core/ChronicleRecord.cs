@@ -37,6 +37,16 @@ namespace Kratyr.Companions
 		internal int PurchasedPoints(int branch) => purchased[branch];
 	}
 
+	internal readonly struct PointAward
+	{
+		internal readonly long When;
+		internal readonly int Points;
+		internal readonly string Title,Source;
+		internal readonly bool Honor;
+		internal PointAward(long when,int points,string title,string source,bool honor)
+		{ When=when; Points=points; Title=title; Source=source; Honor=honor; }
+	}
+
 	internal sealed class ChronicleRecord
 	{
 		internal IEnumerable<int> TamedSpecies()
@@ -46,11 +56,53 @@ namespace Kratyr.Companions
 		}
 		internal const int Classes = 5, LeadershipBranch = 4;
 		private const int Facts = (int)ChronicleFact.MaxTrust + 1;
-		private const string Prefix = "5:";
+		private const string Prefix = "6:";
 		internal readonly ChronicleMilestones Milestones = new();
 		private readonly Dictionary<(long World,bool Dust),long> grants=new();
 		internal long Withdrawn { get; private set; }
-		internal long Available => Milestones.EarnedPoints-Withdrawn;
+		private readonly Dictionary<(long World,long User,uint Serial),HallHonor> paidHonors=new();
+		internal long HonorPoints { get; private set; }
+		internal long Available => Milestones.EarnedPoints+HonorPoints-Withdrawn;
+		private readonly List<PointAward> honorHistory=new();
+		internal List<PointAward> Timeline(int filter)
+		{
+			var rows=new List<PointAward>();
+			if(filter!=2) rows.AddRange(honorHistory);
+			if(filter!=1) rows.AddRange(Milestones.Awards());
+			rows.Sort((a,b)=>b.When.CompareTo(a.When));
+			return rows;
+		}
+		internal void ImportHonors(HallArchive archive)
+		{
+			// A merged companion may have receipts under either of its old identities.
+			foreach(var key in new List<(long,long,uint)>(paidHonors.Keys))
+			{
+				var canonical=archive.Canonical(key);
+				if(canonical==key) continue;
+				paidHonors.TryGetValue(canonical,out var prior);
+				paidHonors[canonical]=prior|paidHonors[key];
+				paidHonors.Remove(key);
+				Changed();
+			}
+			foreach(var entry in archive.Entries) CreditHonors(entry,true);
+		}
+		internal void CreditHonors(HallArchive.Entry entry,bool imported=false)
+		{
+			if(entry==null || entry.Awards==0) return;
+			var key=entry.History.Key;
+			if(!paidHonors.TryGetValue(key,out var paid) && paidHonors.Count>=100000) return;
+			var fresh=entry.Awards & ~paid;
+			if(fresh==0) return;
+			long when=imported?0:DateTime.UtcNow.Ticks;
+			string name=string.IsNullOrWhiteSpace(entry.History.Name)?entry.History.Species:entry.History.Name;
+			foreach(var rank in HallRank.Ranks(fresh))
+			{
+				HonorPoints+=rank.Points;
+				honorHistory.Add(new PointAward(when,rank.Points,rank.Caption,name,true));
+			}
+			paidHonors[key]=paid|fresh;
+			Changed();
+		}
 		internal long Granted(long world,bool dust) => grants.TryGetValue((world,dust),out long total) ? total : 0;
 		internal bool Reserve(long world,bool dust,int amount,long expectedSpent)
 		{
@@ -193,6 +245,16 @@ namespace Kratyr.Companions
 			writer.Write(activitySince);
 			activity.Write(writer);
 			Milestones.Write(writer);
+			writer.Write(honorHistory.Count);
+			foreach(var award in honorHistory)
+			{
+				writer.Write(award.When); writer.Write(award.Points); writer.Write(award.Title); writer.Write(award.Source);
+			}
+			writer.Write(paidHonors.Count);
+			foreach(var p in paidHonors)
+			{
+				writer.Write(p.Key.World); writer.Write(p.Key.User); writer.Write(p.Key.Serial); writer.Write((ulong)p.Value);
+			}
 			writer.Write(grants.Count);
 			foreach(var grant in grants)
 			{
@@ -214,7 +276,8 @@ namespace Kratyr.Companions
 		internal static ChronicleRecord Decode(string encoded)
 		{
 			bool legacy = encoded?.StartsWith("1:", StringComparison.Ordinal) == true;
-			bool expanded=encoded?.StartsWith(Prefix, StringComparison.Ordinal)==true;
+			bool honors=encoded?.StartsWith(Prefix, StringComparison.Ordinal)==true;
+			bool expanded=honors || encoded?.StartsWith("5:",StringComparison.Ordinal)==true;
 			bool current=expanded || encoded?.StartsWith("4:",StringComparison.Ordinal)==true;
 			bool previous=encoded?.StartsWith("3:",StringComparison.Ordinal)==true;
 			if (!legacy && !current && !previous && encoded?.StartsWith("2:", StringComparison.Ordinal) != true) return null;
@@ -262,6 +325,27 @@ namespace Kratyr.Companions
 					if (result.activitySince <= 0 || result.activitySince > DateTime.MaxValue.Ticks || !result.activity.Read(reader)) return null;
 				}
 				if ((current || previous) && !result.Milestones.Read(reader,current,expanded)) return null;
+				if(honors)
+				{
+					int awards=reader.ReadInt32();
+					if(awards<0 || awards>100000*HallRank.All.Length || awards>(end-stream.Position)/14) return null;
+					for(int i=0;i<awards;i++)
+					{
+						var row=new PointAward(reader.ReadInt64(),reader.ReadInt32(),reader.ReadString(),reader.ReadString(),true);
+						if(row.When<0 || row.When>DateTime.MaxValue.Ticks || row.Points<=0 || row.Points>500 || row.Title.Length>128 || row.Source.Length>256) return null;
+						result.honorHistory.Add(row);
+						result.HonorPoints+=row.Points;
+					}
+					int entries=reader.ReadInt32();
+					if(entries<0 || entries>100000 || awards>entries*HallRank.All.Length) return null;
+					for(int i=0;i<entries;i++)
+					{
+						var id=(reader.ReadInt64(),reader.ReadInt64(),reader.ReadUInt32());
+						ulong mask=reader.ReadUInt64();
+						if(mask==0 || mask>(ulong)HallRank.AllRanks || result.paidHonors.ContainsKey(id)) return null;
+						result.paidHonors.Add(id,(HallHonor)mask);
+					}
+				}
 				if(current)
 				{
 					int n=reader.ReadInt32();

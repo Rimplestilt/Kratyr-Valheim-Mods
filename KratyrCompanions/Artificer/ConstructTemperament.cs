@@ -76,8 +76,7 @@ namespace Kratyr.Companions
 		private static string EnergyStatus(ZDO data)
 		{
 			long now=Clock;
-			long ready=data.GetLong(ChargeReady);
-			if (ready>now && ready-now<=5000) return "Primed · Recharge in progress";
+			if (SummonLifetime.Charging(data)) return "Recharging summons";
 			if (ModeFor(data)==CompanionAbility.Overdrive && data.GetLong(FuelUntil)>now) return "Energized · Overdrive fuel active";
 			return null;
 		}

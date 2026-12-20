@@ -24,7 +24,7 @@ namespace Kratyr.Companions
 	[BepInDependency(FeedingTroughCompatibility.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.34.47";
+		public const string Guid = "com.kratyr.companions", Name = "Kratyr Companions", Version = "0.34.61";
 		internal static CompanionConfig Settings;
 		internal static ManualLogSource Log;
 		internal static bool Active;
@@ -149,6 +149,7 @@ namespace Kratyr.Companions
 					Run(BeastConditioning.Tick);
 					Run(WardenRations.TickHandFeeding);
 					Run(SummonLifetime.Tick);
+					Run(Construct.CheckAutoCharge);
 					Run(SoulEssence.Tick);
 					Run(Deployment.Tick);
 					Run(CompanionNetwork.TickCombatTraining);

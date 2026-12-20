@@ -159,6 +159,14 @@ namespace Kratyr.Companions
 
 	internal static class SummonLifetimeRules
 	{
+		internal static bool RechargeEligible(bool ownerOrBorrower, bool assignedTarget) => ownerOrBorrower || assignedTarget;
+		internal static bool ChargeAllowed(bool automatic, bool high, bool fighting) => !automatic || high || !fighting;
+		internal static double RechargeAmount(int rank, double power) => rank <= 0 ? 0 : (30d + 10d * (rank - 1)) * (1d + power);
+		internal static double RechargeGain(double left, double cap, double amount)
+			=> left > 0 && Math.Ceiling(cap) > Math.Ceiling(left) && amount > 0 ? Math.Min(cap - left, amount) : 0d;
+		internal static bool AutoRechargeDue(double left, double cap, double amount, double delay)
+			=> RechargeGain(left, cap, amount) > 0 && (cap - left >= amount || left <= delay + 6d);
+
 		internal static double TransferSeconds(double remaining, double oldCap, double newCap)
 			=> oldCap > 0d ? Math.Max(0d, Math.Min(1d, remaining / oldCap)) * newCap : Math.Min(remaining, newCap);
 		internal static bool RedTimer(int seconds) => seconds>=0 && seconds<300;

@@ -19,6 +19,7 @@ namespace Kratyr.Taming
         internal readonly float Training,Price,Power,Glide,Attack,SpeedRoll,Speed,Boost,Turn,Acceleration,Response,Brake,Climb,Down,Efficiency,Extra,Seat;
         internal readonly float[] Raw,Applied;
         internal readonly bool Seeker;
+        private readonly bool wraith, gjall;
         internal readonly float AttackFactor;
         private readonly float moving,cruising;
         internal FlightStats(string id,RidingPolicy rules,float[] raw,float speed,float efficiency,float duration,RiderProfile rider,
@@ -31,6 +32,8 @@ namespace Kratyr.Taming
             AttackFactor=Factor(7);
             Raw=raw;
             Seeker=id=="Seeker";
+            wraith=id=="KC_Construct_Wraith";
+            gjall=RideFlight.Gjall(id);
             Applied=new float[Keys.Length];
             for(int i=0;i<Keys.Length;i++)
             {
@@ -49,7 +52,7 @@ namespace Kratyr.Taming
             SpeedRoll=Applied[0];
             float pace=modeSpeed*(1+SpeedRoll)*(1+.03f*a+.03f*c+.02f*p)*(1-(guard?.Drag??0));
             Speed=pace*rider.Jog;
-            Boost=pace*rider.Run*1.30f;
+            Boost=gjall ? Speed : pace*rider.Run*1.30f;
             Acceleration=Factor(4)*(1+Applied[1])*(1+.10f*s+.08f*c+.04f*p)*rider.Accel;
             Turn=Factor(3)*(1+Applied[2])*(1+.12f*a+.06f*p+turnTrait);
             Response=Factor(5)*(1+Applied[3])*(1+.08f*d+.06f*c+.04f*p)*rider.Response;
@@ -62,14 +65,16 @@ namespace Kratyr.Taming
             .5f+.25f*(float)Math.Exp((multiplier-.75f)*4);
         internal float Rate(AirMode mode,float basis,float max,float discount,bool forced=false)
         {
-            if(!Capacity(basis)||!Capacity(max)) return 0;
+            if(gjall || !Capacity(basis)||!Capacity(max)) return 0;
             // Drake gliding is normal cruise, including all movement discounts.
             // Seeker gliding retains its timed, lower-cost phase.
             if (!Seeker && mode==AirMode.Glide) { mode=AirMode.Cruise; forced=false; }
             float unit=.01f*basis*Price;
+            // Wraith spends the midpoint of a Drake and a Seeker at equal training and load.
             float rate=Seeker ? unit*(mode switch {AirMode.Boost=>12,AirMode.Climb=>8,AirMode.Cruise=>7,AirMode.Glide=>4,_=>5}) :
                 mode switch {AirMode.Hover=>max/(1000*(float)Math.Sqrt(max/basis/Price)),AirMode.Boost=>2*unit,
                     AirMode.Climb=>1.35f*unit,AirMode.Descend=>.75f*unit,_=>unit};
+            if (wraith) rate=.5f*(rate+unit*(mode switch {AirMode.Boost=>12,AirMode.Climb=>8,AirMode.Cruise=>7,_=>5}));
             if (!forced && mode is not (AirMode.Hover or AirMode.Glide))
             {
                 rate*=moving;

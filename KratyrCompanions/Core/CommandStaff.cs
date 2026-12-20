@@ -261,7 +261,17 @@ namespace Kratyr.Companions
 			}
 			if (input.GetKeyDown(KeyCode.Mouse2))
 			{
-				if (!CompanionNetwork.BlockLocalOrder()) PlaceGroundOrder(player);
+				if (CompanionNetwork.BlockLocalOrder()) return;
+				var hit = Aim(player);
+				if (hit.Id != ZDOID.None && hit.Kind is MarkKind.Companion or MarkKind.Friendly &&
+					GameAccess.Instance(hit.Id)?.GetComponent<Character>() is Character ally && !ally.IsPlayer() &&
+					(ally.IsTamed() || Construct.Valid(GameAccess.Data(ally))))
+				{
+					if (ValidMark(player,hit.Id,MarkKind.Friendly)) ToggleMark(player,(hit.Id,MarkKind.Friendly,null));
+					else Plugin.Notify("Target outside command range");
+					return;
+				}
+				PlaceGroundOrder(player);
 				return;
 			}
 			if (!primary && !secondary) return;
@@ -318,8 +328,8 @@ namespace Kratyr.Companions
 		{
 			if (aimed.Id == ZDOID.None) return;
 			targetExpiry.Remove(aimed.Id);
-			int existing = marks.FindIndex(mark => mark.Id == aimed.Id);
-			if (existing >= 0) { markedRanges.Remove(aimed.Id); marks.RemoveAt(existing); AbilityUi.RefreshTargets(); return; }
+			int existing = marks.FindIndex(mark => mark.Id == aimed.Id && mark.Kind == aimed.Kind);
+			if (existing >= 0) { if (aimed.Kind == MarkKind.Companion) markedRanges.Remove(aimed.Id); marks.RemoveAt(existing); AbilityUi.RefreshTargets(); return; }
 			int limit = aimed.Kind == MarkKind.Companion ? CompanionNetwork.StaffSelectionLimit : AbilityProgression.StaffObjectMarks;
 			int count = 0;
 			bool replacing = false;
@@ -353,7 +363,7 @@ namespace Kratyr.Companions
 				if (!creature || creature.IsPlayer() || creature.IsDead()) continue;
 				var data = GameAccess.Data(creature);
 				if (data == null || !CompanionNetwork.StaffTarget(data, actor, name, origin, leadership, followersOnly: true)
-					|| marks.Exists(mark => mark.Id == data.m_uid)) continue;
+					|| marks.Exists(mark => mark.Id == data.m_uid && mark.Kind == MarkKind.Companion)) continue;
 				candidates.Add((data.m_uid, (data.GetPosition() - origin).sqrMagnitude));
 			}
 			candidates.Sort((a, b) => a.Distance.CompareTo(b.Distance));
@@ -599,7 +609,7 @@ namespace Kratyr.Companions
 			{
 				CompanionAbility.WorkDetail => MarkKind.Resource,
 				CompanionAbility.Stockpile => MarkKind.Chest,
-				CompanionAbility.RevivalDuty => MarkKind.Friendly,
+				CompanionAbility.RevivalDuty or CompanionAbility.Recharge => MarkKind.Friendly,
 				CompanionAbility.Haul => MarkKind.Drop,
 				_ when StaffEnemies.Supports(ability) => MarkKind.Enemy,
 				_ => null
@@ -646,7 +656,7 @@ namespace Kratyr.Companions
 				Vector3 point = camera.WorldToScreenPoint(anchor);
 				if (point.z <= 0f) continue;
 				if (mark.Kind == MarkKind.Enemy) { DrawMark(point.x, Screen.height - point.y - 13f,10f*StaffMarkIcon.Scale,EnemyMarkInk,StaffMarkShape.Enemy); continue; }
-				if (mark.Kind == MarkKind.Friendly) { DrawMark(point.x, Screen.height - point.y - 13f,10f*StaffMarkIcon.Scale,FriendlyInk,StaffMarkShape.Friendly); continue; }
+				if (mark.Kind == MarkKind.Friendly) { DrawMark(point.x, Screen.height - point.y - (IsCompanionMarked(mark.Id) ? 29f : 13f),10f*StaffMarkIcon.Scale,FriendlyInk,StaffMarkShape.Friendly); continue; }
 				Color color = mark.Kind != MarkKind.Companion ? ObjectMark : CompanionMarkColor(Specializations.Classify(GameAccess.Data(creature)));
 				DrawMark(point.x, Screen.height - point.y - (item ? 7f : 13f), 12f*StaffMarkIcon.Scale, color);
 			}

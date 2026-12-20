@@ -78,7 +78,7 @@ namespace Kratyr.Companions
 			int index=Array.IndexOf(bosses,prefab);
 			return index<0 ? 0 : 1<<index;
 		}
-		private static int Biome(Vector3 p)
+		internal static int Biome(Vector3 p)
 		{
 			var b=Heightmap.FindBiome(p);
 			return b is Heightmap.Biome.Meadows or Heightmap.Biome.BlackForest or Heightmap.Biome.Swamp or Heightmap.Biome.Mountain

@@ -2268,7 +2268,7 @@ namespace Kratyr.Companions
 					GUILayout.Label((aspects?"Aspect / ":"Trait / ")+trait.Name+(trait.Ranked?$"  {rank}/3":""), sectionStyle, SliderWidth);
 					if (detail.CanReroll) DrawSpecialSpend(detail, i, CreatureTrainingRecord.RerollPrice, $"Reroll ({CreatureTrainingRecord.RerollPrice} TP)");
 				}
-				GUILayout.Label(CreatureTraining.TraitText(trait,rank,traitBody), labelStyle);
+				GUILayout.Label(CreatureTraining.TraitText(trait,rank,traitBody,color:true), attributeStyle);
 				if (trait.Id == CreatureTrait.Amphibious) GUILayout.Label("Can swim even if the species usually cannot.", labelStyle);
 			}
 		}

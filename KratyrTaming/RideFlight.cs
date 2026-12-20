@@ -9,7 +9,9 @@ namespace Kratyr.Taming
     // gravity, animation sync and attack movement just as it does for flying AI.
     internal static class RideFlight
     {
-        internal static bool Supported(string id) => id is "Seeker" or "Hatchling";
+        internal static bool Gjall(string id) => id == "KC_Construct_Gjall";
+        internal static bool Hoverer(string id) => id is "Hatchling" or "KC_Construct_Wraith" or "KC_Construct_Gjall";
+        internal static bool Supported(string id) => id == "Seeker" || Hoverer(id);
         internal enum Stage { Ground, Powered, Glide, Fall }
         internal const float Average=5f, GlideSeconds=2f;
         private static float powered=Average,glide=GlideSeconds,stable=-1;
@@ -18,7 +20,7 @@ namespace Kratyr.Taming
         internal static bool Returning,Warning;
         internal static float Debit;
         internal static float Remaining=>hybrid ? Math.Max(0,powered-(Time.time-launched)) : 0;
-        internal static bool Locked(GroundMount m)=>Supported(m.Species) && m.Body.IsFlying() &&
+        internal static bool Locked(GroundMount m)=>!Gjall(m.Species) && Supported(m.Species) && m.Body.IsFlying() &&
             RideBridge.Rules.FlightStaminaDrain && (Returning || m.Controller.GetStamina()<=.05f*m.Controller.GetMaxStamina());
         private static void WindowStart(GroundMount m)
         {
@@ -51,7 +53,7 @@ namespace Kratyr.Taming
         }
         internal static void Reserve(GroundMount m)
         {
-            if(!m.Body.IsFlying() || !RideBridge.Rules.FlightStaminaDrain || Returning) return;
+            if(Gjall(m.Species) || !m.Body.IsFlying() || !RideBridge.Rules.FlightStaminaDrain || Returning) return;
             float portion=m.Controller.GetStamina()/m.Controller.GetMaxStamina();
             Warning=portion<=.20f;
             if(portion<=.05f || m.Data.GetBool(Tired))
@@ -70,7 +72,7 @@ namespace Kratyr.Taming
                 if(RideBridge.Rules.FlightStaminaDrain && m.Controller.GetStamina()<.15f*m.Controller.GetMaxStamina()) return "Low stamina";
                 return m.Body.IsSwimming()?"Swimming":"Grounded";
             }
-            if(m.Species=="Hatchling" && (Returning || landing)) return Returning ? "Low stamina glide" : "Gliding";
+            if(Hoverer(m.Species) && (Returning || landing)) return Returning ? "Low stamina glide" : "Gliding";
             float left=Math.Max(0,m.Controller.GetStamina()-.05f*m.Controller.GetMaxStamina());
             return Returning?"Return to ground":(Warning?"Low! ":"")+Mode+(Debit>0?$" {left/Debit:0}s to reserve":"");
         }
@@ -142,7 +144,7 @@ namespace Kratyr.Taming
             bool flying=body.IsFlying();
             bool pair=firstTap>=0 && stopTap==flying && DoubleTap(Time.time-firstTap);
             firstTap=-1;
-            if (!flying && freeFall && m.Species=="Hatchling" && !Landings.Supported(body))
+            if (!flying && freeFall && Hoverer(m.Species) && !Landings.Supported(body))
             {
                 if (!CanCatch(freeFall,false,m.Controller.GetStamina())) return true;
                 // Catch immediately. This same press starts the pair for powered flight.
@@ -153,7 +155,7 @@ namespace Kratyr.Taming
                 stopTap=true;
                 return true;
             }
-            if (flying && (slamming || Returning || Exhausted(m.Controller.GetStamina()))) return true;
+            if (flying && (slamming || Returning || !Gjall(m.Species) && Exhausted(m.Controller.GetStamina()))) return true;
             if (flying)
             {
                 if (!pair)
@@ -162,7 +164,7 @@ namespace Kratyr.Taming
                     stopTap=true;
                     return true;
                 }
-                if (m.Species=="Hatchling" && !Landings.Supported(body))
+                if (Hoverer(m.Species) && !Landings.Supported(body))
                 {
                     // Keep the wings and normal descent cost until physical contact.
                     // A second pair cancels the approach, unless reserve mode took over.
@@ -179,12 +181,12 @@ namespace Kratyr.Taming
         private static void EndFlight(GroundMount m)
         {
             var body=m.Body;
-            freeFall=m.Species=="Hatchling" && !Landings.Supported(body) && !body.IsSwimming();
+            freeFall=Hoverer(m.Species) && !Landings.Supported(body) && !body.IsSwimming();
             waitForCtrlRelease=landing=slamming=false;
             Debit=0;
             firstTap=-1;
             waterUntil=-1;
-            if (m.Species=="Hatchling") groundedDrake=body;
+            if (Hoverer(m.Species)) groundedDrake=body;
             hybrid=null;
             launched=-1;
             body.Land();
@@ -223,8 +225,9 @@ namespace Kratyr.Taming
                 }
                 return m.Body.IsOnGround() || firstTap>=0 ? "Double-tap Space  Fly" : null;
             }
+            if (Gjall(m.Species)) return "Space up   Ctrl down   2x Space glide   Sustained flight";
             const string controls="Space up   Ctrl down   Shift boost   2x Space stop";
-            if(Returning) return m.Species=="Hatchling" ? "Low stamina   Gliding   Ctrl free fall" : "Low stamina   Steer to land";
+            if(Returning) return Hoverer(m.Species) ? "Low stamina   Gliding   Ctrl free fall" : "Low stamina   Steer to land";
             if (landing) return "Gliding   Ctrl free fall   2x Space fly";
             if (!hybrid) return "Space up   Ctrl down   Shift boost   2x Space glide   "+Status(m);
             return Phase(Time.time-launched,powered,glide)==Stage.Glide ? $"Glide {Math.Max(0,powered+glide-Time.time+launched):0.0}s   Ctrl  Descend" :
@@ -271,7 +274,7 @@ namespace Kratyr.Taming
             if(!FlightStats.Capacity(factor)) factor=1;
             Debit=RideBridge.Rules.FlightStaminaDrain ? RideTraining.Result.Air.Rate(mode,
                 RideTraining.BaseStamina(saddle),saddle.GetMaxStamina(),factor,Returning || slamming) * RideHandling.SprintCost(RideHandling.Overweight,mode==AirMode.Boost) : 0;
-            if(RideBridge.Rules.FlightStaminaDrain && !FlightStats.Capacity(Debit))
+            if(RideBridge.Rules.FlightStaminaDrain && !Gjall(m.Species) && !FlightStats.Capacity(Debit))
             { EndFlight(m); return false; }
             if(dt>0 && Debit>0 && saddle.GetStamina()>0)
             {
@@ -305,7 +308,7 @@ namespace Kratyr.Taming
             if (body.IsSwimming())
             {
                 slamming=false;
-                if (m.Species=="Hatchling") groundedDrake=body;
+                if (Hoverer(m.Species)) groundedDrake=body;
                 if (body.IsFlying()) body.Land();
                 landing=false;
                 hybrid=null;
@@ -313,7 +316,7 @@ namespace Kratyr.Taming
                 return false;
             }
             waterTap=-1;
-            if (m.Species=="Hatchling" && !body.IsFlying())
+            if (Hoverer(m.Species) && !body.IsFlying())
             {
                 groundedDrake=body;
                 landing=false;
@@ -321,7 +324,7 @@ namespace Kratyr.Taming
             }
             bool seeker=m.Species=="Seeker";
             Reserve(m);
-            if (body.IsFlying() && Exhausted(m.Controller.GetStamina()))
+            if (!Gjall(m.Species) && body.IsFlying() && Exhausted(m.Controller.GetStamina()))
             {
                 // No powered descent at zero stamina. Landings starts a fall here,
                 // measuring only the height lost after support from the wings ends.
@@ -350,6 +353,7 @@ namespace Kratyr.Taming
                 return false;
             }
             int lift=input ? Lift() : 0;
+            if (lift!=0) RideHandling.RiderInput();
             // Clear the surface before returning vertical control to the rider.
             if (LeavingWater(body)) lift=1;
             if (!seeker && lift<0 && Landings.Supported(body)) { EndFlight(m); return false; }
@@ -382,8 +386,9 @@ namespace Kratyr.Taming
             }
             else if(!slamming) direction.y*=direction.y>0?air.Climb:air.Down;
             body.SetMoveDir(direction);
-            bool sprint=!Returning && !landing && !slamming && input && (UnityInput.Current.GetKey(KeyCode.LeftShift) || UnityInput.Current.GetKey(KeyCode.RightShift)) &&
+            bool sprint=!Gjall(m.Species) && !Returning && !landing && !slamming && input && (UnityInput.Current.GetKey(KeyCode.LeftShift) || UnityInput.Current.GetKey(KeyCode.RightShift)) &&
                 CanBoost(phase,steering || lift!=0,m.Controller.GetStamina()) && body.CanMove();
+            if (sprint) RideHandling.RiderInput();
             return Spend(m,dt,gliding ? AirMode.Glide : Returning || slamming ? AirMode.Descend : phase==Stage.Glide ? AirMode.Glide :
                 sprint ? AirMode.Boost : direction.y>0 ? AirMode.Climb : direction.y<0 ? AirMode.Descend :
                 direction.sqrMagnitude>.01f ? AirMode.Cruise : AirMode.Hover);

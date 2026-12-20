@@ -12,6 +12,9 @@ internal static class ComfortChecks
 	}
 	private static void Main()
 	{
+		Check(UpgradeRules.Reach(5,12)==12 && UpgradeRules.Reach(18,12)==18, "upgrade reach");
+		Check(UpgradeRules.Gap(2,25)==.5f && UpgradeRules.Gap(2,0)==0, "compact upgrades");
+		Check(UpgradeRules.Reach(5,0)==5 && UpgradeRules.Gap(2,100)==2, "vanilla upgrades");
 		foreach (var group in new[] { "SFX", "SFX_LARGE", "GUI" })
 		{
 			Check(ItemAudioRules.Destination(false, "MasterMixer", group, false) == group, "repair bundled " + group);

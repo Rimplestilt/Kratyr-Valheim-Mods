@@ -1,11 +1,11 @@
 {
-    "name":  "Kratyr_Taming",
-    "version_number":  "0.9.31",
-    "website_url":  "https://discord.gg/EtU3YtV97t",
-    "description":  "Tame wild creatures, breed animals, build feeding troughs and ride mounts from Valheim and compatible mods. Customize saddles, back carriers and bags.",
-    "dependencies":  [
-                         "denikson-BepInExPack_Valheim-5.4.2360",
-                         "ValheimModding-Jotunn-2.30.3",
-                         "ValheimModding-YamlDotNet-16.3.1"
-                     ]
+  "name": "Kratyr_Taming",
+  "version_number": "0.9.35",
+  "website_url": "https://discord.gg/EtU3YtV97t",
+  "description": "Tame wild creatures, breed animals, build feeding troughs and ride mounts from Valheim and compatible mods. Customize saddles, back carriers and bags.",
+  "dependencies": [
+    "denikson-BepInExPack_Valheim-5.4.2360",
+    "ValheimModding-Jotunn-2.30.3",
+    "ValheimModding-YamlDotNet-16.3.1"
+  ]
 }

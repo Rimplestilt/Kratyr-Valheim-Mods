@@ -224,6 +224,11 @@ namespace Kratyr.Taming
 				(measured ? $"Rider x{riderCost:0.##}, handling x{cost:0.##}." : "Fit a saddle to see stamina per second.");
 			if(!RideMobility.External) swimTip+=" Hold Sprint (default Shift) while steering to swim 30% faster using 50% more stamina per second.";
 			if(species=="Hatchling") swimTip+=" Resting on the surface costs no swim stamina. At zero, drowning still applies.";
+            if (form=="KC_Construct_Seal")
+			{
+				swimText="Free swim";
+				swimTip="Normal swimming restores stamina. Only boosting costs stamina.";
+			}
             rows.Add(new[]{"Swim stamina",measured ? $"{baseSwim:0.##}/s" : "100%","-",swimText,swimTip});
 			if (v!=null && !RideMobility.External)
 			{
@@ -329,10 +334,10 @@ namespace Kratyr.Taming
                     string raw=air.Raw==null?"Legacy aptitude":$"Raw {air.Raw[axis]:+0.##%;-0.##%;0%}";
                     rows.Add(new[]{label,start.ToString("0.###"),(air.Applied[axis]*share).ToString("+0.##%;-0.##%;0%"),final,tip+" "+raw});
                 }
-                if(actual) Add("Status",RideFlight.Status(m),"At 20% plan to land. At 5% steer down without attacks, climbing or boost. Keep 15% after launch.");
+                if(actual) Add("Status",RideFlight.Status(m),RideFlight.Gjall(species) ? "Cruise and hover indefinitely at cargo speed." : "At 20% plan to land. At 5% steer down without attacks, climbing or boost. Keep 15% after launch.");
                 string gearTip=$"Load x{mass.Speed:0.##}. Agility and both Riding ranks improve speed.";
                 Stat("Cruise",nativeAir,0,$"{cruise:0.##} m/s",gearTip);
-                Stat("Boost",nativeAir*1.3f,0,$"{nativeAir*air.Boost*mass.Speed:0.##} m/s","Hold Shift while moving. "+gearTip);
+                if (!RideFlight.Gjall(species)) Stat("Boost",nativeAir*1.3f,0,$"{nativeAir*air.Boost*mass.Speed:0.##} m/s","Hold Shift while moving. "+gearTip);
                 Stat("Acceleration",1,1,$"x{air.Acceleration:0.###}","Strength and both Riding ranks.");
                 Stat("Turn",c.m_flyTurnSpeed*RideFlight.Handling(species),2,$"{c.m_flyTurnSpeed*RideFlight.Handling(species)*air.Turn:0.#} deg/s","Agility and player Riding.");
                 Stat("Response",1,3,$"x{air.Response:0.###}","Discipline and both Riding ranks.");
@@ -355,7 +360,8 @@ namespace Kratyr.Taming
                         airMove=MovePrice.Remembered(flyer,d,species,prefab.name,true);
                     if (airMove!=null)
                         Add("Attack",$"{airMove.Quote(result,pool,cost):0.##} SP",airMove.Animation+". Partial payment reduces power.");
-                    if(Rules.FlightStaminaDrain)
+                    if (RideFlight.Gjall(species)) Add("Cruise range","Unlimited","Hover, climb and travel without flight drain. Attacks still cost stamina.");
+                    else if(Rules.FlightStaminaDrain)
                     {
                         void Rate(AirMode mode,float price)
                         {

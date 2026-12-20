@@ -98,7 +98,7 @@ namespace Kratyr.Companions
 			return true;
 		}
 
-		internal const int RerollPrice = 5, AddTraitPrice = 3, ReliabilityPrice = 1;
+		internal const int RerollPrice = 2, AddTraitPrice = 3, ReliabilityPrice = 1;
 		internal bool ReplaceTrait(int index, CreatureTrait trait, byte rank, long receipt)
 		{
 			if (Traits == null || (uint)index >= (uint)Traits.Length) return false;

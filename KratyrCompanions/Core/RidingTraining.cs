@@ -40,7 +40,15 @@ namespace Kratyr.Companions
 			return Rules.SharedMountSlot(controller,data.GetLong(CompanionState.GuestRidingKey),MountSharingOwnerV1(data));
 		}
 
-		// Null request reads the synchronized setting. Null result means no owner control here.
+		// -1 reads the synchronized response. Other values request a change through the mount owner.
+		internal static Func<Character,int,int> RideResponse;
+		internal static Func<MonsterAI,Character,bool> RespondToHit;
+		public static Func<MonsterAI,Character,bool> RegisterRideResponseV1(Func<Character,int,int> setting,Func<MonsterAI,Character,bool> respond)
+		{
+			RideResponse=setting;
+			RespondToHit=respond;
+			return BehaviorPatches.MayDefend;
+		}
 		internal static Func<Character,bool?,bool?> GuestRiding;
 		public static void RegisterGuestRidingV1(Func<Character,bool?,bool?> access) => GuestRiding=access;
 		public static long MountSharingOwnerV1(ZDO data)

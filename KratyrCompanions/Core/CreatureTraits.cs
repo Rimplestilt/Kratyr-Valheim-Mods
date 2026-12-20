@@ -58,8 +58,17 @@ namespace Kratyr.Companions
 			_=>""
 		};
 		internal string DisplayName(int rank) => Ranked && rank > 1 ? $"{Name} ({rank})" : Name;
-		internal string Describe(int rank)
+		internal string Describe(int rank, bool color = false)
 		{
+			if (color)
+			{
+				if (Id == CreatureTrait.Windrider) return CreatureTraits.Tint("Drakes spend 8% less cruising or boosting. Seekers fly under power 8% longer.",true)+" "+CreatureTraits.Tint("Air braking is 4% weaker.",false);
+				if (Id == CreatureTrait.Skyhunter) return CreatureTraits.Tint("Frost volleys and flying slams cost 8% less. Turn 6% faster in flight.",true)+" "+CreatureTraits.Tint("Moving under power costs 4% more.",false);
+				var values = AtRank(rank);
+				string impact = Impact(rank);
+				return CreatureTraits.DescribeEffects(values.Effects,values.Scale,true) +
+					(impact.Length == 0 ? "" : CreatureTraits.Tint(impact,Id != CreatureTrait.Frail && Id != CreatureTrait.HeavyFooted));
+			}
 			if (!Ranked || rank == 1) return Description;
 			var (effects, scale) = AtRank(rank);
 			return CreatureTraits.DescribeEffects(effects, scale)+Impact(rank);
@@ -169,7 +178,21 @@ namespace Kratyr.Companions
 
 		internal static TraitDefinition Find(CreatureTrait id) => byId.TryGetValue(id, out var trait) ? trait : null;
 
-		internal static string DescribeEffects((TraitEffect Effect, float Fraction)[] effects, float scale = 1f) => string.Join(" · ", effects.Select(effect =>
+		internal static string DescribeEffects((TraitEffect Effect, float Fraction)[] effects, float scale = 1f, bool color = false) => string.Join(" · ", effects.Select(effect =>
+		{
+			var text = EffectText(effect,scale);
+			if (!color || effect.Fraction * scale == 0) return text;
+			bool lowerBetter = effect.Effect is TraitEffect.TrustLoss or TraitEffect.ImpactTaken or TraitEffect.Drain
+				or TraitEffect.Steps or TraitEffect.Landing or TraitEffect.Overload or TraitEffect.JumpDrain
+				or TraitEffect.SprintDrain or TraitEffect.SwimDrain or TraitEffect.Drowning or TraitEffect.FedDelay
+				or TraitEffect.LandingWear or TraitEffect.RunningWear or TraitEffect.AirDrain or TraitEffect.AirAttack
+				or TraitEffect.CruiseDrain or TraitEffect.Fragility or TraitEffect.Knockback;
+			return Tint(text, (effect.Fraction * scale < 0) == lowerBetter);
+		}));
+
+		internal static string Tint(string text, bool good) => (good ? "<color=#79E68C>" : "<color=#FF7979>") + text + "</color>";
+
+		private static string EffectText((TraitEffect Effect, float Fraction) effect, float scale)
 		{
 			if (effect.Effect == TraitEffect.Slope) return $"+{effect.Fraction*scale:0.#} degrees mounted slope";
 			if (effect.Effect==TraitEffect.Resilience) return (effect.Fraction*scale*100).ToString("+0.#;-0.#;0",CultureInfo.InvariantCulture)+" percentage points combat damage reduction";
@@ -195,7 +218,7 @@ namespace Kratyr.Companions
 				TraitEffect.LandingWear=>"landing wear", TraitEffect.RunningWear=>"running joint wear", _ => ""
 			};
 			return amount + " " + label;
-		}));
+		}
 
 		// Live effects are resolved at the existing training cache boundary. Stored IDs and ranks never change.
 		internal static IEnumerable<(TraitEffect Effect,float Fraction)> Live(TraitDefinition def,int rank,TraitBody body)

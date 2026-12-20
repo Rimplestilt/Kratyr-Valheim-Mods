@@ -22,6 +22,13 @@ namespace Kratyr.Companions
 			Group = group; Armor = armor; FormWearResistance = formWearResistance;
 		}
 
+		internal float Metallic => Group == ConstructMaterialGroup.Metal ? .78f : 0f;
+		internal float Smoothness => Prefab switch
+		{
+			"Obsidian" => .89f, "Crystal" => .91f, "Flint" => .66f,
+			"Stone" or "Grausten" => .09f, "BlackMarble" => .28f,
+			_ => Group == ConstructMaterialGroup.Metal ? .74f : .15f
+		};
 		internal bool Plate => Group == ConstructMaterialGroup.Metal || Prefab == "Chitin";
 		internal float Capacity => Prefab switch { "Obsidian" => .80f, "Flint" => .60f, "Crystal" => .75f, _ => 1f };
 		internal const int StructuralCount = 8;
@@ -115,9 +122,9 @@ namespace Kratyr.Companions
 		private string Mix => code ?? Default;
 		internal string Code => Mix + (coreMix == null ? "" : "@" + coreMix) + (jointExtras == null ? "" : "#" + jointExtras) + (qualityRanks == 0 ? "" : "!r" + qualityRanks.ToString("X6"));
 		internal int QualityRank(ConstructPart part) => (qualityRanks >> (8 * (int)part)) & 255;
-		internal ConstructMaterials WithDvergr(ConstructChassis variant)
+		internal ConstructMaterials WithVariant(ConstructChassis variant)
 		{
-			if (!Chassis.Dvergr || !variant.Dvergr) throw new InvalidOperationException("Invalid Dvergr Form.");
+			if (!Chassis.CanSwitchTo(variant)) throw new InvalidOperationException("Incompatible Form variant.");
 			string header = FormattableString.Invariant($"{CoreRecipeVersion}/{variant.Id}:");
 			return new ConstructMaterials(header + code.Substring(headerLength), current, legacyParts, variant,
 				frameUnits, header.Length, qualityRanks, jointExtras, coreMix);

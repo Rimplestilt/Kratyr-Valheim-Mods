@@ -54,6 +54,7 @@ namespace Kratyr.Taming
 			if (RideFlight.Supported(m.Species) && m.Body.IsFlying() && !m.Body.IsSwimming()) return;
 			if (m.Species=="Hatchling" && m.Body.IsSwimming() && !RideHandling.Steering && (!RideHandling.Automatic || m.Body.GetMoveDir().sqrMagnitude<.01f)) return;
 			if (m.Body.GetVelocity().sqrMagnitude<.04f && !(RideFlight.Supported(m.Species) && m.Body.IsSwimming())) return;
+			if (RideMobility.Seal(m) && m.Body.IsSwimming()) return;
 			float rate=m.Body.IsSwimming() ? m.Controller.m_swimStaminaDrain :
 				m.Body.IsRunning() ? m.Controller.m_runStaminaDrain*RideHandling.SprintCost(RideHandling.Overweight,true) : 0f;
 			if (rate>0) spend(m.Controller,rate*RiderProfile.TravelFactor(m.Controller.GetRiderSkill())*dt);
@@ -100,7 +101,7 @@ namespace Kratyr.Taming
 			instance.animator = m.Body.GetComponentInChildren<Animator>();
 			instance.Resolve();
 			instance.suppressUntilRelease=instance.showAttack=false;
-			instance.retryAt=0;
+			instance.retryAt=instance.nextDefense=0;
 			instance.caption = "";
 			instance.next = 0;
 			instance.enabled = true;
@@ -141,7 +142,7 @@ namespace Kratyr.Taming
 		internal static bool Bear(string species) => species=="Bjorn" || species==MountIdentity.BearSummon;
         internal static bool Available(string species,string trigger,bool inFlight)
 		{
-			if (species=="Hatchling") return inFlight;
+			if (RideFlight.Hoverer(species)) return inFlight;
 			if (species!="Seeker") return !inFlight;
 			if (trigger.Equals("attack_takeoff",StringComparison.OrdinalIgnoreCase) ||
 				trigger.Equals("attack_land",StringComparison.OrdinalIgnoreCase)) return false;
@@ -351,6 +352,29 @@ namespace Kratyr.Taming
 				return !Alt && !Control && UnityInput.Current.GetKey(KeyCode.Q);
 			return shortcut.IsPressed();
 		}
+		private static readonly Action<BaseAI,Vector3> faceTarget = AccessTools.MethodDelegate<Action<BaseAI,Vector3>>(
+			AccessTools.DeclaredMethod(typeof(BaseAI),"LookAt",new[]{typeof(Vector3)}));
+		private float nextDefense;
+		private void Defend()
+		{
+			var target=RideHandling.DefenderTarget();
+			if (!target || !beast || beast.InAttack() || attacks.Count==0 || RideFlight.Locked(mount)
+				|| flying && mount.Species=="Seeker" || Time.time<retryAt) return;
+			// Never give the AI movement control or trigger a flying slam. Face the attacker
+			// and use the same paid weapon path as a manual strike.
+			var center=target.GetCenterPoint();
+			faceTarget(mount.Brain,center);
+			if (Time.time<nextDefense) return;
+			nextDefense=Time.time+.16f;
+			var weapon=attacks[selectedAttack].Item;
+			var stats=weapon.m_shared;
+			float distance=Vector3.Distance(beast.GetCenterPoint(),center)-target.GetRadius();
+			if (distance>stats.m_aiAttackRange || distance<stats.m_aiAttackRangeMin && stats.m_aiAttackRangeMin>0
+				|| !mount.Brain.IsLookingAt(center,Mathf.Clamp(stats.m_aiAttackMaxAngle,10f,60f),false)
+				|| !mount.Brain.CanSeeTarget(target) || RideHandling.MayDefend?.Invoke(mount.Brain,target)!=true) return;
+			if (Strike(target)) nextDefense=Time.time+Mathf.Max(.5f,stats.m_aiAttackInterval);
+		}
+
 		private void Update()
 		{
 			var p = Player.m_localPlayer;
@@ -377,6 +401,9 @@ namespace Kratyr.Taming
 				if (!mount.Native && (!mount.Profile(out _) || !mount.RideAllowed(p))) { MountRuntime.ForceEnd(mount,"profile, access or proximity changed"); return; }
 				RefreshCaption(manual);
 			}
+			if (input && manual && ((!suppressUntilRelease && AttackHeld(primary.Value)) || Pressed(secondary.Value)))
+				RideHandling.RiderInput(true);
+			if (RideHandling.Defending) Defend();
 			if (!input) return;
 			if ((!Control && Alt && UnityInput.Current.GetKeyDown(KeyCode.E)) || Pressed(cargo.Value))
 			{
@@ -395,8 +422,14 @@ namespace Kratyr.Taming
 				return;
 			}
 			if (suppressUntilRelease || !AttackHeld(primary.Value) || Time.time<retryAt || beast.InAttack()) return;
+			Strike(null);
+		}
+
+		private bool Strike(Character target)
+		{
+			var p=Player.m_localPlayer;
 			retryAt=Time.time+.12f;
-			if (!mount.Native && (!mount.RideAllowed(p) || !mount.Profile(out _))) return;
+			if (!mount.Native && (!mount.RideAllowed(p) || !mount.Profile(out _))) return false;
 			var choice=attacks[selectedAttack];
 			var weapon=choice.Item;
 			var saddle=mount.Controller;
@@ -405,40 +438,41 @@ namespace Kratyr.Taming
 			float quote=move.Quote(RideTraining.Result,RideTraining.BaseStamina(saddle),discount);
 			if (move.Power(saddle.GetStamina(),quote)<=0)
 			{
-				if (Pressed(primary.Value)) MountRuntime.Message("Mount needs stamina to attack.");
-				return;
+				if (!target && Pressed(primary.Value)) MountRuntime.Message("Mount needs stamina to attack.");
+				return false;
 			}
 			if (!CanUse(weapon))
 			{
-				if (Pressed(primary.Value)) MountRuntime.Message("This attack is unavailable here.");
-				return;
+				if (!target && Pressed(primary.Value)) MountRuntime.Message("This attack is unavailable here.");
+				return false;
 			}
 			if (beast.GetCurrentWeapon()!=weapon && (!beast.GetInventory().GetAllItems().Contains(weapon) ||
 				!beast.EquipItem(weapon,false) || beast.GetCurrentWeapon()!=weapon))
 			{
 				Resolve();
 				RefreshCaption(Manual);
-				return;
+				return false;
 			}
 			try
 			{
 				dispatch=mount;
 				// Humanoid attacks use facing. A missed swing still costs stamina.
-				if (!beast.StartAttack(null,choice.Secondary))
+				if (!beast.StartAttack(target,choice.Secondary))
 				{
-					if (Pressed(primary.Value)) MountRuntime.Message("Mount cannot attack right now.");
-					return;
+					if (!target && Pressed(primary.Value)) MountRuntime.Message("Mount cannot attack right now.");
+					return false;
 				}
 				// Valheim clones the attack for this swing. Never edit the shared prefab.
 				var swing=currentAttack(beast);
-				aimedShot=flying && mount.Species=="Hatchling" ? swing : null;
-				if (mount==null || dispatch!=mount || RideHandling.Current!=mount || !RideHandling.OwnsRide()) return;
-				Commit(mount,swing,move,quote,discount,false);
+				aimedShot=!target && flying && mount.Species=="Hatchling" ? swing : null;
+				if (mount==null || dispatch!=mount || RideHandling.Current!=mount || !RideHandling.OwnsRide()) return false;
+				Commit(mount,swing,move,quote,discount,target!=null);
 				attackTimer(mount.Brain)=0;
 				// Guard the animation startup frame. InAttack owns the rest of the swing.
 				retryAt=Time.time+.15f;
                 if(flying) RideFlight.Reserve(mount);
 				if (flying && mount.Species=="Seeker") RideFlight.Slam();
+				return true;
 			}
 			finally { dispatch=null; }
 		}
@@ -475,14 +509,23 @@ namespace Kratyr.Taming
 		{
 			// Scale only the rate read by Valheim. Leave the cooldown, hunger choice,
 			// low-stamina bonus and the saddle's trained fields intact.
+			private static bool BlocksRecovery(Character body)
+			{
+				var ride=RideHandling.Current;
+				return body.IsSwimming() && !(RideMobility.Seal(ride) && ride.Body==body && RideHandling.OwnsRide()
+					&& RideMobility.SwimRates(ride.Controller).Drain<=1f);
+			}
 			private static float ScaleRecovery(float rate,Sadle saddle) => rate*RideHandling.RecoveryFactor(saddle);
 			private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
 			{
 				var fed=AccessTools.Field(typeof(Sadle),nameof(Sadle.m_staminaRegen));
 				var hungry=AccessTools.Field(typeof(Sadle),nameof(Sadle.m_staminaRegenHungry));
 				var scale=AccessTools.Method(typeof(AttackRecovery),nameof(ScaleRecovery));
+				var swimming=AccessTools.Method(typeof(Character),nameof(Character.IsSwimming));
+				var blocks=AccessTools.Method(typeof(AttackRecovery),nameof(BlocksRecovery));
 				foreach (var op in instructions)
 				{
+					if (op.Calls(swimming)) { op.opcode=OpCodes.Call; op.operand=blocks; }
 					yield return op;
 					if (op.opcode!=OpCodes.Ldfld || !(Equals(op.operand,fed) || Equals(op.operand,hungry))) continue;
 					yield return new CodeInstruction(OpCodes.Ldarg_0);

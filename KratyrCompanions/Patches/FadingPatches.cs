@@ -273,6 +273,8 @@ namespace Kratyr.Companions
 				Thaw(__instance);
 				if (data.IsOwner())
 				{
+					if (UnityEngine.Time.fixedTime%1f<UnityEngine.Time.fixedDeltaTime && data.GetLong(ZDOVars.s_user)!=0)
+						CreatureHistory.Travel(__instance,data);
 					if (data.GetLong(CompanionFading.MarkerHash, 0L) != 0L) data.Set(CompanionFading.MarkerKey, 0L);
 					if (CompanionFading.FailedFatalOnOwner(data))
 					{
@@ -288,7 +290,15 @@ namespace Kratyr.Companions
 			{
 				if (view.Stage == FadingStage.Fading || view.Stage == FadingStage.Restoring)
 					LeadershipAbilities.ReleaseFadingHold(__instance, data);
-				if (data.GetLong(CompanionFading.MarkerKey, 0L) != view.Token) data.Set(CompanionFading.MarkerKey, view.Token);
+				if(data.GetLong("KC.Bio.Down")!=view.Token)
+				{
+					data.Set("KC.Bio.Down",view.Token);
+					CreatureHistory.ObserveLow(__instance,data,0,true);
+				}
+				if (data.GetLong(CompanionFading.MarkerKey, 0L) != view.Token)
+				{
+					data.Set(CompanionFading.MarkerKey, view.Token);
+				}
 				if (data.GetLong(CompanionFading.PendingKey, 0L) != 0L) data.Set(CompanionFading.PendingKey, 0L);
 				if (view.Stage == FadingStage.Fading && __instance.GetHealth() != CompanionFading.FadingHealth)
 					data.Set(ZDOVars.s_health, CompanionFading.FadingHealth);
@@ -303,6 +313,7 @@ namespace Kratyr.Companions
 					__instance.SetHealth(__instance.GetMaxHealth() * view.RestoredHealth);
 					MemorialLoss.Clear(data);
 					data.Set(CompanionFading.AppliedKey, view.Token);
+					CreatureHistory.ObserveLow(__instance,data,0,true);
 					CreatureHistory.RecordRevival(data);
 					CreatureTraining.RecordRevival(__instance, data);
 					data.Set(CompanionFading.PendingKey, 0L);

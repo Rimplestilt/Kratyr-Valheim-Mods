@@ -162,7 +162,7 @@ namespace Kratyr.Companions
 			// The normal arrival tolerance can straddle a gate. Finish the crossing first.
 			if (!ai.IsSleeping() && (FollowerNavigation.StaffGate(ai, destination)
 				|| FollowerNavigation.TryRise(ai, data, destination))) return true;
-			if (horizontal > ArrivalRadius * ArrivalRadius || Mathf.Abs(delta.y) > 2f && !ai.GetComponent<Character>().IsFlying()
+			if (horizontal > ArrivalRadius * ArrivalRadius || FollowRecovery.WrongFloor(delta.y) && !ai.GetComponent<Character>().IsFlying()
 				|| FollowerNavigation.StaffGateBetween(ai.transform.position, destination))
 			{
 				if (!ai.IsSleeping() && !BehaviorPatches.MoveToStaffMark(ai, destination, data, dt))

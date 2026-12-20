@@ -374,7 +374,7 @@ namespace Kratyr.Companions
 			var cargo = Read(data);
 			var storage = Chest(destination)?.GetInventory();
 			if (cargo == null || storage == null) return false;
-			int deposited = 0;
+			int deposited = 0, stacks = 0;
 			foreach (var item in new List<ItemDrop.ItemData>(cargo.GetAllItems()))
 			{
 				int count = item.m_stack;
@@ -393,12 +393,13 @@ namespace Kratyr.Companions
 				var copy = item.Clone();
 				copy.m_stack = count;
 				if (!storage.AddItem(copy)) continue;
-				if (count == item.m_stack) cargo.RemoveItem(item);
+				if (count == item.m_stack) { cargo.RemoveItem(item); stacks++; }
 				else item.m_stack -= count;
 				deposited += count;
 			}
 			if (deposited > 0 && Write(data, cargo))
 			{
+				CreatureHistory.Add(data,CreatureHistory.Cargo,stacks);
 				Chronicle.WorkerActivity(actor, "warden.stockpile_items", deposited);
 				ZDOMan.instance.ForceSendZDO(data.m_uid);
 				ZDOMan.instance.ForceSendZDO(id);

@@ -32,6 +32,7 @@ namespace Kratyr.Companions
 			internal long Peer;
 			internal CompanionAbility Ability;
 			internal int Rank, Confirmed, Requested;
+			internal HashSet<long> WaitingMeals;
 			internal float Deadline;
 			internal bool Group;
 			internal List<string> Refusals;
@@ -44,6 +45,8 @@ namespace Kratyr.Companions
 		private static void RegisterOrders(ZRoutedRpc rpc)
 		{
 			CompanionActivity.Register(rpc);
+			meals.Clear();
+			rpc.Register<ZDOID,long,long>("KC_MealApproved",ApproveMeal);
 			rpc.Register<ZDOID, int, bool>(OrderRpc, ReceiveOrder);
 			rpc.Register<ZPackage>(OrderApplyRpc, ReceiveOrderApply);
 			rpc.Register<long, long>(OrderResultRpc, ReceiveOrderResult);
@@ -62,6 +65,7 @@ namespace Kratyr.Companions
 		}
 		private static void TickOrders()
 		{
+			TickMeals();
 			foreach (var order in pendingOrders)
 				if (Time.unscaledTime >= order.Value.Deadline) staleOrders.Add(order.Key);
 			foreach (long actor in staleOrders) FinishOrder(actor, pendingOrders[actor]);
@@ -258,6 +262,7 @@ namespace Kratyr.Companions
 				&& (ability==CompanionAbility.Regroup || data.GetLong(ZDOVars.s_user)==0 || OtherFollower(data,actor))) return "Requires an active follower";
 			if (ability is (CompanionAbility.Target or CompanionAbility.FocusFire) && (!CompanionNetwork.CanAttackTactically || (CombatMode)data.GetLong(CompanionState.CombatKey)==CombatMode.Passive)) return "Requires a combat-ready follower";
 			if (ability == CompanionAbility.Console && (!CompanionCare.Enabled || Construct.IsPrefab(data))) return "Requires a companion with temperament";
+			if (ability == CompanionAbility.Feed) return MealBlock(player,data);
 			if (ability == CompanionAbility.ClearOrders && !HasCancelableOrder(data,actor)) return "No active order to clear";
 			long wait = checkCasterCooldown ? Remaining(player, ability) : 0L;
 			if (wait > 0L) return $"Ready in {wait / 60}:{wait % 60:D2}";
@@ -267,7 +272,7 @@ namespace Kratyr.Companions
 
 		private static bool CanRecallGroundOrder(ZDO data,long actor)
 		{
-			if (!CompanionNetwork.HasGroundOrderFrom(data,actor)) return false;
+			if (!CompanionNetwork.HasGroundOrderFrom(data,actor) && !Construct.HasRechargeOrder(data,actor)) return false;
 			var state = Construct.Valid(data) ? Construct.State(data) : CompanionState.Read(data,readNames:false);
 			return state.CanControl(actor) && !state.AwaitingSlot && (state.Borrower == actor || state.Controller == actor);
 		}
@@ -277,6 +282,7 @@ namespace Kratyr.Companions
 			// Called by the simulation owner after the host and owner have both checked control and range.
 			if (Loyalty.RefusesHold(data)) return false;
 			if (CompanionNetwork.HasGroundOrderFrom(data,actor)) CompanionNetwork.CancelStaffTravel(data);
+			if (Construct.HasRechargeOrder(data,actor)) Construct.CancelRecharge(data);
 			// Unclaimed handlers may recall their own destination only.
 			long owner = GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey);
 			if ((owner != actor || data.GetLong(CompanionState.BorrowerKey) != 0L) && !LoanHandler(data, actor)) return true;
@@ -288,10 +294,11 @@ namespace Kratyr.Companions
 			return true;
 		}
 		private static bool HasCancelableOrder(ZDO data,long actor) => HasDirective(data) || Holding(data,actor) || CompanionActivity.Commanded(data)
-			|| CompanionNetwork.HasGroundOrderFrom(data,actor) || CompanionNetwork.HasCancelableTask(data) || Construct.HasModuleOrder(data,actor);
+			|| CompanionNetwork.HasGroundOrderFrom(data,actor) || CompanionNetwork.HasCancelableTask(data) || Construct.HasModuleOrder(data,actor) || Construct.HasRechargeOrder(data,actor);
 
 		internal static void RequestOrder(CompanionAbility ability, ZDOID id, bool resumeFromRoster = false)
 		{
+			if (ability == CompanionAbility.Feed) PrepareFeed(new[]{id});
 			if (ability == CompanionAbility.CallFollower) { RecallNetwork.CallFollower(id); return; }
 			if (CommandStaff.LeadershipMarks(ability) is { Length: > 0 } marks)
 			{
@@ -421,6 +428,18 @@ namespace Kratyr.Companions
 				ClearTacticalFocus(data);
 				CompanionActivity.Interrupt(data);
 			}
+			if (ability == CompanionAbility.Feed)
+			{
+				// Like Conditioning, let the inventory owner debit and feed in one operation.
+				long payer = player.GetOwner();
+				if (payer != 0 && payer != ZNet.GetUID())
+				{
+					data.SetOwner(payer);
+					ZDOMan.instance.ForceSendZDO(payer,id);
+				}
+				ZRoutedRpc.instance.InvokeRoutedRPC(sender,OrderResultRpc,actor,token);
+				return;
+			}
 			if (ability == CompanionAbility.ClearOrders)
 			{
 				if (!TryClearOrders(data,actor))
@@ -504,6 +523,12 @@ namespace Kratyr.Companions
 		{
 			if (token == 0L || token == long.MinValue || !CompanionNetwork.IsHost || !pendingOrders.TryGetValue(actor, out var order)
 				|| !order.Receipts.TryGetValue(Math.Abs(token), out var receipt) || receipt.Owner != sender) return;
+			if (token > 0 && order.Ability == CompanionAbility.Feed && (order.WaitingMeals ??= new HashSet<long>()).Add(token))
+			{
+				order.Receipts[token] = (order.Peer,receipt.Target);
+				ZRoutedRpc.instance.InvokeRoutedRPC(order.Peer,"KC_MealApproved",receipt.Target,token,sender);
+				return;
+			}
 			order.Receipts.Remove(Math.Abs(token));
 			if (token > 0L && ++order.Confirmed == 1 && order.Ability != CompanionAbility.Hold && !CompanionAbilities.FreeOrder(order.Ability))
 			{
@@ -518,6 +543,7 @@ namespace Kratyr.Companions
 			pendingOrders.Remove(actor);
 			Chronicle.Cast(actor, order.Ability, order.Confirmed);
 			string message = order.Group ? $"{(order.Waking ? "Wake" : CompanionAbilities.Name(order.Ability))} applied to {order.Confirmed} of {order.Requested} selected companions." : order.Ability == CompanionAbility.Sleep && order.Confirmed == 0 ? "The companion did not confirm the order." : null;
+			if (order.Ability == CompanionAbility.Feed && !order.Group) message = order.Confirmed > 0 ? "Companion fed." : "Could not feed this companion.";
 			if (order.Ability == CompanionAbility.ClearOrders && !order.Group && order.Refusals == null)
 				message = order.Confirmed > 0 ? "Orders cleared." : "The companion did not confirm the order.";
 			if(order.ConsoleReaction!=null) message=order.ConsoleReaction;

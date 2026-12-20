@@ -865,6 +865,12 @@ namespace Kratyr.Companions
 		}
 		internal static string RosterName(ZDO data)
 		{
+			// All golems share a prefab label. Their actual names live on the individual Form.
+			if (Construct.IsPrefab(data))
+			{
+				string display = Construct.DisplayName(data);
+				return display.Length > 120 ? display.Substring(0,120) : display;
+			}
 			var prefab = GameAccess.Prefab(data);
 			var original = prefab ? prefab.GetComponent<Character>() : null;
 			string name = data.GetString(ZDOVars.s_tamedName, "");

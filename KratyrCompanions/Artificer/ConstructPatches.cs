@@ -5,11 +5,33 @@ using UnityEngine;
 
 namespace Kratyr.Companions
 {
+	// Seal has a Character and no native combat animations. Retain MonsterAI follow and travel.
+	internal sealed class SealBrain : MonsterAI
+	{
+		protected override void OnDamaged(float damage, Character attacker) { }
+	}
+
 	internal static class ConstructPatches
 	{
+		private static bool SealWeapon(MonsterAI __instance,ref ItemDrop.ItemData __result)
+		{
+			if (__instance is not SealBrain) return true;
+			__result = null;
+			return false;
+		}
+
+		private static bool SealTarget(MonsterAI __instance,ref bool __2,ref bool __3)
+		{
+			if (__instance is not SealBrain) return true;
+			__2 = __3 = false;
+			return false;
+		}
+
 		internal static void Install(Harmony harmony)
 		{
 			ConstructAppearance.ExcludeExternalColors(harmony);
+			harmony.Patch(AccessTools.Method(typeof(MonsterAI),"SelectBestAttack"),prefix:Hook(nameof(SealWeapon)));
+			harmony.Patch(AccessTools.Method(typeof(MonsterAI),"UpdateTarget"),prefix:Hook(nameof(SealTarget)));
 			ConstructStorage.Install(harmony);
 			MountedObjects.Install(harmony);
 			harmony.Patch(Method(typeof(Humanoid), nameof(Humanoid.StartAttack), new[] { typeof(Character), typeof(bool) }),

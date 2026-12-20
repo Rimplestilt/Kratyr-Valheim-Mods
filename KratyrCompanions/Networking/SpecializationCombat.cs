@@ -154,7 +154,7 @@ namespace Kratyr.Companions
 				if(boss) RecordBossParty(killer,maximum,participants,Chronicle.BossBit(ZDOMan.instance.GetZDO(victim)?.GetPrefab() ?? 0));
 			}
 			if (recentSpecializationEncounters.Count > 2048) creditedSpecializationEncounters.Remove(recentSpecializationEncounters.Dequeue());
-			if (CreatureTraining.Settings.Combat) CreditCreatureCombat(killer, maximum, pool, boss, participants, confirmedDeath);
+			if (CreatureTraining.Settings.Combat) CreditCreatureCombat(victim,killer, maximum, pool, boss, participants, confirmedDeath);
 			if (SpecializationEnabled && specializationEligible && maximum >= SpecializationRuleset.MinimumEnemyHealth)
 				CreditSpecializationEncounter(maximum, pool, participants);
 		}
@@ -219,7 +219,7 @@ namespace Kratyr.Companions
 			}
 			return default;
 		}
-		private static void CreditCreatureCombat(ZDOID killer, float maximum, float pool, bool boss, List<EncounterParticipant> participants,bool confirmedDeath)
+		private static void CreditCreatureCombat(ZDOID victim,ZDOID killer, float maximum, float pool, bool boss, List<EncounterParticipant> participants,bool confirmedDeath)
 		{
 			var settings = CreatureTraining.Settings;
 			float minimum = maximum * settings.MinimumContribution, total = 0f;
@@ -236,7 +236,7 @@ namespace Kratyr.Companions
 			{
 				float reward = CreatureTrainingRules.Share(pool, item.Hit.Damage, Math.Max(maximum, total), total, eligible.Count,
 					settings.Weighted ? settings.Shared : 1f);
-				if (reward > 0f) QueueCombatTraining(item.Data, reward, item.Hit.Creature == killer, boss, item.Hit.Handler, boss && confirmedDeath && item.Hit.Damage>0 && item.Hit.Handler!=0 && ActivityHandler(item.Data,SpecializationActivity.Combat)==item.Hit.Handler && HandlerInRange(item.Hit.Handler,item.Data,0f), item.Hit.Ranged / item.Hit.Damage);
+				if (reward > 0f) QueueCombatTraining(item.Data, reward, item.Hit.Creature == killer, boss, item.Hit.Handler, boss && confirmedDeath && item.Hit.Damage>0 && item.Hit.Handler!=0 && ActivityHandler(item.Data,SpecializationActivity.Combat)==item.Hit.Handler && HandlerInRange(item.Hit.Handler,item.Data,0f), item.Hit.Ranged / item.Hit.Damage,victim);
 			}
 		}
 

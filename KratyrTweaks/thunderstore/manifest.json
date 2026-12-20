@@ -1,6 +1,6 @@
 {
     "name":  "Kratyr_Tweaks",
-    "version_number":  "0.4.2",
+    "version_number":  "0.4.3",
     "website_url":  "https://discord.gg/EtU3YtV97t",
     "description":  "Search and edit game and mod keybinds, save profiles, check comfort while building, customize the HUD and restore gear after tombstone recovery.",
     "dependencies":  [

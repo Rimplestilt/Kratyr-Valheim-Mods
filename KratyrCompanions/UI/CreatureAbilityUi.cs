@@ -118,16 +118,17 @@ namespace Kratyr.Companions
 					Order(CompanionAbility.CallFollower, "Move this follower beside you", RecallNetwork.CallBlock(player, data),
 						() => RecallNetwork.CallFollower(id));
 				}
-				if (handler || unclaimedOrder || CompanionNetwork.HasGroundOrderFrom(data,actor))
+				if (handler || unclaimedOrder || CompanionNetwork.HasGroundOrderFrom(data,actor) || Construct.HasRechargeOrder(data,actor))
 					foreach (var ability in CompanionAbilities.All)
 					{
 						if (!handler && !(unclaimedOrder && ability is CompanionAbility.Hold or CompanionAbility.Sleep)
-							&& !(ability == CompanionAbility.ClearOrders && CompanionNetwork.HasGroundOrderFrom(data,actor))) continue;
+							&& !(ability == CompanionAbility.ClearOrders && (CompanionNetwork.HasGroundOrderFrom(data,actor) || Construct.HasRechargeOrder(data,actor)))) continue;
 						if (!CompanionAbilities.IsLeadership(ability) || ability == CompanionAbility.CallFollower || CompanionAbilities.LocalRank(ability) == 0) continue;
 						bool resume = ability == CompanionAbility.Hold && LeadershipAbilities.Holding(data, actor);
 						var info = ability switch
 						{
 							CompanionAbility.Hold => resume ? "Release hold" : state.Controller==0 ? "Hold position" : "Hold position and keep the follower slot",
+							CompanionAbility.Feed => "Give one suitable food from inventory or hotbar",
 							CompanionAbility.ClearOrders => "Ask this companion to stop its current orders",
 							CompanionAbility.Regroup => "Disengage and return to you on foot",
 							CompanionAbility.Console => "Offer comfort and reassurance",
@@ -438,12 +439,13 @@ namespace Kratyr.Companions
 		private static void DrawTiles(Action<Action> queue, SwitchSurface surface)
 		{
 			AbilityDisplayOrder.Refresh();
+			int Position(int id) => surface == SwitchSurface.Staff ? CompanionMenu.StaffPosition(id) : AbilityDisplayOrder.Position(id);
 			// Stable insertion sort keeps utility controls in their existing order.
 			for (int i = 1; i < tiles.Count; i++)
 			{
 				var tile = tiles[i];
-				int j = i, position = AbilityDisplayOrder.Position(tile.OrderId);
-				while (j > 0 && AbilityDisplayOrder.Position(tiles[j - 1].OrderId) > position)
+				int j = i, position = Position(tile.OrderId);
+				while (j > 0 && Position(tiles[j - 1].OrderId) > position)
 				{
 					tiles[j] = tiles[j - 1];
 					j--;

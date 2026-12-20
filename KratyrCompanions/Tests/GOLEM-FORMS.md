@@ -40,6 +40,6 @@ The Support Mage uses the native ice attack instead of summoning Mistiles and ap
 
 - Check the BepInEx registration report for 33/33 on both host and client. Compare a new character with a character who has discovered every catalyst. Check the scroll area and recipe icons.
 - Craft Greyling with five Resin and a mixed-material frame. Test missing Resin, full inventory and a nearby chest. Verify the actual bill and salvage after a Tinkerer saving.
-- Force each Dvergr weight individually on a test host. Check both component and kit fabrication, assembly, refit, unbinding, save/load, recall and ownership transfer. Reset to 1,1,1,1 afterwards.
+- Select each Dvergr directly for Forms, kits and presets. Switch variants on loose Forms and in kits, then verify paint, plating, modules, upgrades and save/load.
 - Check each attack against a hostile, a friendly and a building. Test projectile attribution, obstructed shots, healing, shield expiry, no extra spawns and module-only harvesting.
 - Walk large Forms through a portal and dungeon, then reload. Check collision, ground alignment and reach. Verify a six-slot Form with two bonus slots, stacked storage, breakage, repairs and Core failure.

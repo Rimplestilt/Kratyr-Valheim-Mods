@@ -107,12 +107,11 @@ namespace Kratyr.Companions
 		private static void RegisterChassis(PrefabManager prefabs, ConstructChassis chassis)
 		{
 			var source = RequirePrefab(chassis.Source);
-			if (!RequirePrefab(chassis.Catalyst).GetComponent<ItemDrop>() || !source.GetComponent<Humanoid>()
-				|| !source.GetComponent<MonsterAI>() || !source.GetComponent<ZNetView>() || !source.GetComponentInChildren<Animator>(true))
+			if (!RequirePrefab(chassis.Catalyst).GetComponent<ItemDrop>() || (chassis.Source == "Seal" ? !source.GetComponent<AnimalAI>() : !source.GetComponent<Humanoid>() || !source.GetComponent<MonsterAI>()) || !source.GetComponent<ZNetView>() || !source.GetComponentInChildren<Animator>(true))
 				throw new InvalidOperationException("Missing catalyst, creature AI, network view or animator for " + chassis.Source);
 
 			var attacks = new List<CustomItem>();
-			var equipment = AttackSet(prefabs, chassis, chassis.AttackSource, attacks);
+			var equipment = chassis.Source == "Seal" ? new List<GameObject>() : AttackSet(prefabs, chassis, chassis.AttackSource, attacks);
 			Humanoid.ItemSet[] variants = null;
 			if (chassis.AlternateAttacks is string alternate)
 			{
@@ -126,7 +125,7 @@ namespace Kratyr.Companions
 				equipment.Clear();
 			}
 			// Keep visual equipment, without importing random weapons or summon actions.
-			foreach (var gear in source.GetComponent<Humanoid>().m_defaultItems ?? Array.Empty<GameObject>())
+			foreach (var gear in source.GetComponent<Humanoid>()?.m_defaultItems ?? Array.Empty<GameObject>())
 				if (gear && (gear.name.StartsWith("DvergerSuit",StringComparison.Ordinal) ||
 					gear.name is "DvergerArbalest" or "DvergerStaffFire" or "DvergerStaffIce" or "DvergerStaffHeal" or "Charred_HipCloth" or "Charred_MageCloths" or "GoblinLoin")) equipment.Add(gear);
 			if (chassis.Source == "GoblinShaman") equipment.Add(RequirePrefab("GoblinShaman_Staff_Bones"));
@@ -199,6 +198,14 @@ namespace Kratyr.Companions
 							attack.m_attackProjectile = clone;
 						}
 					}
+					if (chassis.Source == "BlobLava")
+					{
+						// Native lava blobs kill themselves and explode via a separate death effect.
+						attack.m_attackKillsSelf = false;
+						attack.m_selfDamage = 0;
+						weapon.m_aiAttackInterval = 12f;
+						weapon.m_damages = new HitData.DamageTypes { m_blunt = 45f, m_fire = 20f };
+					}
 					if (weapon.m_damages.GetTotalDamage() <= 0) throw new InvalidOperationException("No attack damage for " + id);
 				}
 				reference += weapon.m_damages.GetTotalDamage();
@@ -223,7 +230,7 @@ namespace Kratyr.Companions
 				if (!chassis.FullTroll)
 				{
 					if (reference > 0 && chassis != ConstructChassis.Greydwarf)
-						weapon.m_damages.Modify(chassis.Damage / (reference * (chassis.Drake ? 1 : hits)));
+						weapon.m_damages.Modify(chassis.Damage / (reference * (chassis.Source is "Hatchling" or "Gjall" ? 1 : hits)));
 					else weapon.m_damages = new HitData.DamageTypes { m_blunt = chassis.Damage };
 				}
 				if (chassis.Troll)
@@ -255,11 +262,11 @@ namespace Kratyr.Companions
 			}
 			else
 			{
-				bool module = source == "BlackCore";
-				bool gilded = id.EndsWith("_Gilded", StringComparison.Ordinal);
-				Color? tint = module ? gilded ? new Color32(255,215,0,255) : new Color32(255,213,160,255) : (Color?)null;
+				bool module = source == "BlackCore" || id == ConstructModules.Prefab(ModuleKind.Armor)
+					|| id == ConstructModules.Prefab(ModuleKind.Attack) || id == ConstructModules.Prefab(ModuleKind.Speed);
+				Color? tint = module ? ConstructAppearance.ModuleBlue : (Color?)null;
 				ConstructAppearance.MakeGrayscale(item.ItemPrefab, bright: true, tint: tint);
-				if ((module || id == ConstructModules.Prefab(ModuleKind.Armor) || id == ConstructModules.Prefab(ModuleKind.Attack) || id == ConstructModules.Prefab(ModuleKind.Speed)) && shared.m_icons?.Length > 0 && ConstructAppearance.GrayscaleIcon(shared.m_icons[0], bright: true, solidWhite: true) is Sprite moduleIcon)
+				if (module && shared.m_icons?.Length > 0 && ConstructAppearance.GrayscaleIcon(shared.m_icons[0], bright: true, solidWhite: true, tint: tint) is Sprite moduleIcon)
 					shared.m_icons = new[] { moduleIcon };
 			}
 			if (id == WoodGreydwarf.Core && LoadCoreIcon() is Sprite icon) shared.m_icons = new[] { icon };
@@ -307,7 +314,18 @@ namespace Kratyr.Companions
 			foreach (var tame in prefab.GetComponentsInChildren<Tameable>(true)) UnityEngine.Object.DestroyImmediate(tame);
 			foreach (var breeding in prefab.GetComponentsInChildren<Procreation>(true)) UnityEngine.Object.DestroyImmediate(breeding);
 			foreach (var growth in prefab.GetComponentsInChildren<Growup>(true)) UnityEngine.Object.DestroyImmediate(growth);
-			var humanoid = prefab.GetComponent<Humanoid>();
+			var humanoid = prefab.GetComponent<Character>();
+			if (chassis.Source == "Seal")
+			{
+				var passive = prefab.GetComponent<AnimalAI>();
+				var brain = prefab.AddComponent<SealBrain>();
+				foreach (var field in typeof(BaseAI).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
+					if (!field.IsInitOnly && !field.IsNotSerialized && !typeof(Delegate).IsAssignableFrom(field.FieldType))
+						field.SetValue(brain,field.GetValue(passive));
+				UnityEngine.Object.DestroyImmediate(passive);
+				humanoid.m_swimSpeed = 6f;
+			}
+			if (chassis.Source == "BlobLava") humanoid.m_deathEffects = new EffectList();
 			humanoid.m_name = "$kc_artificer_wood_greydwarf";
 			humanoid.m_health = chassis.Health;
 			humanoid.m_faction = Character.Faction.PlayerSpawned;
@@ -317,10 +335,13 @@ namespace Kratyr.Companions
 			// Taming derives both rider cruise and boost from the body's slow flight speed.
 			humanoid.m_flySlowSpeed *= chassis.FlightPace;
 			humanoid.m_flyFastSpeed *= chassis.FlightPace;
-			humanoid.m_defaultItems = equipment;
-			humanoid.m_randomWeapon = humanoid.m_randomArmor = humanoid.m_randomShield = Array.Empty<GameObject>();
-			humanoid.m_randomSets = Array.Empty<Humanoid.ItemSet>();
-			humanoid.m_randomItems = Array.Empty<Humanoid.RandomItem>();
+			if (humanoid is Humanoid fighter)
+			{
+				fighter.m_defaultItems = equipment;
+				fighter.m_randomWeapon = fighter.m_randomArmor = fighter.m_randomShield = Array.Empty<GameObject>();
+				fighter.m_randomSets = Array.Empty<Humanoid.ItemSet>();
+				fighter.m_randomItems = Array.Empty<Humanoid.RandomItem>();
+			}
 			var ai = prefab.GetComponent<MonsterAI>();
 			ai.m_consumeItems = new List<ItemDrop>();
 			ai.m_attackPlayerObjects = ai.m_aggravatable = ai.m_enableHuntPlayer = false;
@@ -331,7 +352,7 @@ namespace Kratyr.Companions
 			if (chassis.Id > 8)
 			{
 				ai.m_sleeping = ai.m_avoidFire = false;
-				if (!chassis.Drake) ai.m_randomFly = humanoid.m_flying = false;
+				if (!chassis.Airborne) ai.m_randomFly = humanoid.m_flying = false;
 				if (chassis.Source == "Abomination") ai.m_pathAgentType = Pathfinding.AgentType.GoblinBruteSize;
 				foreach (var damage in prefab.GetComponentsInChildren<MovementDamage>(true)) UnityEngine.Object.DestroyImmediate(damage);
 				foreach (var talk in prefab.GetComponentsInChildren<RandomSpeak>(true)) UnityEngine.Object.DestroyImmediate(talk);

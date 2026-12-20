@@ -75,13 +75,21 @@ namespace Kratyr.Companions
 			mountNotice=null;
 			requestedSlot=-1;
 		}
+		private static int response = -1;
+		private static readonly string[] responses = { "Defensive Assist", "Strict Manual", "Reactive Auto", "Always Reactive" };
+		private static readonly string[] responseHelp = {
+			"Defend against the attacker in place while idle. Rider input ends assistance.",
+			"Hits never change Manual mode.",
+			"Switch to Auto after a hostile hit while idle.",
+			"Switch to Auto on a hostile hit even during rider input."
+		};
 		private static bool? guestRiding;
 		private static float guestRequestUntil;
 		private static void ResetMount()
 		{
 			CancelMountAction();
 			mountVisible=false;
-			guestRiding=null;
+			guestRiding=null; response=-1;
 			guestRequestUntil=0;
 			mountRows=null;
 			jumpSource=jumpCostRow=null;
@@ -133,6 +141,7 @@ namespace Kratyr.Companions
 								if (tier!=0) mountHighlights[display]=tier;
 							}
 						var h=MountHeader;
+						response=creatureTab==CreatureTab.Mount ? KratyrTamingIntegration.RideResponse?.Invoke(selected,-1) ?? -1 : -1;
 						guestRiding=creatureTab==CreatureTab.Mount ? KratyrTamingIntegration.GuestRiding?.Invoke(selected,null) : null;
 						long rev=long.Parse(h[7]);
 						bool ownDye=showColors && h.Length>14 && h[2]==saddleIconId && h[4]==bagsIconId &&
@@ -211,6 +220,26 @@ namespace Kratyr.Companions
 			BookText(new Rect(bar.x,bar.y,bar.width-155,27),"Riding gear    /    "+h[0],theme.Caption);
 			if (FixedButton(new Rect(bar.xMax-150,bar.y,150,26),showPack?"Hide inventory":"Player inventory",edit,theme.Button))
 				queuedAction=()=>{ if (showPack) CancelMountAction(); else OpenPack(-1); };
+			if (response>=0 && response<responses.Length)
+			{
+				var row=BookLine(28);
+				float width=row.width/4f;
+				for(int i=0;i<4;i++)
+				{
+					int option=i;
+					if (!FixedButton(new Rect(row.x+i*width,row.y,width-3,26),responses[i],
+						edit && i!=response && !showPack && !showColors && mountCandidate==null && Time.unscaledTime>=guestRequestUntil,
+						i==response?theme.Selected:theme.Button,responseHelp[i]+" Change beside an unoccupied mount.")) continue;
+					var body=selected;
+					queuedAction=()=>{
+						if (!body || body!=selected || creatureTab!=CreatureTab.Mount) return;
+						KratyrTamingIntegration.RideResponse?.Invoke(body,option);
+						guestRequestUntil=Time.unscaledTime+.75f;
+						nextDetailRefresh=0;
+					};
+				}
+				BookText(BookLine(21),response==0 || response==2 ? "Idle after 5s without movement and 10s without attacking or selecting Manual." : responseHelp[response],theme.Note);
+			}
 			if (guestRiding is bool shared)
 			{
 				var sharing=BookLine(28);

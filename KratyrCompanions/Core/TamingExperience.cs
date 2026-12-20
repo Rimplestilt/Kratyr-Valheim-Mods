@@ -218,6 +218,7 @@ namespace Kratyr.Companions
 		private static long FoodDropperFromWorld(ItemDrop item) => GameAccess.Data(item)?.GetLong(DropperKey, 0L) ?? 0L;
 		internal static long FoodDropper(ItemDrop item)
 			=> ReferenceEquals(eatenFood.Food, item) ? eatenFood.Player : FoodDropperFromWorld(item);
+		internal static void BeginDirectMeal(ItemDrop food, long actor) => eatenFood = (food,actor);
 		internal static void EndMeal() => eatenFood = default;
 		internal static void FinishGroundStack(ZNetView source, ItemDrop destination)
 		{

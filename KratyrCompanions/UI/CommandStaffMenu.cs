@@ -8,8 +8,8 @@ namespace Kratyr.Companions
 {
 	internal static partial class CompanionMenu
 	{
-		private enum StaffAbilityFilter { All, Leadership, Summoner, Beastmaster, Warden, Artificer }
-		private static readonly string[] staffAbilityFilters = { "All", "Leadership", "Summoner", "Beastmaster", "Warden", "Artificer" };
+		private enum StaffAbilityFilter { Custom, All, Leadership, Summoner, Beastmaster, Warden, Artificer }
+		private static readonly string[] staffAbilityFilters = { "Custom", "All", "Leadership", "Summoner", "Beastmaster", "Warden", "Artificer" };
 		private static ZDOID[] staffSelection;
 		private static string staffNames;
 		private static string[] staffLabels;
@@ -49,7 +49,7 @@ namespace Kratyr.Companions
 			staffLabels = names.ToArray();
 			staffScroll = Vector2.zero;
 			staffDistance = null;
-			staffFilter = StaffAbilityFilter.All;
+			LoadStaffLayout(Player.m_localPlayer);
 			staffAvailableMask = 0;
 			nextStaffRefresh = 0f;
 			StaffOpenedFrame = Time.frameCount;
@@ -71,6 +71,7 @@ namespace Kratyr.Companions
 			if (!StaffMenuOpen) return;
 			staffSelection = null;
 			staffLabels = null;
+			staffDraft = null;
 			staffFallen.Clear();
 			staffAction = null;
 			staffAvailable.Clear();
@@ -103,6 +104,7 @@ namespace Kratyr.Companions
 		private static void DrawStaffWindow(int id)
 		{
 			var player = Player.m_localPlayer;
+			if (staffDraft != null) { DrawStaffEditor(player); return; }
 			if (Event.current.type == EventType.Layout && Time.unscaledTime >= nextStaffRefresh)
 			{
 				long actor = player.GetPlayerID();
@@ -111,7 +113,7 @@ namespace Kratyr.Companions
 				nextStaffRefresh = Time.unscaledTime + 0.25f;
 				staffAvailable.Clear();
 				staffFallen.Clear();
-				staffCategories = 1 << (int)StaffAbilityFilter.All;
+				staffCategories = (1 << (int)StaffAbilityFilter.Custom) | (1 << (int)StaffAbilityFilter.All) | (1 << (int)staffFilter);
 				int availableMask = 0;
 				string playerName = player.GetPlayerName();
 				var names = new List<string>(staffSelection.Length);
@@ -141,10 +143,11 @@ namespace Kratyr.Companions
 				{
 					staffAvailableMask = availableMask;
 					staffDistance = null;
-					staffFilter = StaffAbilityFilter.All;
 					CreatureAbilityUi.Reset();
 				}
 				BuildStaffAbilities(player);
+				if (staffFilter == StaffAbilityFilter.Custom)
+					groupTiles.RemoveAll(tile => !StaffUnlocked(tile.OrderId) || StaffPosition(tile.OrderId) < 0);
 				if (groupTiles.Count == 0) CreatureAbilityUi.Reset();
 				staffStatus = Status;
 			}
@@ -160,9 +163,9 @@ namespace Kratyr.Companions
 				else if (staffAvailable.Count > 0) DrawStaffControls();
 				DrawDivider(major: true);
 				DrawStaffFilters();
-				GUILayout.Label("Red target · Can use marked enemies", labelStyle);
+				GUILayout.Label("Red cross · Enemy     Yellow cross · Friendly target (middle click)", labelStyle);
 				if (groupTiles.Count == 0) GUILayout.Label(staffFilter == StaffAbilityFilter.All ? "No abilities ready for the selected companions."
-					: "No abilities ready in this category.", labelStyle);
+					: staffFilter == StaffAbilityFilter.Custom ? "No matching abilities. Edit Custom or select different companions." : "No abilities ready in this category.", labelStyle);
 				else CreatureAbilityUi.DrawGroup(groupTiles, labelStyle, sectionStyle, action => staffAction = action);
 			}
 			GUILayout.EndScrollView();
@@ -172,7 +175,7 @@ namespace Kratyr.Companions
 
 		private static void CycleStaffFilter(int step)
 		{
-			if (step == 0 || staffCategories == 0) return;
+			if (staffDraft != null || step == 0 || staffCategories == 0) return;
 			int next = MenuCycle.Next((int)staffFilter, step, staffAbilityFilters.Length, staffCategories);
 			if (next != (int)staffFilter) SetStaffFilter((StaffAbilityFilter)next);
 		}
@@ -180,6 +183,7 @@ namespace Kratyr.Companions
 		private static void SetStaffFilter(StaffAbilityFilter filter)
 		{
 			staffFilter = filter;
+			Player.m_localPlayer.m_customData[StaffUseKey] = filter.ToString();
 			staffScroll = Vector2.zero;
 			nextStaffRefresh = 0f;
 			CreatureAbilityUi.Reset();
@@ -198,9 +202,12 @@ namespace Kratyr.Companions
 			}
 			int count = 0;
 			for (int i = 0; i < staffAbilityFilters.Length; i++) if ((staffCategories & (1 << i)) != 0) count++;
-			float width = Mathf.Min(102f * count, row.width - 136f);
+			const float editWidth = 54f;
+			float width = Mathf.Min(102f * count, row.width - 136f - editWidth);
 			if (width <= 0f) return;
 			var buttons = new Rect(row.xMax - width, row.y, width, row.height);
+			if (FixedButton(new Rect(buttons.x - editWidth,row.y,editWidth-3f,row.height),"Edit",true,buttonStyle,"Edit your Custom abilities"))
+				staffAction = BeginStaffEdit;
 			for (int i = 0, cell = 0; i < staffAbilityFilters.Length; i++)
 			{
 				if ((staffCategories & (1 << i)) == 0) continue;
@@ -300,7 +307,9 @@ namespace Kratyr.Companions
 					if (CompanionAbilities.LocalRank(order) == 0) continue;
 					var targets = staffAvailable.Where(Construct.Valid).Select(d => Construct.Find(d.m_uid))
 						.Where(c => Construct.OperationBlock(player, c, order) == null).ToArray();
-					Add((int)order, CompanionAbilities.Name(order), Construct.OperationText(order, CompanionAbilities.LocalRank(order)),
+					bool escort = order == CompanionAbility.Recharge && CommandStaff.TargetFor(order, ZDOID.None) != ZDOID.None &&
+						targets.Any(c => c.Data.GetBool(Construct.UseEscortKey,true));
+					Add((int)order, CompanionAbilities.Name(order), escort ? "Escort yellow target and recharge nearby summons" : Construct.OperationText(order, CompanionAbilities.LocalRank(order)),
 						CompanionPalette.For(CompanionKind.Construct), () => { foreach (var c in targets) c.RequestOperation(player, order); },
 						blocked: targets.Length == 0 ? "No eligible golem ready" : null,
 						toggle: AbilitySwitch.Group(order, targets.Select(c => c.Data)));
@@ -333,6 +342,7 @@ namespace Kratyr.Companions
 				Leadership(CompanionAbility.Target,(int)CompanionAbility.Target,"Target",false,"Pursue marked enemies for up to 12s",workers:marked);
 				Leadership(CompanionAbility.FocusFire,(int)CompanionAbility.FocusFire,"Focus Fire",false,"Focus on one enemy with speed, damage and obedience",workers:marked);
 				Leadership(CompanionAbility.Console,(int)CompanionAbility.Console,"Console",false,"Comfort a companion",workers:marked);
+				Leadership(CompanionAbility.Feed, (int)CompanionAbility.Feed, "Feed", false, "One suitable food per hungry companion, including hotbar", workers: marked);
 				Leadership(CompanionAbility.Sleep, (int)CompanionAbility.Sleep, wake ? "Wake" : "Sleep", wake,
 					wake ? "Wake selected companions" : "Sleep while safe", workers: marked);
 				bool resumeHold = LeadershipAbilities.ShouldResumeHold(playerData, staffAvailable.Where(data => Array.IndexOf(marked, data.m_uid) >= 0 && Available(data)));
@@ -359,7 +369,7 @@ namespace Kratyr.Companions
 				if (SummonActions.Rules.DismissalHold > 0f) confirm += " Staff slots stay reserved briefly.";
 				Add(ConfirmationKey(-5, dismiss), "Dismiss summons", $"Release summons\n{CountText(dismiss.Length)}", CompanionPalette.For(CompanionKind.Summon),
 					() => CompanionNetwork.RequestStaffOrder(StaffOrder.Dismiss, 0, 0, dismiss, null), confirm,
-					dismiss.Length == 0 ? "No owned summon ready to dismiss" : null);
+					dismiss.Length == 0 ? "No owned summon ready to dismiss" : null, orderId: DismissOrder);
 			}
 			FollowerAbilities();
 
@@ -623,7 +633,7 @@ namespace Kratyr.Companions
 					blocked:blocked,toggle:size.State);
 			}
 
-			bool Shows(StaffAbilityFilter filter) => staffFilter == StaffAbilityFilter.All || staffFilter == filter;
+			bool Shows(StaffAbilityFilter filter) => staffFilter is StaffAbilityFilter.All or StaffAbilityFilter.Custom || staffFilter == filter;
 			bool Available(ZDO data) => !CompanionNetwork.HasPendingCommand(data.m_uid) && !RecallNetwork.TargetBusy(data.m_uid);
 			string CountText(int ready) => $"{ready} of {selection.Length} ready";
 			string AvailabilityBlock(CompanionAbility ability) => !abilities ? CompanionNetwork.AbilityBlockReason

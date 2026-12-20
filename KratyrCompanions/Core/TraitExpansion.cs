@@ -57,7 +57,7 @@ namespace Kratyr.Companions
 		internal static bool GrantsSwim(ZDO data)=>TraitsEnabled(data) && Read(data)?.Traits is CreatureTrait[] traits &&
 			Array.IndexOf(traits,CreatureTrait.Amphibious)>=0;
 
-		internal static string TraitText(TraitDefinition def,int rank,TraitBody body)
+		internal static string TraitText(TraitDefinition def,int rank,TraitBody body,bool color=false)
 		{
 			if (!CreatureTraits.Supported(def,body))
 			{
@@ -66,9 +66,9 @@ namespace Kratyr.Companions
 					"Inactive. Requires "+missing+" support for this body. Saved rank retained.";
 			}
 			if (def.Id==CreatureTrait.FleetFooted && KratyrTamingIntegration.MountPolicy?.Invoke(null,8)==1)
-				return "Reviewed mounts gain +8% sprint and +4% jog before diminishing returns. Other profiles use "+def.Describe(rank)+".";
-			if ((body&TraitBody.Expansion)==0) return def.Describe(rank);
-			string text=CreatureTraits.DescribeEffects(CreatureTraits.Live(def,rank,body).ToArray());
+				return "Reviewed mounts gain "+(color ? CreatureTraits.Tint("+8% sprint and +4% jog",true) : "+8% sprint and +4% jog")+" before diminishing returns. Other profiles use "+def.Describe(rank,color)+".";
+			if ((body&TraitBody.Expansion)==0) return def.Describe(rank,color);
+			string text=CreatureTraits.DescribeEffects(CreatureTraits.Live(def,rank,body).ToArray(),color:color);
 			return def.Id switch {
 				CreatureTrait.MountainClimber=>text+". Recovers uphill speed without changing the maximum angle.",
 				CreatureTrait.SoftPaws=>text+". Audible volume only.",

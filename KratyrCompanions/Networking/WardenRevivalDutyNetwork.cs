@@ -265,7 +265,7 @@ namespace Kratyr.Companions
 			var worker = ZDOMan.instance.GetZDO(id);
 			if (worker?.IsOwner() != true || worker.GetLong(ReceiptKey, 0L) == ticket
 				|| ReadOrder(worker) is not Plan plan || plan.Ticket != ticket || !Paid(worker)) return;
-			if (success) { worker.Set(ReadyKey, ready); CreatureTraining.PracticeCooldown(worker); }
+			if (success) { if(plan.Patient==0) CreatureHistory.Add(worker,CreatureHistory.Angels,1); worker.Set(ReadyKey, ready); CreatureTraining.PracticeCooldown(worker); }
 			else if (WardenCargo.DecodeItem(worker.GetString(EscrowKey, "")) is not ItemDrop.ItemData item || !RefundPotion(worker, item)) return;
 			worker.Set(ReceiptKey, ticket);
 			worker.Set(EscrowKey, "");

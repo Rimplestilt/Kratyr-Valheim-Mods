@@ -230,12 +230,12 @@ namespace Kratyr.Taming
 			if (!capsule) throw new FormatException("Missing body capsule.");
 			bool vertical = posture == "Vertical";
 			var root = obj.transform;
-			if (obj.name=="Hatchling" && !vertical)
+			if (RideFlight.Hoverer(obj.name) && !vertical)
 			{
 				// Start from the body capsule so a particular wing rig is not required.
 				var top=capsule.center+Vector3.up*(capsule.direction==1 ? Mathf.Max(capsule.height*.5f,capsule.radius) : capsule.radius);
 				var offset3=root.TransformVector(top);
-				var drake=new MountPlacement { Bone="$body", Pose="native",
+				var drake=new MountPlacement { Bone="$body", Pose="native", MaxHeight=RideFlight.Gjall(obj.name)?10f:4.5f,
 					Saddle=new[]{offset3.x,offset3.y,offset3.z}, Seat=new[]{offset3.x,offset3.y+.17f,offset3.z} };
 				drake.Validate();
 				MountFit.ValidateReference(obj,drake);

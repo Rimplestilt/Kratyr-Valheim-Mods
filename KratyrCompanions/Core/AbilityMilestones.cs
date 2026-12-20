@@ -68,14 +68,14 @@ namespace Kratyr.Companions
 		}
 		internal static void Write(ZPackage p)
 		{
-			// Target has a fixed unlock. Keep the existing Resize and Shrink wire positions.
-			for(int i=0;i<Count;i++) if(i!=(int)CompanionAbility.Target) p.Write(local[i]?.Value ?? 0);
+			// Target and Feed have fixed unlocks. Keep the existing Resize and Shrink wire positions.
+			for(int i=0;i<Count;i++) if(i!=(int)CompanionAbility.Target && i!=(int)CompanionAbility.Feed) p.Write(local[i]?.Value ?? 0);
 			p.Write(rate.Value);p.Write(step.Value);
 			foreach(var entry in balance) p.Write(entry.Value);
 		}
 		internal static void Read(ZPackage p)
 		{
-			for(int i=0;i<Count;i++) remote[i]=i==(int)CompanionAbility.Target ? Default(i) : p.ReadInt();
+			for(int i=0;i<Count;i++) remote[i]=i==(int)CompanionAbility.Target || i==(int)CompanionAbility.Feed ? Default(i) : p.ReadInt();
 			float r=p.ReadSingle(),s=p.ReadSingle();
 			int[] v=new int[balance.Length];for(int i=0;i<v.Length;i++) v[i]=p.ReadInt();
 			Apply(r,s,v);

@@ -23,6 +23,7 @@ namespace Kratyr.Companions
 			workers ??= Array.Empty<ZDOID>();
 			targets ??= Array.Empty<ZDOID>();
 			if (workers.Length > StaffSelectionLimit || targets.Length > AbilityProgression.StaffObjectMarks) return;
+			if (order==StaffOrder.Leadership && value==(int)CompanionAbility.Feed) LeadershipAbilities.PrepareFeed(workers);
 			if (order==StaffOrder.Leadership && value==(int)CompanionAbility.Target) CommandStaff.TimeTargetMarks(targets);
 			long request = order == StaffOrder.Ability && value == (int)CompanionAbility.Rations ? WardenRations.NewRequest(out argument) : 0L;
 			if (IsHost) HandleStaffOrder(0L, GameAccess.Data(player), player.GetPlayerName(), order, value, argument, workers, targets, request);

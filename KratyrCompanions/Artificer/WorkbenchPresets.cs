@@ -54,7 +54,7 @@ namespace Kratyr.Companions
 			var shape = part == ConstructPart.Chassis ? ConstructAssembly.FrameShape(item) : null;
 			var recipe = new BenchRecipe(part,mix,shape != null ? ConstructAssembly.Plating(item) :
 				part == ConstructPart.Joints ? ConstructAssembly.JointExtras(item) ?? JointMaterials.DefaultBindings : "",
-				shape,shape == null ? 0 : ConstructPockets.Purchased(item,shape));
+				shape,shape == null ? 0 : ConstructPockets.Purchased(item,shape),FormPaint.Read(item));
 			return recipe.Valid ? recipe : null;
 		}
 
@@ -67,7 +67,7 @@ namespace Kratyr.Companions
 				part != ConstructPart.Joints ? "" : choice.Blank == null ? choice.Binder + choice.Reinforcement :
 				ConstructAssembly.JointExtras(choice.Blank) ?? JointMaterials.DefaultBindings;
 			var recipe = new BenchRecipe(part,mix,extras,shape,shape == null ? 0 :
-				choice.Blank == null ? choice.Slots : ConstructPockets.Purchased(choice.Blank,shape));
+				choice.Blank == null ? choice.Slots : ConstructPockets.Purchased(choice.Blank,shape),choice.Input(part).Paint);
 			SavePreset(recipe.Valid ? recipe.Code : null);
 		}
 
@@ -75,10 +75,12 @@ namespace Kratyr.Companions
 		private static string KitCode(Item kit)
 		{
 			if (!ConstructAssembly.TryKit(kit,out var spec) || ConstructAssembly.KitMissing(kit) != 0) return null;
-			return KitCode(spec, ConstructPockets.Purchased(kit,spec.Chassis),kit);
+			kit.m_customData.TryGetValue(GolemComponentSnapshot.Key(ConstructPart.Chassis),out var raw);
+			int paint = FormPaint.Read(GolemComponentSnapshot.Read(raw));
+			return KitCode(spec, ConstructPockets.Purchased(kit,spec.Chassis),kit,paint);
 		}
 
-		private static string KitCode(ConstructMaterials spec,int slots,Item kit=null)
+		private static string KitCode(ConstructMaterials spec,int slots,Item kit=null,int paint=0)
 		{
 			var codes = new string[3+modules.Length];
 			foreach (var part in CraftTabs)
@@ -86,7 +88,7 @@ namespace Kratyr.Companions
 				var frame = part == ConstructPart.Chassis;
 				var recipe = new BenchRecipe(part,spec.Part(part),frame ? spec.Plating :
 					part == ConstructPart.Joints ? spec.JointBindings + spec.Reinforcement : "",
-					frame ? spec.Chassis : null,frame ? slots : 0);
+					frame ? spec.Chassis : null,frame ? slots : 0,frame ? paint : 0);
 				if (!recipe.Valid) return null;
 				codes[(int)part] = recipe.Code;
 			}
@@ -110,12 +112,12 @@ namespace Kratyr.Companions
 			ConstructPart.Joints => "Joints · " + MaterialSummary(r.Mix) + " · " +
 				JointMaterials.Summary(r.Extras.Substring(0,ConstructMaterials.JointResin),r.Extras.Substring(ConstructMaterials.JointResin)),
 			_ => $"{r.Shape.Name} form · {r.Slots} slots · {MaterialSummary(r.Mix)}" +
-				(r.Extras.Length == 0 ? "" : " · Plating " + MaterialSummary(r.Extras))
+				(r.Extras.Length == 0 ? "" : " · Plating " + MaterialSummary(r.Extras)) + (r.Paint == 0 ? "" : " · " + FormPaint.Name(r.Paint))
 		};
 
 		private static void LoadRecipe(BenchRecipe r)
 		{
-			var shape = r.Shape?.Dvergr == true ? ConstructChassis.All.First(x=>x.Dvergr && x.Recipe) : r.Shape;
+			var shape = r.Shape?.CraftChoice;
 			if (shape != null && !ConstructAssembly.ImageKnown(Player.m_localPlayer,shape))
 			{ status = "Discover this form's catalyst first."; return; }
 			SetPage(Page.Craft);
@@ -127,8 +129,9 @@ namespace Kratyr.Companions
 				SelectChassis(shape);
 				plan.Chassis = shape;
 				plan.Slots = r.Slots;
+				plan.Paint = r.Paint;
 				plan.Plates = r.Extras;
-				plan.UsePlating = r.Extras.Length > 0;
+				plan.PlatingOpen = plan.UsePlating = r.Extras.Length > 0;
 				chassisPlans[shape.Id] = plan;
 			}
 			if (r.Part == ConstructPart.Joints)
@@ -139,7 +142,8 @@ namespace Kratyr.Companions
 			if (r.Part == ConstructPart.Core) r.Mix.Substring(1).Split('.').CopyTo(plan.CoreSelection,0);
 			else plan.Additions = r.Mix;
 			plans[(int)tab] = plan;
-			status = "Preset loaded. Review the materials before crafting.";
+			status = r.Shape?.LegacyRandom == true ? "Legacy Troll preset loaded as Rock. Review the form before crafting."
+				: "Preset loaded. Review the materials before crafting.";
 		}
 
 		private static IEnumerable<(Inventory Source,string Name)> Sources(Inventory pack)

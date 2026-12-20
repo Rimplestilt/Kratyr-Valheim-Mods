@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.34.61
+
+### Chronicle and rewards
+
+- Earn Medal Points from recorded companion honors, including past ranks. Redeem them for Soul Essence or Anima Dust. Open History beside Claim Rewards to review honors and milestones together or separately.
+- Nine new honors recognize feats such as surviving a boss fight without going down, riding through different biomes and reviving companions. Beloved pays both bonded players 25 MP each. Legend awards 100 MP at 10 distinct categories and another 250 MP at 14.
+- Family ranks now require 1, 5, 10, 20 and 50 offspring. The Honors page shows badges and earlier ranks. Its book icon opens the full reward guide.
+
+### Golems
+
+- Build Bjorn, Moose, Asksvin, Wraith, Gjall, Seal, Blob and Lava Blob golems. Seals are noncombat swimmers. Gjalls fire without spawning ticks. Lava Blobs can blast repeatedly.
+- Choose Skeleton and Draugr archers, Fuling weapon variants, Mistlands Dvergr roles and Rock or Log Trolls of either size. Switch compatible variants for free on the Modify page while keeping materials, paint and upgrades.
+- Both Troll trophies work. Old random Troll presets load as Rock. Browse plating while it is off and add material to enable it.
+- Paint Forms and Kits with berries, dandelions or building materials. Restore the natural finish for free. Material colors survive visual resets, map pins show the correct name and modules stand out in pale blue.
+- Recharge reports the time restored and spends one coal or three resin only when a summon gains time. Enable Auto Charge or middle-click a companion with the staff to mark an escort target. Set Recharge priority and use Clear Orders to stop.
+
+### Commands and riding
+
+- The Command Staff remembers your filter. Edit the default Custom view to hide or reorder unlocked abilities. Feed gives each hungry companion suitable food from your inventory, starting with the hotbar.
+- Ground companions handle raised floors, steps and short drops better when following, pursuing enemies or traveling to a mark.
+- With Kratyr Taming 0.9.35, choose each mount's response to hostile hits. Defensive Assist protects manual control for five seconds after movement and ten seconds after attacking or entering Manual.
+- Skeletons cost 1 base command point. Trait bonuses and penalties are color coded. Rerolling costs 2 TP and adding a trait costs 3 TP.
+
 ## 0.34.47
 
 **Multiplayer** — Update the host and all players together. Use Kratyr Taming 0.9.31 for the full set of Ranger mount bonuses.

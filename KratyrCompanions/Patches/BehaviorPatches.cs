@@ -153,7 +153,6 @@ namespace Kratyr.Companions
 			if (data == null || CompanionFading.Blocking(data)) return;
 			if (attacker && attacker != __instance && IsWildCombatTarget(attacker, GameAccess.Data(attacker)))
 			{
-				bool newEncounter=!HasRecentThreat(data);
 				data.Set(ThreatKey, attacker.GetZDOID());
 				if (!__instance.IsPlayer())
 				{
@@ -163,16 +162,12 @@ namespace Kratyr.Companions
 						data.Set(ThreatFollow, GameAccess.SavedFollow(data));
 				}
 				data.Set(ThreatExpiryKey, Loyalty.Now + 12L);
-				// Roll once per encounter, after Defensive can identify the actual attacker.
+				// Record the threat first so Defensive can identify the attacker.
 				if (data.GetLong(ZDOVars.s_user)!=0 && data.IsOwner() && __instance.GetBaseAI() is MonsterAI mount)
 				{
 					CompanionNetwork.InterruptMountedRest(data);
-					if (newEncounter && !__instance.IsDead() && !LeadershipAbilities.Holding(data)
-						&& !CompanionNetwork.StaffGroundActive(data) && !LeadershipAbilities.HasDirective(data)
-						&& Player.m_localPlayer && CompanionNetwork.RiderCanCommand(data,Player.m_localPlayer.GetPlayerID())
-						&& Player.m_localPlayer.GetDoodadController() is Sadle seat && seat.GetCharacter()==__instance
-						&& CanEngage(mount,data,attacker)
-						&& UnityEngine.Random.value<.2f && KratyrTamingIntegration.RiderAutomatic?.Invoke(mount,false)==true)
+					if ((__0.m_hitType is HitData.HitType.EnemyHit or HitData.HitType.Undefined)
+						&& MayDefend(mount,attacker) && KratyrTamingIntegration.RespondToHit?.Invoke(mount,attacker)==true)
 					{
 						TargetCreature(mount)=attacker;
 						LastKnownTarget(mount)=attacker.transform.position;
@@ -184,6 +179,19 @@ namespace Kratyr.Companions
 			}
 			if (TamedProgression.ShadowEnabled) TamedProgression.Observe(__instance,data)?.Hurt(__instance,attacker,data,lost);
 			if (!(__instance is Player) && !Construct.IsPrefab(data)) Loyalty.Damaged(__instance, data, attacker, lost, staggeredHits.Remove(__0));
+		}
+		internal static bool MayDefend(MonsterAI ai, Character attacker)
+		{
+			var rider = Player.m_localPlayer;
+			if (!Plugin.Active || !ai || !attacker || !rider || rider.IsDead() || rider.IsTeleporting()
+				|| rider.GetDoodadController() is not Sadle seat || seat.GetCharacter()?.GetBaseAI()!=ai
+				|| GameAccess.Data(ai) is not ZDO data || !data.IsOwner() || CompanionFading.Blocking(data)
+				|| LeadershipAbilities.Holding(data) || CompanionNetwork.StaffGroundActive(data)
+				|| LeadershipAbilities.HasDirective(data) || (CombatMode)data.GetLong(CompanionState.CombatKey,0L)==CombatMode.Passive)
+				return false;
+			return !CompanionNetwork.RideLocked(rider.GetPlayerID()) && CompanionNetwork.RiderCanCommand(data,rider.GetPlayerID())
+				&& IsWildCombatTarget(attacker,GameAccess.Data(attacker))
+				&& CanEngage(ai,data,attacker);
 		}
 		private static void StaggerPrefix(Character __instance, ref float __0, HitData __2)
 		{
@@ -299,7 +307,7 @@ namespace Kratyr.Companions
 			if (owner && __instance.TryGetComponent<Character>(out var creature))
 			{
 				var state = data;
-				if (CompanionNetwork.StaffGroundActive(state))
+				if (CompanionNetwork.StaffGroundActive(state) || Construct.ChargeBeforeCombat(state))
 				{
 					__state.Apply = true;
 					return false;
@@ -882,6 +890,7 @@ namespace Kratyr.Companions
 					LeadershipAbilities.MoveToHold(__instance, data, __0);
 				return;
 			}
+			if (Construct.Valid(data) && __instance.TryGetComponent<Construct>(out var escort) && escort.RunRechargeEscort(__0)) return;
 			if (!GameAccess.IsCompanion(data)) return;
 			var pursuit = __instance.GetTargetCreature();
 			if (pursuit && !pursuit.IsDead() && !pursuit.IsFlying() && !__instance.IsSleeping()
@@ -1041,6 +1050,14 @@ namespace Kratyr.Companions
 			if ((navigation & FollowNavigation.Detours) != 0 && mood == CreatureMood.Normal && !CompanionFading.Blocking(data)
 				&& !LeadershipAbilities.Holding(data) && LeadershipAbilities.EnrageRank(data) == 0 && GameAccess.Tame(ai)?.HaveRider() != true
 				&& handler && creature && FollowerNavigation.Follow(ai, creature, handler, targetPosition, data, dt, desired, navigation, moveOnPath)) return;
+			bool groundFollow = !projected && handler && creature && creature.IsOnGround() && !creature.IsFlying()
+				&& !creature.IsSwimming() && GameAccess.Tame(ai)?.HaveRider() != true && mood == CreatureMood.Normal;
+			if (groundFollow && (navigation & FollowNavigation.Detours) == 0
+				&& FollowerNavigation.SeparateLevels(ai.transform.position,targetPosition))
+			{
+				moveOnPath(ai,dt,targetPosition,0f,false);
+				return;
+			}
 			if (!projected && (!haveBounds || !bounds.Enabled))
 			{
 				nativeFollow(ai, target, dt);
@@ -1064,7 +1081,8 @@ namespace Kratyr.Companions
 					}
 					// Give the path target room beyond the desired spacing. The next AI updates stop inside the band.
 					var destination = position + outward.normalized * (desired - distance + 1f);
-					moveOnPath(ai, dt, destination, 0f, false);
+					if (groundFollow && FollowerNavigation.BackOffLosesFloor(position,destination)) ai.StopMoving();
+					else moveOnPath(ai, dt, destination, 0f, false);
 					break;
 				default:
 					ai.StopMoving();

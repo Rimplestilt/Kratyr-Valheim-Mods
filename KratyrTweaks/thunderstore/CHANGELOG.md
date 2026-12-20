@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3
+
+- Station upgrades now connect from at least 12 metres away and need only a quarter of their usual spacing. Adjust both settings under Building. Longer existing ranges are preserved.
+
 ## 0.4.2
 
 - Modded sounds such as willow trees and straw now follow the Master and SFX sliders when bundled with a separate copy of the game’s audio mixer. To opt out, disable the fix under Audio and restart Valheim.

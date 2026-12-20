@@ -132,7 +132,7 @@ namespace Kratyr.Companions
 		private sealed class StepAttempt
 		{
 			internal Player Handler;
-			internal Vector3 Anchor, Landing, Direction;
+			internal Vector3 Anchor, Landing, Direction, Destination;
 			internal float LastSeen, CheckAt, WalkUntil, AirUntil, NextReport;
 			internal int Probe;
 		}
@@ -140,21 +140,25 @@ namespace Kratyr.Companions
 
 		// A short drop at a crypt entrance can disconnect otherwise walkable floors on a large agent's navmesh.
 		internal static bool WalkDungeonStep(BaseAI ai, Character creature, Player handler)
+			=> handler && !handler.IsDead() && !handler.IsTeleporting() && DungeonStep(ai,creature,handler.transform.position,handler);
+
+		private static bool DungeonStep(BaseAI ai, Character creature, Vector3 target, Player handler = null)
 		{
-			if (!creature || !handler || handler.IsDead() || handler.IsTeleporting() || creature.IsTeleporting()
+			if (!creature || creature.IsDead() || creature.IsTeleporting() || creature.InAttack()
 				|| creature.IsFlying() || creature.IsSwimming() || creature.IsStaggering()) return false;
 			if (!creature.IsOnGround()) return steps.TryGetValue(ai, out var airborne) && airborne.Handler == handler && Time.time < airborne.AirUntil;
 			var position = creature.transform.position;
-			var offset = handler.transform.position - position;
+			var offset = target - position;
 			var heading = Horizontal(offset).normalized;
 			if ((offset.sqrMagnitude <= 9f && offset.y > -.6f) || Horizontal(offset).sqrMagnitude < 1f
 				|| offset.y > .4f || heading.sqrMagnitude < .5f) return false;
 
 			var step = steps.GetOrCreateValue(ai);
 			float now = Time.time;
-			if (step.Handler != handler || now - step.LastSeen > 1f || (position - step.Anchor).sqrMagnitude > 16f)
+			if (step.Handler != handler || !handler && step.Destination != target || now - step.LastSeen > 1f || (position - step.Anchor).sqrMagnitude > 16f)
 			{
 				step.Handler = handler;
+				step.Destination = target;
 				step.Anchor = position;
 				step.CheckAt = now + FollowRecovery.StallSeconds;
 				step.WalkUntil = 0f;
@@ -189,7 +193,8 @@ namespace Kratyr.Companions
 			BodySize(creature, out float radius, out float height);
 			float reach = Mathf.Clamp(radius + 1f, 1.2f, 2.3f);
 			if ((CompanionNetwork.Navigation & FollowNavigation.Hop) != 0
-				&& HopLedge(creature, direction, Mathf.Min(Horizontal(offset).magnitude, attempt < 3 ? reach + .8f : reach), out float flight))
+				&& HopLedge(creature, direction, Mathf.Min(Horizontal(offset).magnitude, attempt < 3 ? reach + .8f : reach),
+					out float flight, targetY: target.y, dungeonGoal: target))
 			{
 				step.WalkUntil = 0f;
 				step.AirUntil = now + flight + .2f;
@@ -197,13 +202,15 @@ namespace Kratyr.Companions
 				step.Anchor = position;
 				return true;
 			}
-			if (!TryStepDown(position, direction, reach, radius, height, out var landing))
+			if (!TryStepDown(position, direction, reach, radius, height, out var landing)
+				|| !FollowRecovery.DungeonLanding(position.y - landing.y,-offset.y,Horizontal(offset).magnitude,Vector3.Dot(direction,heading),reach)
+				|| Occupied(landing + Vector3.up * radius, landing + Vector3.up * Mathf.Max(radius,height-radius), radius,creature))
 			{
 				if (attempt == 5 && now >= step.NextReport)
 				{
 					step.NextReport = now + 60f;
-					Plugin.Log.LogDebug($"Dungeon follower stalled: {creature.name}, agent {ai.m_pathAgentType}, collider {creature.GetCollider()?.bounds.size}, " +
-						$"handler offset {offset}; no usable landing in six probes.");
+					Plugin.Log.LogInfo($"Dungeon follower stalled: {creature.name}, agent {ai.m_pathAgentType}, collider {creature.GetCollider()?.bounds.size}, " +
+						$"{(handler ? "follow" : "staff")} offset {offset}; no usable landing in six probes.");
 				}
 				return false;
 			}
@@ -221,6 +228,7 @@ namespace Kratyr.Companions
 			internal float NextCheck, AirUntil, BackUntil, RetryAfter, WalkUntil, CheckProgress, AvoidUntil;
 			internal Vector3 Approach, Anchor;
 			internal Vector3 Start, Heading, Goal;
+			internal int Lane;
 		}
 		private static readonly ConditionalWeakTable<BaseAI, LedgeAttempt> ledges = new();
 
@@ -254,9 +262,8 @@ namespace Kratyr.Companions
 			float distance = Horizontal(offset).magnitude;
 			bool down = offset.y < 0f;
 			BodySize(creature, out float radius, out float height);
-			float reach = down ? Mathf.Min(distance, Mathf.Clamp(radius + 1.35f, 1.5f, 2.6f)) : distance;
 			state.Goal = direction;
-			if (!HopLedge(creature, direction, reach, out float flight, down ? null : data, target.y, state))
+			if (!HopLedge(creature, direction, distance, out float flight, down ? null : data, target.y, state))
 			{
 				if (state.BackUntil > now) return true;
 				if (now < state.AvoidUntil || !ApproachEdge(creature.transform.position, direction, distance, offset.y, radius, height))
@@ -287,6 +294,15 @@ namespace Kratyr.Companions
 			return true;
 		}
 
+		// A foot-level ray passes under raised boards. Sweep a narrow vertical
+		// column instead, then independently validate the top and the whole jump.
+		private static bool RiserFace(Vector3 feet, Vector3 direction, float range, out RaycastHit hit)
+		{
+			return Physics.BoxCast(feet + Vector3.up * .85f, new Vector3(.025f, .78f, .025f),
+				direction, out hit, Quaternion.identity, range, solidMask, QueryTriggerInteraction.Ignore)
+				&& hit.distance > 0f && Mathf.Abs(hit.normal.y) <= .6f;
+		}
+
 		// Choose a nearby ledge before MoveTo commits to the distant navmesh ramp.
 		// Only steer across the next short stretch of supported ground, then probe again.
 		private static bool ApproachEdge(Vector3 start, Vector3 direction, float distance, float delta, float radius, float height)
@@ -296,8 +312,7 @@ namespace Kratyr.Companions
 			float run = look;
 			if (delta > 0f)
 			{
-				if (!Physics.Raycast(start + Vector3.up * .1f, direction, out var face, look, solidMask, QueryTriggerInteraction.Ignore)
-					|| face.normal.y > .6f || face.distance <= radius + .25f) return false;
+				if (!RiserFace(start, direction, look, out var face) || face.distance <= radius + .25f) return false;
 				run = face.distance;
 				var top = start + direction * (run + .25f) + Vector3.up * 1.85f;
 				if (!Physics.Raycast(top, Vector3.down, out var surface, 1.8f, solidMask, QueryTriggerInteraction.Ignore)
@@ -306,10 +321,12 @@ namespace Kratyr.Companions
 			else
 			{
 				if (!Physics.Raycast(start + direction * look + Vector3.up * .25f, Vector3.down, out var lower,
-					1.55f, solidMask, QueryTriggerInteraction.Ignore) || lower.normal.y < .7f
+					FollowRecovery.MaxDrop + .25f, solidMask, QueryTriggerInteraction.Ignore) || lower.normal.y < .7f
 					|| !FollowRecovery.ShortDrop(start.y - lower.point.y, -delta)) return false;
 			}
-			float stride = Mathf.Min(1.25f, run - radius - .12f);
+			// Recheck the edge before steering across it. A long stride can
+			// reject the last supported half-metre of a perfectly usable approach.
+			float stride = delta < 0f ? Mathf.Min(.55f,run) : Mathf.Min(1.25f, run - radius - .12f);
 			if (stride <= .1f) return false;
 			var low = start + Vector3.up * (radius + .1f);
 			var high = start + Vector3.up * Mathf.Max(radius + .1f, height - radius);
@@ -338,17 +355,15 @@ namespace Kratyr.Companions
 		private static bool FindRiser(Vector3 feet, Vector3 goal, float distance, float radius,
 			out Vector3 crossing, out float landing)
 		{
-			var origin = feet + Vector3.up * .09f;
 			var side = Vector3.Cross(Vector3.up, goal);
 			float range = radius + 1.15f;
 			for (int i = 0; i < 3; i++)
 			{
 				var ray = i == 0 ? goal : goal * .5f + side * (i == 1 ? .8660254f : -.8660254f);
-				if (!Physics.Raycast(origin, ray, out var face, range, solidMask, QueryTriggerInteraction.Ignore)
-					|| Mathf.Abs(face.normal.y) > .6f) continue;
+				if (!RiserFace(feet, ray, range, out var face)) continue;
 				crossing = -Horizontal(face.normal).normalized;
 				float alignment = Vector3.Dot(goal, crossing);
-				if (alignment <= 0f || !Physics.Raycast(origin, crossing, out var lip, range, solidMask, QueryTriggerInteraction.Ignore)
+				if (alignment <= 0f || !RiserFace(feet, crossing, range, out var lip)
 					|| Vector3.Dot(lip.normal, crossing) > -.8f
 					|| !FollowRecovery.AcrossLip(distance, alignment, lip.distance)) continue;
 				landing = lip.distance + radius + .18f;
@@ -359,14 +374,39 @@ namespace Kratyr.Companions
 			return false;
 		}
 
+		// Probe from the top, not from the destination. A second, lower step may be
+		// much closer than the mark. Reject gaps and gradual slopes.
+		private static bool DropEdge(Vector3 feet, Vector3 direction, float radius, float distance,
+			float targetY, float alignment, out float reach)
+		{
+			reach = 0f;
+			float scan = Mathf.Min(radius + 1.15f, distance + .1f);
+			float previous = feet.y;
+			for (int i = 1; i <= 7; ++i)
+			{
+				float run = scan * i / 7f;
+				if (!Physics.Raycast(feet + direction * run + Vector3.up * .25f, Vector3.down, out var hit,
+					FollowRecovery.MaxDrop + .25f, solidMask, QueryTriggerInteraction.Ignore) || hit.normal.y < .7f) return false;
+				float drop = feet.y - hit.point.y;
+				if (previous - hit.point.y >= .12f && FollowRecovery.ShortDrop(drop, feet.y - targetY))
+				{
+					if (!WalkSurface(hit)) return false;
+					reach = FollowRecovery.DropReach(run, radius, alignment);
+					return FollowRecovery.CloserLanding(distance, alignment, reach);
+				}
+				previous = hit.point.y;
+			}
+			return false;
+		}
+
 		// Dungeon drops and upward jumps share the actual scaled body, landing and swept arc checks.
 		private static bool HopLedge(Character creature, Vector3 direction, float reach, out float flight,
-			ZDO rising = null, float targetY = 0f, LedgeAttempt state = null)
+			ZDO rising = null, float targetY = 0f, LedgeAttempt state = null, Vector3? dungeonGoal = null)
 		{
 			flight = 0f;
 			var capsule = creature.GetCollider();
 			float gravity = -Physics.gravity.y;
-			if (!capsule || gravity <= 0f || creature.InAttack() || (rising == null && reach < 1f)) return false;
+			if (!capsule || gravity <= 0f || creature.InAttack() || (state == null && rising == null && reach < 1f)) return false;
 			var tr = capsule.transform;
 			int axis = capsule.direction;
 			var scale = tr.lossyScale;
@@ -377,77 +417,116 @@ namespace Kratyr.Companions
 			var endA = center - extent;
 			var endB = center + extent;
 			var feet = new Vector3(center.x, Mathf.Min(endA.y, endB.y) - radius, center.z);
-			float apex = .28f, speed = 6f, limit = 0f, jump = 0f;
-			MountProfile profile = default;
-			if (rising != null)
-			{
-				if (!FindRiser(feet, direction, reach, radius, out var crossing, out var landingDistance)) return false;
-				direction = crossing;
-				reach = landingDistance;
-				profile = CreatureTraining.MountProfileFor(rising);
-				jump = profile.Height(CreatureTraining.MountJump(rising), 0f, 0f);
-				limit = FollowRecovery.RiseLimit(jump);
-			}
-			var probe = feet + direction * reach + Vector3.up * (limit + .35f);
-			if (!Physics.Raycast(probe, Vector3.down, out var floor, limit + 2.5f, solidMask, QueryTriggerInteraction.Ignore) || floor.normal.y < .7f) return false;
-			float drop = feet.y - floor.point.y;
-			if (rising == null)
-			{
-				if (drop < .12f || drop > 2f) return false;
-				if (state != null && (!FollowRecovery.ShortDrop(drop, feet.y - targetY) || !WalkSurface(floor))) return false;
-			}
-			else
-			{
-				float rise = -drop;
-				if (!FollowRecovery.CanLand(rise, jump, reach, profile.JumpReach) || floor.point.y > targetY + .15f
-					|| !WalkSurface(floor)) return false;
-				if (rise > FollowRecovery.StepHeight)
-				{
-					apex = Mathf.Min(jump, rise + .48f);
-					speed = profile.JumpSpeed;
-				}
-				else apex = rise + .26f;
-			}
-			// Both sides of the landing need support; a narrow rim on the far wall is insufficient.
-			var side = Vector3.Cross(Vector3.up, direction) * Mathf.Min(.55f, radius * .65f);
-			if (!Supported(floor.point + side) || !Supported(floor.point - side)) return false;
-			float up = Mathf.Sqrt(2f * gravity * apex);
-			flight = (up + Mathf.Sqrt(up * up + 2f * gravity * drop)) / gravity;
-			float forward = reach / flight;
-			if (forward > speed) return false;
-			var previous = Vector3.zero;
-			float clearance = Mathf.Max(.02f, radius - .04f);
-			for (int i = 1; i <= 8; i++)
-			{
-				float t = flight * i / 8f;
-				var next = direction * (forward * t) + Vector3.up * (up * t - .5f * gravity * t * t);
-				var segment = next - previous;
-				// A small skin avoids treating initial contact with the supporting floor as an obstruction.
-				if (Physics.CapsuleCast(endA + previous, endB + previous, clearance, segment.normalized, out var obstruction,
-					segment.magnitude, solidMask, QueryTriggerInteraction.Ignore))
-				{
-					// A grounded body touching the riser needs a short run-up. Never back off an edge.
-					if (rising != null && state != null && i <= 4 && obstruction.normal.y > -.1f && Time.time >= state.RetryAfter
-						&& reach < radius * 2f + .58f && Supported(feet - direction * .4f)
-						&& Supported(feet - direction * .85f + side) && Supported(feet - direction * .85f - side)
-						&& !Physics.CapsuleCast(endA, endB, clearance, -direction, .85f, solidMask, QueryTriggerInteraction.Ignore)
-						&& !Occupied(endA - direction * .75f, endB - direction * .75f, clearance, creature))
-					{
-						state.Start = creature.transform.position;
-						state.Heading = direction;
-						state.BackUntil = Time.time + .55f;
-						state.RetryAfter = Time.time + 5f;
-						creature.SetMoveDir(-direction);
-					}
-					return false;
-				}
-				if (Occupied(endA + next, endB + next, clearance, creature)) return false;
-				previous = next;
-			}
-			if (Physics.CheckCapsule(endA + previous, endB + previous, Mathf.Max(.02f, radius - .04f), solidMask, QueryTriggerInteraction.Ignore)) return false;
-			creature.SetMoveDir(direction);
-			creature.OnAutoJump(direction, up, forward);
+			if ((state != null || dungeonGoal.HasValue) && (!Physics.Raycast(feet + Vector3.up * .18f, Vector3.down, out var support, .43f,
+				solidMask, QueryTriggerInteraction.Ignore) || support.normal.y < .7f))
+				return false; // Do not use another companion as a launch platform.
+			// Try straight ahead first, then one alternating side per probe to bound physics work.
+			int lane = state == null ? 0 : state.Lane++ & 3;
+			float angle = (lane < 2 ? 32f : 52f) * ((lane & 1) == 0 ? 1f : -1f);
+			if (!Plan(direction,reach,0f,out var launch,out float duration)
+				&& (state == null || state.BackUntil > Time.time || !Plan(direction,reach,angle,out launch,out duration))) return false;
+			flight = duration;
+			creature.SetMoveDir(launch.direction);
+			creature.OnAutoJump(launch.direction, launch.up, launch.forward);
 			return !creature.IsOnGround();
+
+			bool Plan(Vector3 direction, float reach, float turn, out (Vector3 direction,float up,float forward) launch, out float flight)
+			{
+				launch = default;
+				flight = 0f;
+				float apex = .28f, speed = 6f, limit = 0f, jump = 0f;
+				MountProfile profile = default;
+				if (rising != null)
+				{
+					if (!FindRiser(feet, direction, reach, radius, out var crossing, out var landingDistance)) return false;
+					var approach = Quaternion.AngleAxis(turn,Vector3.up) * crossing;
+					float length = landingDistance / Mathf.Max(.5f,Vector3.Dot(approach,crossing));
+					if (turn != 0f && !FollowRecovery.CloserLanding(reach,Vector3.Dot(direction,approach),length)) return false;
+					direction = approach;
+					reach = length;
+					profile = CreatureTraining.MountProfileFor(rising);
+					jump = FollowRecovery.ClimbJump(profile.Height(CreatureTraining.MountJump(rising), 0f, 0f));
+					limit = FollowRecovery.RiseLimit(jump);
+				}
+				else if (state != null)
+				{
+					var sideDirection = Quaternion.AngleAxis(turn,Vector3.up) * direction;
+					if (!DropEdge(feet,sideDirection,radius,reach,targetY,Vector3.Dot(direction,sideDirection),out float length)) return false;
+					direction = sideDirection;
+					reach = length;
+					apex = .58f;
+				}
+				var probe = feet + direction * reach + Vector3.up * (limit + .35f);
+				if (!Physics.Raycast(probe, Vector3.down, out var floor, limit + 2.5f, solidMask, QueryTriggerInteraction.Ignore) || floor.normal.y < .7f) return false;
+				float drop = feet.y - floor.point.y;
+				if (rising == null)
+				{
+					if (drop < .12f || drop > FollowRecovery.MaxDrop) return false;
+					if (!WalkSurface(floor) || !FollowRecovery.ShortDrop(drop, feet.y - targetY)) return false;
+					if (dungeonGoal.HasValue)
+					{
+						var goal = Horizontal(dungeonGoal.Value - feet);
+						if (!FollowRecovery.CloserLanding(goal.magnitude,Vector3.Dot(direction,goal.normalized),reach)) return false;
+					}
+					// Preserve the actual drop limit above. Raise only the swept arc endpoint for sloped rock.
+					if (Character.InInterior(feet) && capsule.direction == 1)
+						drop -= Mathf.Min(drop - .05f, FollowRecovery.LandingLift(radius, floor.normal.y));
+				}
+				else
+				{
+					float rise = -drop;
+					// The profile limits travel between lips. Allow room for a scaled
+					// body on both sides without granting a longer jump across open gaps.
+					float stepReach = profile.JumpReach > 0f ? Mathf.Max(profile.JumpReach, Mathf.Min(3.5f, 2f * radius + .95f)) : 0f;
+					if (!FollowRecovery.CanLand(rise, jump, reach, stepReach) || floor.point.y > targetY + .15f
+						|| !WalkSurface(floor)) return false;
+					if (rise > FollowRecovery.StepHeight)
+					{
+						apex = Mathf.Min(jump, rise + .68f);
+						speed = profile.JumpSpeed;
+					}
+					else apex = rise + .42f;
+				}
+				// Both sides of the landing need support; a narrow rim on the far wall is insufficient.
+				var side = Vector3.Cross(Vector3.up, direction) * Mathf.Min(.55f, radius * .65f);
+				if (!Supported(floor.point + side) || !Supported(floor.point - side)) return false;
+				float up = Mathf.Sqrt(2f * gravity * apex);
+				flight = (up + Mathf.Sqrt(up * up + 2f * gravity * drop)) / gravity;
+				float forward = reach / flight;
+				if (forward > speed) return false;
+				var previous = Vector3.zero;
+				float clearance = Mathf.Max(.02f, radius - .04f);
+				for (int i = 1; i <= 8; i++)
+				{
+					float t = flight * i / 8f;
+					var next = direction * (forward * t) + Vector3.up * (up * t - .5f * gravity * t * t);
+					var segment = next - previous;
+					// A small skin avoids treating initial contact with the supporting floor as an obstruction.
+					if (Physics.CapsuleCast(endA + previous, endB + previous, clearance, segment.normalized, out var obstruction,
+						segment.magnitude, solidMask, QueryTriggerInteraction.Ignore))
+					{
+						// A grounded body touching the riser needs a short run-up. Never back off an edge.
+						if (turn == 0f && rising != null && state != null && i <= 4 && obstruction.normal.y > -.1f && Time.time >= state.RetryAfter
+							&& reach < radius * 2f + .58f && Supported(feet - direction * .4f)
+							&& Supported(feet - direction * .85f + side) && Supported(feet - direction * .85f - side)
+							&& !Physics.CapsuleCast(endA, endB, clearance, -direction, .85f, solidMask, QueryTriggerInteraction.Ignore)
+							&& !Occupied(endA - direction * .75f, endB - direction * .75f, clearance, creature))
+						{
+							state.Start = creature.transform.position;
+							state.Heading = direction;
+							state.BackUntil = Time.time + .55f;
+							state.RetryAfter = Time.time + 5f;
+							creature.SetMoveDir(-direction);
+						}
+						return false;
+					}
+					if (Occupied(endA + next, endB + next, clearance, creature)) return false;
+					previous = next;
+				}
+				if (Physics.CheckCapsule(endA + previous, endB + previous, Mathf.Max(.02f, radius - .04f), solidMask, QueryTriggerInteraction.Ignore)) return false;
+				launch = (direction, MountProfile.UpwardSpeed(apex, gravity, Time.fixedDeltaTime), forward);
+				return true;
+			}
 
 			static bool Supported(Vector3 point) => Physics.Raycast(point + Vector3.up * .35f, Vector3.down, out var hit,
 				.7f, solidMask, QueryTriggerInteraction.Ignore) && hit.normal.y >= .7f;
@@ -559,8 +638,32 @@ namespace Kratyr.Companions
 				|| !ai.TryGetComponent<Character>(out var creature) || creature.IsFlying() || ai.m_randomFly
 				|| creature.IsSwimming() || creature.IsTeleporting() || GameAccess.Tame(ai)?.HaveRider() == true
 				|| !staffRoutes.TryGetValue(ai, out var route)) return false;
-			if (Character.InInterior(ai.transform.position)) return FollowStackedFloor(ai, target, dt, move);
+			if (Character.InInterior(ai.transform.position))
+				return DungeonStep(ai, creature, target) || FollowStackedFloor(ai, target, dt, move);
 			return Navigate(ai, creature, null, target, data, dt, .6f, settings, move, route, Time.time, ai.transform.position);
+		}
+
+		// Ignore ordinary slopes and players jumping in place. Test the upper support
+		// so a follower can approach from either side of a built platform.
+		internal static bool SeparateLevels(Vector3 position, Vector3 target)
+		{
+			float delta = target.y - position.y;
+			if (!FollowRecovery.WrongFloor(delta)) return false;
+			var upper = delta > 0f ? target : position;
+			bool floor = Physics.Raycast(upper + Vector3.up * .18f, Vector3.down, out var hit,
+				.48f, solidMask, QueryTriggerInteraction.Ignore) && hit.normal.y > .95f
+				&& hit.collider.GetComponentInParent<Piece>() && WalkSurface(hit);
+			return FollowRecovery.SeparateLevels(delta, floor);
+		}
+
+		internal static bool BackOffLosesFloor(Vector3 position, Vector3 destination)
+		{
+			if (!Physics.Raycast(position + Vector3.up * .18f, Vector3.down, out var floor,
+				.48f, solidMask, QueryTriggerInteraction.Ignore) || floor.normal.y < .95f
+				|| !floor.collider.GetComponentInParent<Piece>() || !WalkSurface(floor)) return false;
+			return !Physics.Raycast(destination + Vector3.up * .25f, Vector3.down, out var support,
+				.65f, solidMask, QueryTriggerInteraction.Ignore) || support.normal.y < .7f
+				|| FollowRecovery.WrongFloor(support.point.y - floor.point.y);
 		}
 
 		private static bool Navigate(BaseAI ai, Character creature, Player handler, Vector3 target, ZDO data, float dt,
@@ -569,7 +672,14 @@ namespace Kratyr.Companions
 		{
 			float distance = Horizontal(target - position).magnitude;
 			var spacing = Rules.FollowSpacing(distance, desired);
-			bool sameHeight = Mathf.Abs(target.y - position.y) < 2f;
+			bool sameHeight = handler ? !SeparateLevels(position,target) : !FollowRecovery.WrongFloor(target.y-position.y);
+			if (!sameHeight)
+			{
+				// A cached clear sightline must not stop the path short of the next tread.
+				route.Clear = false;
+				desired = 0f;
+				spacing = FollowMovement.Approach;
+			}
 			if (now >= route.NextSight)
 			{
 				bool clear = sameHeight && ClearLine(position, target, 0.65f);

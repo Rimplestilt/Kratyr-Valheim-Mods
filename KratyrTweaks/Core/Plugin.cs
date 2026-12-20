@@ -27,7 +27,7 @@ namespace KratyrTweaks.Core
 	{
 		public const string PluginGuid = "com.kratyr.tweaks";
 		public const string PluginName = "Kratyr Tweaks";
-		public const string PluginVersion = "0.4.2";
+		public const string PluginVersion = "0.4.3";
 
 		internal static ConfigEntry<bool> AlwaysShowStamina { get; private set; }
 		internal static ConfigEntry<bool> AlwaysShowEitr { get; private set; }
@@ -56,6 +56,7 @@ namespace KratyrTweaks.Core
 			InstallCompatibility(ZephyrfitMountRegistryCompatibility.Install);
 			InstallCompatibility(GrowthCoats.Install);
 			InstallCompatibility(ItemAudio.Install);
+			InstallCompatibility(StationUpgrades.Install);
 			InstallCompatibility(ContainerReach.Install);
 			InstallCompatibility(PickupEquip.Install);
 			InstallCompatibility(BackpackCompatibility.Install);

@@ -91,7 +91,7 @@ namespace Kratyr.Companions
 			summonPool = Integer(traits, "SummonTraitMask", 255, 0, 1023, "Allowed trait bits in the order listed in the playtest notes.");
 			mountTraits = Toggle(traits, "MobilityTraits", true, "Include jump and swim traits in eligible tame and offspring pools.");
 			amphibious = Toggle(traits, "Amphibious", true, "Include Amphibious in personality rolls. Necks and crocodiles get the normal weight, other companions get a rare roll.");
-			traitRerolls = Toggle(traits, "AllowTraitRerolls", true, "Allow owners to spend 5 TP replacing a personality trait.");
+			traitRerolls = Toggle(traits, "AllowTraitRerolls", true, $"Allow owners to spend {CreatureTrainingRecord.RerollPrice} TP replacing a personality trait.");
 			inheritance = Number(traits, "InheritanceChance", 0.15f, 0f, 1f, "Chance to draw one eligible parental trait when offspring roll at least one trait.");
 			const string mounts = "Mount Mobility";
 			mountJump = Toggle(mounts, "JumpEnabled", true, "Use Kratyr's jump profiles for ground mounts.");

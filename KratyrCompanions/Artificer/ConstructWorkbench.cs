@@ -44,10 +44,11 @@ namespace Kratyr.Companions
 		private sealed class PartChoice
 		{
 			internal ItemDrop.ItemData Blank;
-			internal int Slots;
+			internal int Slots, Paint;
 			internal ConstructChassis Chassis = ConstructChassis.Greydwarf;
 			internal string Additions = "", Plates = "";
-			internal bool ImageOpen=true, MaterialsOpen = true, SuppliesOpen = true, PlatingOpen = true, UsePlating;
+			internal bool ImageOpen=true, MaterialsOpen = true, SuppliesOpen = true, PlatingOpen, UsePlating;
+			internal bool ReinforcementOpen = true;
 			internal bool StructureOpen = true, ProtectionOpen = true;
 			internal string Binder = "", Reinforcement = "";
 			internal readonly string[] CoreSelection = { "", "", "", "" };
@@ -57,7 +58,7 @@ namespace Kratyr.Companions
 				string fitted = part == ConstructPart.Core
 					? CoreFabrication.Encode(CoreSelection)
 					: part == ConstructPart.Joints && Blank == null && Binder.Length != ConstructMaterials.JointResin ? "" : Additions;
-				return new ConstructAssembly.PartInput(Blank, fitted, UsePlating ? Plates : "", Chassis, Slots, jointExtras: part == ConstructPart.Joints ? Binder + Reinforcement : null);
+				return new ConstructAssembly.PartInput(Blank, fitted, UsePlating ? Plates : "", Chassis, Slots, jointExtras: part == ConstructPart.Joints ? Binder + Reinforcement : null, paint: part == ConstructPart.Chassis ? Paint : 0);
 			}
 		}
 		private static readonly PartChoice[] plans = { new PartChoice(), new PartChoice(), new PartChoice() };
@@ -970,6 +971,7 @@ namespace Kratyr.Companions
 			string installed = ConstructAssembly.TryPart(plan.Blank, chosen, out string fittedParts) ? fittedParts : "";
 			string combined = installed + plan.Additions;
 			var input = plan.Input(chosen);
+			if (chosen == ConstructPart.Chassis && plan.Blank == null) PaintRow(plan.Paint, value => plan.Paint = value);
 			if (chosen == ConstructPart.Chassis && plan.Blank == null)
 			{
 				string catalyst = ConstructAssembly.CatalystFor(pack, input.Shape, preview:true);
@@ -988,18 +990,7 @@ namespace Kratyr.Companions
 				if (plan.ImageOpen) IngredientLabel($"{trophyName} {stock}/{input.Shape.CatalystCount}", $"Unlocks the {input.Shape.RecipeName} Form");
 				var shape = input.Shape;
 				GUILayout.Label($"Frame {shape.Materials} · Optional plating {shape.Plates} · Module slots 0–{shape.MaxSlots}", label);
-				if (shape.Dvergr)
-				{
-					GUILayout.Label("Dvergr Form · Fabrication permanently selects one variant", heading);
-					var weights = AugmentBalance.DvergrWeights;
-					double total = weights.Sum();
-					for (int i = 0; i < weights.Length; i++)
-					{
-						var variant = ConstructChassis.Find(20+i);
-						GUILayout.Label($"{variant.Name} · {weights[i]*100/total:0.##}% · {variant.BaseStats}",label);
-					}
-				}
-				else GUILayout.Label(shape.BaseStats, label);
+				GUILayout.Label(shape.BaseStats, label);
 			}
 			if (plan.Blank == null && chosen == ConstructPart.Joints)
 				DrawJointCategory(player, pack, plan, true);
@@ -1014,11 +1005,11 @@ namespace Kratyr.Companions
 				using (new GUILayout.HorizontalScope())
 				{
 					bool enabled = GUILayout.Toggle(plan.UsePlating, "Enable", GUILayout.Width(70f));
-					if (enabled != plan.UsePlating) pending = () => plan.UsePlating = enabled;
+					if (enabled != plan.UsePlating) pending = () => { plan.UsePlating = enabled; if (enabled) plan.PlatingOpen = true; };
 					DrawMaterialHeader($"Plating · Optional · {plan.Plates.Length}/{input.Shape.Plates}", plan.PlatingOpen,
-						() => plan.PlatingOpen = !plan.PlatingOpen, plan.Plates, () => plan.Plates = "");
+						() => plan.PlatingOpen = !plan.PlatingOpen, plan.Plates, () => { plan.Plates = ""; plan.UsePlating = false; });
 				}
-				if (plan.UsePlating && plan.PlatingOpen) DrawMaterials(player, pack, plan, chosen, "", plates: true);
+				if (plan.PlatingOpen) DrawMaterials(player, pack, plan, chosen, "", plates: true);
 				using(new GUILayout.HorizontalScope())
 				{
 					GUILayout.Label($"Modules · {plan.Slots}/{input.Shape.MaxSlots}",heading);
@@ -1028,7 +1019,7 @@ namespace Kratyr.Companions
 				DrawSlotCosts(pack,0,plan.Slots);
 			}
 			string plating = plan.UsePlating ? plan.Plates : "";
-			if (chosen == ConstructPart.Chassis) GUILayout.Label(plan.Blank == null && input.Shape.Dvergr ? "Dvergr Form" : ConstructMaterials.ChassisNameFor(combined, plating, input.Shape) + " Form", heading);
+			if (chosen == ConstructPart.Chassis) GUILayout.Label(ConstructMaterials.ChassisNameFor(combined, plating, input.Shape) + " Form", heading);
 			GUILayout.Label(chosen == ConstructPart.Joints && plan.Blank == null ? JointMaterials.Preview(combined, plan.Binder, plan.Reinforcement) : ConstructMaterials.PreviewPart(combined, chosen, plating, input.RawUnits, input.Shape.Plates), label);
 			var costs = new Dictionary<string, int>();
 			bool complete = ConstructAssembly.QuotePart(pack, chosen, input, costs, out _)
@@ -1162,7 +1153,7 @@ namespace Kratyr.Companions
 			int slot = (int)ConstructPart.Chassis;
 			visibleChassis.Clear();
 			foreach (var shape in ConstructChassis.All)
-				if (ConstructAssembly.ImageKnown(player, shape)) visibleChassis.Add(shape);
+				if (!shape.LegacyRandom && ConstructAssembly.ImageKnown(player, shape)) visibleChassis.Add(shape);
 			GUILayout.Label("Form type", heading);
 			if (visibleChassis.Count == 0)
 			{
@@ -1181,8 +1172,9 @@ namespace Kratyr.Companions
 				{
 					var shape = visibleChassis[index];
 					var rect = new Rect(row.x + column * (width + Gap), row.y, width, row.height);
-					string catalyst = ConstructAssembly.CatalystFor(player.GetInventory(), shape, preview:true);
-					var icon = ObjectDB.instance.GetItemPrefab(catalyst).GetComponent<ItemDrop>().m_itemData.GetIcon();
+					var trophy = ObjectDB.instance.GetItemPrefab(shape.DisplayTrophy);
+					if (!trophy && shape.Troll) trophy = ObjectDB.instance.GetItemPrefab(shape.Catalyst);
+					var icon = trophy ? trophy.GetComponent<ItemDrop>()?.m_itemData.GetIcon() : null;
 					if (GUI.Button(rect, "     " + shape.RecipeName, shape == plans[slot].Chassis ? activeButton : button))
 						pending = () => SelectChassis(shape);
 					if (icon && Event.current.type == EventType.Repaint && (!icon.packed || icon.packingMode == SpritePackingMode.Rectangle))
@@ -1295,9 +1287,9 @@ namespace Kratyr.Companions
 			string title = binding ? "Bindings" : "Reinforcement";
 			string selected = binding ? plan.Binder : plan.Reinforcement;
 			int capacity = binding ? ConstructMaterials.JointResin : JointMaterials.ReinforcementUnits;
-			bool open = binding ? plan.SuppliesOpen : plan.PlatingOpen;
+			bool open = binding ? plan.SuppliesOpen : plan.ReinforcementOpen;
 			void Apply(string value) { if (binding) plan.Binder = value; else plan.Reinforcement = value; }
-			void Toggle() { if (binding) plan.SuppliesOpen = !open; else plan.PlatingOpen = !open; }
+			void Toggle() { if (binding) plan.SuppliesOpen = !open; else plan.ReinforcementOpen = !open; }
 			DrawMaterialHeader($"{title} · {(binding ? "Required" : "Optional")} · {selected.Length}/{capacity}", open, Toggle, selected, () => Apply(""));
 			if (open) DrawMaterialGrid(player, pack, title, binding ? bindingOptions : reinforcementOptions, selected, capacity, Apply,
 				binding ? plan.Reinforcement : plan.Binder, binding ? JointMaterials.Reinforcements : JointMaterials.Bindings);
@@ -1313,8 +1305,13 @@ namespace Kratyr.Companions
 				? AnimationCoreMaterials.ProtectionUnits : ConstructMaterials.Units(part, input.RawUnits)) - installed.Length;
 			DrawMaterialGrid(player, pack, plates ? "Plating" : part == ConstructPart.Core ? "Protection" : ConstructAssembly.Label(part),
 				options, plates ? plan.Plates : plan.Additions, capacity,
-				value => { if (plates) plan.Plates = value; else plan.Additions = value; },
-				shared: part == ConstructPart.Chassis && plan.UsePlating ? (plates ? plan.Additions : plan.Plates) : "",
+				value => {
+					if (!plates) { plan.Additions = value; return; }
+					if (value.Length > plan.Plates.Length) plan.UsePlating = true;
+					if (value.Length == 0) plan.UsePlating = false;
+					plan.Plates = value;
+				},
+				shared: part == ConstructPart.Chassis && (plates || plan.UsePlating) ? (plates ? plan.Additions : plan.Plates) : "",
 				unitHint: part == ConstructPart.Chassis ? code => ConstructMaterials.FormUnitHint(code, installed + plan.Additions,
 					input.RawUnits, plan.UsePlating ? plan.Plates : "", input.Shape.Plates, plates) : null);
 		}
@@ -1494,17 +1491,8 @@ namespace Kratyr.Companions
 			bool complete = slotsReady && ConstructAssembly.QuoteAssembly(player, pack, inputs, costs, out spec);
 			if (complete)
 			{
-				if (inputs[(int)ConstructPart.Chassis].Item == null && spec.Chassis.Dvergr)
-				{
-					GUILayout.Label("Dvergr Kit · Random Form", heading);
-					foreach (var variant in ConstructChassis.All.Where(x => x.Dvergr))
-						GUILayout.Label($"{variant.Name} · {variant.Health * spec.HealthFactor:0.#} HP · {variant.Damage * spec.DamageFactor:0.#} attack", label);
-				}
-				else
-				{
-					GUILayout.Label(spec.ChassisName + " Kit", heading);
-					GUILayout.Label($"{spec.MixText} · {spec.Chassis.Health * spec.HealthFactor:0.#} HP · {spec.Chassis.Damage * spec.DamageFactor:0.#} attack", label);
-				}
+				GUILayout.Label(spec.ChassisName + " Kit", heading);
+				GUILayout.Label($"{spec.MixText} · {spec.Chassis.Health * spec.HealthFactor:0.#} HP · {spec.Chassis.Damage * spec.DamageFactor:0.#} attack", label);
 				GUILayout.Label("Material effects · " + GolemAugments.KitPreview(spec,inputs:inputs), label);
 				foreach (var module in modules)
 				{
@@ -1521,7 +1509,7 @@ namespace Kratyr.Companions
 			{
 				var frame = inputs[(int)ConstructPart.Chassis];
 				int slots = frame.Item == null ? frame.Slots : ConstructPockets.Purchased(frame.Item,frame.Shape);
-				pending=()=>SavePreset(KitCode(spec,slots));
+				pending=()=>SavePreset(KitCode(spec,slots,paint:frame.Paint));
 			}
 			if (Button(tinkering ? $"Assemble kit · {TinkerSeconds:0.#}s" : "Assemble portable kit", complete && (tinkering || !ConstructStorage.Opening) && CanCraft(pack,costs)))
 				{
@@ -1583,7 +1571,7 @@ namespace Kratyr.Companions
 			if (part == ConstructPart.Core) return DescribeCoreStats(fitted);
 			if (part == ConstructPart.Joints) return JointPreview(fitted, input.JointExtras);
 			string stats = ConstructMaterials.PreviewPart(fitted, part, input.Plates, input.RawUnits, input.Shape.Plates);
-			if (part == ConstructPart.Chassis && input.Shape.Dvergr) return "Dvergr Form · Random variant\n" + stats;
+
 			return part == ConstructPart.Chassis ? $"{ConstructMaterials.ChassisNameFor(fitted, input.Plates, input.Shape)}\n{stats}" : stats;
 		}
 
@@ -1659,9 +1647,12 @@ namespace Kratyr.Companions
 				isKit ? materials.ChassisName+" Golem Kit" : module!=ModuleKind.Empty ? ConstructModules.Name(module) : DescribePart(item,kind.Value));
 			if (isKit)
 			{
+				if (draft != null && draft.Error == null) ModifyPaint(pack,item,draft);
 				DrawKitEditor(pack);
 				return;
 			}
+			if (kind == ConstructPart.Chassis && ConstructAssembly.FinishedPart(item,ConstructPart.Chassis))
+				ModifyPaint(pack,item,null);
 			GUILayout.Label("Ctrl-click or drag to select a component, module or kit.",label);
 			if (item != null)
 			{
@@ -1899,12 +1890,14 @@ namespace Kratyr.Companions
 		{
 			draft = null;
 			serviceItem = item;
+			selectedPaint = FormPaint.Read(item);
 			expansionTarget = 0;
 			confirmScrap = false;
 			if (ConstructAssembly.TryKit(item, out _))
 			{
 				var source = SourceOf(Player.m_localPlayer.GetInventory(),item);
 				if (source != null) draft = new KitDraft(new KitSelection(source,item));
+				if (draft != null && draft.Error == null) selectedPaint = FormPaint.Read(draft.Parts[(int)ConstructPart.Chassis]);
 			}
 		}
 
@@ -1920,7 +1913,8 @@ namespace Kratyr.Companions
 			}
 			var plates = ConstructAssembly.Plating(item);
 			string name = part == ConstructPart.Chassis ? ConstructMaterials.ChassisNameFor(fitted, plates, ConstructAssembly.FrameShape(item)) + " Form" : ConstructAssembly.Label(part);
-			return $"{name} · {MaterialSummary(fitted)}" + (plates.Length > 0 ? $" · Plating: {MaterialSummary(plates)}" : "");
+			int paint = part == ConstructPart.Chassis ? FormPaint.Read(item) : 0;
+			return $"{name} · {MaterialSummary(fitted)}" + (paint == 0 ? "" : " · Finish: " + FormPaint.Name(paint)) + (plates.Length > 0 ? $" · Plating: {MaterialSummary(plates)}" : "");
 		}
 
 		private static string JointPreview(string fitted, string extras)

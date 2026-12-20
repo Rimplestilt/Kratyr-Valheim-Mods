@@ -45,6 +45,7 @@ namespace Kratyr.Companions
 			return (CompanionAbility)id switch
 			{
 				CompanionAbility.CallFollower => 0,
+				CompanionAbility.Feed => 12,
 				CompanionAbility.Sleep => 3,
 				CompanionAbility.Hold => 4,
 				CompanionAbility.ClearOrders => 5,

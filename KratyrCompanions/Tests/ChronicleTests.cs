@@ -202,6 +202,9 @@ internal static class ChronicleTests
 			Check(crossings == 1, "one transition to maximum");
 		}
 		finally { CompanionBond.ReachedMaximum = null; }
+		Check(CompanionBond.DevotedPair(beast,2,0)==(2L,0L),"one partner cannot earn Beloved alone");
+		CompanionBond.Gain(beast,pair,1,100,Loyalty.Now);
+		Check(CompanionBond.DevotedPair(beast,2,0)==(2L,1L),"both owner and borrower qualify");
 		long now = DateTime.UtcNow.Ticks;
 		var history = new ChronicleRecord(now);
 		var old = history.Snapshot;
@@ -246,6 +249,14 @@ internal static class ChronicleTests
 		Check(!history.Dirty, "replay after reload");
 		Check(ChronicleRecord.Decode("9:" + saved.Substring(2)) == null && ChronicleRecord.Decode("") == null && ChronicleRecord.Decode("1:invalid") == null, "future and malformed data");
 		var bank=ChronicleRecord.Decode(saved);
+		var combined=ChronicleRecord.Decode(bank.Encode());
+		combined.CreditHonors(new HallArchive.Entry { History=new HallSnapshot {Key=(123,456,789),Name="Brutus"}, Awards=HallHonor.Streak3 });
+		combined=ChronicleRecord.Decode(combined.Encode());
+		Check(combined.Timeline(1).Single().Source=="Brutus" && combined.Timeline(1).Single().Points==250 &&
+			combined.Timeline(2).All(row=>!row.Honor) && combined.Timeline(2).Count>0 &&
+			combined.Timeline(0).Sum(row=>row.Points)==combined.Available &&
+			combined.Timeline(0).Select(row=>row.When).SequenceEqual(combined.Timeline(0).Select(row=>row.When).OrderByDescending(x=>x)),
+			"combined history, filter, ordering and bank reconciliation");
 		long earned=bank.Milestones.EarnedPoints;
 		Check(earned>1 && bank.Available==earned && bank.Reserve(10,true,1,0),"retroactive bank and partial Dust grant");
 		Check(!bank.Reserve(10,true,1,0) && !bank.Reserve(10,false,0,1) && !bank.Reserve(10,false,int.MaxValue,1),"duplicate, zero and excessive withdrawals rejected");

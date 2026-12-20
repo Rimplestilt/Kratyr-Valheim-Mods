@@ -14,7 +14,7 @@ namespace Kratyr.Companions
 	}
 
 	internal enum HallStatus : byte { LastKnown, Loaned, Former, Recalled, Expired, Subsumed, Reclaimed, Fallen, Fading }
-	internal enum HallStat { Kills, BossKills, BossAssists, Metres, Level, TrainingXP, Seconds, Offspring }
+	internal enum HallStat { Kills, BossKills, BossAssists, Metres, Level, TrainingXP, Seconds, Offspring, Odds, Travel, Angel, Keeper, Cargo, Defier, Streak }
 	[Flags] internal enum HallHonor : ulong
 	{
 		None=0, BossSlayer=1, Progenitor=2, FirstBlood=4, Seasoned=8, Veteran=16, Slayer=32,
@@ -37,7 +37,31 @@ namespace Kratyr.Companions
 		Expert=1UL<<28,
 		GrowingFamily=1UL<<29,
 		Kinkeeper=1UL<<30,
-		Founder=1UL<<31
+		Founder=1UL<<31,
+		Odds1=1UL<<32,
+		Odds2=1UL<<33,
+		Odds3=1UL<<34,
+		Travel1=1UL<<35,
+		Travel2=1UL<<36,
+		Travel3=1UL<<37,
+		Angel1=1UL<<38,
+		Angel2=1UL<<39,
+		Angel3=1UL<<40,
+		Keeper1=1UL<<41,
+		Keeper2=1UL<<42,
+		Keeper3=1UL<<43,
+		Cargo1=1UL<<44,
+		Cargo2=1UL<<45,
+		Cargo3=1UL<<46,
+		Defier1=1UL<<47,
+		Defier2=1UL<<48,
+		Defier3=1UL<<49,
+		Streak1=1UL<<50,
+		Streak2=1UL<<51,
+		Streak3=1UL<<52,
+		Beloved=1UL<<53,
+		Renowned=1UL<<54,
+		Celebrated=1UL<<55
 	}
 
 	internal sealed class HallRank
@@ -46,30 +70,66 @@ namespace Kratyr.Companions
 		internal readonly string Family,Name,Requirement,Unit;
 		internal readonly HallStat Stat;
 		internal readonly int Rank,Minimum;
-		internal bool Significant=>Rank>=3 || Id is HallHonor.Seasoned or HallHonor.BossSlayer or HallHonor.Faithful or HallHonor.Trusted;
+		internal int Points=>Id switch {
+			HallHonor.FirstBlood=>1, HallHonor.Seasoned=>5, HallHonor.Veteran=>10, HallHonor.Slayer=>20, HallHonor.Legend=>100,
+			HallHonor.BossSlayer=>5, HallHonor.Giantbreaker=>10, HallHonor.Godslayer=>25, HallHonor.Scourge=>100, HallHonor.Doom=>200,
+			HallHonor.Shieldmate=>1, HallHonor.Stalwart=>5, HallHonor.Oathkeeper=>10, HallHonor.Guard=>20, HallHonor.Pillar=>50,
+			HallHonor.Recruit=>5, HallHonor.Retainer=>20, HallHonor.LongService=>50, HallHonor.OldGuard=>200, HallHonor.Lifelong=>500,
+			HallHonor.Apprentice=>10, HallHonor.Adept=>30, HallHonor.Prodigy=>50, HallHonor.Expert=>100, HallHonor.Master=>250,
+			HallHonor.Progenitor=>3, HallHonor.GrowingFamily=>8, HallHonor.Kinkeeper=>15, HallHonor.Founder=>40, HallHonor.Ancestor=>75,
+			HallHonor.Odds1=>15,
+			HallHonor.Odds2=>40,
+			HallHonor.Odds3=>100,
+			HallHonor.Travel1=>10,
+			HallHonor.Travel2=>25,
+			HallHonor.Travel3=>50,
+			HallHonor.Angel1=>10,
+			HallHonor.Angel2=>35,
+			HallHonor.Angel3=>75,
+			HallHonor.Keeper1=>10,
+			HallHonor.Keeper2=>30,
+			HallHonor.Keeper3=>75,
+			HallHonor.Cargo1=>5,
+			HallHonor.Cargo2=>25,
+			HallHonor.Cargo3=>50,
+			HallHonor.Defier1=>5,
+			HallHonor.Defier2=>20,
+			HallHonor.Defier3=>50,
+			HallHonor.Streak1=>25,
+			HallHonor.Streak2=>50,
+			HallHonor.Streak3=>250,
+			HallHonor.Beloved=>25, HallHonor.Renowned=>100, HallHonor.Celebrated=>250,
+			HallHonor.Faithful=>25, HallHonor.Trusted=>5,
+			_=>throw new InvalidOperationException("Missing honor reward for "+Id)
+		};
+		internal bool Significant=>(ulong)Id>uint.MaxValue || Rank>=3 || Id is HallHonor.Seasoned or HallHonor.BossSlayer or HallHonor.Faithful or HallHonor.Trusted;
 		internal bool Personal=>Id==HallHonor.Faithful || Family=="Service";
 		private readonly Func<HallSnapshot,bool> qualifies;
-		private HallRank(HallHonor id,string family,string name,string requirement,Func<HallSnapshot,bool> rule)
+		private HallRank(HallHonor id,string family,string name,string requirement,Func<HallSnapshot,bool> rule,int rank=0)
 		{
-			Id=id; Family=family; Name=name; Requirement=requirement; qualifies=rule;
+			Id=id; Family=family; Name=name; Rank=rank; Requirement=requirement; qualifies=rule;
 		}
 		private HallRank(HallHonor id,string family,string name,HallStat stat,int rank,int minimum,string unit)
 		{
 			Id=id;Family=family;Name=name;Stat=stat;Rank=rank;Minimum=minimum;Unit=unit;
-			Requirement=Format(minimum);
+			Requirement=stat==HallStat.Odds ? $"Drop below {OddsLimit(rank)}% HP and win the boss fight without falling" : Format(minimum);
 			qualifies=h=>h[stat]>=minimum;
 		}
+		private static int OddsLimit(int rank)=>rank==3?1:rank==2?5:10;
+		internal static int SurvivalRank(double hp,double maximum,bool fell)
+			=>fell || !(hp>0 && maximum>0) ? 0 : hp*100<maximum ? 3 : hp*100<5*maximum ? 2 : hp*100<10*maximum ? 1 : 0;
 		private string Format(double n)=>Stat==HallStat.Seconds?(n/3600).ToString("0.##")+" "+Unit:Stat==HallStat.Level?Unit+" "+n:n.ToString("N0")+" "+Unit;
 		private static readonly string[] numerals={"","I","II","III","IV","V"};
 		internal string Caption=>Rank==0?Name:Name+" "+numerals[Rank];
 		internal string Progress(HallSnapshot h)
 		{
-			if(Rank==0) return Requirement;
+			if(Rank==0 || Family=="Renown") return Requirement;
+			if(Stat==HallStat.Odds) return $"Survived below {OddsLimit(Rank)}% HP without falling";
 			if(h[Stat]<0) return "Not recorded";
 			var next=All.FirstOrDefault(r=>r.Family==Family && r.Rank==Rank+1);
 			if(next==null || h.Status==HallStatus.Fallen) return Format(h[Stat]);
 			string value=Stat==HallStat.Seconds?(h[Stat]/3600).ToString("0.##"):h[Stat].ToString("N0");
-			return value+" / "+(Stat==HallStat.Seconds?next.Minimum/3600:next.Minimum).ToString("N0")+" toward "+next.Name;
+			return value+" / "+(Stat==HallStat.Seconds?next.Minimum/3600:next.Minimum).ToString("N0")+" toward "+next.Caption;
 		}
 		internal string Tip(HallSnapshot h)
 		{
@@ -104,13 +164,46 @@ namespace Kratyr.Companions
 			new(HallHonor.Expert,"Training","Expert",HallStat.Level,4,15,"Training level"),
 			new(HallHonor.Master,"Training","Master",HallStat.Level,5,30,"Training level"),
 			new(HallHonor.Progenitor,"Family","Progenitor",HallStat.Offspring,1,1,"live births"),
-			new(HallHonor.GrowingFamily,"Family","Growing Family",HallStat.Offspring,2,3,"live births"),
-			new(HallHonor.Kinkeeper,"Family","Kinkeeper",HallStat.Offspring,3,5,"live births"),
-			new(HallHonor.Founder,"Family","Clan Founder",HallStat.Offspring,4,10,"live births"),
-			new(HallHonor.Ancestor,"Family","Great Ancestor",HallStat.Offspring,5,25,"live births"),
+			new(HallHonor.GrowingFamily,"Family","Growing Family",HallStat.Offspring,2,5,"live births"),
+			new(HallHonor.Kinkeeper,"Family","Kinkeeper",HallStat.Offspring,3,10,"live births"),
+			new(HallHonor.Founder,"Family","Clan Founder",HallStat.Offspring,4,20,"live births"),
+			new(HallHonor.Ancestor,"Family","Great Ancestor",HallStat.Offspring,5,50,"live births"),
 			new(HallHonor.Faithful,"Bond","Faithful","100 personal Bond",h=>h.Bond==100),
+			new(HallHonor.Odds1,"Odds","Against All Odds",HallStat.Odds,1,1,""),
+			new(HallHonor.Odds2,"Odds","Against All Odds",HallStat.Odds,2,2,""),
+			new(HallHonor.Odds3,"Odds","Against All Odds",HallStat.Odds,3,3,""),
+			new(HallHonor.Travel1,"Travel","World Traveler",HallStat.Travel,1,6,"biomes ridden"),
+			new(HallHonor.Travel2,"Travel","World Traveler",HallStat.Travel,2,8,"biomes ridden"),
+			new(HallHonor.Travel3,"Travel","World Traveler",HallStat.Travel,3,9,"biomes ridden"),
+			new(HallHonor.Angel1,"Angel","Guardian Angel",HallStat.Angel,1,5,"companion revivals assisted"),
+			new(HallHonor.Angel2,"Angel","Guardian Angel",HallStat.Angel,2,20,"companion revivals assisted"),
+			new(HallHonor.Angel3,"Angel","Guardian Angel",HallStat.Angel,3,50,"companion revivals assisted"),
+			new(HallHonor.Keeper1,"Keeper","Keeper of the Flame",HallStat.Keeper,1,60,"minutes restored"),
+			new(HallHonor.Keeper2,"Keeper","Keeper of the Flame",HallStat.Keeper,2,180,"minutes restored"),
+			new(HallHonor.Keeper3,"Keeper","Keeper of the Flame",HallStat.Keeper,3,600,"minutes restored"),
+			new(HallHonor.Cargo1,"Cargo","Quartermaster",HallStat.Cargo,1,100,"stacks delivered"),
+			new(HallHonor.Cargo2,"Cargo","Quartermaster",HallStat.Cargo,2,500,"stacks delivered"),
+			new(HallHonor.Cargo3,"Cargo","Quartermaster",HallStat.Cargo,3,1000,"stacks delivered"),
+			new(HallHonor.Defier1,"Defier","Death Defier",HallStat.Defier,1,5,"revivals"),
+			new(HallHonor.Defier2,"Defier","Death Defier",HallStat.Defier,2,20,"revivals"),
+			new(HallHonor.Defier3,"Defier","Death Defier",HallStat.Defier,3,50,"revivals"),
+			new(HallHonor.Streak1,"Streak","Unbroken",HallStat.Streak,1,100,"kills without falling"),
+			new(HallHonor.Streak2,"Streak","Unbroken",HallStat.Streak,2,300,"kills without falling"),
+			new(HallHonor.Streak3,"Streak","Unbroken",HallStat.Streak,3,1000,"kills without falling"),
+			new(HallHonor.Beloved,"Beloved","Beloved","Reach 100 Bond with two players",h=>h.Beloved),
+			new(HallHonor.Renowned,"Renown","Legend","Earn honors in 10 distinct categories",h=>false,1),
+			new(HallHonor.Celebrated,"Renown","Legend","Earn honors in 14 distinct categories",h=>false,2),
 			new(HallHonor.Trusted,"Trust","Trusted","100 Trust",h=>h.Branch!=3 && h.Trust==100)
 		};
+		internal static HallHonor IncludeLegend(HallHonor mask)
+		{
+			int count=Highest(mask & ~LegendRanks).Count();
+			if(count>=10) mask|=HallHonor.Renowned;
+			if(count>=14) mask|=HallHonor.Celebrated;
+			return mask;
+		}
+		internal const HallHonor LegendRanks=HallHonor.Renowned|HallHonor.Celebrated;
+		internal const HallHonor AllRanks=(HallHonor)((1UL<<56)-1);
 		internal static HallHonor Observe(HallSnapshot h)
 		{
 			HallHonor result=0;
@@ -119,7 +212,7 @@ namespace Kratyr.Companions
 		}
 		internal static IEnumerable<HallRank> Ranks(HallHonor mask)=>All.Where(r=>(mask&r.Id)!=0);
 		internal static IEnumerable<HallRank> Highest(HallHonor mask)=>Ranks(mask).GroupBy(r=>r.Family).Select(g=>g.Last());
-		internal static string Label(HallHonor mask)=>string.Join(" · ",Ranks(mask).Select(r=>r.Name));
+		internal static string Label(HallHonor mask)=>string.Join(" · ",Ranks(mask).Select(r=>r.Caption));
 	}
 
 	// The key is the original Chronicle world and ZDO, never the current prefab or display name.
@@ -129,16 +222,29 @@ namespace Kratyr.Companions
 		internal long Observed, Acquired;
 		internal const int MaxDetail=12288;
 		internal string Details="";
+		internal bool Beloved, BelovedReceipt;
 		internal long Sampled,DeathEvent,PreviousObservation;
 		internal void WriteProfile(BinaryWriter w)
 		{
 			if(Details.Length>MaxDetail) throw new InvalidDataException();
-			w.Write((byte)1);w.Write(DeathEvent);w.Write(Sampled);w.Write(PreviousObservation);w.Write(Details);
+			w.Write((byte)2);w.Write(DeathEvent);w.Write(Sampled);w.Write(PreviousObservation);w.Write(Details);
+			w.Write(Beloved);
+			for(int i=8;i<Values.Length;i++) w.Write(Values[i]);
 		}
 		internal void ReadProfile(BinaryReader r)
 		{
-			if(r.ReadByte()!=1) throw new InvalidDataException();
+			int profile=r.ReadByte(); if(profile<1 || profile>2) throw new InvalidDataException();
 			DeathEvent=r.ReadInt64();Sampled=r.ReadInt64();PreviousObservation=r.ReadInt64();Details=r.ReadString();
+			if(profile==2)
+			{
+				Beloved=r.ReadBoolean();
+				for(int i=8;i<Values.Length;i++)
+				{
+					double n=r.ReadDouble();
+					if(!(n>=-1 && n<=int.MaxValue)) throw new InvalidDataException();
+					Values[i]=n;
+				}
+			}
 			if(Details.Length>MaxDetail || DeathEvent!=0 && Status!=HallStatus.Fallen) throw new InvalidDataException();
 		}
 		internal bool Transferred;
@@ -148,11 +254,11 @@ namespace Kratyr.Companions
 		internal bool Summon;
 		internal HallStatus Status;
 		internal long Born, FirstKill, FirstAssist, FirstBirth;
-		internal double[] Values={-1,-1,-1,-1,-1,-1,-1,-1}; // negative means unavailable
+		internal double[] Values=Enumerable.Repeat(-1d,(int)HallStat.Streak+1).ToArray(); // negative means unavailable
 		internal double this[HallStat stat] { get=>Values[(int)stat]; set=>Values[(int)stat]=value; }
 		internal HallHonor Honors=>(this[HallStat.BossKills]>0?HallHonor.BossSlayer:0) |
 			(this[HallStat.Offspring]>0?HallHonor.Progenitor:0);
-		internal bool Significant=>!Summon || Honors!=0 || this[HallStat.BossAssists]>0 ||
+		internal bool Significant=>Beloved || !Summon || Honors!=0 || this[HallStat.BossAssists]>0 ||
 			this[HallStat.Level]>=5 || this[HallStat.Kills]>=25 || this[HallStat.Seconds]>=3600;
 		internal HallSnapshot Copy()
 		{
@@ -165,6 +271,7 @@ namespace Kratyr.Companions
 			if(Details.Length==0 && old.Details.Length!=0){ Details=old.Details; Sampled=old.Sampled; }
 			if(Status==HallStatus.Fallen && PreviousObservation==0) PreviousObservation=old.Observed;
 			for(int i=0;i<Values.Length;i++) Values[i]=Math.Max(Values[i],old.Values[i]);
+			Beloved|=old.Beloved;
 			Assists=Math.Max(Assists,old.Assists);
 			Encounters=Math.Max(Encounters,old.Encounters);
 			Revivals=Math.Max(Revivals,old.Revivals);
@@ -184,7 +291,7 @@ namespace Kratyr.Companions
 			w.Write(Stars); w.Write(Branch); w.Write(Assists); w.Write(Encounters); w.Write(Revivals);
 			w.Write(Bond); w.Write(Trust); w.Write(Reliability);
 			w.Write(Born); w.Write(FirstKill); w.Write(FirstAssist); w.Write(FirstBirth);
-			foreach(double n in Values) w.Write(n);
+			for(int i=0;i<8;i++) w.Write(Values[i]);
 		}
 		internal static HallSnapshot Read(BinaryReader r)
 		{
@@ -197,7 +304,7 @@ namespace Kratyr.Companions
 			};
 			if(h.Key.World==0 || (h.Key.User==0 && h.Key.Serial==0) || h.Status>HallStatus.Fading ||
 				h.Name.Length>120 || h.Species.Length>160 || h.Origin.Length>80 || h.Observed<=0) throw new InvalidDataException();
-			for(int i=0;i<h.Values.Length;i++)
+			for(int i=0;i<8;i++)
 			{
 				double n=r.ReadDouble();
 				if(double.IsNaN(n)||double.IsInfinity(n)||n< -1) throw new InvalidDataException();
@@ -253,7 +360,7 @@ namespace Kratyr.Companions
 			internal bool Protected=>Treasured || Featured!=0 || Title!=0 || Tribute.Length!=0;
 		}
 		private readonly Dictionary<(long,long,uint),Entry> entries=new();
-		internal static readonly HallStat[] Categories=(HallStat[])Enum.GetValues(typeof(HallStat));
+		internal static readonly HallStat[] Categories=Enumerable.Range(0,8).Select(i=>(HallStat)i).ToArray();
 		private readonly Dictionary<HallStat,List<Entry>> boards=Categories.ToDictionary(s=>s,s=>new List<Entry>(4));
 		internal IReadOnlyList<Entry> Leaders(HallStat stat)=>boards[stat];
 		internal int Count=>entries.Count;
@@ -262,9 +369,9 @@ namespace Kratyr.Companions
 		internal bool Full {get;private set;}
 		internal bool Dirty;
 		internal bool Legacy;
-		internal int Schema=3;
+		internal int Schema=4;
 		private readonly Dictionary<(long World,long User,uint Serial),(long World,long User,uint Serial)> aliases=new();
-		private (long,long,uint) Canonical((long,long,uint) key)=>aliases.TryGetValue(key,out var target)?target:key;
+		internal (long,long,uint) Canonical((long,long,uint) key)=>aliases.TryGetValue(key,out var target)?target:key;
 		internal static HallArchive RepairCopy(string raw,string[] groups)
 		{
 			var copy=Decode(raw);
@@ -323,7 +430,7 @@ namespace Kratyr.Companions
 				entries[to]=keep;
 			}
 			keep.History.Merge(drop.History);
-			keep.Awards|=drop.Awards;
+			keep.Awards=HallRank.IncludeLegend(keep.Awards|drop.Awards);
 			if(drop.Edited>keep.Edited || keep.Edited==0 && !keep.Protected && drop.Protected)
 			{
 				keep.Title=drop.Title; keep.Treasured=drop.Treasured; keep.Tribute=drop.Tribute; keep.Edited=drop.Edited;
@@ -375,12 +482,22 @@ namespace Kratyr.Companions
 			var prior=entry?.History;
 			if(prior!=null)
 			{
-				if(prior.Status==HallStatus.Fallen || h.Status!=HallStatus.Fallen && prior.Observed>=h.Observed) return false;
+				if(h.Beloved && !prior.Beloved && (h.BelovedReceipt || prior.Status==HallStatus.Fallen || prior.Observed>=h.Observed))
+				{
+					prior.Beloved=true;
+					entry.Awards=HallRank.IncludeLegend(entry.Awards|HallHonor.Beloved);
+					Revision++;
+					Dirty=true;
+					return true;
+				}
+				if(h.BelovedReceipt || prior.Status==HallStatus.Fallen || h.Status!=HallStatus.Fallen && prior.Observed>=h.Observed) return false;
 				h.Merge(prior);
 			}
 			else
 			{
-				if(!h.Significant || !Keep(h) && !HallRank.Ranks(HallRank.Observe(h)).Any(r=>r.Significant) && !Categories.Any(s=>Qualifies(h,s))) return false;
+				var observed=HallRank.Observe(h);
+				if(!h.Significant && (ulong)observed<=uint.MaxValue) return false;
+				if(!Keep(h) && !HallRank.Ranks(observed).Any(r=>r.Significant) && !Categories.Any(s=>Qualifies(h,s))) return false;
 				if(entries.Count>=Capacity || entries.Count>=Capacity-4 && h.Status!=HallStatus.Fallen)
 				{
 					if(!Full) Dirty=Full=true;
@@ -395,7 +512,7 @@ namespace Kratyr.Companions
 				h.Sampled=prior?.Sampled??0;
 			}
 			entry.History=h;
-			entry.Awards|=HallRank.Observe(h);
+			entry.Awards=HallRank.IncludeLegend(entry.Awards|HallRank.Observe(h));
 			Rank(entry,prior);
 			Revision++;
 			Dirty=true;
@@ -412,7 +529,7 @@ namespace Kratyr.Companions
 			if(e==null && (!treasure || !source.Significant)) return "This companion cannot be treasured yet.";
 			if(e==null && Count>=Capacity-4) return "Archive full. No space for a new companion.";
 			if(treasure && e?.Treasured!=true && FreeTreasures==0) return "All treasure slots are in use.";
-			var awards=e?.Awards??HallRank.Observe(source);
+			var awards=e?.Awards??HallRank.IncludeLegend(HallRank.Observe(source));
 			if(note.Length>TributeLimit || (title & awards)!=title) return "Invalid note or title.";
 			bool added=e==null;
 			if(added) entries.Add(source.Key,e=new Entry{History=source,Awards=awards});
@@ -431,7 +548,7 @@ namespace Kratyr.Companions
 			Dirty=false;
 			return null;
 		}
-		internal string Encode(byte version=3)
+		internal string Encode(byte version=4)
 		{
 			using var stream=new MemoryStream();
 			using(var w=new BinaryWriter(new GZipStream(stream,CompressionMode.Compress,true)))
@@ -471,8 +588,8 @@ namespace Kratyr.Companions
 				using var gzip=new GZipStream(input,CompressionMode.Decompress);
 				using var r=new BinaryReader(gzip);
 				byte version=r.ReadByte();
-				if(version<1 || version>3) return null;
-				var archive=new HallArchive {Full=r.ReadBoolean(),Legacy=version<3,Schema=version};
+				if(version<1 || version>4) return null;
+				var archive=new HallArchive {Full=r.ReadBoolean(),Legacy=version<4,Schema=version};
 				int count=r.ReadInt32();
 				if(count<0 || count>Capacity) return null;
 				for(int i=0;i<count;i++)
@@ -482,8 +599,10 @@ namespace Kratyr.Companions
 					e.Awards=version==1?HallRank.Observe(e.History):(HallHonor)(version==2?r.ReadUInt16():r.ReadUInt64());
 					e.Tribute=r.ReadString();
 					if(version>=3){ e.Edited=r.ReadInt64();e.History.ReadProfile(r); }
-					if(version==1 && (e.Title&e.History.Honors)!=e.Title || version!=1 && (ulong)e.Awards>=(version<3?8192UL:1UL<<32)) return null;
+					if(version==1 && (e.Title&e.History.Honors)!=e.Title || version!=1 && (ulong)e.Awards>=(version<3?8192UL:version==3?1UL<<32:(ulong)HallRank.AllRanks+1)) return null;
 					if(version<3) e.Awards|=HallRank.Observe(e.History);
+					e.History[HallStat.Defier]=e.History.Revivals;
+					e.Awards=HallRank.IncludeLegend(e.Awards|HallRank.Observe(e.History));
 					if(e.Tribute.Length>TributeLimit || e.Featured>FeatureSlots || (e.Title & e.Awards)!=e.Title) return null;
 					archive.entries.Add(e.History.Key,e);
 				}

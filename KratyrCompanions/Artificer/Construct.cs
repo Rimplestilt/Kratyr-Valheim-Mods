@@ -27,6 +27,26 @@ namespace Kratyr.Companions
 		private MonsterAI ai;
 		private Rigidbody bodyPhysics;
 		private Renderer[] modelRenderers;
+		private MaterialPropertyBlock finishBlock;
+		private string finishSnapshot, finishRecipe;
+		private (Color color,float metal,float shine) finishColor;
+		private static readonly string formSnapshotKey = GolemComponentSnapshot.Key(ConstructPart.Chassis);
+
+		// Visuals are local. An observing peer may never run the owner's AI or receive a recipe change.
+		private void RefreshFinish()
+		{
+			var data = Data;
+			if (!Valid(data) || !isActiveAndEnabled) return;
+			string recipe = data.GetString(ConstructMaterials.SavedKey, "");
+			string snapshot = data.GetString(formSnapshotKey, "");
+			if (snapshot != finishSnapshot || recipe != finishRecipe)
+			{
+				finishColor = ConstructAppearance.Finish(Materials, FormPaint.Read(GolemComponentSnapshot.Read(snapshot)));
+				finishRecipe = recipe;
+				finishSnapshot = snapshot;
+			}
+			ConstructAppearance.Tint(modelRenderers, finishColor, finishBlock ??= new MaterialPropertyBlock());
+		}
 		private float woodSpeed, woodRunSpeed, woodWalkSpeed, woodSwimSpeed, woodSwimAcceleration;
 		private float woodMass;
 		private ConstructMaterials appliedMaterials;
@@ -137,6 +157,8 @@ namespace Kratyr.Companions
 		{
 			// BaseAI.Awake schedules the wild prefab's idle call on every peer.
 			ai.CancelInvoke("DoIdleSound");
+			if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+				InvokeRepeating(nameof(RefreshFinish), .25f + (GetInstanceID() & 15) * .04f, 1f);
 			if (view && view.IsValid()) view.Register(PurifyRpc, ReceivePurification);
 			if (HasIdentity(Data)) { creationTrace=null; ApplyMaterials(); }
 			else Invoke(nameof(CheckIdentity),5f);
@@ -158,7 +180,7 @@ namespace Kratyr.Companions
 			ConstructMaterials.TryDecode(appliedMaterialCode, out var materials);
 			appliedMaterials = materials;
 			RefreshTrainingEffects();
-			ConstructAppearance.Tint(modelRenderers, materials);
+			if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null) RefreshFinish();
 			RefreshVisualSize();
 		}
 
@@ -192,8 +214,8 @@ namespace Kratyr.Companions
 			ApplyMaterials();
 		}
 
-		private void OnEnable() => Loaded++;
-		private void OnDisable() { Loaded--; DriveHesitation.Cancel(Body); }
+		private void OnEnable() { Loaded++; loadedGolems.Add(this); }
+		private void OnDisable() { Loaded--; loadedGolems.Remove(this); DriveHesitation.Cancel(Body); }
 
 		internal bool Initialize(long owner, string ownerName, float artificer, ConstructMaterials materials, Vector3 condition, int storageTier, bool follow)
 		{

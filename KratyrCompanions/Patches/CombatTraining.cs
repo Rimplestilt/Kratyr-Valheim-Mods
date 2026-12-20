@@ -221,6 +221,9 @@ namespace Kratyr.Companions
 			if (__state.CompanionHp>0 && __instance && __instance.GetHealth()<__state.CompanionHp)
 			{
 				var attacker=__0.GetAttacker();
+				float remaining=__instance.GetHealth();
+				if(remaining>0 && remaining<__instance.GetMaxHealth()*.1f && !CompanionFading.Blocking(__instance))
+					CreatureHistory.ObserveLow(__instance,GameAccess.Data(__instance),remaining);
 				var d=__0.m_damage;
 				string source=attacker ? Utils.GetPrefabName(attacker.gameObject) : "unknown";
 				Plugin.Log.LogDebug($"Companion injury {__instance.GetZDOID()} {Utils.GetPrefabName(__instance.gameObject)} HP {__state.CompanionHp:0.##}->{__instance.GetHealth():0.##}/{__instance.GetMaxHealth():0.##} source={source} type={__0.m_hitType} fire={d.m_fire:0.##} poison={d.m_poison:0.##} frost={d.m_frost:0.##} position={__instance.transform.position}");

@@ -5,6 +5,7 @@
 		<LangVersion>latest</LangVersion>
 	</PropertyGroup>
 	<ItemGroup>
+		<Compile Include="..\UI\StaffLayout.cs" Link="StaffLayout.cs" />
 		<Compile Include="..\UI\MenuMetrics.cs" Link="MenuMetrics.cs" />
 		<Compile Include="..\Core\CommandCosts.cs" Link="CommandCosts.cs" />
 		<Compile Include="..\Core\TargetPursuit.cs" Link="TargetPursuit.cs" />

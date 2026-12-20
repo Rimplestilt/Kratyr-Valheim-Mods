@@ -12,7 +12,7 @@ namespace Kratyr.Companions
 		private const string CoreVersionKey = "KC_Construct.CoreRecipeVersion", PlatingKey = "KC_Construct.Plating";
 		private const string ResinJointsKey = "KC_Construct.ResinJoints", ConditionKey = "KC_Construct.PartCondition";
 		internal const string KitConditionKey = "KC_Construct.KitCondition";
-		private const string ChassisTypeKey = "KC_Construct.ChassisType";
+		internal const string ChassisTypeKey = "KC_Construct.ChassisType";
 		private const string LegacyPartKey = "KC_Construct.LegacyPart";
 		private const string LegacyExtraWoodKey = "KC_Construct.LegacyExtraWood";
 		internal static readonly ConstructPart[] Parts = { ConstructPart.Chassis, ConstructPart.Core, ConstructPart.Joints };
@@ -44,8 +44,7 @@ namespace Kratyr.Companions
 			&& value.Length == FrameShape(item)?.Plates && ConstructMaterials.ValidPlating(value) ? value : "";
 		internal static bool ImageKnown(Player player, ConstructChassis shape)
 		{
-			if (!player || shape == null || !shape.Recipe || !ConstructContent.Registered(shape)
-				|| shape.Dvergr && ConstructChassis.All.Any(v => v.Dvergr && !ConstructContent.Registered(v))) return false;
+			if (!player || shape == null || !ConstructContent.Registered(shape)) return false;
 			return Known(shape.Catalyst) || shape.Catalyst == ConstructChassis.ForestTrophy && Known(ConstructChassis.FrostTrophy);
 			bool Known(string id)
 			{
@@ -154,12 +153,13 @@ namespace Kratyr.Companions
 			internal readonly ItemDrop.ItemData Item;
 			internal readonly Inventory Source;
 			internal readonly string Additions, Plates, JointExtras;
+			internal readonly int Paint;
 			internal readonly int Slots;
 			private readonly ConstructChassis planShape;
 			internal ConstructChassis Shape => Item == null ? planShape ?? ConstructChassis.Greydwarf : FrameShape(Item);
 			internal int RawUnits => Item == null ? Shape.Materials : FrameUnits(Item);
 
-			internal PartInput(ItemDrop.ItemData item, string additions, string plates = "", ConstructChassis shape = null, int slots = 0, Inventory source = null, string jointExtras = null)
+			internal PartInput(ItemDrop.ItemData item, string additions, string plates = "", ConstructChassis shape = null, int slots = 0, Inventory source = null, string jointExtras = null, int paint = 0)
 			{
 				Slots = slots;
 				Source = source;
@@ -168,6 +168,7 @@ namespace Kratyr.Companions
 				Plates = plates;
 				planShape = shape;
 				JointExtras = jointExtras;
+				Paint = item == null ? paint : FormPaint.Read(item);
 			}
 		}
 
@@ -214,6 +215,12 @@ namespace Kratyr.Companions
 				if (part == ConstructPart.Chassis)
 				{
 					var shape = input.Shape;
+					if (input.Paint != 0)
+					{
+						string dye = BenchRecipe.Dye(input.Paint);
+						if (dye == null) return false;
+						AddCost(dye,1);
+					}
 					if (!shape.FullTroll) AddCost(CatalystFor(pack, shape), shape.CatalystCount);
 					else
 					{
@@ -342,7 +349,7 @@ namespace Kratyr.Companions
 			if (!QuotePart(pack, part, input, costs, out string complete,slotBill)) return "Fill every material slot to finish this part.";
 			if (part == ConstructPart.Core && input.Item == null && !CoreRecipeKnown(player, complete)) return "Check your Core Infusion rank and material discoveries.";
 			if (part == ConstructPart.Joints && input.Item == null && !JointRecipeKnown(player, complete, input.JointExtras)) return "Discover the selected Joint materials first.";
-			if (part == ConstructPart.Chassis && input.Item == null) ReserveCatalyst(slotBill, input.Shape, costs);
+			if (part == ConstructPart.Chassis && input.Item == null) { ReserveCatalyst(slotBill, input.Shape, costs); ReserveFinish(input,slotBill); }
 			if (!GatherCraftCosts(player, costs, out var spends,slotBill,ConstructWorkbench.MaterialBench)) return "Missing materials to finish this part.";
 			var item = input.Item;
 			if (item != null)
@@ -359,7 +366,7 @@ namespace Kratyr.Companions
 				int rank = Tinkerer(player);
 				if (rank > 0) item.m_customData[QualityKey] = rank.ToString();
 				if (part == ConstructPart.Core) item.m_customData[CoreVersionKey] = AnimationCoreMaterials.RecipeVersion.ToString();
-				if (part == ConstructPart.Chassis) { item.m_customData[ChassisTypeKey] = input.Shape.Id.ToString(); item.m_customData[ConstructPockets.FormSlots] = input.Slots.ToString(); }
+				if (part == ConstructPart.Chassis) { FormPaint.Set(item,input.Paint); item.m_customData[ChassisTypeKey] = input.Shape.Id.ToString(); item.m_customData[ConstructPockets.FormSlots] = input.Slots.ToString(); }
 				if (part == ConstructPart.Joints)
 				{
 					item.m_customData[ResinJointsKey] = "1";
@@ -368,8 +375,7 @@ namespace Kratyr.Companions
 				if (!string.IsNullOrEmpty(input.Plates)) item.m_customData[PlatingKey] = input.Plates;
 				if (part == ConstructPart.Chassis) RecordFormBill(item, costs, costs, spends);
 				GolemAugments.Write(item,GolemAugments.Fabricate(part,player));
-				if (!Exchange(player, spends, item, part == ConstructPart.Chassis && input.Shape.Dvergr
-					? () => item.m_customData[ChassisTypeKey] = RollForm().Id.ToString() : (Action)null)) return "Could not fit this part in your inventory.";
+				if (!Exchange(player, spends, item)) return "Could not fit this part in your inventory.";
 			}
 			if (part == ConstructPart.Core && input.Item == null) RecordCoreInfusion(player, complete);
 			result = item;
@@ -664,6 +670,7 @@ namespace Kratyr.Companions
 					chassis.Shape, chassis.RawUnits, joints.Item == null ? joints.JointExtras : JointExtras(joints.Item));
 			if (!complete || core == null && !CoreRecipeKnown(player, materials.Part(ConstructPart.Core)) || joints.Item == null && !JointRecipeKnown(player, materials.Part(ConstructPart.Joints), joints.JointExtras)) return false;
 			if(chassis.Item==null) AddSlotCosts(costs,pack,0,chassis.Slots,slotBill);
+			ReserveFinish(chassis,slotBill);
 			int craftingRank = Tinkerer(player);
 			foreach (var part in Parts)
 			{
@@ -723,8 +730,9 @@ namespace Kratyr.Companions
 				foreach (var pair in slotBill)
 				{
 					formCosts.TryGetValue(pair.Key,out int amount);
-					formCosts[pair.Key] = amount + pair.Value - form.Shape.FixedTrophies(pair.Key, costs);
+					formCosts[pair.Key] = amount + pair.Value - form.Shape.FixedTrophies(pair.Key, costs) - (pair.Key == BenchRecipe.Dye(form.Paint) ? 1 : 0);
 				}
+				FormPaint.Set(plannedForm,form.Paint);
 				RecordFormBill(plannedForm, formCosts, costs, inputs);
 				result.m_customData[GolemComponentSnapshot.Key(ConstructPart.Chassis)]=GolemComponentSnapshot.Capture(plannedForm);
 			}
@@ -760,14 +768,7 @@ namespace Kratyr.Companions
 			}
 			for (int i = 0; i < parts.Length; i++)
 				if (parts[i].Item != null && i != spared) inputs.Add(new Spend(parts[i].Item, 1,parts[i].Source));
-			void ResolvePlannedForm()
-			{
-				var variant = RollForm();
-				plannedForm.m_customData[ChassisTypeKey] = variant.Id.ToString();
-				result.m_customData[GolemComponentSnapshot.Key(ConstructPart.Chassis)] = GolemComponentSnapshot.Capture(plannedForm);
-				result.m_customData[ConstructMaterials.SavedKey] = materials.WithDvergr(variant).Code;
-			}
-			if (!Exchange(player, inputs, result, plannedForm != null && form.Shape.Dvergr ? ResolvePlannedForm : (Action)null)) return "Could not fit the kit in your inventory.";
+			if (!Exchange(player, inputs, result)) return "Could not fit the kit in your inventory.";
 			var core = parts[(int)ConstructPart.Core];
 			if (core.Item == null) RecordCoreInfusion(player, core.Additions);
 			RecordAssembly(player,result,null);
@@ -889,8 +890,6 @@ namespace Kratyr.Companions
 			return true;
 		}
 
-		private static ConstructChassis RollForm() => ConstructChassis.RollDvergr(AugmentBalance.DvergrWeights, UnityEngine.Random.value);
-
 		private static void ReserveCatalyst(Dictionary<string,int> reserved, ConstructChassis shape, Dictionary<string,int> costs)
 		{
 			Reserve(shape.Catalyst);
@@ -907,6 +906,14 @@ namespace Kratyr.Companions
 		// The owner of the crafting inventory commits the result. Attribute shared material
 		// savings to the planned frame first, never to fixed catalyst or slot purchases.
 		private const string PaidPrefix = "KC.Form.Paid.";
+		private static void ReserveFinish(PartInput form, Dictionary<string,int> bill)
+		{
+			if (bill == null || form.Item != null || form.Paint == 0) return;
+			string dye = BenchRecipe.Dye(form.Paint);
+			bill.TryGetValue(dye,out int prior);
+			bill[dye] = prior + 1;
+		}
+
 		private static void RecordFormBill(ItemDrop.ItemData item, Dictionary<string,int> form,
 			Dictionary<string,int> combined, List<Spend> spends)
 		{
@@ -919,7 +926,8 @@ namespace Kratyr.Companions
 				int spent = spends.Where(x => Deployment.IsItem(x.Stack,line.Key)).Sum(x=>x.Count);
 				raw.TryGetValue(line.Key,out int eligible);
 				int saved = Math.Min(eligible, Math.Max(0,combined[line.Key]-spent));
-				item.m_customData[PaidPrefix + line.Key] = (line.Value-saved).ToString();
+				int paid = line.Value - saved - (line.Key == BenchRecipe.Dye(FormPaint.Read(item)) ? 1 : 0);
+				if (paid > 0 || eligible > 0) item.m_customData[PaidPrefix + line.Key] = paid.ToString();
 			}
 		}
 

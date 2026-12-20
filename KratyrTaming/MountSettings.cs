@@ -118,7 +118,7 @@ namespace Kratyr.Taming
 		// Fill only missing chassis, without enabling the corresponding wild species.
 		internal static string ChassisPosture(string source) => source switch
 		{
-			"Neck" or "Boar" or "Wolf" or "Seeker" or "SeekerBrute" or "Morgen" or "Abomination" => "Horizontal",
+			"Neck" or "Boar" or "Wolf" or "Bjorn" or "Moose" or "Seal" or "Blob" or "BlobLava" or "Gjall" or "Seeker" or "SeekerBrute" or "Morgen" or "Abomination" => "Horizontal",
 			"Lox" or "Asksvin" => null, // Native counterpart handled by Accept.
 			_ => "Vertical"
 		};
@@ -143,13 +143,14 @@ namespace Kratyr.Taming
 			foreach (var pair in MountAccess.Chassis())
 			{
 				string posture=prior && pair.Value=="ElakingMole"?"Horizontal":ChassisPosture(pair.Value);
-				if (posture==null || (doc.Species.ContainsKey(pair.Value) && (pair.Key!="KC_Construct_Neck" || doc.Riding.BalanceVersion!=3)) || doc.Species.ContainsKey(pair.Key)) continue;
+				bool aerial = pair.Key is "KC_Construct_Gjall" or "KC_Construct_Wraith";
+				if (posture==null || (!aerial && doc.Species.ContainsKey(pair.Value) && (pair.Key!="KC_Construct_Neck" || doc.Riding.BalanceVersion!=3)) || doc.Species.ContainsKey(pair.Key)) continue;
 				var prefab=ZNetScene.instance.GetPrefab(pair.Key);
 				if (!prefab || doc.Species.Count>=256) continue;
 				try
 				{
 					var fit=PackReview.FitBody(prefab,posture,false);
-					fit.CargoRows=2;
+					fit.CargoRows=pair.Key=="KC_Construct_Gjall" ? 5 : 2;
 					doc.Species.Add(pair.Key,fit);
 				}
 				catch (FormatException) { /* Keep forms without a verified attachment point read-only. */ }

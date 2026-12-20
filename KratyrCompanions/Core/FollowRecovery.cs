@@ -28,9 +28,26 @@ namespace Kratyr.Companions
 		internal static bool AcrossLip(float goalDistance, float alignment, float faceDistance)
 			=> alignment > 0f && goalDistance * alignment >= faceDistance + .05f;
 
+		internal const float MaxDrop = 2.05f;
+		// A vertical capsule touches a slope above the floor directly below its centre.
+		internal static float LandingLift(float radius, float normalY)
+			=> normalY >= .7f && normalY < 1f ? radius * (1f / normalY - 1f) : 0f;
+		internal static bool DungeonLanding(float drop,float targetDrop,float distance,float alignment,float reach)
+			=> ShortDrop(drop,targetDrop) && CloserLanding(distance,alignment,reach);
 		internal static bool ShortDrop(float drop, float targetDrop)
-			=> drop >= .12f && drop <= 1.25f && drop <= targetDrop + .2f;
+			=> drop >= .12f && drop <= MaxDrop && drop <= targetDrop + .2f;
+
+		// Clear the trailing side of the body before descending past the lip.
+		internal static float DropReach(float edge, float radius, float alignment)
+			=> edge + (radius + .28f) / Math.Max(.5f, alignment);
+		internal static bool CloserLanding(float distance, float alignment, float reach)
+			=> reach > 0f && reach < 2f * distance * alignment;
 		internal const float StepHeight = .5f;
+		// Give unmounted jumpers room to clear a one-metre tread plus contact tolerance.
+		internal static float ClimbJump(float jump) => jump > 0f ? Math.Max(1.3f, jump) : 0f;
+		internal static bool SeparateLevels(float delta, bool raisedFloor)
+			=> Math.Abs(delta) >= 2f || (raisedFloor && WrongFloor(delta));
+		internal static bool WrongFloor(float delta) => Math.Abs(delta) > .35f;
 		internal static float RiseLimit(float jumpHeight) => Math.Max(StepHeight, Math.Min(1.6f, jumpHeight - .18f));
 		internal static bool CanLand(float rise, float jumpHeight, float distance, float reach)
 			=> rise >= .1f && rise <= RiseLimit(jumpHeight) && distance > 0f

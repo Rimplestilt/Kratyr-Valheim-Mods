@@ -25,7 +25,7 @@ namespace Kratyr.Taming
 				Range=range,Flight=flight && !RideFlight.Supported(id) && !rules.ImpactRanges.ContainsKey(id),
 				Construct=construct,Temporary=d!=null && !construct && !RideFlight.Supported(id) && MountAccess.ManagedSource?.Invoke(d)!=null,
 				Fall=ImpactRules.Value(range[0],range[1],entry?.FallRoll??0),
-				Carry=ImpactRules.Value(range[2],range[3],entry?.CarryRoll??0)
+				Carry=RideFlight.Gjall(id) ? 600f : ImpactRules.Value(range[2],range[3],entry?.CarryRoll??0)
 			};
 			float[] values=null;
 			if (rules.Effects && entry!=null && impact!=null)
@@ -36,7 +36,7 @@ namespace Kratyr.Taming
 			}
 			a.Resolve(values,gear,accessory);
 			a.OverloadDelta=ExtraEffects(d)?[3]??0;
-			float rating=ImpactRules.Rating(accessory);
+			float rating=ImpactRules.Rating(accessory)*(RideFlight.Gjall(id)?3f:1f);
 			float weight=0;
 			if (rating>0 && d!=null && d.GetString(GroundMount.Bags)==accessory)
 				a.Pending=!CargoMass.Read(d,accessory,out weight);

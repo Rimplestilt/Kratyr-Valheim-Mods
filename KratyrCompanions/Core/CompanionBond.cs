@@ -28,6 +28,19 @@ namespace Kratyr.Companions
 			return 0f;
 		}
 
+		internal static (long First,long Second) DevotedPair(ZDO data,long first,long second)
+		{
+			if(first!=0 && second!=0 && first!=second) return (first,second);
+			for(int i=0;i<Capacity;i++)
+			{
+				long id=data.GetLong(Players[i],0L);
+				if(id==0 || id==first || Value(data,id)<100f) continue;
+				if(first!=0) return (first,id);
+				first=id;
+			}
+			return (first,0);
+		}
+
 		// Allocate one whole-number pool by largest remainder. Equal remainders
 		// use stable player IDs so reconnects and slot order cannot change the split.
 		internal static (long Player, int Amount)[] SplitReward(ZDO data, int total, long fallback = 0L)

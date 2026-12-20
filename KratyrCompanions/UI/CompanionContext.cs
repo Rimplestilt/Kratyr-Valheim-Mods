@@ -63,6 +63,8 @@ namespace Kratyr.Companions
 			result.Add(effects.Retreat switch { RetreatReason.Threat => "Retreating", RetreatReason.Fire => "Avoiding fire", RetreatReason.Lava => "Escaping lava", _ => null }, Red);
 			if (kind == CompanionKind.Construct && data != null)
 			{
+				if (SummonLifetime.Charging(data)) result.Add("Recharging summons", Sky);
+				else if (Construct.HasEscort(data, Construct.State(data).Handler)) result.Add("Recharge escort", Sky);
 				var wear = Construct.ServiceStatus(data);
 				result.Add(wear, wear switch { "Slightly damaged" => "#F7DC6E", "Damaged" => "#FFAB43", "Very Damaged" => "#FF803D", "Critical" => "#FF6048", _ => "#FF4545" });
 			}
@@ -89,7 +91,7 @@ namespace Kratyr.Companions
 			if (activity == "Attacking" || activity == "Pursuing") result.Add(activity, Red);
 			else if (activity == "Following" && !traveling && !effects.Holding && (effects.Care & CareStatus.Maintaining) == 0)
 				result.Add(activity, "#FFFFFF");
-			bool busy = result.Asleep || effects.Holding || traveling || (effects.Care & (CareStatus.Maintaining | CareStatus.Reviving)) != 0
+			bool busy = kind == CompanionKind.Construct && SummonLifetime.Charging(data) || result.Asleep || effects.Holding || traveling || (effects.Care & (CareStatus.Maintaining | CareStatus.Reviving)) != 0
 				|| task != null || effects.Retreat != RetreatReason.None;
 			if ((activity == null || activity == "Moving") && !busy)
 				result.Add(activity ?? (!creature ? "Activity unknown" : creature.GetVelocity().sqrMagnitude > .04f ? "Moving" : "Idle"), "#FFFFFF");

@@ -10,7 +10,7 @@ namespace Kratyr.Companions
     {
         private const string Section = "Golem Augmentation";
         private static readonly List<ConfigEntry<string>> entries = new();
-        internal static double[] DvergrWeights = {1,1,1,1};
+
         internal static int Max = 5, Initial = 100, Replace = 200, Refine = 200;
         internal static int[] IntegrityCosts = { 1, 1, 2, 2 };
         internal static double Growth = 2, Native = .95, ToDust = .9, ToEssence = .9, Lucky, ResistCap = .90, CritMultiplier = 1.5, FormArmor = .05, DodgeCap = .60, WearCap = .90, CooldownCap = .80;
@@ -51,7 +51,7 @@ namespace Kratyr.Companions
             Add("RunesmithLucky","1,0.2","Additional lucky craft chance percent at rank one and per extra rank.");
             Add("CoreFailureLossWeights","20,30,50","Relative destruction weights for Form, Joints and Core.");
             Add("SubclassEditing","100,0.1,0","Base Soul Essence fee, reduction per Leadership level, minimum fee.");
-            Add("DvergrWeights","1,1,1,1","Relative Form weights for Rogue, Fire Mage, Frost Mage and Support Mage.");
+
             Reload();
         }
         internal static void Reload() => Apply(string.Join("|", entries.Select(e => e.Value)));
@@ -87,8 +87,8 @@ namespace Kratyr.Companions
             EditFee = Get(offset+4,3,"100,.1,0");
             using (var hash = System.Security.Cryptography.SHA256.Create())
                 Fingerprint = BitConverter.ToInt64(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(wire)), 0);
-            DvergrWeights = Get(offset+5,4,"1,1,1,1");
-            if (DvergrWeights.Sum() <= 0) DvergrWeights = new double[]{1,1,1,1};
+
+
             Wire = wire; Generation++;
         }
         internal static double[] TierBonus = {20,1}, Discount = {10,.2}, CraftBonus = {1,.2}, LossWeights = {20,30,50}, EditFee = {100,.1,0};

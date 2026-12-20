@@ -666,8 +666,8 @@ namespace Kratyr.Taming
             int stars=Mathf.Max(0,m.Body.GetLevel()-1);
             panel.Label(new Rect(92,y-2,250,24),name,17,cream);
             panel.Label(new Rect(342,y-2,55,24),stars+" \u2605",15,gold,TextAnchor.MiddleCenter);
-            panel.Image(new Rect(399,y,85,21),RideHandling.Automatic ? new Color32(52,92,64,255) : new Color32(58,79,105,255));
-            panel.Label(new Rect(399,y,85,21),RideHandling.Unruly ? "UNRULY" : RideHandling.Automatic ? "AUTO" : "MANUAL",13,cream,TextAnchor.MiddleCenter);
+            panel.Image(new Rect(399,y,85,21),RideHandling.Defending ? new Color32(171,89,23,255) : RideHandling.Automatic ? new Color32(52,92,64,255) : new Color32(58,79,105,255));
+            panel.Label(new Rect(399,y,85,21),RideHandling.Unruly ? "UNRULY" : RideHandling.Defending ? "DEFENDING" : RideHandling.Automatic ? "AUTO" : "MANUAL",13,cream,TextAnchor.MiddleCenter);
             panel.Bar(y+26,"HP",m.Body.GetHealth(),m.Body.GetMaxHealth(),hp,gold,dark,cream);
             panel.Bar(y+51,"STAMINA",m.Controller.GetStamina(),m.Controller.GetMaxStamina(),energy,gold,dark,cream);
             panel.Protection(second ? 25 : 5,RiderDamage.Current(Player.m_localPlayer),gold);
