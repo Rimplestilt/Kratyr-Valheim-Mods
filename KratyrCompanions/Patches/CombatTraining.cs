@@ -48,7 +48,7 @@ namespace Kratyr.Companions
 			internal float OriginalPush;
 			internal HitData.DamageTypes Original;
 			internal ZDO Injured, Crippler;
-			internal float BeforeStrike;
+			internal float BeforeStrike, CompanionHp;
 		}
 
 		internal static void Install(Harmony harmony)
@@ -115,6 +115,8 @@ namespace Kratyr.Companions
 			__state.Previous=current;
 			__state.Scoped=true;
 			current=(__instance,__0);
+			if (Plugin.Active && __0 != null && !(__instance is Player) && __instance.IsTamed() && GameAccess.Data(__instance)?.IsOwner()==true)
+				__state.CompanionHp=__instance.GetHealth();
 			// The owner has already applied Ranger and the other landing modifiers.
 			if (KratyrTamingIntegration.IsImpact?.Invoke(__0)==true) return;
 			if (!Plugin.Active || __0 == null || __instance.IsDead()) return;
@@ -126,7 +128,7 @@ namespace Kratyr.Companions
 			if (Beastmaster.Armed(attackData, data)) { __state.Crippler = attackData; __state.BeforeStrike = __instance.GetHealth(); }
 			orderFactor *= 1f + .05f * Warden.Commanded(attackData);
 			orderFactor *= Beastmaster.DamageFactor(attackData, data);
-			if (__0.m_hitType == HitData.HitType.Fall) orderFactor *= 1f - .05f * Beastmaster.Benefits(data, Subclass.Ranger);
+			if (__0.m_hitType == HitData.HitType.Fall) orderFactor *= 1f - .05f * Beastmaster.Ranger(data);
 			if (GameAccess.IsPlayerSummon(attackData)) orderFactor *= SubclassProgress.Factor(Specializations.PlayerRecord(GameAccess.SummonerId(attackData)), Subclass.Conjurer, .05f);
 			orderFactor *= 1f - SummonAuras.Bond(data).y;
 			__state.OriginalPush=__0.m_pushForce;
@@ -214,8 +216,15 @@ namespace Kratyr.Companions
 			if (specialization) handler = CompanionNetwork.ActivityHandler(data, SpecializationActivity.Combat);
 			return handler != 0L || trainsCreatures && CreatureTraining.EarnsExperience(data);
 		}
-		private static void AfterDamage(Character __instance, Hit __state)
+		private static void AfterDamage(Character __instance, HitData __0, Hit __state)
 		{
+			if (__state.CompanionHp>0 && __instance && __instance.GetHealth()<__state.CompanionHp)
+			{
+				var attacker=__0.GetAttacker();
+				var d=__0.m_damage;
+				string source=attacker ? Utils.GetPrefabName(attacker.gameObject) : "unknown";
+				Plugin.Log.LogDebug($"Companion injury {__instance.GetZDOID()} {Utils.GetPrefabName(__instance.gameObject)} HP {__state.CompanionHp:0.##}->{__instance.GetHealth():0.##}/{__instance.GetMaxHealth():0.##} source={source} type={__0.m_hitType} fire={d.m_fire:0.##} poison={d.m_poison:0.##} frost={d.m_frost:0.##} position={__instance.transform.position}");
+			}
 			if (__state.Crippler != null && __instance.GetHealth() < __state.BeforeStrike) Beastmaster.ApplyCripple(__state.Crippler, GameAccess.Data(__instance));
 			if (__state.Injured != null) CreatureTraining.RecordHostileInjury(__instance, __state.Injured, __state.Before - __instance.GetHealth(), __state.Physical, __state.Elemental);
 			if (__state.Target == ZDOID.None) return;

@@ -24,7 +24,7 @@ namespace Kratyr.Companions
 		private sealed class Immobilized
 		{
 			internal Rigidbody Body;
-			internal bool Kinematic, Gravity, SyncGravity, Drake;
+			internal bool Kinematic, Gravity, SyncGravity, Drake, SurfaceReady;
 			internal WaterVolume Water;
 			internal float NextProbe, Floor = float.NegativeInfinity, Surface = float.NegativeInfinity;
 			internal bool? Owner;
@@ -286,6 +286,8 @@ namespace Kratyr.Companions
 			if (data?.IsOwner() != true) return false;
 			if (view.Blocked)
 			{
+				if (view.Stage == FadingStage.Fading || view.Stage == FadingStage.Restoring)
+					LeadershipAbilities.ReleaseFadingHold(__instance, data);
 				if (data.GetLong(CompanionFading.MarkerKey, 0L) != view.Token) data.Set(CompanionFading.MarkerKey, view.Token);
 				if (data.GetLong(CompanionFading.PendingKey, 0L) != 0L) data.Set(CompanionFading.PendingKey, 0L);
 				if (view.Stage == FadingStage.Fading && __instance.GetHealth() != CompanionFading.FadingHealth)
@@ -326,26 +328,43 @@ namespace Kratyr.Companions
 				if (Temporary(effect)) manager.RemoveStatusEffect(effect, true);
 		}
 		private static int drakeFloorMask;
+		private static readonly RaycastHit[] driftHits = new RaycastHit[32];
 		private static void DriftDown(Immobilized memory)
 		{
 			var body = memory.Body;
+			// The owner advances the body itself. Flight controllers, sleeping bodies and
+			// collisions with a rider cannot cancel a velocity-only descent.
+			if (!body.isKinematic) body.isKinematic = true;
+			body.useGravity = false;
 			var point = body.position;
 			if (Time.time >= memory.NextProbe)
 			{
-				memory.NextProbe = Time.time + 0.1f;
+				memory.NextProbe = Time.time + .1f;
 				if (drakeFloorMask == 0)
 					drakeFloorMask = LayerMask.GetMask("terrain", "piece", "Default", "static_solid", "Default_small", "vehicle");
-				memory.Floor = Physics.Raycast(point + Vector3.up * 0.25f, Vector3.down, out var hit, 1.75f,
-					drakeFloorMask, QueryTriggerInteraction.Ignore) ? hit.point.y : float.NegativeInfinity;
-				float sea = ZoneSystem.instance ? ZoneSystem.instance.m_waterLevel : ZoneSystem.c_WaterLevel;
-				memory.Surface = point.y <= sea + 4f ? Floating.GetWaterLevel(point, ref memory.Water) : float.NegativeInfinity;
+				memory.SurfaceReady = false;
+				memory.Floor = memory.Surface = float.NegativeInfinity;
+				// Wait for the terrain on reload instead of stepping through an unloaded zone.
+				if (!ZoneSystem.instance || !ZoneSystem.instance.IsZoneLoaded(point)) return;
+				int count = Physics.RaycastNonAlloc(point + Vector3.up * .18f, Vector3.down, driftHits,
+					3f, drakeFloorMask, QueryTriggerInteraction.Ignore);
+				if (count == driftHits.Length) return;
+				for (int i = 0; i < count; ++i)
+				{
+					var hit = driftHits[i];
+					if (hit.rigidbody == body || hit.collider.transform.IsChildOf(body.transform)
+						|| hit.collider.GetComponentInParent<Character>()) continue;
+					memory.Floor = Mathf.Max(memory.Floor, hit.point.y);
+				}
+				if (point.y <= ZoneSystem.instance.m_waterLevel + 4f)
+					memory.Surface = Floating.GetWaterLevel(point, ref memory.Water);
+				memory.SurfaceReady = true;
 			}
+			if (!memory.SurfaceReady) return;
 			bool water = memory.Surface > memory.Floor && memory.Surface > -9999f;
 			float height = water ? memory.Surface : memory.Floor;
-			float vertical = FadingRules.DrakeVerticalSpeed(point.y - height, water);
-			// Keep the body dynamic so roofs and other solid geometry still stop descent.
-			body.useGravity = false;
-			if (vertical != 0f || !body.IsSleeping()) body.linearVelocity = Vector3.up * vertical;
+			float step = FadingRules.DrakeStep(point.y - height, water, Time.fixedDeltaTime);
+			if (step != 0f) body.MovePosition(point + Vector3.up * step);
 		}
 
 		private static void Freeze(Character creature)
@@ -353,7 +372,9 @@ namespace Kratyr.Companions
 			if (!frozen.TryGetValue(creature, out var memory))
 			{
 				memory = new Immobilized { Body = creature.GetComponent<Rigidbody>(), Sync = creature.GetComponent<ZSyncTransform>(),
-					Drake = FollowerNavigation.Drake(GameAccess.Data(creature)) };
+					Drake = FollowerNavigation.Drake(GameAccess.Data(creature))
+						|| creature.name.StartsWith("BMP_HatchlingFriendly(", StringComparison.OrdinalIgnoreCase)
+						|| creature.name.StartsWith("Hatchling(", StringComparison.OrdinalIgnoreCase) };
 				frozen.Add(creature, memory);
 				frozenCount++;
 				if (memory.Body)
@@ -419,13 +440,16 @@ namespace Kratyr.Companions
 			if (memory.Body)
 			{
 				memory.Body.constraints = (memory.Constraints & ~RigidbodyConstraints.FreezePosition) | RigidbodyConstraints.FreezeRotation;
-				memory.Body.isKinematic = !owner;
+				memory.Body.isKinematic = !owner || memory.Drake;
 				memory.Body.useGravity = owner && !memory.Drake;
 				if (owner)
 				{
-					memory.Body.linearVelocity = Vector3.zero;
-					memory.Body.angularVelocity = Vector3.zero;
-					if (memory.Drake)
+					if (!memory.Drake)
+					{
+						memory.Body.linearVelocity = Vector3.zero;
+						memory.Body.angularVelocity = Vector3.zero;
+					}
+					else
 					{
 						memory.NextProbe = 0f;
 						DriftDown(memory);
@@ -444,9 +468,9 @@ namespace Kratyr.Companions
 			if (memory.Sync) syncGravity(memory.Sync) = memory.SyncGravity;
 			if (memory.Body)
 			{
+				memory.Body.isKinematic = memory.Kinematic;
 				if (memory.Drake && memory.Owner == true && !memory.Body.isKinematic)
 					memory.Body.linearVelocity = Vector3.zero;
-				memory.Body.isKinematic = memory.Kinematic;
 				memory.Body.useGravity = memory.Gravity;
 				memory.Body.constraints = memory.Constraints;
 			}

@@ -215,10 +215,24 @@ namespace Kratyr.Companions
 			if (!ability.m_spawnOnAwake) UnityEngine.Object.Destroy(ability.gameObject);
 		}
 
+		internal static int TransferLimit(SummonStaffCatalog.Family family, Player recipient, out int quality)
+		{
+			quality = 1;
+			foreach (var item in recipient.GetInventory().GetAllItems())
+				if (item.m_shared?.m_name != null && item.m_shared.m_name.GetStableHashCode() == family.Id)
+					quality = Mathf.Max(quality, item.m_quality);
+			return UsesQuality(family.Ability, family.Id) ? quality : SkillLimit(family.Ability, recipient);
+		}
+
 		private static int CastLimit(SpawnAbility ability, ItemDrop.ItemData weapon, Player caster)
 		{
 			if (UsesQuality(ability, weapon.m_shared?.m_name?.GetStableHashCode() ?? 0))
 				return Mathf.Max(1, weapon.m_quality);
+			return SkillLimit(ability, caster);
+		}
+
+		private static int SkillLimit(SpawnAbility ability, Player caster)
+		{
 			if (ability.m_levelUpSettings != null)
 				for (int i = ability.m_levelUpSettings.Count - 1; i >= 0; i--)
 				{

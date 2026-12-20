@@ -193,6 +193,9 @@ namespace Kratyr.Companions
 		{
 			if (!Enabled) return;
 			if(after.Owner!=0) PinOrigin(data);
+			if (before.IsSummon && after.IsSummon && before.Owner != 0 && before.Owner != after.Owner
+				&& before.Borrower == after.Owner && after.Owner != 0 && after.Borrower == 0)
+				HostActivity(before.Owner, "deed.summon_transfer");
 			if(before.Owner!=after.Owner || before.Borrower!=after.Borrower)
 			{
 				if(before.Owner!=0 && before.Owner!=after.Owner) HallUpdate(data,before.Owner,HallStatus.Former);

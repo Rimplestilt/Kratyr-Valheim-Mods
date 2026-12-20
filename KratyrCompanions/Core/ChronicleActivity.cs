@@ -158,6 +158,7 @@ namespace Kratyr.Companions
 			"lead.enraged_victories",
 			"art.overdrive_victories",
 			"warden.rally_victories",
+			"deed.summon_transfer",
 			"combat.squad"
 		};
 		private static readonly Dictionary<string, int> ids = Index();

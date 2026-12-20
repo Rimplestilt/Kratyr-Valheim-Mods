@@ -86,6 +86,13 @@ namespace Kratyr.Companions
 			harmony.Patch(findEnemy, prefix: Patch(nameof(FindEnemyPrefix)));
 			harmony.Patch(characterDamage, prefix: Patch(nameof(CharacterDamagePrefix)));
 			harmony.Patch(pieceDamage, prefix: Patch(nameof(PieceDamagePrefix)));
+			var impact = AccessTools.DeclaredMethod(typeof(ImpactEffect), "OnCollisionEnter", new[] { typeof(Collision) });
+			if (impact?.ReturnType == typeof(void) && AccessTools.Field(typeof(ImpactEffect), "m_hitEffectEnabled")?.FieldType == typeof(bool))
+				harmony.Patch(impact, prefix: Patch(nameof(TreeContact)));
+			else Plugin.Log.LogWarning("Companion tree impact recovery unavailable on this game build.");
+			var contact = AccessTools.DeclaredMethod(typeof(Aoe), "OnHit", new[] { typeof(Collider), typeof(Vector3) });
+			if (contact?.ReturnType == typeof(bool)) harmony.Patch(contact, prefix: Patch(nameof(LoxContact)));
+			else Plugin.Log.LogWarning("Shrunken Lox structure protection unavailable on this game build.");
 			harmony.Patch(stagger, prefix: Patch(nameof(StaggerPrefix)), postfix: Patch(nameof(StaggerPostfix)));
 			StaggerAvailable = true;
 			if (pushback != null) harmony.Patch(pushback, prefix: Patch(nameof(PushbackPrefix)));
@@ -759,6 +766,59 @@ namespace Kratyr.Companions
 			Loyalty.Attacked(attacker, __instance, __0);
 			return true;
 		}
+		// Valheim gates all contacts on one timer per log. Remember native hits as well
+		// as recovered ones so multiple colliders cannot charge the same victim twice.
+		private static readonly ConditionalWeakTable<ImpactEffect, Dictionary<ZDOID, float>> treeHits = new();
+		private static bool TreeContact(ImpactEffect __instance, Collision __0, bool ___m_hitEffectEnabled)
+		{
+			if (!Plugin.Active || __instance.m_hitType != HitData.HitType.Tree || __0.contactCount == 0
+				|| __0.relativeVelocity.magnitude < __instance.m_minVelocity || !__instance.m_damages.HaveDamage()) return true;
+			var view = GameAccess.View(__instance);
+			if (!view || !view.IsValid() || !view.IsOwner()) return true;
+			var contact = __0.GetContact(0);
+			var obj = Projectile.FindHitObject(contact.otherCollider);
+			if (!obj || !obj.TryGetComponent<Character>(out var victim) || victim.IsPlayer() || victim.IsDead()
+				|| GameAccess.Data(victim) is not ZDO data || !GameAccess.IsCompanion(data)
+				|| CompanionFading.Blocking(data) || !__instance.TryGetComponent<Rigidbody>(out var body)) return true;
+			var velocity = body.GetPointVelocity(contact.point);
+			float speed = Vector3.Dot(-__0.relativeVelocity.normalized, velocity);
+			if (speed <= __instance.m_minVelocity) return true;
+			var hits = treeHits.GetOrCreateValue(__instance);
+			float now = Time.time;
+			bool native = ___m_hitEffectEnabled && (__instance.m_triggerMask.value & (1 << __0.collider.gameObject.layer)) != 0;
+			hits.TryGetValue(data.m_uid, out float until);
+			if (!GameAccess.NewTreeImpact(now, until)) return false;
+			hits[data.m_uid] = now + Mathf.Max(Time.fixedDeltaTime, __instance.m_interval);
+			if (native) return true;
+
+			float scale = Utils.LerpStep(__instance.m_minVelocity, __instance.m_maxVelocity, speed);
+			if (victim.GetSEMan().HaveStatusAttribute(StatusEffect.StatusAttribute.DoubleImpactDamage)) scale *= 2f;
+			var hit = new HitData
+			{
+				m_point = contact.point, m_dir = velocity.normalized, m_hitCollider = __0.collider,
+				m_toolTier = (short)__instance.m_toolTier, m_hitType = HitData.HitType.Tree,
+				m_damage = __instance.m_damages.Clone(), m_variant = (short)__instance.m_hitVariant
+			};
+			hit.m_damage.Modify(scale);
+			victim.Damage(hit);
+			Plugin.Log.LogDebug($"Recovered tree impact on {victim.name} at {speed:F1} m/s.");
+			return true;
+		}
+
+		// The Lox has a persistent child AOE independent of its bite and stomp.
+		// Read the current size on contact so resizing a loaded or ridden Lox takes effect immediately.
+		private static bool LoxContact(Aoe __instance, Collider __0, ref bool __result)
+		{
+			if (!Plugin.Active || !__0 || !__instance.transform.parent || __instance.name != "RunHitDamager") return true;
+			var body = __instance.GetComponentInParent<Character>();
+			if (!body || GameAccess.Data(body) is not ZDO data || data.GetPrefab() != LoxPrefab
+				|| !GameAccess.Tamed(data) || LeadershipAbilities.Size(data) != LeadershipAbilities.SizeMode.Half) return true;
+			var target = Projectile.FindHitObject(__0);
+			if (!target || (!target.GetComponent<WearNTear>() && !target.GetComponentInParent<Piece>())) return true;
+			__result = false;
+			return false;
+		}
+
 		private static bool PieceDamagePrefix(WearNTear __instance, HitData __0)
 		{
 			if (!Plugin.Active || __0 == null) return true;
@@ -822,7 +882,12 @@ namespace Kratyr.Companions
 					LeadershipAbilities.MoveToHold(__instance, data, __0);
 				return;
 			}
-			if (!GameAccess.IsCompanion(data) || LeadershipAbilities.EnrageRank(data) > 0) return;
+			if (!GameAccess.IsCompanion(data)) return;
+			var pursuit = __instance.GetTargetCreature();
+			if (pursuit && !pursuit.IsDead() && !pursuit.IsFlying() && !__instance.IsSleeping()
+				&& !CompanionFading.Blocking(data) && CompanionMood.Current(data) == CreatureMood.Normal
+				&& FollowerNavigation.TryRise(__instance, data, pursuit.transform.position, pursuing: true)) return;
+			if (LeadershipAbilities.EnrageRank(data) > 0) return;
 			if (CompanionActivity.Tick(__instance, data)) return;
 			if (tamed && WardenRevivalDuty.Update(__instance, data, __0)) return;
 			bool hasCargo = tamed || Construct.IsPrefab(data) && ConstructPockets.Tier(data) > 0;
@@ -870,6 +935,9 @@ namespace Kratyr.Companions
 					break;
 			}
 		}
+		internal static bool MoveToStaffMark(MonsterAI ai, Vector3 target, ZDO data, float dt) =>
+			FollowerNavigation.StaffMove(ai, target, data, dt, moveOnPath);
+
 		internal static void MoveForMood(MonsterAI ai, float dt, Vector3 destination, float stop, bool run = false) =>
 			moveOnPath(ai, dt, destination, stop, run);
 		internal static void FleeFrom(MonsterAI ai, float dt, Vector3 origin)
@@ -947,6 +1015,10 @@ namespace Kratyr.Companions
 			if (GolemDuty.Approaching(ai, data)) return;
 			bool interior = Character.InInterior(ai.transform.position);
 			if (interior != Character.InInterior(target.transform.position)) { ai.StopMoving(); return; }
+			if (mood == CreatureMood.Normal && target.TryGetComponent<Player>(out var leader)
+				&& !leader.IsDead() && !leader.IsTeleporting() && !CompanionFading.Blocking(data)
+				&& !FollowerNavigation.DrakeFlight(leader, GameAccess.Data(leader))
+				&& FollowerNavigation.TryRise(ai, data, target.transform.position)) return;
 			if (Construct.Loaded > 0 && ai.TryGetComponent<Construct>(out var golem)) golem.FollowForRegroup(target, data);
 			if (interior)
 			{

@@ -169,7 +169,7 @@ namespace Kratyr.Companions
 			MaxDistance = config.Bind("Movement", "MaximumFollowDistance", 20f, new ConfigDescription("Host: maximum follow distance in meters; synchronized to peers. Keep at or above minimum.", new AcceptableValueRange<float>(0.5f, 100f)));
 			DefaultDistance = config.Bind("Movement", "DefaultFollowDistance", 3f, new ConfigDescription("Host: default follow distance, clamped to host bounds.", new AcceptableValueRange<float>(0.5f, 100f)));
 			FollowDetours = config.Bind("Movement", "EnableFollowerDetours", true, "Host: ground followers look for alternate routes when blocked.");
-			FollowHops = config.Bind("Movement", "EnableFollowerHops", true, "Host: allow jump-capable followers to hop up short, clear terrain ledges during detours.");
+			FollowHops = config.Bind("Movement", "EnableFollowerHops", true, "Host: allow ground companions to hop onto steps and clear ledges during Follow, staff travel and combat.");
 			FollowClearSaplings = config.Bind("Movement", "ClearWildSaplings", true, "Host: during detours, allow non-passive followers to break small wild saplings blocking their way. Planted trees and structures are excluded.");
 			DebugCreatures = config.Bind("Compatibility", "LogCreatureInspection", false, "Local: log prefab and summon evidence when inspecting a creature.");
 			LogSlowFrames = config.Bind("Diagnostics", "LogSlowFrames", false, "Local: log frame gaps above 500 ms and measured companion work taking 20 ms or more, including HUD, summon timers and target searches. Every 10 seconds report inclusive task counts, total and peak times, frame percentiles, AI and roster candidates, sense checks and per-peer reply bytes.");

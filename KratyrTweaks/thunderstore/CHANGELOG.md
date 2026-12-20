@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Modded sounds such as willow trees and straw now follow the Master and SFX sliders when bundled with a separate copy of the game’s audio mixer. To opt out, disable the fix under Audio and restart Valheim.
+
 ## 0.4.1
 
 - Chests stay open when you interact at the edge of the prompt range. Walk away to close them as usual. Toggle this under Containers in the Tweaks config.

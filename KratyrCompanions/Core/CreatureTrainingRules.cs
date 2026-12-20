@@ -5,7 +5,7 @@ using System.Linq;
 namespace Kratyr.Companions
 {
 	internal enum CreatureAttribute { Vitality, Strength, Agility, Fortitude = 3, Endurance, Discipline, Recovery, Resilience = 7, Potency, Precision, Focus, Ingenuity, Riding = 12 }
-	internal enum TrainingActivity { Combat, Travel, Recovery, Injury, Revival, Discipline, Rest, Harvest, MountedJump, MountedSwim }
+	internal enum TrainingActivity { Combat, Travel, Recovery, Injury, Revival, Discipline, Rest, Harvest, MountedJump, MountedSwim, FocusPractice }
 
 	internal readonly struct TrainingCurve
 	{
@@ -247,6 +247,15 @@ namespace Kratyr.Companions
 			=> !double.IsNaN(earned) && !double.IsInfinity(earned) && TamedStatRules.Finite(fraction)
 				? (int)Math.Floor(Math.Min(1e9d, Math.Max(0d, earned) * (double)Math.Max(0f, Math.Min(1f, fraction)))) : 0;
 
+		internal static int LoanDeathShare(int total, float ownerBond, float borrowerBond)
+		{
+			if (total <= 0 || !TamedStatRules.Finite(borrowerBond) || borrowerBond <= 0f) return 0;
+			if (!TamedStatRules.Finite(ownerBond)) return 0;
+			double owner = Math.Max(0f, Math.Min(100f, ownerBond)), guest = Math.Min(100f, borrowerBond);
+			// Nearest whole unit. Exact ties leave the odd unit with the owner.
+			return (int)Math.Ceiling(total * guest / (owner + guest) - 0.5d);
+		}
+
 		internal static int BorrowerEssence(int total, float bond)
 			=> TamedStatRules.Finite(bond) && total > 0 ? (int)Math.Floor((double)total * Math.Max(0f, Math.Min(100f, bond)) / 200d) : 0;
 
@@ -322,6 +331,7 @@ namespace Kratyr.Companions
 				Train(CreatureAttribute.Endurance, 0.35f);
 				Train(CreatureAttribute.Discipline, 0.20f);
 			}
+			else if (award.Activity == TrainingActivity.FocusPractice) Train(CreatureAttribute.Focus, 1f);
 			else if (award.Activity == TrainingActivity.MountedJump) Train(CreatureAttribute.Agility, 1f);
 			else if (award.Activity == TrainingActivity.MountedSwim) Train(CreatureAttribute.Endurance, 1f);
 			else if (award.Activity == TrainingActivity.Injury)
@@ -384,6 +394,8 @@ namespace Kratyr.Companions
 			int total = value.Natural + value.Allocated + extraPoints;
 			return Math.Min(total, threshold) + Math.Max(0, total - threshold) * overflow;
 		}
+
+		internal static float SummonDurationBonus(float effective) => effective * .002f;
 
 		internal static float MountCapacity(Attribute value,int threshold,float overflow,int extraPoints=0) =>
 			.005f*Effective(value,threshold,overflow,extraPoints);

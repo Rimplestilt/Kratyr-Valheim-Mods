@@ -9,6 +9,8 @@ namespace Kratyr.Companions
 		internal static bool IsCompanion(ZDO data) => (Tamed(data) || Construct.Valid(data)
 			|| IsPlayerSummon(data)) && !Loyalty.BondBroken(data);
 
+		internal static bool NewTreeImpact(float now, float victimCooldownUntil) => now >= victimCooldownUntil;
+
 		internal static float EnemyDamageRate(float rate, ZDO attacker) =>
 			attacker != null && IsCompanion(attacker) ? 1f : rate;
 

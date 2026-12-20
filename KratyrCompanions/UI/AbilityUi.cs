@@ -454,7 +454,7 @@ namespace Kratyr.Companions
 				int wait = CompanionNetwork.AbilityRemaining(mounted, ability);
 				bool eligible = CompanionNetwork.AbilityFollower(mounted, actor, playerName, ability, origin);
 				int rank = CompanionAbilities.LocalRank(ability);
-				offers[(int)ability] = new Offer(mounted.m_uid, $"Free · {CompanionNetwork.AbilityCooldown(ability, rank)}s cooldown",
+				offers[(int)ability] = new Offer(mounted.m_uid, $"Free · {CreatureTrainingRecord.RestInterval(CompanionNetwork.AbilityCooldown(ability, rank), 0, CreatureTraining.Focus(mounted))}s cooldown",
 					!eligible ? "Mount unavailable" : wait > 0 ? $"Ready in {wait}s" : "Ready · Mounted beast", eligible && wait == 0);
 			}
 			else Order(CompanionAbility.IronClimb, ZDOID.None, "No ready beast in range");
@@ -550,7 +550,7 @@ namespace Kratyr.Companions
 					offers[index] = new Offer(target, "Free toggle", usable ? forageState == SwitchState.On ? "Stop gathering" : "Gather when safe" : status, usable, forageState);
 					return;
 				}
-				offers[index] = new Offer(target, $"Free · {CompanionNetwork.CastCooldown(ability, CompanionAbilities.LocalRank(ability), GameAccess.Data(player))}s {(ability == CompanionAbility.Rest ? "base cooldown" : "cooldown")}", status, usable);
+				offers[index] = new Offer(target, $"Free · {CompanionNetwork.CastCooldown(ability, CompanionAbilities.LocalRank(ability), GameAccess.Data(player))}s base cooldown", status, usable);
 			}
 		}
 
@@ -1078,7 +1078,7 @@ namespace Kratyr.Companions
 				CompanionAbility.Rest =>
 					$"{Seconds(AbilityProgression.RestDuration(rank), AbilityProgression.RestDuration(previous))} duration  ·  "
 					+ $"{Seconds(AbilityProgression.RestCooldown(rank), AbilityProgression.RestCooldown(previous))} cooldown  ·  "
-					+ $"{Percent(AbilityProgression.RestHealRate(rank), AbilityProgression.RestHealRate(previous))} max HP/s",
+					+ $"{Percent(AbilityProgression.RestHealRate(rank), AbilityProgression.RestHealRate(previous))} max HP/s. Includes nearby idle beasts you personally claim, even when parked.",
 				CompanionAbility.SoulLink =>
 					$"{SoulHeal(rank):0.#} HP{Delta(SoulHeal(rank) - SoulHeal(previous), " HP")} over 8s at {SummonActionRules.SoulLinkReferenceHP:N0} max HP  ·  "
 					+ $"{Seconds(AbilityProgression.SoulCooldown(soul.Cooldown, rank) * castTime, AbilityProgression.SoulCooldown(soul.Cooldown, previous) * castTime)} shared cooldown",

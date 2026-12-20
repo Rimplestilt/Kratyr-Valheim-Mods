@@ -40,12 +40,12 @@ namespace Kratyr.Companions
 				Shares = shares;
 				Dust = dust;
 			}
-			internal Reward(long owner, long borrower, int total, float bond, bool dust) : this()
+			internal Reward(long owner, long borrower, int total, int borrowerAmount, bool dust) : this()
 			{
 				Dust = dust;
 				Owner = owner;
 				Borrower = borrower != owner ? borrower : 0L;
-				BorrowerAmount = Borrower == 0L ? 0 : CreatureTrainingRecord.BorrowerEssence(total, bond);
+				BorrowerAmount = Borrower == 0L ? 0 : Math.Max(0, Math.Min(total, borrowerAmount));
 				OwnerAmount = total - BorrowerAmount;
 			}
 		}
@@ -53,7 +53,7 @@ namespace Kratyr.Companions
 		{
 			internal Reward Reward;
 			internal CompanionLoss.Notice Notice;
-			internal string Snapshot;
+			internal string Snapshot, CreatureName;
 			internal HallSnapshot History,BorrowedHistory;
 			internal long Borrower;
 			internal long Peer;
@@ -79,9 +79,9 @@ namespace Kratyr.Companions
 			TryReward(data, out var reward, notice.Owner);
 			// No synthetic owner, memorial, recovery snapshot or revival permissions.
 			if (notice.Owner == 0) return reward.Shares == null ? null :
-				new Fall { Reward = reward, Peer = data.GetOwner(), Until = Time.unscaledTime + 8f };
+				new Fall { CreatureName = PayoutName(data), Reward = reward, Peer = data.GetOwner(), Until = Time.unscaledTime + 8f };
 			var borrowed=Chronicle.BorrowerMemorial(data,notice.Owner,out long borrower);
-			return new Fall { Snapshot=CaptureRecovery(data),BorrowedHistory=borrowed, Borrower=borrower, History=Chronicle.CaptureHall(data,notice.Owner,HallStatus.Fallen), Notice = notice, Reward = reward, Peer = data.GetOwner(), Until = Time.unscaledTime + 8f };
+			return new Fall { CreatureName = notice.Name ?? "", Snapshot=CaptureRecovery(data),BorrowedHistory=borrowed, Borrower=borrower, History=Chronicle.CaptureHall(data,notice.Owner,HallStatus.Fallen), Notice = notice, Reward = reward, Peer = data.GetOwner(), Until = Time.unscaledTime + 8f };
 		}
 		private static void BeforeDestroyed(ZDOID __0)
 		{
@@ -170,6 +170,8 @@ namespace Kratyr.Companions
 			RegisterBench(network);
 			network.Register<ZPackage>(EditRpc,ReceiveEdit);
 			network.Register(QueryRpc, ReceiveQuery);
+			network.Register(HistoryQuery, ReceiveHistoryQuery);
+			network.Register<ZPackage>(HistoryReply, ReceiveHistory);
 			network.Register<ZPackage>(MedalRpc, ReceiveMedalGrant);
 			network.Register<ZPackage>(WalletRpc, ReceiveWallet);
 			network.Register<int, int, long>(BuyRpc, ReceiveBuy);
@@ -193,6 +195,8 @@ namespace Kratyr.Companions
 			removed.Clear();
 			CompanionLoss.Reset();
 			nextQuery.Clear();
+			historyRequests.Clear();
+			Payouts = null;
 			settledDeaths.Clear();
 			settledSpends.Clear();
 			editSessions.Clear(); endedEdits.Clear(); editSession=0; nextEditCleanup=0;
@@ -336,7 +340,7 @@ namespace Kratyr.Companions
 			if (!Host) return true;
 			if (TryReward(data, out var reward))
 			{
-				if (!Credit(data.m_uid, reward, fadingToken,snapshot:CaptureRecovery(data))) return false;
+				if (!Credit(data.m_uid, reward, fadingToken,snapshot:CaptureRecovery(data), creatureName:PayoutName(data) ?? "")) return false;
 				if (reward.Shares != null) return true;
 				Plugin.Log.LogInfo($"Settled loss {data.m_uid}, training XP={CreatureTraining.Read(data)?.TotalTrainingXP(CreatureTraining.Settings.LevelCurve):0.##}, " +
 					$"recovered XP={RecoveredXP(data):0.##}, eligible owner={reward.OwnerAmount}, borrower={reward.BorrowerAmount} {(reward.Dust ? "Dust" : "Essence")}.");
@@ -357,10 +361,10 @@ namespace Kratyr.Companions
 		{
 			if (fall.Reward.Shares != null)
 			{
-				if (!Credit(id, fall.Reward)) return false;
+				if (!Credit(id, fall.Reward, creatureName:fall.CreatureName)) return false;
 				if (fall.Notice.Owner == 0) return true;
 			}
-			if (fall.Reward.Owner != 0 && !Credit(id, fall.Reward,snapshot:fall.Snapshot)) return false;
+			if (fall.Reward.Owner != 0 && !Credit(id, fall.Reward,snapshot:fall.Snapshot, creatureName:fall.CreatureName)) return false;
             if (fall.Reward.Owner==0) ArchiveDeath(id,fall.Snapshot,fall.Notice.Owner,0,0,0,fall.Snapshot?.StartsWith("G")==true);
 			Chronicle.Terminal(fall.Notice.Owner, id, ChronicleFact.Death);
 			Chronicle.PublishHall(fall.Notice.Owner,fall.History);
@@ -440,7 +444,14 @@ namespace Kratyr.Companions
 				return true;
 			}
 			long borrower = state.Owner == owner ? state.Borrower : 0L;
-			reward = new Reward(owner, borrower, amount, borrower == 0L ? 0f : CompanionBond.Value(data, borrower), Construct.IsPrefab(data));
+			int share = 0;
+			if (borrower != 0 && borrower != owner)
+			{
+				float ownerBond = CompanionBond.Value(data, owner), borrowerBond = CompanionBond.Value(data, borrower);
+				share = CreatureTrainingRecord.LoanDeathShare(amount, ownerBond, borrowerBond);
+				if (Host) Plugin.Log.LogDebug($"Loan reward {data.m_uid}: owner bond {ownerBond:0.###}, borrower bond {borrowerBond:0.###}, pool {amount}, shares {amount-share}/{share}.");
+			}
+			reward = new Reward(owner, borrower, amount, share, construct);
 			return true;
 		}
 
@@ -468,7 +479,7 @@ namespace Kratyr.Companions
 			int amount=recall ? AbilityProgression.RecallAward(full.OwnerAmount,rank) : AbilityProgression.SubsumeAward(full.OwnerAmount,rank);
 			return new Reward(actor,0,amount,0,false); // Even a rounded-down award consumes the creature receipt.
 		}
-		internal static bool CreditSubsume(ZDOID id,Reward reward)=>reward.Owner==0 || Credit(id,reward,subsume:true);
+		internal static bool CreditSubsume(ZDOID id,Reward reward,bool recall)=>reward.Owner==0 || Credit(id,reward,subsume:true,creatureName:recall ? "Spirit Recall" : "Subsume");
 
 		private static double RecoveredXP(ZDO data) => BitConverter.Int64BitsToDouble(data.GetLong(CreatureTraining.RecoveredXpKey));
 
@@ -515,22 +526,24 @@ namespace Kratyr.Companions
 			double xp = CreatureTraining.Read(data)?.UnrecoveredXP(CreatureTraining.Settings.LevelCurve, prior.Previous) ?? 0d;
 			int amount = CreatureTrainingRecord.SoulEssenceReward(xp, Plugin.Settings.SoulEssenceFraction.Value);
 			if (amount <= 0) return;
-			var reward = new Reward(prior.Owner, prior.Borrower, amount, prior.Bond, false);
+			var reward = new Reward(prior.Owner, prior.Borrower, amount, CreatureTrainingRecord.BorrowerEssence(amount, prior.Bond), false);
 			if (!Credit(data.m_uid, reward, bondReceipt: $"wild.{data.m_uid}.{prior.Revision}"))
 				Plugin.Log.LogWarning($"Unable to credit broken bond for {data.m_uid}.");
 		}
 
-		private static bool Credit(ZDOID id, Reward reward, long fadingToken = 0L, string bondReceipt = null,bool subsume=false,string snapshot=null)
+		private static bool Credit(ZDOID id, Reward reward, long fadingToken = 0L, string bondReceipt = null,bool subsume=false,string snapshot=null, string creatureName=null)
 		{
 			string identity = bondReceipt ?? id.ToString();
 			string receipt = fadingToken == 0L ? identity : "f." + fadingToken;
 			if (creditedDeaths.Contains(receipt) || reward.Shares != null && creditedDeaths.Contains(identity)) return true;
 			if (reward.Shares != null)
 			{
+				int sharedPool = 0;
 				var destinations = new ZDO[reward.Shares.Length];
 				for (int i = 0; i < destinations.Length; i++)
 				{
 					var share = reward.Shares[i];
+					sharedPool += share.Amount;
 					if (share.Amount == 0) continue;
 					destinations[i] = Wallet(share.Player, true);
 					if (destinations[i] == null) return false;
@@ -541,7 +554,7 @@ namespace Kratyr.Companions
 				int total = 0;
 				for (int i = 0; i < destinations.Length; i++)
 					if (destinations[i] != null)
-						total += paid[i] = Credit(destinations[i], receipt, identity, reward.Shares[i].Amount, reward.Dust);
+						total += paid[i] = Credit(destinations[i], receipt, identity, reward.Shares[i].Amount, reward.Dust, creatureName ?? "", sharedPool);
 				creditedDeaths.Add(receipt);
 				creditedDeaths.Add(identity);
 				string currency = reward.Dust ? "Anima Dust" : "Soul Essence";
@@ -553,8 +566,12 @@ namespace Kratyr.Companions
 			var wallet = Wallet(reward.Owner, true);
 			var borrower = reward.BorrowerAmount > 0 ? Wallet(reward.Borrower, true) : null;
 			if (wallet == null || reward.BorrowerAmount > 0 && borrower == null) return false;
-			int ownerCredit = Credit(wallet, receipt, identity, reward.OwnerAmount, reward.Dust);
-			int borrowerCredit = borrower == null ? 0 : Credit(borrower, receipt, identity, reward.BorrowerAmount, reward.Dust);
+			int pool = reward.OwnerAmount + reward.BorrowerAmount;
+			if (bondReceipt != null) creatureName = "Broken bond";
+			int ownerCredit = Credit(wallet, receipt, identity, reward.OwnerAmount, reward.Dust, creatureName ?? "", pool);
+			int borrowerCredit = borrower == null ? 0 : Credit(borrower, receipt, identity, reward.BorrowerAmount, reward.Dust, creatureName ?? "", pool);
+			if (creatureName != null && reward.Borrower != 0)
+				Plugin.Log.LogInfo($"Loan loss {id} credited owner={ownerCredit}, borrower={borrowerCredit} {(reward.Dust ? "Dust" : "Essence")}.");
 			if(snapshot!=null) ArchiveDeath(id,snapshot,reward.Owner,ownerCredit,reward.Borrower,borrowerCredit,reward.Dust);
             creditedDeaths.Add(receipt);
 			creditedDeaths.Add(identity);
@@ -564,7 +581,7 @@ namespace Kratyr.Companions
 			return true;
 		}
 
-		private static int Credit(ZDO wallet, string receipt, string identity, int amount, bool dust)
+		private static int Credit(ZDO wallet, string receipt, string identity, int amount, bool dust, string creatureName, int pool)
 		{
 			string recorded = wallet.GetString(CreditKey, "|");
 			if (HasDeathReceipt(recorded, receipt, identity)) return 0;
@@ -576,8 +593,41 @@ namespace Kratyr.Companions
 			int credited = Math.Min(amount, MaximumBalance - previous);
 			if (credited > 0) wallet.Set(key, previous + credited);
 			wallet.Set(CreditKey, recorded + (receipt == identity ? identity : identity + "~" + receipt) + "|");
+			RecordPayout(wallet, identity, creatureName, credited, dust, pool);
 			Chronicle.Account(wallet, wallet.GetLong(ActorKey), dust ? "dust.recovered" : "essence.recovered", credited);
 			return credited;
+		}
+
+		internal static string ResplitLoss(string[] args)
+		{
+			if (!Host || !Ready) return "Host wallet unavailable.";
+			if (!KeeperRules.Resplit(args,out string loss,out long from,out long to,out int amount))
+				return "kc_resplit <loss user:serial> <from ID> <to ID> <essence> [confirm]";
+			var source=Wallet(from,false);
+			var target=Wallet(to,false);
+			if (source==null || target==null || !source.IsOwner() || !target.IsOwner() || source==target)
+				return "Both players need distinct host wallets.";
+			string key="KC.Resplit.v1."+loss;
+			if (source.GetInt(key)!=0 || target.GetInt(key)!=0) return "This loss was already adjusted.";
+			if (!HasDeathReceipt(source.GetString(CreditKey,"|"),loss,loss) ||
+				!HasDeathReceipt(target.GetString(CreditKey,"|"),loss,loss)) return "Both wallets must have the original death receipt.";
+			if (spends.ContainsKey(from) || spends.ContainsKey(to)) return "Wait for pending wallet transactions.";
+			int a=source.GetInt(BalanceKey), b=target.GetInt(BalanceKey);
+			if (a<amount || b>MaximumBalance-amount) return "Insufficient balance or wallet capacity.";
+			string preview=$"Loss {loss}, {amount} Soul Essence. {from} {a} -> {a-amount}, {to} {b} -> {b+amount}.";
+			if (args.Length==5) return preview+" Append confirm to transfer once.";
+			bool hasEntry = HistoryFor(to).Exists(x=>x.Id==loss && !x.Dust);
+			source.Set(BalanceKey,a-amount);
+			target.Set(BalanceKey,b+amount);
+			source.Set(key,-amount);
+			target.Set(key,amount);
+			if (!hasEntry) RecordGain(target,"Reward correction "+loss,amount,false);
+			source.Set(RevisionKey,source.GetLong(RevisionKey)+1);
+			target.Set(RevisionKey,target.GetLong(RevisionKey)+1);
+			Notify(from,$"Death reward correction {loss}: -{amount} Soul Essence.");
+			Notify(to,$"Death reward correction {loss}: +{amount} Soul Essence.");
+			Plugin.Log.LogInfo("Host adjusted "+preview);
+			return "Transferred. "+preview;
 		}
 
 		internal static string RepayLoss(string[] args)
@@ -591,7 +641,7 @@ namespace Kratyr.Companions
 			if (wallet.GetInt(marker) != 0 || HasDeathReceipt(wallet.GetString(CreditKey, "|"),loss,loss))
 				return "This loss already has a payment receipt.";
 			if (amount > MaximumBalance - wallet.GetInt(BalanceKey)) return "Insufficient wallet capacity.";
-			int paid = Credit(wallet, loss, loss, amount, false);
+			int paid = Credit(wallet, loss, loss, amount, false, "Host repayment "+loss, 0);
 			if (paid <= 0) return "No credit issued.";
 			// Keep the manual repair idempotent even after the normal receipt ring rolls over.
 			wallet.Set(marker, paid);
@@ -642,7 +692,9 @@ namespace Kratyr.Companions
 		{
 			string key = spend.Dust ? DustKey : BalanceKey;
 			long balance = spend.Ledger.GetInt(key) + (long)spend.Amount;
+			int returned=(int)Math.Min(MaximumBalance,balance)-spend.Ledger.GetInt(key);
 			spend.Ledger.Set(key, (int)Math.Min(MaximumBalance, balance));
+			RecordGain(spend.Ledger,spend.IsReset ? "Attribute reset refund" : "Training refund",returned,spend.Dust);
 		}
 
 		private static ZDO PlayerAt(long peer) => peer == ZNet.GetUID() ? GameAccess.Data(Player.m_localPlayer)

@@ -7,6 +7,12 @@ namespace Kratyr.Companions
 		internal readonly float Health, Damage, Radius, Height, Scale;
 		internal readonly string Biome;
 		internal bool Troll => Source == "Troll";
+		internal bool FullTroll => Id == 34;
+		internal bool Drake => Id == 35;
+		internal int SavedSlotLimit => Id == 11 ? 5 : MaxSlots;
+		internal bool AcceptsFrame(string mix) => !Drake || mix != null && mix.Trim('0').Length == 0;
+		internal float FlightPace => Drake || Source == "Seeker" ? .8f : 1f;
+		internal float Pace => FullTroll ? 5.5f / 6f : Drake ? .8f : WoodGreydwarf.MovementFactor;
 		internal string AlternateAttacks => Troll ? "troll_log_swing_h troll_log_swing_v" : null;
 		internal const string ForestTrophy = "TrophyForestTroll", FrostTrophy = "TrophyFrostTroll";
 
@@ -17,11 +23,25 @@ namespace Kratyr.Companions
 			return frost > 0 || nearbyForest == 0 && nearbyFrost > 0 ? FrostTrophy : Catalyst;
 		}
 
+		internal int FrostCount(int forest, int frost, int nearbyForest, int nearbyFrost)
+		{
+			if (!FullTroll) return SelectCatalyst(forest, frost, nearbyForest, nearbyFrost) == FrostTrophy ? 1 : 0;
+			int left = System.Math.Max(0, CatalystCount - forest);
+			int carried = System.Math.Min(left, frost);
+			return carried + System.Math.Min(nearbyFrost, System.Math.Max(0, left - carried - nearbyForest));
+		}
+
+		internal int FixedTrophies(string key, System.Collections.Generic.Dictionary<string,int> costs)
+		{
+			int frost = Troll && costs.TryGetValue(FrostTrophy, out var n) ? System.Math.Min(n, CatalystCount) : 0;
+			return key == Catalyst ? CatalystCount - frost : Troll && key == FrostTrophy ? frost : 0;
+		}
+
 		internal string BilledCatalyst(System.Collections.Generic.Dictionary<string,int> costs)
 			=> Catalyst == ForestTrophy && costs.ContainsKey(FrostTrophy) ? FrostTrophy : Catalyst;
 
 		internal bool Dvergr => Id >= 20 && Id <= 23;
-		internal string BaseStats => $"{Health:0} base HP · {Damage:0} attack" + (Id == 8 ? " · 96 base armor" : "");
+		internal string BaseStats => FullTroll ? "600 base HP · 50-70 attack · 5.5 run speed" : Drake ? "75 base HP · 60 frost per shot · Wood only" : $"{Health:0} base HP · {Damage:0} attack" + (Id == 8 ? " · 96 base armor" : "");
 		internal bool Recipe => !Dvergr || Id == 20;
 		internal string RecipeName => Dvergr ? "Dvergr" : Name;
 
@@ -32,7 +52,7 @@ namespace Kratyr.Companions
 			Biome = biome; Scale = scale; CatalystCount = catalystCount;
 			MaxSlots = maxSlots; Id = id; Name = name; Source = source; Catalyst = catalyst; AttackSource = attack; Materials = materials; Plates = plates;
 			Health = health; Damage = damage; Radius = radius; Height = height;
-			Prefab = id == WoodGreydwarf.Chassis ? WoodGreydwarf.Prefab : "KC_Construct_" + source;
+			Prefab = id == WoodGreydwarf.Chassis ? WoodGreydwarf.Prefab : "KC_Construct_" + (FullTroll ? "TrollFull" : source);
 			Attack = id == WoodGreydwarf.Chassis ? WoodGreydwarf.Attack : Prefab + "_Melee";
 		}
 
@@ -48,11 +68,13 @@ namespace Kratyr.Companions
 			new ConstructChassis(4, "Skeleton", "Skeleton", "TrophySkeleton", "skeleton_sword", 50, 5, 160f, 25f, 3),
 			new ConstructChassis(5, "Greydwarf Shaman", "Greydwarf_Shaman", "TrophyGreydwarfShaman", "Greydwarf_shaman_attack", 50, 8, 180f, 24f, 3),
 			new ConstructChassis(3, "Greydwarf Brute", "Greydwarf_Elite", "TrophyGreydwarfBrute", "Greydwarf_elite_attack", 50, 10, 300f, 32f, 4, 0.55f, 2.6f),
-			new ConstructChassis(11, "Troll", "Troll", ForestTrophy, "troll_punch troll_groundslam troll_throw", 150, 20, 500f, 50f, 5, 0.50f, 3.31f, "Black Forest", 0.5f),
+			new ConstructChassis(11, "Mini Troll", "Troll", ForestTrophy, "troll_punch troll_groundslam troll_throw", 150, 20, 450f, 50f, 4, 0.50f, 3.31f, "Black Forest", 0.5f),
+			new ConstructChassis(34, "Troll", "Troll", ForestTrophy, "troll_punch troll_groundslam troll_throw", 300, 40, 600f, 60f, 5, 1f, 6.62f, "Black Forest", 1f, 2),
 			new ConstructChassis(6, "Draugr", "Draugr", "TrophyDraugr", "draugr_axe", 50, 8, 250f, 36f, 3, 0.45f, 2.3f, "Swamp"),
 			new ConstructChassis(7, "Draugr Elite", "Draugr_Elite", "TrophyDraugrElite", "draugr_sword", 60, 10, 350f, 49f, 4, 0.55f, 2.6f, "Swamp"),
 			new ConstructChassis(12, "Surtling", "Surtling", "TrophySurtling", "imp_fireball_attack", 55, 8, 170f, 38f, 3, 0.30f, 1.28f, "Swamp", 1f),
 			new ConstructChassis(13, "Abomination", "Abomination", "TrophyAbomination", "Abomination_attack1 Abomination_attack2 Abomination_attack3", 180, 25, 600f, 55f, 4, 0.70f, 2.50f, "Swamp", 0.5f),
+			new ConstructChassis(35, "Drake", "Hatchling", "TrophyHatchling", "hatchling_spit_cold", 50, 5, 75f, 60f, 3, .5f, 2.3f, "Mountains"),
 			new ConstructChassis(14, "Wolf", "Wolf", "TrophyWolf", "Wolf_Attack1 Wolf_Attack2 Wolf_Attack3", 65, 10, 310f, 44f, 3, 0.65f, 1.50f, "Mountains", 1f),
 			new ConstructChassis(15, "Fenring", "Fenring", "TrophyFenring", "Fenring_attack_claw Fenring_attack_jump", 85, 14, 440f, 55f, 4, 0.50f, 3.00f, "Mountains", 1f),
 			new ConstructChassis(8, "Stone Golem", "StoneGolem", "TrophySGolem", "stonegolem_attack2_left_groundslam", 100, 20, 1200f, 60f, 5, 0.76f, 2.96f, "Mountains", scale: .8f),

@@ -26,7 +26,7 @@ namespace Kratyr.Companions
 			(CreatureAttribute.Recovery, "C8E7D0", "Improves healing received, including Rest, Soul Link or golem fuel healing when available. Train by healing injuries and reviving."),
 			(CreatureAttribute.Potency, "EBCDE5", "Rest healing. Recover from hostile injury with Rest."),
 			(CreatureAttribute.Precision, "F0D4B6", "Ordinary projectile attacks in combat."),
-			(CreatureAttribute.Focus, "CFD3EF", "Shorter future Rest cooldowns. Train by healing hostile injuries."),
+			(CreatureAttribute.Focus, "CFD3EF", "Shortens creature ability cooldowns. Train by using abilities with cooldowns."),
 			(CreatureAttribute.Ingenuity, "E4DBCD", "Faster Work Detail, assisted harvesting and golem tool strikes. Yield and player cooldowns stay unchanged. Train from verified tree damage."),
 			(CreatureAttribute.Riding, "EDC88F", "Lowers swim stamina cost. Train by steering on land or swimming. Natural gains refund overlapping TP at the cap."),
 		};
@@ -77,6 +77,7 @@ namespace Kratyr.Companions
 				CreatureAttribute.Fortitude or CreatureAttribute.Resilience => settings.Cap(TrainingEffect.Resilience).ToString("0.##%"),
 				CreatureAttribute.Strength or CreatureAttribute.Precision => settings.Cap(TrainingEffect.Damage).ToString("0.##%"),
 				CreatureAttribute.Potency or CreatureAttribute.Ingenuity => "25%",
+				CreatureAttribute.Focus when data != null && SummonLifetime.View(data.m_uid).Managed => "15% cooldown · lifetime uncapped",
 				CreatureAttribute.Focus => "15%",
 				CreatureAttribute.Riding => CreatureTraining.RidingCap.ToString(),
 				CreatureAttribute.Vitality => settings.Cap(TrainingEffect.Health).ToString("0.##%"),
@@ -86,6 +87,8 @@ namespace Kratyr.Companions
 				CreatureAttribute.Endurance => $"{settings.Cap(TrainingEffect.SwimAcceleration):0.##%} swim acceleration",
 				_ => $"{settings.Cap(TrainingEffect.Range):0.##%} range"
 			};
+			if (id == CreatureAttribute.Focus && data != null && SummonLifetime.View(data.m_uid).Managed)
+				practice = "Lifetime +0.2% per effective rank. Train by using and refilling time or starting ability cooldowns.";
 			if (riding && CreatureTraining.RidingSetting(5)>0)
 				practice += $" 1 Riding XP per {CreatureTraining.RidingSetting(5)} m.";
 			int limit=riding ? CreatureTraining.RidingCap : settings.NaturalCap;

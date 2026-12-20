@@ -14,7 +14,7 @@ namespace Kratyr.Companions
 			Subclass.Channeler => "+10% augmentation power and duration. +5% range.",
 			Subclass.Trainer => "−25% taming time. +10% breeding and growth speed, bond and trust gains, and chance of positive and higher-ranked traits. −10% beast disobedience chance.",
 			Subclass.Huntmaster => "+5% beast damage and attack speed. +10% Hunting and combat power. −5% combat ability cooldown.",
-			Subclass.Ranger => "+5% beast movement. +10% mounted stamina efficiency and Explorer power and range. −5% beast fall damage.",
+			Subclass.Ranger => "+5% movement and −5% fall damage for beasts and all mounts you ride. +10% mounted stamina efficiency and Explorer power and range.",
 			Subclass.Industrialist => "+10% harvesting damage, work speed and work duration. +20% Haul weight capacity. −5% Labor cooldowns.",
 			Subclass.Commander => "+5% Warden companion strength and HP. +10% stagger damage and Combat ability power. −10% chance to disobey.",
 			Subclass.Quartermaster => "+10% healing, repair, Support range and Support power. −5% Support cooldowns.",

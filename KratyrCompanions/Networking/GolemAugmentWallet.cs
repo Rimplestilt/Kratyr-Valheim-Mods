@@ -191,6 +191,7 @@ namespace Kratyr.Companions
                     return "Conversion amount or balance changed.";
                 wallet.Set(BalanceKey, toDust ? essence - input : essence + output);
                 wallet.Set(DustKey, toDust ? dust + output : dust - input);
+                RecordGain(wallet,toDust ? "Soul Essence conversion" : "Anima Dust conversion",output,toDust);
                 Chronicle.Account(wallet, actor, toDust ? "essence.spent" : "dust.spent", input);
                 Chronicle.Account(wallet, actor, toDust ? "dust.converted_in" : "essence.converted_in", output);
                 wallet.Set(RevisionKey, req.Revision + 1);

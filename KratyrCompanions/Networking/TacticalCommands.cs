@@ -270,7 +270,7 @@ namespace Kratyr.Companions
 				return;
 			}
 			if (!IsTacticalFollower(data, current, tactical.Actor)
-				&& !(tactical.Order==TacticalOrder.Rest && CanRestMounted(data,current,tactical.Actor)) && !(tactical.Order == TacticalOrder.IronClimb
+				&& !(tactical.Order==TacticalOrder.Rest && CanRestOutsideParty(data,current,tactical.Actor)) && !(tactical.Order == TacticalOrder.IronClimb
 				&& BeastUtilities.CanClimb(data, current, tactical.Actor))) throw new InvalidOperationException("Tactical control changed.");
 			if (IsAbilityOrder(tactical.Order))
 			{

@@ -26,6 +26,18 @@ namespace Kratyr.Companions
 		{
 			BaseSeconds = 600, SecondsPerLevel = 15, RefreshSeconds = 60, RefreshPerLevel = 1
 		};
+		internal SummonLifetimeProfile WithBonuses(float soulweaverStrength, float focus)
+		{
+			var result = this;
+			double factor = (1d + .1d * soulweaverStrength) * (1d + focus);
+			result.BaseSeconds *= factor;
+			result.SecondsPerLevel *= factor;
+			result.MaximumSeconds *= factor;
+			return result;
+		}
+
+		internal static float LifetimeBond(float original, float borrower) => Math.Max(original, borrower);
+
 		internal double Full(float level, float bond = 0f)
 		{
 			double duration = (BaseSeconds + SummonLifetimeRules.PositiveLevel(level) * SecondsPerLevel)
@@ -68,6 +80,23 @@ namespace Kratyr.Companions
 			Anchor = now;
 			Running = running;
 			rate = newRate;
+		}
+	}
+
+	// Batch fractional practice to avoid changing the training record every timer tick.
+	internal struct SummonPractice
+	{
+		private double sampled, pending;
+		internal float Collect(SummonClock clock, double now, double restored = 0d)
+		{
+			double from = Math.Max(sampled, clock.Anchor);
+			double used = clock.Running && now > from ? clock.At(from) - clock.At(now) : 0d;
+			sampled = now;
+			pending += (used + 2d * Math.Max(0d, restored)) / 600d;
+			if (pending < .1d && restored <= 0d) return 0f;
+			float earned = (float)pending;
+			pending = 0d;
+			return earned;
 		}
 	}
 
@@ -130,6 +159,8 @@ namespace Kratyr.Companions
 
 	internal static class SummonLifetimeRules
 	{
+		internal static double TransferSeconds(double remaining, double oldCap, double newCap)
+			=> oldCap > 0d ? Math.Max(0d, Math.Min(1d, remaining / oldCap)) * newCap : Math.Min(remaining, newCap);
 		internal static bool RedTimer(int seconds) => seconds>=0 && seconds<300;
 		internal static long Claimant(CompanionState state,long original) => state.Owner!=0 ? state.Owner : original;
 		internal static bool CanSustain(CompanionState state,long original,long actor)

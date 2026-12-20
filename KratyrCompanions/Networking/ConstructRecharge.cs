@@ -61,9 +61,10 @@ namespace Kratyr.Companions
 					var family = SummonStaffCatalog.ForCreature(target);
 					if (family == null) continue;
 					double remaining = record.Clock.At(now);
-					double cap = Rules.LifetimeFor(family.Provider, family.Prefab).Full(record.LastLevel, CasterBond(target));
+					double cap = LifetimeProfile(family, target).Full(record.LastLevel, LifetimeBond(target));
 					double extended = Math.Min(cap, remaining + (30d + 10d * (rank - 1)) * (1d + materials.Core(CoreStat.Power)));
 					if (remaining <= 0 || extended <= remaining) continue;
+					TrainFocus(record, target, now, extended - remaining);
 					record.Clock.Remaining = extended;
 					record.Clock.Anchor = now;
 					record.Warnings &= SummonLifetimeRules.WarningMask(extended);

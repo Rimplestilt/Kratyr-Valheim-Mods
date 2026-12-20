@@ -89,7 +89,7 @@ namespace Kratyr.Taming
 			Attributes=1-.003f*Rank(0)-.001f*Rank(1)-.001f*Rank(2);
 			Traits=ImpactRules.Clamp(a?[4]??1,.65f,1.35f);
 			CarryTraits=ImpactRules.Clamp(a?[5]??1,.70f,1.40f);
-			Class=ImpactRules.Clamp(a?[6]??0,0,.05f);
+			Class=ImpactRules.Clamp(a?[6]??0,0,.10f);
 			Seat=RidingGear.Get(seat)?.Tier switch { RidingGear.Grade.Wayfarer=>.04f,RidingGear.Grade.Mistbound=>.08f,_=>0 };
 			Guard=RidingItems.Horizontal(seat) || RidingItems.Vertical(seat) ? accessory switch {
 				"Kratyr_RiderGuard_Hide"=>.03f,"Kratyr_RiderGuard_Carapace"=>.06f,_=>0 } : 0;

@@ -20,7 +20,7 @@ namespace Kratyr.Companions
 				: Available && ClaimUnowned(state, actor, claimingAllowed);
 			CanFollow = Available && !MoodRules.RefusesFollow(mood) && state.CanFollow(actor, unclaimedFollow);
 			BorrowOnFollow = !state.Community && CanFollow && !Following && !Owner && !Borrower && state.Owner != 0;
-			CanTransfer = !state.Community && Owner && state.Borrower != 0 && !state.IsSummon && claimingEnabled;
+			CanTransfer = !state.Community && Owner && state.Borrower != 0 && !state.AwaitingSlot && claimingEnabled;
 			Reassure = !(Owner && state.Borrower != 0) && MoodRules.IsMild(mood);
 			Combat = Control && combatAllowed;
 		}

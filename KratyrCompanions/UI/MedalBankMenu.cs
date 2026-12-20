@@ -88,6 +88,14 @@ namespace Kratyr.Companions
 			var size = labelStyle.CalcSize(new GUIContent(label));
 			float width = Mathf.Max(index == 0 ? 170f : 155f, Mathf.Ceil(size.x) + 31f);
 			var rect = new Rect(right - width, centerY - size.y / 2f, width, size.y);
+			var hit = new Rect(rect.x,centerY-15,width,30);
+			if (hit.Contains(Event.current.mousePosition))
+			{
+				CompanionPalette.Fill(hit, CompanionPalette.Menu.Normal);
+				CompanionPalette.Fill(new Rect(hit.x,hit.yMax-2,width,2), currencyColors[index]);
+			}
+			if (GUI.Button(hit,new GUIContent("", "View currency history"),GUIStyle.none))
+				queuedAction = () => OpenPayouts(index);
 			DrawCurrency(rect, index, label);
 			if (value < 0 && rect.Contains(Event.current.mousePosition))
 				GUI.Label(rect, new GUIContent("", currencyNames[index] + " unavailable"));

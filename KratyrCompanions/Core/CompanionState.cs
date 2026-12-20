@@ -235,6 +235,8 @@ namespace Kratyr.Companions
 		}
 		internal static bool ParkedByOwner(long actor,long owner,long controller,long borrower)
 			=> actor!=0 && actor==owner && controller==0 && borrower==0;
+		internal static bool CanRestParked(long actor, CompanionState state) =>
+			state.CountsClaim(actor) && !state.IsSummon && state.Controller == 0 && state.Borrower == 0 && state.CanControl(actor);
 		internal static bool CanGiveTacticalOrder(long actor, CompanionState state, long stationedBy)
 			=> state.CanControl(actor) && !state.AwaitingSlot && (!state.IsSummon || state.Owner != 0L)
 				&& (state.Controller == actor || stationedBy == actor);
@@ -300,7 +302,7 @@ namespace Kratyr.Companions
 			summon.Revision++;
 			return summon;
 		}
-		internal static string Decide(Command action, long actor, CompanionState current, bool claiming, bool unclaimedFollow, int claims, int followers, int maxClaims, int maxFollowers, out CompanionState next, int distanceCm = 0, bool combatEnabled = true, bool distanceEnabled = true, int minDistanceCm = 200, int maxDistanceCm = 2000, string actorName = "", long recipient = 0L, string recipientName = "")
+		internal static string Decide(Command action, long actor, CompanionState current, bool claiming, bool unclaimedFollow, int claims, int followers, int maxClaims, int maxFollowers, out CompanionState next, int distanceCm = 0, bool combatEnabled = true, bool distanceEnabled = true, int minDistanceCm = 200, int maxDistanceCm = 2000, string actorName = "", long recipient = 0L, string recipientName = "", float borrowerBond = 0f, bool staffRoom = false)
 		{
 			next = current;
 			if (action == Command.RemoveLost)
@@ -319,7 +321,7 @@ namespace Kratyr.Companions
 				: action == Command.Follow ? current.CanFollow(actor, unclaimedFollow)
 				: current.CanControl(actor);
 			if (!allowed) return "This creature is unavailable to you.";
-			if (current.IsSummon && (current.Owner == 0 || action == Command.Claim || action == Command.Release || action == Command.Transfer))
+			if (current.IsSummon && (current.Owner == 0 || action == Command.Claim || action == Command.Release))
 				return "Summon ownership comes from the summoning staff.";
 			if (current.IsSummon && current.AwaitingSlot) return "This summon is waiting for its staff limit check.";
 			switch (action)
@@ -358,6 +360,8 @@ namespace Kratyr.Companions
 					if (recipient == 0 || recipient == actor || current.Borrower != recipient ||
 						current.Controller != 0 && current.Controller != recipient) return "The active loan changed.";
 					if (Full(claims, maxClaims)) return "The borrower has no free claim slot.";
+					if (current.IsSummon && !(borrowerBond >= 100f)) return "The borrower needs 100 Bond with this summon.";
+					if (current.IsSummon && !staffRoom) return "The borrower has no free slot for this summon type.";
 					next.Owner = recipient;
 					next.OwnerName = recipientName;
 					next.Borrower = 0;

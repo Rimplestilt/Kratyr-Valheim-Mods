@@ -161,7 +161,7 @@ namespace Kratyr.Companions
 		internal static string PriceLabel(long units) => !WeightedFollowers ? "" : units < 0 ? "[pending] " : $"[{CommandCosts.Format(units)} pt] ";
 		private const string RequestRpc = "KC_Request_v12", ApplyRpc = "KC_Apply_v12", ResultRpc = "KC_Result_v12";
 		// Phase 8 owners preserve saved temperament during growth even with simulation paused.
-		private const int Protocol = 115;
+		private const int Protocol = 116;
 		private const string ProtocolMismatch = "Companions version mismatch.";
 		internal const float DefaultBackstabLimit = 1.5f;
 		private const string BoundsRequestRpc = "KC_BoundsRequest_v12", BoundsResultRpc = "KC_BoundsResult_v12", SpawnRpc = "KC_Summon_v12";
@@ -613,6 +613,8 @@ namespace Kratyr.Companions
 			WardenRevivalDuty.Register(rpc);
 			LeadershipAbilities.Register(rpc);
 			RegisterTraining(rpc);
+			rpc.Register<ZPackage>(TransferQueryRpc, ReceiveTransferQuery);
+			rpc.Register<ZPackage>(TransferAnswerRpc, ReceiveTransferAnswer);
 			Chronicle.Register(rpc);
 			SoulEssence.Register(rpc);
 			GolemDuty.Register(rpc);
@@ -646,6 +648,7 @@ namespace Kratyr.Companions
 		{
 			TamedProgression.SetFoundation(null);
 			pending.Clear();
+			transferChecks.Clear();
 			summoning.Clear();
 			lastRequest.Clear();
 			protocolWarnings.Clear();
@@ -1050,7 +1053,7 @@ namespace Kratyr.Companions
 		private static void ReportFollowerOrder(FollowerOrder order)
 		{
 			if (order.Updated > 0) order.OnConfirmed?.Invoke();
-			string result = $"{order.Updated} follower(s) {order.Label ?? "updated"}.";
+			string result = order.Label == "resting" ? $"{order.Updated} beast(s) resting." : $"{order.Updated} follower(s) {order.Label ?? "updated"}.";
 			if (order.Skipped != 0) result += $" {order.Skipped} busy or unavailable.";
 			if (order.Failed != 0) result += $" {order.Failed} could not confirm.";
 			Reply(order.Requester, result);
@@ -1100,9 +1103,12 @@ namespace Kratyr.Companions
 			foreach (var data in RosterIndex.Entries(objects))
 			{
 				if (data == cast || !GameAccess.Tamed(data) && !Loyalty.RogueSummon(data)
-					|| data.GetBool(ZDOVars.s_dead, false) || CompanionFading.PermanentlyLost(data)
-					|| !GameAccess.SummonedBy(data, actor, legacyName)) continue;
-				var state = pending.TryGetValue(data.m_uid, out var reservation) ? reservation.After : CompanionState.Read(data, readNames: false);
+					|| data.GetBool(ZDOVars.s_dead, false) || CompanionFading.PermanentlyLost(data)) continue;
+				pending.TryGetValue(data.m_uid, out var reservation);
+				// Count both sides until the simulation owner publishes the handoff.
+				if (!GameAccess.SummonedBy(data, actor, legacyName) && !(reservation != null && reservation.After.IsSummon
+					&& (reservation.Before.Owner == actor || reservation.After.Owner == actor))) continue;
+				var state = reservation != null ? reservation.After : CompanionState.Read(data, readNames: false);
 				if (cast != null && state.AwaitingSlot || !GameAccess.IsSummon(data)) continue;
 				if (data.GetPrefab() != prefab && (family.Length == 0 || GameAccess.StaffSummonFamily(data) != family)) continue;
 				int existingFamily = data.GetInt(SummonStaffCatalog.FamilyKey, 0);
@@ -1163,7 +1169,7 @@ namespace Kratyr.Companions
 			SummonLifetime.Admitted(data);
 			return true;
 		}
-		private static void Handle(long sender, ZDO player, string playerName, ZDOID id, Command command, int distanceCm, long expectedBorrower, long expectedRevision, bool rateLimit = true)
+		private static void Handle(long sender, ZDO player, string playerName, ZDOID id, Command command, int distanceCm, long expectedBorrower, long expectedRevision, bool rateLimit = true, int checkedFamily = 0, int quality = 0, int limit = 0)
 		{
 			try
 			{
@@ -1245,9 +1251,12 @@ namespace Kratyr.Companions
 				}
 				long recipient = 0L;
 				string recipientName = "";
+				float borrowerBond = 0f;
+				bool staffRoom = false;
 				if (command == Command.Transfer)
 				{
-					if (summon || GameAccess.SummonerId(zdo) != 0L) { Reply(sender, "Summons may only be loaned."); return; }
+					if (summon != stored.IsSummon || !summon && GameAccess.SummonerId(zdo) != 0L)
+					{ Reply(sender, "Summon identity is not ready."); return; }
 					if (current.Owner != actor || expectedBorrower == 0L || current.Borrower != expectedBorrower || stored.Revision != expectedRevision)
 					{
 						Reply(sender, "The loan changed. Reopen the transfer confirmation.");
@@ -1265,11 +1274,35 @@ namespace Kratyr.Companions
 						recipientName = peer.m_playerName;
 						usage = CountRoster(recipient, recipientName, Leadership.Level(ZDOMan.instance.GetZDO(peer.m_characterID)));
 					}
+					if (summon)
+					{
+						var family = SummonStaffCatalog.ForCreature(zdo);
+						if (family == null || current.AwaitingSlot || GameAccess.SummonerId(zdo) != actor
+							|| SummonActions.IsRetiring(id) || !SummonLifetime.CanTransfer(id, recipient))
+						{ Reply(sender, "A live, registered summon and an online borrower are required."); return; }
+						borrowerBond = CompanionBond.Value(zdo, recipient);
+						if (!(borrowerBond >= 100f)) { Reply(sender, "The borrower needs 100 Bond with this summon."); return; }
+						if (usage.ClaimsFull) { Reply(sender, "The borrower has no free claim slot."); return; }
+						if (localRecipient && localRecipient.GetPlayerID() == recipient)
+						{
+							limit = StaffCastingPatches.TransferLimit(family, localRecipient, out quality);
+							checkedFamily = family.Id;
+						}
+						else if (checkedFamily == 0)
+						{
+							RequestTransferCheck(sender, player, playerName, id, recipient, expectedRevision, family.Id);
+							return;
+						}
+						if (checkedFamily != family.Id || !family.AcceptsLimit(quality, limit))
+						{ Reply(sender, "Could not verify the borrower's staff limit."); return; }
+						staffRoom = !StaffCapacityFull(family.PrefabHash, GameAccess.StaffSummonFamily(zdo),
+							recipient, recipientName, limit, verifiedFamily: family.Id);
+					}
 				}
 				var bounds = HostBounds;
 				var error = Rules.Decide(command, actor, current, Plugin.Settings.Claiming.Value, Plugin.Settings.UnclaimedFollow.Value,
 					usage.Claims, usage.Followers, usage.ClaimLimit, usage.FollowerLimit, out var next, distanceCm,
-					Plugin.Settings.Combat.Value, bounds.Enabled, bounds.Min, bounds.Max, playerName, recipient, recipientName);
+					Plugin.Settings.Combat.Value, bounds.Enabled, bounds.Min, bounds.Max, playerName, recipient, recipientName, borrowerBond, staffRoom);
 				if (error != null) { Reply(sender, error); return; }
 				if (command == Command.Follow && usage.Costs != null && (usage.PendingRank || usage.Quote(zdo)<0))
 				{ Reply(sender,"Waiting for star rank."); return; }
@@ -1287,7 +1320,7 @@ namespace Kratyr.Companions
 				var tame = local ? local.GetComponent<Tameable>() : null;
 				string name = construct ? Construct.DisplayName(zdo) : GameAccess.CommandLabel(tame, zdo);
 				bool movement = current.Controller != next.Controller || command == Command.OfferLoan;
-				if (!Dispatch(id, zdo, stored, current, next, movement, sender, SuccessMessage(command, name, next, bounds), command))
+				if (!Dispatch(id, zdo, stored, current, next, movement, sender, SuccessMessage(command, name, next, bounds), command, transferLimit: limit))
 					Reply(sender, "Creature simulation owner unavailable. Move closer and retry.");
 				else Tick();
 			}
@@ -1299,7 +1332,7 @@ namespace Kratyr.Companions
 		}
 		private static bool Dispatch(ZDOID id, ZDO data, CompanionState stored, CompanionState current,
 			CompanionState next, bool movement, long sender, string result, Command command = 0, FollowerOrder order = null,
-			TacticalPlan tactical = default, bool quiet = false)
+			TacticalPlan tactical = default, bool quiet = false, int transferLimit = 0)
 		{
 			long ownerPeer = data.GetOwner();
 			var local = GameAccess.Instance(id);
@@ -1319,7 +1352,7 @@ namespace Kratyr.Companions
 			try
 			{
 				long actor = pending[id].Actor;
-				if (locallyOwned) Apply(id, stored.Revision, next, movement, command, actor, tactical);
+				if (locallyOwned) Apply(id, stored.Revision, next, movement, command, actor, tactical, transferLimit);
 				else
 				{
 					var payload = new ZPackage();
@@ -1330,6 +1363,7 @@ namespace Kratyr.Companions
 					payload.Write(next.Lost); payload.Write(next.IgnoreDeer);
 					payload.Write(next.OwnerName ?? ""); payload.Write(next.BorrowerName ?? "");
 					payload.Write(movement); payload.Write((int)command); payload.Write(actor);
+					if (command == Command.Transfer && next.IsSummon) payload.Write(transferLimit);
 					if (tactical.Order != 0) tactical.Write(payload);
 					registered.InvokeRoutedRPC(ownerPeer, ApplyRpc, payload);
 				}
@@ -1360,12 +1394,13 @@ namespace Kratyr.Companions
 				bool movement = payload.ReadBool();
 				var command = (Command)payload.ReadInt();
 				long actor = payload.ReadLong();
+				int transferLimit = command == Command.Transfer && state.IsSummon ? payload.ReadInt() : 0;
 				var tactical = payload.GetPos() < payload.Size() ? TacticalPlan.Read(payload) : default;
-				Apply(id, previous, state, movement, command, actor, tactical);
+				Apply(id, previous, state, movement, command, actor, tactical, transferLimit);
 			}
 			catch (Exception ex) { Plugin.Log.LogWarning("Owner could not apply host command: " + ex); }
 		}
-		private static void Apply(ZDOID id, long previous, CompanionState state, bool movement, Command command, long actor, TacticalPlan tactical = default)
+		private static void Apply(ZDOID id, long previous, CompanionState state, bool movement, Command command, long actor, TacticalPlan tactical = default, int transferLimit = 0)
 		{
 			var obj = GameAccess.Instance(id);
 			var tame = obj ? obj.GetComponent<Tameable>() : null;
@@ -1421,6 +1456,11 @@ namespace Kratyr.Companions
 			if (!view || !view.IsValid() || !GameAccess.Eligible(tame)) throw new InvalidOperationException("Creature unloaded.");
 			if (current.Lost) throw new InvalidOperationException("This follower is lost.");
 			if (state.IsSummon != GameAccess.IsSummon(tame, zdo)) throw new InvalidOperationException("Summon classification differs between host and simulation owner.");
+			bool gift = command == Command.Transfer && state.IsSummon;
+			if (gift && (transferLimit <= 0 || actor == 0 || actor != current.Owner || actor != GameAccess.SummonerId(zdo)
+				|| current.Borrower != state.Owner || state.Owner == 0 || state.Borrower != 0
+				|| !(CompanionBond.Value(zdo, state.Owner) >= 100f)))
+				throw new InvalidOperationException("The summon loan or bond changed.");
 			if (tactical.Order != 0) ValidateTacticalApply(tame, zdo, current, state, tactical);
 			if (movement)
 			{
@@ -1437,6 +1477,13 @@ namespace Kratyr.Companions
 			if (CompanionCare.Enabled && command == Command.Reassure) DynamicEpisodes.KeepReassuredOrder(zdo,current.Revision,state.Revision);
 			if (current.Controller != state.Controller || current.Owner != state.Owner || current.Borrower != state.Borrower) CompanionCare.Cancel(zdo);
 			if (tactical.Order is not (TacticalOrder.Forage or TacticalOrder.PreventBreeding or TacticalOrder.AllowBreeding)) CompanionActivity.Interrupt(zdo);
+			if (gift)
+			{
+				zdo.Set(GameAccess.OriginalSummonerKey, state.Owner);
+				zdo.Set(GameAccess.StaffCastLimitKey, transferLimit);
+				zdo.Set(ZDOVars.s_maxInstances, transferLimit);
+				zdo.Set(ZDOVars.s_follow, state.OwnerName);
+			}
 			state.Write(zdo); // publish revision last; host waits for replicated values
 			if (!IsHost) ZDOMan.instance.ForceSendZDO(zdo.m_uid);
 			if (ownerChanged)
@@ -1518,6 +1565,7 @@ namespace Kratyr.Companions
 		internal static void Tick()
 		{
 			CreatureNames.CheckRename();
+			ExpireTransferChecks();
 			if (!IsHost) { RequestBounds(); return; }
 			if (WeightedFollowers && Player.m_localPlayer && Time.unscaledTime>=nextLocalBudget)
 				LiveUsage(GameAccess.Data(Player.m_localPlayer));
@@ -1565,8 +1613,10 @@ namespace Kratyr.Companions
 						&& s.Priority == p.After.Priority && s.IgnoreDeer == p.After.IgnoreDeer
 						&& s.Borrower == p.After.Borrower && s.Loanable == p.After.Loanable && s.Community == p.After.Community && s.AwaitingSlot == p.After.AwaitingSlot
 						&& s.Lost == p.After.Lost
+						&& (!s.IsSummon || p.Before.Owner == s.Owner || GameAccess.SummonerId(zdo) == s.Owner)
 						&& s.OwnerName == (p.After.OwnerName ?? "") && s.BorrowerName == (p.After.BorrowerName ?? ""))
 					{
+						if (s.IsSummon && p.Before.Owner != s.Owner) SummonLifetime.SyncCaster(zdo);
 						Chronicle.Confirm(zdo, p.Before, s);
 						CompleteCommand(entry.Key, p, true, p.Success);
 						continue;

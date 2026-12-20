@@ -173,6 +173,15 @@ namespace Kratyr.Companions
 			ZDOMan.instance.ForceSendZDO(data.m_uid);
 		}
 
+		internal static void ReleaseFadingHold(Character creature, ZDO data)
+		{
+			holdTravelGuards.Remove(data.m_uid);
+			long holder = data.GetLong(HoldKey);
+			if (holder == 0L) return;
+			ApplyHold(data, holder, resume: true);
+			if (IsPermanentTame(data)) creature.GetBaseAI()?.ResetPatrolPoint();
+		}
+
 		internal static void ResumeHoldAfterDamage(Character character, ZDO data)
 		{
 			if (!ResumesHoldOnDamage(data) || !Holding(data) || data.IsOwner() != true) return;
@@ -447,7 +456,7 @@ namespace Kratyr.Companions
 			{
 				SetEnrageMarks(data, player, enemies);
 				data.Set(EnrageRankKey, rank);
-				data.Set(EnrageRecovery, Loyalty.Now + 1800L);
+				data.Set(EnrageRecovery, Loyalty.Now + CreatureTraining.StartCooldown(data, 1800));
 				CompanionCare.Cancel(data);
 				data.Set(EnragedUntil, Loyalty.Now + 120L);
 			}

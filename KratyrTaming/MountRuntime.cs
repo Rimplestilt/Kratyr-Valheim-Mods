@@ -34,6 +34,8 @@ namespace Kratyr.Taming
 			new Terminal.ConsoleCommand("kt_riding","Inspect selected mount profile, authority and pending Riding progress",a =>
 				RideBridge.Dump(Target()?.Body ?? RideHandling.Current?.Body,a.Context));
 			RideHandling.Install(h);
+			h.PatchAll(typeof(SaveRide));
+			h.PatchAll(typeof(LoadRide));
 			MountSettings.Install();
 			PrefabManager.OnVanillaPrefabsAvailable += MountEquipment.Register;
 			foreach (var t in new[]{typeof(MountIdentity.Controller),typeof(PermanentRemoval),typeof(Spawn),typeof(Forget),typeof(Sync),typeof(UseGear),typeof(UseOnSaddle),typeof(Click),
@@ -185,6 +187,8 @@ namespace Kratyr.Taming
 			MountedControls.ResetRide();
 			RideBridge.ClearSession();
 			MountedPortal.Clear();
+			loginRide = null;
+			spawnSeen = false;
 			selection=null; receipt=outcome=null;
 			MountLab.Stop();
 			MountEditor.Close();
@@ -243,6 +247,7 @@ namespace Kratyr.Taming
 		{
 			RideTraining.Tick();
             MountedPortal.Remount();
+			if (loginRide != null) TryLoginRide();
 			// TamingUpdate runs only every three seconds. Poll only registered
 			// saddles for rider changes. Per-frame pose alignment stays in RideView.
 			if (Controllers.Count!=0 && Time.unscaledTime>=nextAppearance)

@@ -98,7 +98,7 @@ namespace Kratyr.Companions
 					}
 				}
 				Ready = Registered(ConstructChassis.Greydwarf) && Specializations.Skill(CompanionKind.Construct) != Skills.SkillType.None;
-				Plugin.Log.LogInfo($"Artificer registration ready={Ready}; skill={(int)Specializations.Skill(CompanionKind.Construct)}; form={registeredChassis.Count}/{ConstructChassis.All.Length}, missing sources={missing}, unsupported or unresolved attacks={unresolved}. Seeker grounded, burrowing and native summons disabled.");
+				Plugin.Log.LogInfo($"Artificer registration ready={Ready}; skill={(int)Specializations.Skill(CompanionKind.Construct)}; form={registeredChassis.Count}/{ConstructChassis.All.Length}, missing sources={missing}, unsupported or unresolved attacks={unresolved}. Seeker flight requires a rider. Burrowing and native summons disabled.");
 			}
 			catch (Exception ex) { Plugin.Log.LogError($"Artificer registration failed. Restore the compatible profile before loading a prototype save. {ex}"); }
 			finally { Uninstall(); }
@@ -219,8 +219,13 @@ namespace Kratyr.Companions
 					hits = ConstructChassis.HitEvents(attack.m_attackAnimation);
 					if (attack.m_attackProjectile) hits *= Mathf.Max(1,attack.m_projectiles) * Mathf.Max(1,attack.m_projectileBursts);
 				}
-				if (reference > 0 && chassis != ConstructChassis.Greydwarf) weapon.m_damages.Modify(chassis.Damage / (reference * hits));
-				else weapon.m_damages = new HitData.DamageTypes { m_blunt = chassis.Damage };
+				// Preserve both native Troll loadouts exactly. Drake damage is per projectile.
+				if (!chassis.FullTroll)
+				{
+					if (reference > 0 && chassis != ConstructChassis.Greydwarf)
+						weapon.m_damages.Modify(chassis.Damage / (reference * (chassis.Drake ? 1 : hits)));
+					else weapon.m_damages = new HitData.DamageTypes { m_blunt = chassis.Damage };
+				}
 				if (chassis.Troll)
 				{
 					var native = tools[i - start];
@@ -307,8 +312,11 @@ namespace Kratyr.Companions
 			humanoid.m_health = chassis.Health;
 			humanoid.m_faction = Character.Faction.PlayerSpawned;
 			humanoid.m_damageModifiers = default;
-			humanoid.m_speed *= WoodGreydwarf.MovementFactor;
-			humanoid.m_runSpeed *= WoodGreydwarf.MovementFactor;
+			humanoid.m_speed *= chassis.Pace;
+			humanoid.m_runSpeed = chassis.FullTroll ? 5.5f : humanoid.m_runSpeed * chassis.Pace;
+			// Taming derives both rider cruise and boost from the body's slow flight speed.
+			humanoid.m_flySlowSpeed *= chassis.FlightPace;
+			humanoid.m_flyFastSpeed *= chassis.FlightPace;
 			humanoid.m_defaultItems = equipment;
 			humanoid.m_randomWeapon = humanoid.m_randomArmor = humanoid.m_randomShield = Array.Empty<GameObject>();
 			humanoid.m_randomSets = Array.Empty<Humanoid.ItemSet>();
@@ -322,8 +330,8 @@ namespace Kratyr.Companions
 			if (chassis.Source is "Troll" or "StoneGolem") ai.m_pathAgentType = Pathfinding.AgentType.HumanoidBig;
 			if (chassis.Id > 8)
 			{
-				ai.m_sleeping = ai.m_randomFly = ai.m_avoidFire = false;
-				humanoid.m_flying = false;
+				ai.m_sleeping = ai.m_avoidFire = false;
+				if (!chassis.Drake) ai.m_randomFly = humanoid.m_flying = false;
 				if (chassis.Source == "Abomination") ai.m_pathAgentType = Pathfinding.AgentType.GoblinBruteSize;
 				foreach (var damage in prefab.GetComponentsInChildren<MovementDamage>(true)) UnityEngine.Object.DestroyImmediate(damage);
 				foreach (var talk in prefab.GetComponentsInChildren<RandomSpeak>(true)) UnityEngine.Object.DestroyImmediate(talk);

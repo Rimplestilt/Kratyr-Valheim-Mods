@@ -412,6 +412,9 @@ internal static class Program
 		Check(path.Sample(true,0,0,true)==4,"high hop allowance");
 		Check(ImpactRules.Size(0,600)==0 && ImpactRules.Size(.72f,50)==.72f,"raw size gate");
 		var stats=new ImpactStats{Carry=50,Fall=.5f};
+		stats.Resolve(new float[]{0,0,0,0,1,1,.10f},null,null);
+		Check(Math.Abs(stats.Effective-.45f)<.00001f,"full Ranger landing protection");
+		Check(RideMobility.RangerSpeed(null)==1f,"no speed bonus without a rider");
 		stats.Resolve(new float[]{100,100,100,100,1,1,0},null,null);
 		Check(Math.Abs(stats.Strength-95)<.00002f && Math.Abs(stats.Effective-.25f)<.00001f,"attribute factors");
 		stats.Resolve(null,"Kratyr_RidingSaddle","Kratyr_RiderGuard_Hide");
@@ -1600,7 +1603,14 @@ internal static class Program
             !MountOwnership.ProtectSession(0,0,true,rideId) && !MountOwnership.ProtectSession(42,13,true,rideId) &&
             !MountOwnership.ProtectSession(42,42,false,rideId) && !MountOwnership.ProtectSession(42,42,true,""),
             "only rider-owned equipped Kratyr sessions are exempt from redistribution");
-        Check(GroundMount.Recoverable(0,10,true) && GroundMount.Recoverable(12,11.9f,true) &&
+        var savedRide = new MountRuntime.LoginRide { Actor = 14, Peer = 51,
+			Session = Guid.NewGuid().ToString("N"), Epoch = 7, Prefab = 21 };
+		string savedSeat = savedRide.Encode();
+		Check(MountRuntime.LoginRide.Decode(savedSeat,14)?.Session == savedRide.Session && MountRuntime.LoginRide.Decode(savedSeat,14)?.Epoch == 7 && MountRuntime.LoginRide.Decode(savedSeat,15)==null
+			&& MountRuntime.LoginRide.Decode("bad",14)==null, "ride record round-trip and identity");
+		Check(MountRuntime.LoginRide.InRange(9,1) && !MountRuntime.LoginRide.InRange(9.1f,0)
+			&& !MountRuntime.LoginRide.InRange(0,10) && !MountRuntime.LoginRide.InRange(float.NaN,0), "login ride proximity");
+		Check(GroundMount.Recoverable(0,10,true) && GroundMount.Recoverable(12,11.9f,true) &&
             !GroundMount.Recoverable(12,12,true) && !GroundMount.Recoverable(12,10,false),"only an unchanged ride may wait for an ownership handoff");
         Check(TackArt.Supports(MountEquipment.Carrier) && !TackArt.Supports(MountEquipment.Riding),"carrier uses tack art");
         using (var icon=typeof(TackArt).Assembly.GetManifestResourceStream("KratyrTaming.KT_BackCarrier_Icon.png"))

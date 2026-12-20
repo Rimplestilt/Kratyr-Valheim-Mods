@@ -247,7 +247,7 @@ namespace Kratyr.Companions
 				Chronicle.HostActivity(grant.Plan.Actor, "warden.revivals");
 				if (grant.Plan.Patient != 0L) Chronicle.HostActivity(grant.Plan.Actor, "combat.player_revivals");
 			}
-			grant.Ready = success ? Loyalty.Now + UnityEngine.Mathf.RoundToInt(RevivalDutyRules.Cooldown(grant.Plan.Rank) * Warden.SupportCooldown(grant.Plan.Actor)) : 0L;
+			grant.Ready = success ? Loyalty.Now + UnityEngine.Mathf.RoundToInt(RevivalDutyRules.Cooldown(grant.Plan.Rank) * Warden.SupportCooldown(grant.Plan.Actor) * (1f - CreatureTraining.Focus(worker))) : 0L;
 			RemoveReservation(grant);
 			if (success) CompanionNetwork.AwardAbilityExperience(grant.Plan.Actor, CompanionKind.Enemy, specialty: Subclass.Quartermaster);
 			SendResult(worker, grant);
@@ -265,7 +265,7 @@ namespace Kratyr.Companions
 			var worker = ZDOMan.instance.GetZDO(id);
 			if (worker?.IsOwner() != true || worker.GetLong(ReceiptKey, 0L) == ticket
 				|| ReadOrder(worker) is not Plan plan || plan.Ticket != ticket || !Paid(worker)) return;
-			if (success) worker.Set(ReadyKey, ready);
+			if (success) { worker.Set(ReadyKey, ready); CreatureTraining.PracticeCooldown(worker); }
 			else if (WardenCargo.DecodeItem(worker.GetString(EscrowKey, "")) is not ItemDrop.ItemData item || !RefundPotion(worker, item)) return;
 			worker.Set(ReceiptKey, ticket);
 			worker.Set(EscrowKey, "");

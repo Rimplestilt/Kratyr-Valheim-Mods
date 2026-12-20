@@ -30,7 +30,7 @@ namespace Kratyr.Companions
 		internal float ModeDamage => ActiveMode switch { CompanionAbility.AttackMode => 1.25f + .025f * Mechanist, CompanionAbility.SpeedMode => 0.9f, CompanionAbility.Overdrive => 1.05f, _ => 1f };
 		internal float ModeIncoming => ActiveMode switch { CompanionAbility.AttackMode => 1.5f, CompanionAbility.SpeedMode => 1.15f, CompanionAbility.Overdrive => 1.1f, CompanionAbility.DefenseMode => 1f - (1f - DefenseIncoming(ModeRank)) * (1f + .1f * Mechanist), _ => 1f };
 		private float DischargeWear => WearFactor(ConstructPart.Core, ability: true) / appliedMaterials.CoreDurability;
-		internal float AbilityCooldown => 1f - Mathf.Min((float)AugmentBalance.CooldownCap, Bonus("accelerated") - CoreEffect(CoreStat.Cooldown));
+		internal float AbilityCooldown => (1f - CreatureTraining.Focus(Data)) * (1f - Mathf.Min((float)AugmentBalance.CooldownCap, Bonus("accelerated") - CoreEffect(CoreStat.Cooldown)));
 		private float BlastRadius => 6f * (1f + CoreEffect(CoreStat.Range));
 		private float BurnSeconds => 5f * (1f + CoreEffect(CoreStat.Duration));
 		internal static string OperationText(CompanionAbility order, int rank, Construct target = null, int previous = 0)
@@ -80,6 +80,7 @@ namespace Kratyr.Companions
 			if (order == CompanionAbility.Discharge)
 			{
 				Data.Set(BlastReady, Clock + (long)(1000d * BlastCooldown(rank) * AbilityCooldown));
+				CreatureTraining.PracticeCooldown(Data);
 				Data.Set(BurnPoint, transform.position);
 				Data.Set(BurnUntil, Clock + (long)(1000f * BurnSeconds));
 				ConstructContent.CollapseEffects?.Create(transform.position, Quaternion.identity);
@@ -94,7 +95,8 @@ namespace Kratyr.Companions
 				if (!SummonLifetime.Enabled) { Plugin.Notify("Summon lifetime is disabled."); return; }
 				if (!Spend("Coal", 1) && !Spend("Resin", 3)) { Plugin.Notify("Requires one coal or three resin in Pockets."); return; }
 				Data.Set(PreviousCharge, Data.GetLong(ChargeReady, 0L));
-				Data.Set(ChargeReady, Clock + 5000L);
+				Data.Set(ChargeReady, Clock + (long)(5000d * (1f - CreatureTraining.Focus(Data))));
+				CreatureTraining.PracticeCooldown(Data);
 				ZDOMan.instance.ForceSendZDO(Data.m_uid);
 				SummonLifetime.StartRecharge(Data);
 				return;

@@ -315,6 +315,7 @@ namespace Kratyr.Taming
 			MountAccess.Wake(d);
 			d.Set(Epoch, expected + 1);
 			d.Set(Session, token);
+			d.Set(MountRuntime.LastRide, token);
 			d.Set(ZDOVars.s_user, sender);
 			MountRuntime.ResetControls(Controller);
 			d.SetOwner(sender);

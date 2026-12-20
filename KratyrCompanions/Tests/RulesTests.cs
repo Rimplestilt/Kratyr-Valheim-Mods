@@ -765,6 +765,28 @@ internal static class Program
 		var disabled = TamedStatRules.Calculate(profile, 100f, 100f, 100f);
 		Check(disabled.Health == 0f && disabled.Damage == 0f, "disabled profiles contribute no stats");
 	}
+	private static void CheckPayouts()
+	{
+		var guest = new DeathPayout("1:42","Drake",42,19,false,88);
+		var owner = new DeathPayout("1:42","Drake",42,69,false,88);
+		var adjusted = DeathPayout.Read(guest.Adjusted(51).Encode())[0];
+		Check(adjusted.Amount==70 && adjusted.Share=="79.5%" && owner.Adjusted(-51).Share=="20.5%"
+			&& owner.Adjusted(-51).Amount+adjusted.Amount==88 && guest.Amount==19, "signed correction preserves one reward pool");
+		Check(new DeathPayout("1:4","Golem",2,13,true,13).Share=="100%" &&
+			DeathPayout.Read("1:42|42|19|Drake")[0].Share=="—" &&
+			new DeathPayout("a","Medal points",10,6,false).Share=="—", "full and unknown shares");
+		string saved = "";
+		for (int i=1;i<=70;i++)
+			saved=DeathPayout.Prepend(saved,new DeathPayout("1:"+i,"Drake|<test>\nII",i,19,i%2==0));
+		var rows=DeathPayout.Read(saved);
+		Check(rows.Count==64 && rows[0].Id=="1:70" && rows[63].Id=="1:7", "newest 64 death receipts");
+		Check(rows[0].Amount==19 && rows[0].Dust && !rows[1].Dust && rows[0].Name=="Drake|(test) II","safe labels and currency");
+		Check(DeathPayout.Prepend(saved,new DeathPayout("1:71","empty",71,0,true))==saved,"skip zero credit");
+		rows=DeathPayout.Read("broken\n1:8|8|19|Drake\n1:7|7|-13|Golem");
+		DeathPayout.MergeArchive(rows,new[]{new DeathPayout("1:8","duplicate",8,69,false),new DeathPayout("1:6","Bear",6,36,false)});
+		Check(rows.Count==3 && rows[0].Amount==19 && rows[1].Dust && rows[2].Amount==36,"older archive never duplicates or replaces the player's credit");
+	}
+
 	private static void CheckCommunityClaims()
 	{
 		Check(Decide(Command.CommunityClaim,1,default,out var shared,claims:10,actorName:"A")==null &&
@@ -873,7 +895,16 @@ internal static class Program
 			&& Transfer(loan, 1, 3, 0, out _) != null, "transfer checks the owner, borrower, and claim cap");
 		var summonLoan = loan;
 		summonLoan.Summon = 1;
-		Check(Transfer(summonLoan, 1, 2, 0, out _) != null, "summons cannot be transferred");
+		Check(Transfer(summonLoan, 1, 2, 0, out _) != null, "summon transfer requires verified bond and capacity");
+		string Gift(float bond, bool room, int claims, out CompanionState result) =>
+			Rules.Decide(Command.Transfer, 1, summonLoan, true, true, claims, 1, 10, 8, out result,
+				recipient: 2, recipientName: "Borrower", borrowerBond: bond, staffRoom: room);
+		Check(Gift(99.99f,true,0,out _) != null && Gift(float.NaN,true,0,out _) != null &&
+			Gift(100,false,0,out _) != null && Gift(100,true,10,out _) != null, "summon needs unrounded full bond plus staff and claim space");
+		Check(Gift(100,true,9,out var gifted) == null && gifted.IsSummon && gifted.Owner == 2 && gifted.Borrower == 0 &&
+			gifted.Controller == summonLoan.Controller && !gifted.Loanable, "permanent gift preserves summon and follower state");
+		Check(SummonLifetimeRules.TransferSeconds(300,600,900)==450 && SummonLifetimeRules.TransferSeconds(450,900,600)==300 &&
+			SummonLifetimeRules.TransferSeconds(0,900,600)==0, "gift preserves remaining lifetime fraction");
 		var orphan = loan;
 		orphan.Owner = 0;
 		Check(orphan.ClearOrphanedLoan() && orphan.Controller == 0L && orphan.Borrower == 0L && !orphan.Loanable, "orphan loan can be repaired");
@@ -941,7 +972,7 @@ internal static class Program
 		pet.Summon=1;
 		Check(!View(pet).CanClaim && View(pet).Combat && !View(pet,2).Combat, "Summon Overview");
 		loan.Summon=1;
-		Check(!View(loan).CanTransfer,"Loaned summons cannot be transferred");
+		Check(View(loan).CanTransfer && !View(loan,2).CanTransfer,"Only summoner can offer permanent transfer");
 		var golem = new CompanionState { Owner=1, Controller=1 };
 		Check(View(golem).Control && View(golem).Combat && !View(golem,2).Control, "Golem owner and observer");
 		Check(!View(golem,inRange:false).Combat && !View(golem,allowed:false).Control
@@ -1004,6 +1035,11 @@ internal static class Program
 
 	private static void Main()
 	{
+		Check(KeeperRules.Resplit(new[]{"kc_resplit","01:0042","12","13","51","confirm"},out var corrected,out var payer,out var payee,out var delta)
+			&& corrected=="1:42" && payer==12 && payee==13 && delta==51
+			&& !KeeperRules.Resplit(new[]{"kc_resplit","1:42","12","12","51"},out _,out _,out _,out _)
+			&& !KeeperRules.Resplit(new[]{"kc_resplit","1:42","12","13","-51"},out _,out _,out _,out _)
+			&& !KeeperRules.Resplit(new[]{"kc_resplit","1:42","12","13","51","yes"},out _,out _,out _,out _), "receipt correction syntax");
 		Check(KeeperRules.Repayment(new[]{"kc_repay","5000000000","01:00042","160"},out long account,out string lossRef,out int repaid)
 			&& account==5000000000L && lossRef=="1:42" && repaid==160 && CreatureTrainingRecord.SoulEssenceReward(321.084, .5f)==160,"canonical loss reference and training repayment");
 		foreach(var invalid in new[]{"1:1|","0:1","1:0","1:2:3","1:-1"})
@@ -1103,7 +1139,7 @@ internal static class Program
 		Check(Price("KC_Construct_Skeleton") == 2, "command cost KC_Construct_Skeleton");
 		Check(Price("KC_Construct_StoneGolem") == 4, "command cost KC_Construct_StoneGolem");
 		Check(Price("KC_Construct_Surtling") == 2, "command cost KC_Construct_Surtling");
-		Check(Price("KC_Construct_Troll") == 4, "command cost KC_Construct_Troll");
+		Check(Price("KC_Construct_Troll") == 3 && Price("KC_Construct_TrollFull") == 4 && Price("KC_Construct_Hatchling") == Price("Hatchling"), "command cost KC_Construct_Troll");
 		Check(Price("KC_Construct_Wolf") == 2, "command cost KC_Construct_Wolf");
 		Check(Price("Charred_Mage") == 4, "command cost Charred_Mage");
 		Check(Price("GoblinShaman") == 4, "command cost GoblinShaman");
@@ -1125,7 +1161,7 @@ internal static class Program
 		Check(Price("Morgen") == 5, "command cost Morgen");
 		Check(Price("Morgen_NonSleeping") == 5, "command cost Morgen_NonSleeping");
 		Check(Price("SeekerBrute") == 5, "command cost SeekerBrute");
-		Check(commandPrices.Prices.Count == 142 && Enumerable.Range(1,5).Select(n => commandPrices.Prices.Values.Count(x => x == n)).SequenceEqual(new[] {24,39,43,22,14}), "base price distribution");
+		Check(commandPrices.Prices.Count == 144 && Enumerable.Range(1,5).Select(n => commandPrices.Prices.Values.Count(x => x == n)).SequenceEqual(new[] {24,40,44,22,14}), "base price distribution");
 		var variants = new CommandCosts(new[]{"Troll=5","Troll_Variant_B=2"});
 		variants.RegisterVariants(new[]{"Troll_Variant_A","Troll_Variant_B","FakeTroll_Variant_A"});
 		Check(variants.Get("Troll_Variant_A".GetStableHashCode()) == 5 && variants.Get("Troll_Variant_B".GetStableHashCode()) == 2 && variants.Get("FakeTroll_Variant_A".GetStableHashCode()) == 2, "exact overrides and recognized variants");
@@ -1142,7 +1178,7 @@ internal static class Program
 		var trollForm = ConstructChassis.Find(11);
 		Check(trollForm.AttackSource=="troll_punch troll_groundslam troll_throw" &&
 			trollForm.AlternateAttacks=="troll_log_swing_h troll_log_swing_v" &&
-			ConstructChassis.All.Count(form=>form.AlternateAttacks!=null)==1,"Troll alone has two exclusive weapon sets");
+			ConstructChassis.All.Count(form=>form.AlternateAttacks!=null)==2 && ConstructChassis.Find(34).AlternateAttacks == trollForm.AlternateAttacks,"Both Troll forms have the same two exclusive weapon sets");
 		Check(trollForm.CatalystCount == 1 && trollForm.SelectCatalyst(0,1,0,0) == "TrophyFrostTroll", "blue Troll Trophy");
 		Check(trollForm.SelectCatalyst(1,0,0,0) == "TrophyForestTroll" && trollForm.SelectCatalyst(1,1,0,0) == "TrophyForestTroll", "preserve forest preference");
 		Check(trollForm.SelectCatalyst(0,1,1,0) == "TrophyFrostTroll" && trollForm.SelectCatalyst(0,0,0,1) == "TrophyFrostTroll", "pack before nearby trophies");
@@ -1239,11 +1275,18 @@ internal static class Program
 		Check(previewTrainee.PreviewEssence(1,new TrainingCurve(1f,1f,0f)) == (CreatureTrainingRecord.SafetyLimit,0f),
 			"preview stops at the training cap");
 		int normalEssence = CreatureTrainingRecord.SoulEssenceReward(201f, 0.5f);
+		Check(CreatureTrainingRecord.LoanDeathShare(88, 5, 25) == 73
+			&& CreatureTrainingRecord.LoanDeathShare(88, 0, 20) == 88
+			&& CreatureTrainingRecord.LoanDeathShare(88, 20, 0) == 0
+			&& CreatureTrainingRecord.LoanDeathShare(88, 0, 0) == 0
+			&& CreatureTrainingRecord.LoanDeathShare(88, 20, 20) == 44
+			&& CreatureTrainingRecord.LoanDeathShare(101, 30, 30) == 50
+			&& CreatureTrainingRecord.LoanDeathShare(88, 25, 5) == 15, "loan death rewards follow relative bond");
 		Check(normalEssence == 100 && CreatureTrainingRecord.BorrowerEssence(normalEssence, 20f) == 10
 			&& CreatureTrainingRecord.BorrowerEssence(normalEssence, 100f) == 50
 			&& CreatureTrainingRecord.BorrowerEssence(101, 100f) == 50
 			&& CreatureTrainingRecord.BorrowerEssence(101, float.NaN) == 0,
-			"loaned Soul Essence is a share of one payout, rounded down with the remainder going to the owner");
+			"broken-bond Essence is a share of one payout, rounded down with the remainder going to the owner");
 		Check(legacyTraining.EssenceToNextLevel(essenceCurve, 500) == 200
 			&& legacyTraining.ApplyEssence(200, 10L, essenceCurve, 1)
 			&& legacyTraining.Level == 1 && legacyTraining.Points == 1 && legacyTraining.LifetimeXP == 0f
@@ -1320,11 +1363,27 @@ internal static class Program
 					&& Nearly(ConstructConditionRules.SizeFactor(6,false,true,build.Size),.5f)
 					&& Nearly(ConstructConditionRules.SizeFactor(6,false,false,build.Size),1.35f*(1+build.Size)), "Form size modes tier "+tier);
 		}
+		Check(ConstructChassis.All.Where(x => x.FlightPace != 1f).Select(x => x.Source).OrderBy(x=>x)
+			.SequenceEqual(new[] { "Hatchling", "Seeker" }) && Nearly(ConstructChassis.Find(24).FlightPace, .8f)
+			&& Nearly(ConstructChassis.Find(24).Pace, WoodGreydwarf.MovementFactor)
+			&& ConstructChassis.Find(25).Source == "SeekerBrute", "Seeker flight reduction leaves land speed and Soldier intact");
+		var largeTroll = ConstructChassis.Find(34);
+		var mini = ConstructChassis.Find(11);
+		var drakeForm = ConstructChassis.Find(35);
+		Check(mini.Prefab == "KC_Construct_Troll" && mini.Health == 450 && mini.MaxSlots == 4 && mini.SavedSlotLimit == 5
+			&& mini.Materials == 150 && mini.Plates == 20 && ConstructChassis.Find(13).MaxSlots == 4, "mini and abomination slots");
+		Check(largeTroll.Health == 600 && largeTroll.Materials == 300 && largeTroll.Plates == 40 && largeTroll.MaxSlots == 5
+			&& Nearly(largeTroll.Pace * 6,5.5f) && largeTroll.CatalystCount == 2, "full Troll stats and costs");
+		Check(largeTroll.FrostCount(1,0,0,1)==1 && largeTroll.FrostCount(0,2,2,0)==2 && largeTroll.FrostCount(0,0,2,2)==0
+			&& largeTroll.FixedTrophies(ConstructChassis.ForestTrophy, frostBill)==1 && largeTroll.FixedTrophies(ConstructChassis.FrostTrophy, frostBill)==1, "mixed Troll trophies kept out of savings");
+		Check(drakeForm.Materials==50 && drakeForm.Plates==5 && drakeForm.Catalyst=="TrophyHatchling"
+			&& !new BenchRecipe(ConstructPart.Chassis,new string('2',50),"",drakeForm,0).Valid
+			&& !ConstructMaterials.TryAssemble(new string('1',50), "1444","9999",out _,shape:drakeForm,frameUnits:50), "wood only Drake frames");
 		var forms = ConstructChassis.All;
-		Check(forms.Length == 33 && forms.Select(f => f.Id).Distinct().Count() == 33
-			&& forms.Select(f => f.Prefab).Distinct().Count() == 33 && forms.Count(f => f.Recipe) == 30
-			&& forms.Where(f => f.Recipe).GroupBy(f => f.Biome).Select(g => g.Count()).SequenceEqual(new[]{3,5,4,3,4,3,4,4}),
-			"33 distinct Forms, 30 biome recipes");
+		Check(forms.Length == 35 && forms.Select(f => f.Id).Distinct().Count() == 35
+			&& forms.Select(f => f.Prefab).Distinct().Count() == 35 && forms.Count(f => f.Recipe) == 32
+			&& forms.Where(f => f.Recipe).GroupBy(f => f.Biome).Select(g => g.Count()).SequenceEqual(new[]{3,6,4,4,4,3,4,4}),
+			"35 distinct Forms, 32 biome recipes");
 		Check(forms.Where(f => f.MaxSlots == 6).Select(f => f.Id).SequenceEqual(new[]{29,32,33})
 			&& ConstructChassis.Find(8).Health == 1200 && ConstructChassis.Find(11).Scale == .5f
 			&& ConstructChassis.Find(13).Scale == .5f, "heavy Form balance");
@@ -1333,13 +1392,13 @@ internal static class Program
 		Check(ConstructChassis.RollDvergr(new double[]{0,1,0,0},1).Id==21, "inclusive endpoint skips zero weights");
 		foreach (var shape in ConstructChassis.All)
 		{
-			string frame = new string('2', shape.Materials);
+			string frame = new string(shape.Drake ? '0' : '2', shape.Materials);
 			string plates = new string('6', shape.Plates);
 			Check(ConstructMaterials.TryAssemble(frame, "1444", "9999", out var specimen, AnimationCoreMaterials.RecipeVersion,
 					plates, resinJoints: true, shape: shape, frameUnits: shape.Materials)
 				&& ConstructMaterials.TryDecode(specimen.Code, out var restoredChassis) && restoredChassis.Chassis == shape && restoredChassis.UsesImage
 				&& restoredChassis.FrameUnits == shape.Materials && restoredChassis.Part(ConstructPart.Chassis) == frame
-				&& restoredChassis.Plating == plates && Nearly(restoredChassis.HealthFactor, 1.5f + .18f + .05f)
+				&& restoredChassis.Plating == plates && Nearly(restoredChassis.HealthFactor, (shape.Drake ? 1f : 1.5f) + .18f + .05f)
 				&& Nearly(restoredChassis.PlatingArmor, 0.18f), $"{shape.Name} saves its recipe, type, and fitted armor");
 			if (shape.Id == 20)
 				foreach (var variant in forms.Where(f => f.Dvergr))
@@ -1824,6 +1883,13 @@ internal static class Program
 			"invalid or negative health changes do not earn care XP");
 		var split = new CreatureTrainingRecord();
 		var careCurve = new TrainingCurve(10f, 10f, 1f);
+		Check(CreatureTrainingRecord.RestInterval(300,30,.15f)==255 && CreatureTrainingRecord.RestInterval(60,60,.15f)==60,
+			"Focus reduces ability timers while respecting minimum cooldowns");
+		var timerTraining = new CreatureTrainingRecord();
+		timerTraining.Award(new TrainingAward(0,.2f,TrainingActivity.FocusPractice),careCurve,careCurve,1,100);
+		Check(Nearly(timerTraining.Attributes[(int)CreatureAttribute.Focus].XP,.2f) && timerTraining.LifetimeXP == 0f
+			&& timerTraining.Assists == 0 && timerTraining.Attributes[(int)CreatureAttribute.Potency].XP == 0f,
+			"timer practice grants only Focus");
 		var mountPractice = new CreatureTrainingRecord();
 		mountPractice.Award(new TrainingAward(0,.2f,TrainingActivity.MountedJump),careCurve,careCurve,1,100);
 		mountPractice.Award(new TrainingAward(0,1f,TrainingActivity.MountedSwim),careCurve,careCurve,1,100);
@@ -1968,7 +2034,16 @@ internal static class Program
 		CheckCreatureTraining();
 		CheckTacticalOrders();
 		CheckLostFollowers();
+		CheckPayouts();
 		CheckCommunityClaims();
+		var parkedBeast = new CompanionState { Owner=1 };
+		Check(Rules.CanRestParked(1,parkedBeast) && !Rules.CanRestParked(2,parkedBeast)
+			&& !Rules.CanGiveTacticalOrder(1,parkedBeast,0)
+			&& !Rules.CanRestParked(1,new CompanionState {Owner=1,Borrower=2})
+			&& !Rules.CanRestParked(1,new CompanionState {Owner=1,Controller=2})
+			&& !Rules.CanRestParked(1,new CompanionState {Owner=1,Lost=true})
+			&& !Rules.CanRestParked(1,new CompanionState {Owner=1,Community=true})
+			&& !Rules.CanRestParked(1,new CompanionState {Owner=1,Summon=1}), "only parked personal beasts get the extra Rest permission");
 		CheckBondsAndTransfer();
 		var empty = new CompanionState();
 		Check(Decide(Command.Claim, 1, empty, out var owned, actorName: "Owner") == null && owned.Owner == 1 && owned.OwnerName == "Owner" && owned.Controller == 0, "claim independent of follow");
@@ -2189,6 +2264,22 @@ internal static class Program
 			&& Rules.FollowSpacing(19.5f, 20f) == FollowMovement.Hold
 			&& Rules.FollowSpacing(20.6f, 20f) == FollowMovement.Approach,
 			"followers settle in a half-meter band and resume following outside it");
+		Check(FollowRecovery.AcrossLip(10f, .12f, .9f) && FollowRecovery.AcrossLip(2f, 1f, 1f)
+			&& !FollowRecovery.AcrossLip(5f, .1f, .9f) && !FollowRecovery.AcrossLip(8f, -.2f, .5f)
+			&& !FollowRecovery.AcrossLip(12f, 0f, .4f), "cross a glancing ledge only for a goal on its far side");
+		Check(FollowRecovery.ShortDrop(.45f, .4f) && !FollowRecovery.ShortDrop(.8f, .2f)
+			&& !FollowRecovery.ShortDrop(1.6f, 2f) && !FollowRecovery.ShortDrop(.02f, 1f), "short drops toward a lower goal only");
+		Check(FollowRecovery.CanLand(.45f, 0, 1.5f, 0) && !FollowRecovery.CanLand(.55f, 0, 1.5f, 0), "small steps without a mount jump");
+		Check(FollowRecovery.CanLand(1.15f, 1.45f, 2, 5.6f) && !FollowRecovery.CanLand(1.4f, 1.45f, 2, 5.6f)
+			&& !FollowRecovery.CanLand(.8f, 1.45f, 3, 2) && !FollowRecovery.CanLand(2, 3, 2, 4), "jump height, clearance and reach");
+		Check(!FollowRecovery.CanLand(.03f, 1, 1, 1) && !FollowRecovery.CanLand(-.3f, 1, 1, 1), "ignore flat ground and drops");
+		Check(GameAccess.NewTreeImpact(1f, 0f) && !GameAccess.NewTreeImpact(1.24f, 1.25f)
+			&& GameAccess.NewTreeImpact(1.25f, 1.25f), "one native or recovered impact per victim per log interval");
+		var travelWatch = new FollowRecovery.TravelProgress();
+		Check(!travelWatch.Blocked(10, 0) && !travelWatch.Blocked(14, 19) && travelWatch.Blocked(9.8f, 20), "travel tolerates detours but expires on pacing");
+		travelWatch = default;
+		Check(!travelWatch.Blocked(10, 21) && !travelWatch.Blocked(9.5f, 39) && !travelWatch.Blocked(12, 58)
+			&& travelWatch.Blocked(10, 59), "fresh orders and meaningful progress renew travel");
 		Check(FollowRecovery.SeparationSquared(3, 250, 4, true) == 25
 			&& FollowRecovery.SeparationSquared(3, 250, 4, false) == 62525
 			&& FollowRecovery.SeparationSquared(101, 250, 0, true) > 10000,
@@ -2528,6 +2619,28 @@ internal static class Program
 		Check(!StaffRefreshGate.CanExtend(0, 600) && !StaffRefreshGate.CanExtend(600, 600)
 			&& StaffRefreshGate.CanExtend(300, 600), "manual refill excludes full and expired timers");
 		var profile = SummonLifetimeProfile.Default;
+		float loanBond = SummonLifetimeProfile.LifetimeBond(20f, 80f);
+		Check(loanBond == 80f && SummonLifetimeProfile.LifetimeBond(80f, 20f) == 80f
+			&& SummonLifetimeProfile.LifetimeBond(20f, 0f) == 20f, "higher current bond only, including returned loans");
+		var ranksForTimer = new CreatureTrainingRecord.Attribute { Natural = 95, Allocated = 5 };
+		Check(Nearly(CreatureTrainingRecord.SummonDurationBonus(CreatureTrainingRecord.Effective(ranksForTimer,100,2.5f)),.20f)
+			&& Nearly(CreatureTrainingRecord.SummonDurationBonus(CreatureTrainingRecord.Effective(ranksForTimer,100,2.5f,10)),.25f),
+			"natural and allocated Focus include overflow for summons");
+		var practiceClock = new SummonClock { Remaining = 500d, Running = true };
+		var practice = new SummonPractice();
+		Check(practice.Collect(practiceClock,30)==0 && Nearly(practice.Collect(practiceClock,60),.1f)
+			&& practice.Collect(practiceClock,60)==0, "batch passive Focus without double counting");
+		practiceClock.Change(60,false);
+		Check(practice.Collect(practiceClock,200)==0 && Nearly(practice.Collect(practiceClock,200,60),.2f)
+			&& practice.Collect(practiceClock,200,-20)==0, "paused time and cap losses give no Focus, actual refill trains");
+		practiceClock.Change(300,true,2f);
+		Check(Nearly(practice.Collect(practiceClock,330),.1f), "Anchor trains on seconds consumed");
+		var focused = profile.WithBonuses(2f, CreatureTrainingRecord.SummonDurationBonus(100f));
+		double loanCap = 1350d * 1.2d * 1.2d * 1.08d;
+		Check(Math.Abs(focused.Full(50f, loanBond) - loanCap) < .001d
+			&& Math.Abs(focused.Refresh(loanCap - 1, 50f, loanBond) - loanCap) < .001d
+			&& Math.Abs(focused.Revived(50f, loanBond) - loanCap * .675d) < .001d
+			&& focused.Refresh(1, 50f, loanBond) == 111 && profile.Full(50f) == 1350, "Focus increases lifetime and revival without inflating refill amount or other summons");
 		foreach (var (level, full, refresh) in new[] { (-12, 600, 60), (0, 600, 60), (50, 1350, 110),
 			(100, 2100, 160), (200, 3600, 260), (300, 5100, 360), (500, 8100, 560) })
 		{
@@ -2661,6 +2774,9 @@ internal static class Program
 			&& !FadingRules.RestoreAsLost(FadingStage.Cooldown, 22L, 0L, 50f)
 			&& !FadingRules.RestoreAsLost(FadingStage.Cooldown, 22L, 21L, 0f)
 			&& !FadingRules.RestoreAsLost(FadingStage.Restoring, 22L, 0L, 0f), "saved deaths cannot revive and living or still-restoring companions remain intact");
+		Check(Nearly(FadingRules.DrakeStep(float.PositiveInfinity, false, .02f), -.04f)
+			&& Nearly(FadingRules.DrakeStep(.1f, false, 1f), -.1f)
+			&& FadingRules.DrakeStep(-.4f, false, .02f) == 0f, "drift on reload and clamp to surface");
 		Check(FadingRules.DrakeVerticalSpeed(float.PositiveInfinity, false) == -2f &&
 			FadingRules.DrakeVerticalSpeed(30f, true) == -2f &&
 			Nearly(FadingRules.DrakeVerticalSpeed(0.1f, false), -0.3f) &&

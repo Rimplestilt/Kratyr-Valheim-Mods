@@ -86,7 +86,11 @@ namespace Kratyr.Companions
 			Vector3 next = p.transform.position;
 			if ((position - next).sqrMagnitude >= 1f && (ZInput.GetButton("Forward") || ZInput.GetButton("Backward") || ZInput.GetButton("Left") || ZInput.GetButton("Right")
 				|| Mathf.Abs(ZInput.GetJoyLeftStickX()) + Mathf.Abs(ZInput.GetJoyLeftStickY()) > .1f))
+			{
 				activeUntil = now + 45f;
+				if (p.GetDoodadController() is Sadle saddle && saddle && p.IsAttached())
+					specialtyUntil[(int)Subclass.Ranger] = now + 90f;
+			}
 			position = next;
 			if (activeUntil <= now) return;
 			int leadership = Leadership.Level(p);

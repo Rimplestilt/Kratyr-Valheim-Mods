@@ -12,6 +12,15 @@ internal static class ComfortChecks
 	}
 	private static void Main()
 	{
+		foreach (var group in new[] { "SFX", "SFX_LARGE", "GUI" })
+		{
+			Check(ItemAudioRules.Destination(false, "MasterMixer", group, false) == group, "repair bundled " + group);
+			Check(ItemAudioRules.Destination(true, "MasterMixer", group, true) == null, "keep live " + group);
+		}
+		Check(ItemAudioRules.Destination(false, null, null, true) == "SFX", "unrouted effect");
+		Check(ItemAudioRules.Destination(false, null, null, false) == null, "leave unrelated sources alone");
+		Check(ItemAudioRules.Destination(false, "MasterMixer", "Music", true) == null, "preserve music");
+		Check(ItemAudioRules.Destination(false, "Custom", "SFX", true) == null, "preserve custom mixer");
 		Check(ContainerReachRules.Limit(4f, 2f) == 4f, "near chest retains normal range");
 		Check(ContainerReachRules.Limit(4f, 5.5f) == 5.75f, "far chest includes surface-to-origin offset");
 		Check(ContainerReachRules.Limit(4f, 5.5f) < 6f, "walking away still closes the chest");

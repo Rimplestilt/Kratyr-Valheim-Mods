@@ -190,7 +190,7 @@ namespace Kratyr.Companions
 			return (!NeedsEnemy(ability) || CanAttackTactically && !state.IsPassive)
 				&& (!NeedsIdle(ability) || continuing || !HasActiveAbilityOrder(data))
 				&& (ability != CompanionAbility.WorkDetail || customRange <= 0f || state.Controller == actor)
-				&& (IsTacticalFollower(data, state, actor) || riddenRest && CanRestMounted(data,state,actor)
+				&& (IsTacticalFollower(data, state, actor) || ability == CompanionAbility.Rest && CanRestOutsideParty(data,state,actor)
 					|| ability == CompanionAbility.IronClimb && BeastUtilities.CanClimb(data, state, actor));
 		}
 
@@ -522,9 +522,10 @@ namespace Kratyr.Companions
 			}
 		}
 
-		private static bool CanRestMounted(ZDO data,CompanionState state,long actor) =>
-			data.GetLong(ZDOVars.s_user)!=0 && RiderCanCommand(data,actor) && state.CanControl(actor)
-			&& (state.Owner==actor || state.Borrower==actor) && !state.AwaitingSlot
+		private static bool CanRestOutsideParty(ZDO data,CompanionState state,long actor) =>
+			(data.GetLong(ZDOVars.s_user)!=0
+				? RiderCanCommand(data,actor) && state.CanControl(actor) && (state.Owner==actor || state.Borrower==actor) && !state.AwaitingSlot
+				: Rules.CanRestParked(actor,state) && !HasStationOrder(data))
 			&& !CompanionFading.Blocking(data) && !Loyalty.BondBroken(data) && !Loyalty.RefusesFollow(data);
 
 		private static bool StationaryMount(MonsterAI ai,Character body) =>
@@ -546,8 +547,13 @@ namespace Kratyr.Companions
 			long now = Loyalty.Now;
 			var ability = AbilityOf(plan.Order);
 			int cooldown = CastCooldown(ability, plan.Rank, Specializations.PlayerRecord(plan.Actor));
-			if (ability == CompanionAbility.Rest)
-				cooldown = CreatureTrainingRecord.RestInterval(cooldown, AbilityProgression.RestFloor, CreatureTraining.Focus(data));
+			int floor = ability switch
+			{
+				CompanionAbility.Rest => AbilityProgression.RestFloor,
+				CompanionAbility.Cripple or CompanionAbility.BloodScent or CompanionAbility.Conditioning or CompanionAbility.Rally => 60,
+				_ => 1
+			};
+			cooldown = CreatureTraining.StartCooldown(data, cooldown, floor);
 			data.Set(CooldownKey(ability), now + cooldown);
 			if (ability == CompanionAbility.Rally) return; // The host distributes the shout after the worker confirms the cast.
 			if (ability == CompanionAbility.BloodScent)

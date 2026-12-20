@@ -25,6 +25,14 @@ namespace Kratyr.Companions
 			long actor = CompanionNetwork.HandlingActor(data, false);
 			return Strength(actor != 0 ? actor : data.GetLong(CompanionState.OwnerKey), choice);
 		}
+		// Mounted perks belong to the rider regardless of species, owner, loan or companion class.
+		internal static float Ranger(ZDO data, bool mountedOnly = false)
+		{
+			if (data == null || !Plugin.Active) return 0f;
+			long user = data.GetLong(ZDOVars.s_user);
+			if (user != 0L) return Strength(CompanionNetwork.SaddleActor(user), Subclass.Ranger);
+			return mountedOnly ? 0f : Benefits(data, Subclass.Ranger);
+		}
 		internal static float HuntPower(long actor) => 1f + .1f * Strength(actor, Subclass.Huntmaster);
 		internal static float ExplorePower(ZDO data) => 1f + .1f * Benefits(data, Subclass.Ranger);
 		internal static float Raised(ZDO data)
@@ -136,7 +144,7 @@ namespace Kratyr.Companions
 			var data = GameAccess.Data(creature);
 			float hunt = Slow(data);
 			float slow = hunt > 0f ? data.GetFloat(SlowMovement, .5f * hunt) : 0f;
-			float factor = (1f - slow) * (1f + .05f * Benefits(data, Subclass.Ranger))
+			float factor = (1f - slow) * (1f + .05f * Ranger(data))
 				* (1f + TargetPursuit.Speed(LeadershipAbilities.FocusRank(data)));
 			if (data == null || data.GetLong(ScentEnd) <= Loyalty.Now || creature.InAttack()) return factor;
 			var enemy = creature.GetComponent<MonsterAI>()?.GetTargetCreature();

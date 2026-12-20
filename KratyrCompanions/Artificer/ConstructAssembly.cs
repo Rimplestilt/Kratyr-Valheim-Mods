@@ -132,7 +132,7 @@ namespace Kratyr.Companions
 				fitted = AnimationCoreMaterials.Migrate(fitted);
 				return AnimationCoreMaterials.Valid(fitted);
 			}
-			return (part != ConstructPart.Chassis || FrameShape(item) != null) && ConstructMaterials.ValidPart(part, fitted, FrameUnits(item));
+			return (part != ConstructPart.Chassis || FrameShape(item)?.AcceptsFrame(fitted) == true) && ConstructMaterials.ValidPart(part, fitted, FrameUnits(item));
 		}
 
 		internal static ConstructPart? PartType(ItemDrop.ItemData item)
@@ -200,6 +200,7 @@ namespace Kratyr.Companions
 				&& !ConstructMaterials.OnlyGroup(complete, ConstructMaterialGroup.Hide)) return false;
 			if (!string.IsNullOrEmpty(input.Plates) && (part != ConstructPart.Chassis
 				|| input.Plates.Length != input.Shape.Plates || !ConstructMaterials.ValidPlating(input.Plates))) return false;
+			if (part == ConstructPart.Chassis && !input.Shape.AcceptsFrame(complete)) return false;
 			if (part == ConstructPart.Chassis && input.Item == null && (input.Slots < 0 || input.Slots > input.Shape.MaxSlots)) return false;
 			if (input.Item == null)
 			{
@@ -210,7 +211,19 @@ namespace Kratyr.Companions
 					foreach (string prefab in JointMaterials.Extras(extras.Substring(0, ConstructMaterials.JointResin), extras.Substring(ConstructMaterials.JointResin))) AddCost(prefab, 1);
 				}
 				else foreach (var (prefab, count) in Recipe(part)) AddCost(prefab, count);
-				if (part == ConstructPart.Chassis) AddCost(CatalystFor(pack, input.Shape), input.Shape.CatalystCount);
+				if (part == ConstructPart.Chassis)
+				{
+					var shape = input.Shape;
+					if (!shape.FullTroll) AddCost(CatalystFor(pack, shape), shape.CatalystCount);
+					else
+					{
+						var bench = ConstructWorkbench.MaterialBench;
+						int frost = shape.FrostCount(CountMaterial(pack, shape.Catalyst), CountMaterial(pack, ConstructChassis.FrostTrophy),
+							NearbyBenchCraft.Count(bench, shape.Catalyst), NearbyBenchCraft.Count(bench, ConstructChassis.FrostTrophy));
+						if (frost > 0) AddCost(ConstructChassis.FrostTrophy, frost);
+						if (frost < shape.CatalystCount) AddCost(shape.Catalyst, shape.CatalystCount - frost);
+					}
+				}
 			}
 			foreach (var (prefab, count) in ConstructMaterials.MaterialCosts(input.Additions + input.Plates)) AddCost(prefab,count);
 			if(includeSlots && part==ConstructPart.Chassis && input.Item==null) AddSlotCosts(costs,pack,0,input.Slots,slotBill);
@@ -707,11 +720,10 @@ namespace Kratyr.Companions
 				if(!CreateRemovedPart(materials,ConstructPart.Chassis,100f,out plannedForm)) return "The planned Form is unavailable.";
 				var formCosts = new Dictionary<string,int>();
 				if (!QuotePart(pack,ConstructPart.Chassis,form,formCosts,out _,includeSlots:false)) return "Invalid Form plan.";
-				string catalyst = form.Shape.BilledCatalyst(costs);
 				foreach (var pair in slotBill)
 				{
 					formCosts.TryGetValue(pair.Key,out int amount);
-					formCosts[pair.Key] = amount + pair.Value - (pair.Key == catalyst ? form.Shape.CatalystCount : 0);
+					formCosts[pair.Key] = amount + pair.Value - form.Shape.FixedTrophies(pair.Key, costs);
 				}
 				RecordFormBill(plannedForm, formCosts, costs, inputs);
 				result.m_customData[GolemComponentSnapshot.Key(ConstructPart.Chassis)]=GolemComponentSnapshot.Capture(plannedForm);
@@ -881,9 +893,15 @@ namespace Kratyr.Companions
 
 		private static void ReserveCatalyst(Dictionary<string,int> reserved, ConstructChassis shape, Dictionary<string,int> costs)
 		{
-			string catalyst = shape.BilledCatalyst(costs);
-			reserved.TryGetValue(catalyst, out int count);
-			reserved[catalyst] = count + shape.CatalystCount;
+			Reserve(shape.Catalyst);
+			if (shape.Troll) Reserve(ConstructChassis.FrostTrophy);
+			void Reserve(string catalyst)
+			{
+				int amount = shape.FixedTrophies(catalyst, costs);
+				if (amount == 0) return;
+				reserved.TryGetValue(catalyst, out int count);
+				reserved[catalyst] = count + amount;
+			}
 		}
 
 		// The owner of the crafting inventory commits the result. Attribute shared material

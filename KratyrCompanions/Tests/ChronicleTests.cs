@@ -132,13 +132,18 @@ internal static class ChronicleTests
 		var supportedTracks=ChronicleCatalog.Tracks.Where(t=>ChronicleMetrics.Supports(t.Metric)).ToArray();
 		var stages=supportedTracks.SelectMany(t=>t.Stages).ToArray();
 		Console.WriteLine("Chronicle economy "+stages.Length+" stages, "+stages.Sum(s=>s.Points)+" MP. "+string.Join(", ",stages.GroupBy(s=>s.Rank).OrderBy(g=>g.Key).Select(g=>g.Key+" "+g.Count()+" / "+g.Sum(s=>s.Points))));
-		Check(ChronicleCatalog.Tracks.Count==233 && ChronicleCatalog.Tracks.Sum(t=>t.Stages.Count)==863,"complete authored catalog");
-		Check(ChronicleCatalog.Tracks.SelectMany(t=>Enumerable.Range(1,t.Stages.Count).Select(t.StageId)).Distinct().Count()==863,"unique stage identities");
+		Check(ChronicleCatalog.Tracks.Count==234 && ChronicleCatalog.Tracks.Sum(t=>t.Stages.Count)==864,"complete authored catalog");
+		Check(ChronicleCatalog.Tracks.SelectMany(t=>Enumerable.Range(1,t.Stages.Count).Select(t.StageId)).Distinct().Count()==864,"unique stage identities");
 		var loan=new ServiceProgress{Borrowed=3600};
 		Check(!loan.Observe(50,55,true) && !loan.Observe(55,50,true) && !loan.Observe(50,55,true) && loan.Growth==5,"decay cannot farm high-water growth");
 		Check(loan.Observe(55,100,true) && !loan.Observe(90,100,true),"borrower crosses maximum once");
 		Check(!new ServiceProgress{Borrowed=3600}.Observe(100,100,true) && !new ServiceProgress{Borrowed=3599}.Observe(0,100,true)
 			&& !new ServiceProgress{Borrowed=3600}.Observe(91,100,true) && !new ServiceProgress{Borrowed=3600}.Observe(0,100,false),"reject idle, received maximum, non-loan and low growth");
+		var gift=new ChronicleRecord(DateTime.UtcNow.Ticks);
+		gift.Accept(1,ChronicleActivity.Id("deed.summon_transfer"),1);
+		gift.Accept(2,ChronicleActivity.Id("deed.summon_transfer"),2);
+		Check(gift.Available==100 && gift.Milestones.View(gift.Snapshot,t=>true).TierCounts.SequenceEqual(new[]{0,0,1,0,0,0}),
+			"repeat transfers earn a single Gold medal");
 		var gold=new ChronicleRecord(DateTime.UtcNow.Ticks);
 		gold.Accept(1,ChronicleActivity.Id("loan.borrowed_bonded"),1);
 		gold.Accept(1,ChronicleActivity.Id("loan.borrowed_bonded"),1);

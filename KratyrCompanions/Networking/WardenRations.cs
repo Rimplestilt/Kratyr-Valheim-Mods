@@ -223,7 +223,9 @@ namespace Kratyr.Companions
 			data.Set(ActorKey, actor);
 			data.Set(EarnedKey, 0f);
 			data.Set(LimitKey, amount);
+			cooldown *= 1f - CreatureTraining.Focus(data);
 			data.Set(StateKey, new Vector3(time, cooldown, time > 0f ? amount : 0f));
+			if (cooldown > 0f) CreatureTraining.PracticeCooldown(data);
 			var clock = clocks.GetOrCreateValue(creature);
 			clock.Running = true;
 			clock.Last = Time.timeAsDouble;

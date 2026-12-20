@@ -24,12 +24,16 @@ namespace Kratyr.Companions
 		private static float RepairMultiplier(ZDO data, Specializations.Handling handling) =>
 			CreatureTraining.HealingMultiplier(data) * (1f + handling[HandlingEffect.Recovery]);
 
+		private const string RepairPaceKey = "KC_Construct.RepairPace";
 		private const string RepairRankKey = "KC_Construct.HealingRank";
 		private void StartRepairCycle(ZDO data, long actor, int rank = 1)
 		{
 			float power = RepairPower(actor);
 			data.Set(RepairPowerKey, power);
 			data.Set(RepairRankKey, rank);
+			// The repair channel and its cooldown run together. Speed both clocks equally.
+			data.Set(RepairPaceKey, 1f - CreatureTraining.Focus(data));
+			CreatureTraining.PracticeCooldown(data);
 			StoreRepair(data, RepairProgress.Start(Body.GetMaxHealth(), power, rank));
 		}
 		private RepairProgress ReadRepair(ZDO data)
@@ -45,10 +49,11 @@ namespace Kratyr.Companions
 		{
 			var data = Data;
 			var state = ReadRepair(data);
+			float pace = state.Active ? data.GetFloat(RepairPaceKey, 1f) : 1f - CreatureTraining.Focus(data);
 			if (!state.Active) state = RepairProgress.Start(Body.GetMaxHealth(), RepairPower(player.GetPlayerID()), CompanionAbilities.LocalRank(CompanionAbility.Repair));
 			float possible = state.RemainingHealth * RepairMultiplier(data, Specializations.BenefitsFor(data));
 			float missing = Mathf.Max(0f, Body.GetMaxHealth() - Body.GetHealth());
-			return (Mathf.Min(possible, missing), Mathf.CeilToInt(state.Seconds));
+			return (Mathf.Min(possible, missing), Mathf.CeilToInt(state.Seconds * pace));
 		}
 
 		internal string RepairEstimate(Player player)
@@ -60,8 +65,8 @@ namespace Kratyr.Companions
 		internal string RepairStatus()
 		{
 			var state = ReadRepair(Data);
-			if (state.Active) return $"$kc_artificer_repairing · {Mathf.CeilToInt(state.Seconds)}s";
-			return state.Cooldown > 0f ? $"$kc_artificer_repair_cooldown · {Mathf.CeilToInt(state.Cooldown)}s" : "";
+			if (state.Active) return $"$kc_artificer_repairing · {Mathf.CeilToInt(state.Seconds * Data.GetFloat(RepairPaceKey, 1f))}s";
+			return state.Cooldown > 0f ? $"$kc_artificer_repair_cooldown · {Mathf.CeilToInt(state.Cooldown * Data.GetFloat(RepairPaceKey, 1f))}s" : "";
 		}
 
 		internal static Construct Find(ZDOID id)
@@ -209,7 +214,7 @@ namespace Kratyr.Companions
 			}
 			var handling = Specializations.BenefitsFor(data);
 			float multiplier = RepairMultiplier(data, handling);
-			var next = current.Advance(elapsed, (maximum - health) / multiplier, out float healing);
+			var next = current.Advance(elapsed / Mathf.Clamp(data.GetFloat(RepairPaceKey, 1f), .85f, 1f), (maximum - health) / multiplier, out float healing);
 			StoreRepair(data, next);
 			if (health <= 0f || healing <= 0f) return;
 			Body.SetHealth(Mathf.Min(maximum, health + healing * multiplier));

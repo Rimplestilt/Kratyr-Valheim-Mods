@@ -182,6 +182,7 @@ namespace Kratyr.Companions
 			yield return new ChronicleTrack("taming.bonded_mounts", "Breeding & Riding", "", "taming.bonded_mounts", "The Rider's Bond", "Unique genuine mounts with max personal bond and at least 25 valid mounted km", new MedalStage(MedalRank.Bronze, 1), new MedalStage(MedalRank.Silver, 3), new MedalStage(MedalRank.Gold, 7), new MedalStage(MedalRank.Platinum, 15), new MedalStage(MedalRank.Legendary, 30));
 			yield return new ChronicleTrack("taming.breed_species", "Breeding & Riding", "", "taming.breed_species", "Keeper of the Bloodlines", "Distinct canonically identified species bred by player through verified genuine live offspring", new MedalStage(MedalRank.Bronze, 2), new MedalStage(MedalRank.Silver, 4), new MedalStage(MedalRank.Gold, 6), new MedalStage(MedalRank.Platinum, 10), new MedalStage(MedalRank.Legendary, 15));
 			yield return new ChronicleTrack("taming.offsp_traits", "Breeding & Riding", "", "taming.offsp_traits", "In Their Footsteps", "Unique genuinely owner-attributed offspring inheriting at least one verified parent trait (no manual editing)", new MedalStage(MedalRank.Bronze, 1), new MedalStage(MedalRank.Silver, 5), new MedalStage(MedalRank.Gold, 15), new MedalStage(MedalRank.Platinum, 50), new MedalStage(MedalRank.Legendary, 150));
+			yield return new ChronicleTrack("deed.summon_transfer", "Loans & Transfers", "", "deed.summon_transfer", "A Spirit Entrusted", "Permanently transfer a summon to a borrower who has reached 100 Bond with it", new MedalStage(MedalRank.Gold, 1));
 		}
 	}
 }

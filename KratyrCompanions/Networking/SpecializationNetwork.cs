@@ -112,7 +112,7 @@ namespace Kratyr.Companions
 			return state;
 		}
 
-		private static long SaddleActor(long saddleUser)
+		internal static long SaddleActor(long saddleUser)
 		{
 			if (saddleUser == 0L) return 0L;
 			var local = Player.m_localPlayer;

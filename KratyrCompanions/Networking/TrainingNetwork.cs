@@ -7,12 +7,13 @@ namespace Kratyr.Companions
 	internal static partial class CompanionNetwork
 	{
 		private const string TrainingRequestRpc = "KC_TrainingRequest_v3", TrainingApplyRpc = "KC_TrainingApply_v3", TrainingResultRpc = "KC_TrainingResult_v3";
+		private const string FocusPracticeRpc = "KC_FocusPractice_v1";
 		private const string TrainingAwardRpc = "KC_TrainingAward_v1";
 		private sealed class PendingTraining
 		{
 			internal long Receipt, VictoryHandler;
 			internal float Amount, Deadline, Retry, Ranged;
-			internal bool Kill, Boss, VerifiedVictory;
+			internal bool Kill, Boss, VerifiedVictory, Focus;
 		}
 		private static readonly Dictionary<ZDOID, Queue<PendingTraining>> trainingAwards = new Dictionary<ZDOID, Queue<PendingTraining>>();
 		private static readonly List<ZDOID> trainingFinished = new List<ZDOID>();
@@ -27,6 +28,7 @@ namespace Kratyr.Companions
 			rpc.Register<ZPackage>(TrainingApplyRpc, ReceiveTrainingApply);
 			rpc.Register<ZPackage>(TrainingResultRpc, ReceiveTrainingResult);
 			rpc.Register<ZPackage>(TrainingAwardRpc, ReceiveTrainingAward);
+			rpc.Register<ZPackage>(FocusPracticeRpc, ReceiveFocusPractice);
 		}
 
 		internal static void RequestTraining(ZDOID id, int[] allocation, int revision, int request, int option = CreatureTraining.AllocatePoints)
@@ -190,6 +192,18 @@ namespace Kratyr.Companions
 			=> CompanionMenu.TrainingResult(id, request, clearDraft, message);
 
 		internal static void QueueCombatTraining(ZDO data, float amount, bool kill, bool boss, long handler, bool verifiedVictory, float ranged)
+			=> QueueTraining(data, amount, kill, boss, handler, verifiedVictory, ranged, false);
+
+		internal static void QueueFocusPractice(ZDO data, float amount)
+		{
+			var settings = CreatureTraining.Settings;
+			if (!settings.Natural || !CreatureTraining.EarnsExperience(data) ||
+				CreatureTraining.Read(data) is not CreatureTrainingRecord record ||
+				record.Attributes[(int)CreatureAttribute.Focus].Natural >= settings.NaturalCap) return;
+			QueueTraining(data, amount, false, false, 0L, false, 0f, true);
+		}
+
+		private static void QueueTraining(ZDO data, float amount, bool kill, bool boss, long handler, bool verifiedVictory, float ranged, bool focus)
 		{
 			if (!IsReady || !IsHost || data == null || pendingTrainingCount >= 1024) return;
 			if (!trainingAwards.TryGetValue(data.m_uid, out var queue))
@@ -199,7 +213,7 @@ namespace Kratyr.Companions
 			nextReceipt = Math.Max(DateTime.UtcNow.Ticks, Math.Max(nextReceipt, saved) + 1L);
 			queue.Enqueue(new PendingTraining
 			{
-				Receipt = nextReceipt, Amount = amount, Ranged = ranged, Kill = kill, Boss = boss, VerifiedVictory=verifiedVictory, VictoryHandler = kill && (CompanionCare.Enabled || ExperienceArchive.Enabled) ? handler : 0L,
+				Receipt = nextReceipt, Focus = focus, Amount = amount, Ranged = ranged, Kill = kill, Boss = boss, VerifiedVictory=verifiedVictory, VictoryHandler = kill && (CompanionCare.Enabled || ExperienceArchive.Enabled) ? handler : 0L,
 				Deadline = Time.unscaledTime + 15f
 			});
 			pendingTrainingCount++;
@@ -233,7 +247,7 @@ namespace Kratyr.Companions
 					bool recorded=data!=null && CreatureTraining.Read(data)?.LastCombatAward >= pending.Receipt;
 					if (data == null || pending.Deadline <= now || recorded)
 					{
-						if(recorded) Chronicle.HistoryChanged(data);
+						if(recorded && !pending.Focus) Chronicle.HistoryChanged(data);
 						queue.Dequeue();
 						pendingTrainingCount--;
 						continue;
@@ -242,11 +256,17 @@ namespace Kratyr.Companions
 					pending.Retry = now + 0.7f;
 					if (!CreatureTraining.EarnsExperience(data)) break;
 					if (data.IsOwner())
-						CreatureTraining.Award(data, pending.Amount, TrainingActivity.Combat, pending.Receipt, pending.Kill, pending.Boss, pending.VictoryHandler,pending.VerifiedVictory,pending.Ranged);
+						CreatureTraining.Award(data, pending.Amount, pending.Focus ? TrainingActivity.FocusPractice : TrainingActivity.Combat, pending.Receipt, pending.Kill, pending.Boss, pending.VictoryHandler,pending.VerifiedVictory,pending.Ranged);
 					else if (ZNet.instance.GetPeer(data.GetOwner()) is ZNetPeer peer && TamedProgression.SupportsPeer(peer))
 					{
 						var packet = new ZPackage(); packet.Write(entry.Key); packet.Write(pending.Receipt);
-						packet.Write(pending.Amount); packet.Write(pending.Kill); packet.Write(pending.Boss); packet.Write(pending.Ranged);
+						packet.Write(pending.Amount);
+						if (pending.Focus)
+						{
+							registered.InvokeRoutedRPC(peer.m_uid, FocusPracticeRpc, packet);
+							break;
+						}
+						packet.Write(pending.Kill); packet.Write(pending.Boss); packet.Write(pending.Ranged);
 						if (pending.VictoryHandler != 0 || pending.VerifiedVictory) packet.Write(pending.VictoryHandler);
 						if(pending.VerifiedVictory) packet.Write(true);
 						registered.InvokeRoutedRPC(peer.m_uid, TrainingAwardRpc, packet);
@@ -258,6 +278,19 @@ namespace Kratyr.Companions
 			foreach (var id in trainingFinished) trainingAwards.Remove(id);
 			trainingFinished.Clear();
 		}
+		private static void ReceiveFocusPractice(long sender, ZPackage packet)
+		{
+			if (IsHost || ZNet.instance.GetServerPeer()?.m_uid != sender) return;
+			try
+			{
+				var data = ZDOMan.instance.GetZDO(packet.ReadZDOID());
+				float amount = ReadAmount(packet, out long receipt);
+				if (data != null && receipt > 0 && packet.GetPos() == packet.Size() && GameAccess.SummonerId(data) != 0L)
+					CreatureTraining.Award(data, amount, TrainingActivity.FocusPractice, receipt);
+			}
+			catch (Exception ex) { Plugin.Log.LogWarning("Could not apply Focus practice. " + ex.Message); }
+		}
+
 		private static void ReceiveTrainingAward(long sender, ZPackage packet)
 		{
 			if (IsHost || ZNet.instance.GetServerPeer()?.m_uid != sender) return;

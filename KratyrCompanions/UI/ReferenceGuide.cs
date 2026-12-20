@@ -65,7 +65,7 @@ namespace Kratyr.Companions
                 string mount=mounting ? row.Id switch
                 {
                     CreatureAttribute.Strength=>"Rank 100    +10% acceleration, +60% carry strength and +2 degrees of slope.\nStamina costs    Sprint -3%, jump -4%. Flight gains acceleration, climb speed and range.",
-                    CreatureAttribute.Focus=>"At rank 100, save 10% on Drake attacks and 12.5% on other mount attacks.",
+                    CreatureAttribute.Focus=>"At rank 100, creature cooldowns are 15% shorter and summons last 20% longer. Mounted attacks save 10% stamina on Drakes and 12.5% on other mounts.",
                     CreatureAttribute.Discipline=>"At rank 100, save 10% on Drake attacks and 12.5% on other mount attacks. Also improves airborne steering, braking and descent.",
                     CreatureAttribute.Agility=>"Mounted jumps train Agility and improve jump height.\nRank 100    +8% turn speed, +1.5% jog speed, +3% sprint speed and -12% jump cost. In flight, improves speed, turning, braking and descent.",
                     CreatureAttribute.Endurance=>"Mounted swimming trains Endurance. It improves swim speed and acceleration.\nRank 100    +50% mount stamina (scales past 100), +30% carry strength and -10% fall damage.\nStamina costs    Sprint -9%, jump -6%, swim -20%. Extends Seeker power and glide.",

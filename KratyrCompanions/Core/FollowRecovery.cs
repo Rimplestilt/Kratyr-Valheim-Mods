@@ -25,6 +25,32 @@ namespace Kratyr.Companions
 		internal static bool RemoteDrakeFlight(long rider, long occupant, long landed)
 			=> rider != 0L && rider == occupant && rider != landed;
 
+		internal static bool AcrossLip(float goalDistance, float alignment, float faceDistance)
+			=> alignment > 0f && goalDistance * alignment >= faceDistance + .05f;
+
+		internal static bool ShortDrop(float drop, float targetDrop)
+			=> drop >= .12f && drop <= 1.25f && drop <= targetDrop + .2f;
+		internal const float StepHeight = .5f;
+		internal static float RiseLimit(float jumpHeight) => Math.Max(StepHeight, Math.Min(1.6f, jumpHeight - .18f));
+		internal static bool CanLand(float rise, float jumpHeight, float distance, float reach)
+			=> rise >= .1f && rise <= RiseLimit(jumpHeight) && distance > 0f
+				&& distance <= (rise <= StepHeight ? Math.Max(3.5f, reach) : reach);
+
+		internal struct TravelProgress
+		{
+			private float best, deadline;
+			internal bool Blocked(float distance, float now)
+			{
+				// Lateral detours get time to work. Pacing back and forth cannot renew the order.
+				if (deadline == 0f || distance <= best - .5f)
+				{
+					best = distance;
+					deadline = now + 20f;
+				}
+				return now >= deadline;
+			}
+		}
+
 		internal const int DetourCount = 8;
 		internal const float RetrySeconds = 3f;
 		internal const float StallSeconds = 2.5f;

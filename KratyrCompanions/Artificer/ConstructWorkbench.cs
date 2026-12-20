@@ -976,7 +976,12 @@ namespace Kratyr.Companions
 				var trophy = ObjectDB.instance.GetItemPrefab(catalyst).GetComponent<ItemDrop>();
 				string trophyName = Localization.instance.Localize(trophy.m_itemData.m_shared.m_name);
 				int stock = MaterialCount(pack, catalyst);
-				if (input.Shape.Catalyst == ConstructChassis.ForestTrophy)
+				if (input.Shape.FullTroll)
+				{
+					stock = MaterialCount(pack, ConstructChassis.ForestTrophy) + MaterialCount(pack, ConstructChassis.FrostTrophy);
+					trophyName = "Troll Trophy (Forest or Frost, any mix)";
+				}
+				else if (input.Shape.Catalyst == ConstructChassis.ForestTrophy)
 					trophyName += stock == 0 ? " (Forest or Frost)" : catalyst == ConstructChassis.FrostTrophy ? " (Frost)" : " (Forest)";
 				if(Button($"<color={RequiredColor}>{(plan.ImageOpen ? "−" : "+")} Catalyst · Required · {Math.Min(input.Shape.CatalystCount,stock)}/{input.Shape.CatalystCount}</color>",true))
 					pending=()=>plan.ImageOpen=!plan.ImageOpen;
@@ -1302,6 +1307,8 @@ namespace Kratyr.Companions
 		{
 			var options = OptionsFor(part, plates, plan.Blank == null);
 			var input = plan.Input(part);
+			if (!plates && part == ConstructPart.Chassis && input.Shape.Drake)
+				options = options.FindAll(option => option.Prefab == "Wood");
 			int capacity = (plates ? input.Shape.Plates : part == ConstructPart.Core
 				? AnimationCoreMaterials.ProtectionUnits : ConstructMaterials.Units(part, input.RawUnits)) - installed.Length;
 			DrawMaterialGrid(player, pack, plates ? "Plating" : part == ConstructPart.Core ? "Protection" : ConstructAssembly.Label(part),

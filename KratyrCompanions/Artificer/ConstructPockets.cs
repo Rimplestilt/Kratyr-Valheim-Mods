@@ -35,7 +35,7 @@ namespace Kratyr.Companions
 		internal const string FormSlots = "KC.Form.ModuleSlots";
 		internal static int Purchased(ItemDrop.ItemData item, ConstructChassis shape)
 			=> item != null && item.m_customData.TryGetValue(FormSlots, out var text) && int.TryParse(text, out var slots)
-				? Mathf.Clamp(slots, 0, shape.MaxSlots) : 1;
+				? Mathf.Clamp(slots, 0, shape.SavedSlotLimit) : 1;
 		internal static int InstalledExtent(ZDO data)
 		{
 			for (int i = ModuleSlots - 1; i >= 0; i--)
@@ -46,7 +46,7 @@ namespace Kratyr.Companions
 			code.IndexOf("extramodule:1",StringComparison.Ordinal)>=0 ? 1 : 0;
 		internal static int Total(ItemDrop.ItemData form, ConstructChassis shape,bool kit=false)
 			=> Purchased(form,shape)+Extra(GolemAugments.Read(form,kit ? GolemAugments.KeyFor(ConstructPart.Chassis) : GolemAugments.Key));
-		internal static int Available(ZDO data) => Mathf.Max(InstalledExtent(data),Mathf.Clamp(data.GetInt(FormSlots,1),0,Construct.ShapeOf(data)?.MaxSlots ?? 1)+Extra(data.GetString(GolemAugments.KeyFor(ConstructPart.Chassis))));
+		internal static int Available(ZDO data) => Mathf.Max(InstalledExtent(data),Mathf.Clamp(data.GetInt(FormSlots,1),0,Construct.ShapeOf(data)?.SavedSlotLimit ?? 1)+Extra(data.GetString(GolemAugments.KeyFor(ConstructPart.Chassis))));
 		private static readonly int[] storageKeys = Enumerable.Range(0, ModuleSlots)
             .Select(i => (i == 0 ? TierKey : i == 1 ? SecondTierKey : "KC.Module.Storage" + i).GetStableHashCode()).ToArray();
         private static int StorageKey(int slot) => (uint)slot < storageKeys.Length ? storageKeys[slot] : ("KC.Module.Storage" + slot).GetStableHashCode();

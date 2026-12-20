@@ -13,6 +13,8 @@ namespace Kratyr.Taming
 		private static Func<ZDO,long,(float Bonus,float Bond,float Cap)> jumpMods;
 		private static Func<ZDO,(float Speed,float Acceleration,float TraitSpeed,float TraitAcceleration)> swimMods;
 		private static Func<Sadle,float,float> effectiveCost;
+		private static Func<ZDO,float> rangerSpeed;
+		internal static float RangerSpeed(ZDO data) => paired && data != null && rangerSpeed != null ? rangerSpeed(data) : 1f;
 		private static Func<bool> sprint;
 		private static bool paired, external, autoSprint;
 		private static int sprintFrame;
@@ -29,6 +31,7 @@ namespace Kratyr.Taming
 				jumpMods=Read<Func<ZDO,long,(float,float,float)>>("JumpModifiersV1");
 				swimMods=Read<Func<ZDO,(float,float,float,float)>>("SwimModifiersV1");
 				effectiveCost=Read<Func<Sadle,float,float>>("MountCostV1");
+				rangerSpeed=bridge.GetMethod("MountRangerSpeedV1") == null ? null : Read<Func<ZDO,float>>("MountRangerSpeedV1");
 				sprint=Read<Func<bool>>("SprintPressedV1");
 				Read<Action<Func<Character,bool>>>("SetMobilityOwnerV1")(Owns);
 				paired=true;
@@ -453,7 +456,7 @@ namespace Kratyr.Taming
                     __instance.m_swimSpeed=Math.Max(__instance.m_swimSpeed,Math.Min(result.Speed*load,1f));
                     __instance.m_swimAcceleration=Math.Max(.5f,__instance.m_swimAcceleration);
                 }
-				__instance.m_swimSpeed*=RideHandling.Pace(RideHandling.Overweight);
+				__instance.m_swimSpeed*=RideHandling.Pace(RideHandling.Overweight)*RangerSpeed(ride.Data);
                 if (ride.Species=="Hatchling")
                 {
                     __instance.m_swimDepth=DrakeDepth;

@@ -26,7 +26,7 @@ namespace Kratyr.Companions
 		internal bool Valid => Part switch
 		{
 			ConstructPart.Chassis => Shape != null && Slots >= 0 && Slots <= Shape.MaxSlots &&
-				Mix.Length == Shape.Materials && ConstructMaterials.ValidPart(Part, Mix, Shape.Materials) &&
+				Mix.Length == Shape.Materials && Shape.AcceptsFrame(Mix) && ConstructMaterials.ValidPart(Part, Mix, Shape.Materials) &&
 				(Extras.Length == 0 || Extras.Length == Shape.Plates && ConstructMaterials.ValidPlating(Extras)),
 			ConstructPart.Joints => Mix.Length == ConstructMaterials.JointUnits && ConstructMaterials.ValidPart(Part, Mix)
 				&& ConstructMaterials.OnlyGroup(Mix, ConstructMaterialGroup.Hide) && ConstructMaterials.ValidJointExtras(Extras),

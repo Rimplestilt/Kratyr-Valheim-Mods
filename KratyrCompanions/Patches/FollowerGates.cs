@@ -71,11 +71,8 @@ namespace Kratyr.Companions
 				&& Vector3.Dot(from - gate.transform.position, across) < 0f
 				&& Mathf.Abs(Vector3.Dot(from - gate.transform.position, Vector3.Cross(Vector3.up, across))) <= 2f;
 
-		internal static bool StaffGate(MonsterAI ai, Vector3 target)
+		internal static bool StaffBlocked(MonsterAI ai, Vector3 target)
 		{
-			if (openGates.Count == 0 || (CompanionNetwork.Navigation & FollowNavigation.Detours) == 0
-				|| !ai.TryGetComponent<Character>(out var creature) || creature.IsFlying() || creature.IsSwimming()
-				|| creature.IsTeleporting() || GameAccess.Tame(ai)?.HaveRider() == true) return false;
 			float now = Time.time;
 			var position = ai.transform.position;
 			if (!staffRoutes.TryGetValue(ai, out var route) || route.LastHandlerPosition != target
@@ -83,11 +80,21 @@ namespace Kratyr.Companions
 			{
 				staffRoutes.Remove(ai);
 				route = new Route { LastHandlerPosition = target };
+				route.StartLeg(position, now);
 				staffRoutes.Add(ai, route);
 			}
 			route.LastUpdate = now;
 			route.LastPosition = position;
-			return SteerGate(ai, creature, route, position, target, now, true);
+			return route.Travel.Blocked(Vector3.Distance(position, target), now);
+		}
+
+		internal static bool StaffGate(MonsterAI ai, Vector3 target)
+		{
+			if (openGates.Count == 0 || (CompanionNetwork.Navigation & FollowNavigation.Detours) == 0
+				|| !ai.TryGetComponent<Character>(out var creature) || creature.IsFlying() || creature.IsSwimming()
+				|| creature.IsTeleporting() || GameAccess.Tame(ai)?.HaveRider() == true) return false;
+			return staffRoutes.TryGetValue(ai, out var route)
+				&& SteerGate(ai, creature, route, ai.transform.position, target, Time.time, true);
 		}
 
 		private static bool SteerGate(BaseAI ai, Character creature, Route route, Vector3 from, Vector3 target, float now, bool approach)

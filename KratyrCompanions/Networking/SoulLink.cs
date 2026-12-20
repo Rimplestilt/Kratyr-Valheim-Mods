@@ -627,7 +627,7 @@ namespace Kratyr.Companions
 			{
 				int amount=ledger.GetInt(SacrificeEssence);
 				var reward=amount>0 ? new SoulEssence.Reward(actor,0,amount,0,false) : default;
-				return SoulEssence.CreditSubsume(ledger.GetZDOID(OriginalKey),reward);
+				return SoulEssence.CreditSubsume(ledger.GetZDOID(OriginalKey),reward,ledger.GetBool("KC.Chronicle.Recall"));
 			}
 			public void GrantHealing()=>SoulEssence.GrantHealing(Wallet,actor,ledger.GetLong(SacrificeHealing));
 			public void Complete()

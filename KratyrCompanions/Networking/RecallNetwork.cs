@@ -87,6 +87,7 @@ namespace Kratyr.Companions
 			banks.Clear();
 			orphanedBanks.Clear();
 			active.Clear();
+			healthChecks.Clear();
 			cooldowns.Clear();
 			localPayment = null;
 			localTravel = null;
@@ -521,7 +522,7 @@ namespace Kratyr.Companions
 				data.Set(ZDOVars.s_patrolPoint, point);
 				if (obj) obj.GetComponent<BaseAI>()?.SetPatrolPoint();
 			}
-			if (action == Request.Call) data.Set(CallReadyKey, RecallContent.Now + callCooldown);
+			if (action == Request.Call) data.Set(CallReadyKey, RecallContent.Now + CreatureTraining.StartCooldown(data, callCooldown, RecallRules.MinCallCooldown));
 			data.Set(MoveKey, id);
 			if (obj && (action == Request.Travel || action == Request.Call && CompanionFading.Blocking(data))) obj.GetComponent<ZSyncTransform>()?.SyncNow();
 			ZDOMan.instance.ForceSendZDO(data.m_uid);
@@ -553,6 +554,7 @@ namespace Kratyr.Companions
 		{
 			if (!NetworkReady) return;
 			CheckTravelNotice();
+			if (healthChecks.Count>0) CheckTravelHealth();
 			if (Ready && Time.unscaledTime >= nextEffectCheck)
 			{
 				nextEffectCheck = Time.unscaledTime + 1f;

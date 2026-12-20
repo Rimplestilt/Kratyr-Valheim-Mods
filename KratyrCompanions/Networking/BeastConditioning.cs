@@ -111,7 +111,7 @@ namespace Kratyr.Companions
 					long now = Loyalty.Now;
 					data.Set(Bonus, AbilityProgression.ConditioningBonus(rank));
 					data.Set(Until, now + AbilityProgression.ConditioningDuration(rank));
-					data.Set(Beastmaster.ConditionReady, now + CompanionNetwork.AbilityCooldown(CompanionAbility.Conditioning, rank));
+					data.Set(Beastmaster.ConditionReady, now + CreatureTraining.StartCooldown(data, CompanionNetwork.AbilityCooldown(CompanionAbility.Conditioning, rank), 60));
 					Chronicle.LocalActivity(player, "ability.conditioning.activations");
 					Chronicle.LocalActivity(player, "ability.conditioning.targets");
 					player.Message(MessageHud.MessageType.Center, beast.GetHoverName() + " is conditioned");

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.31
+
+- Rejoining after saving in the saddle tries to put you back on the same mount. It must be within three metres of its saved position, available and still yours to ride. Dismount before logging out to cancel the return ride.
+- With Kratyr Companions, Ranger now increases mounted swimming and flight speed. Landing protection scales up to 10% at Ranger rank 100.
+
 ## 0.9.29
 
 - Mounted sprint checks use the mount’s stamina even when other mods change the run input labels.

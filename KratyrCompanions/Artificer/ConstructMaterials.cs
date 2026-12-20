@@ -471,7 +471,7 @@ namespace Kratyr.Companions
 			bool oldCore = (preservedLegacyParts & 2) != 0;
 			bool oldJoints = (preservedLegacyParts & 4) != 0;
 			if ((uint)preservedLegacyParts > 15 || !legacyFrameRecipe && frameUnits != shape.Materials
-				|| oldChassis && !legacyFrameRecipe || chassis?.Length != (oldChassis ? OldChassisUnits : frameUnits)
+				|| !shape.AcceptsFrame(chassis) || oldChassis && !legacyFrameRecipe || chassis?.Length != (oldChassis ? OldChassisUnits : frameUnits)
 				|| (core?.Length != CoreUnits && !(coreRecipeVersion == AnimationCoreMaterials.RecipeVersion && variableCore)) || joints?.Length != JointUnits
 				|| (uint)coreRecipeVersion > AnimationCoreMaterials.RecipeVersion || !ValidPart(ConstructPart.Chassis, chassis, frameUnits)
 				|| !(coreRecipeVersion == AnimationCoreMaterials.RecipeVersion ? AnimationCoreMaterials.Valid(core) : ValidPart(ConstructPart.Core, core))

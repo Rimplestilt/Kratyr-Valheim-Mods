@@ -93,6 +93,7 @@ namespace Kratyr.Companions
 			if(key is "records.four_paths" or "records.master_paths" or "combat.fourfold" or "deed.all_classes") required |= ChronicleSources.Classes | ChronicleSources.Constructs;
 			if(key is "peak.augment" or "mythic.perfection_stone" or "deed.first_dust_training") required |= ChronicleSources.Constructs;
 			if(key is "peak.training" or "deed.first_point" or "deed.first_upgrade" or "deed.first_dust_training") required |= ChronicleSources.Training;
+			if(key=="deed.summon_transfer") required |= ChronicleSources.Claims | ChronicleSources.Summons | ChronicleSources.Host | ChronicleSources.Multiplayer;
 			if(key.StartsWith("loan.",StringComparison.Ordinal) || key is "peak.loan" or "general.borrowed_service" or "deed.first_loan" or "deed.first_lend" or "deed.return_loan" or "deed.transfer_ownership" or "mythic.loan_fellowship" or "mythic.lender_legacy" or "deed.lent_boss") required|=ChronicleSources.Claims | ChronicleSources.Host | ChronicleSources.Multiplayer;
 			if(key is "deed.all_classes" or "mythic.fellowship_victory" or "records.boss_each") required|=ChronicleSources.Constructs | ChronicleSources.Summons;
 			if(key is "art.titans_end") required|=ChronicleSources.Constructs;

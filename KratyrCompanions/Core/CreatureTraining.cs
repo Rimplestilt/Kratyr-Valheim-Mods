@@ -37,7 +37,7 @@ namespace Kratyr.Companions
 			internal float[] TraitEffects;
 			internal int Capabilities;
 			internal StatBonus Attributes, Traits;
-			internal float Range, Resilience, Physical, Elemental, Precision, Focus, Potency, Ingenuity, Jump, Swim, SwimAcceleration, Healing, TaskPower, Stamina, MountCapacity;
+			internal float Range, Resilience, Physical, Elemental, Precision, Focus, SummonDuration, Potency, Ingenuity, Jump, Swim, SwimAcceleration, Healing, TaskPower, Stamina, MountCapacity;
 		}
 		private sealed class Activity
 		{
@@ -426,6 +426,7 @@ namespace Kratyr.Companions
 			}
 			if (id is CreatureAttribute.Potency or CreatureAttribute.Focus or CreatureAttribute.Ingenuity)
 			{
+				bool timedFocus = id == CreatureAttribute.Focus && SummonLifetime.View(data.m_uid).Managed;
 				bool work = id == CreatureAttribute.Ingenuity;
 				var ability = work ? CompanionAbility.WorkDetail : CompanionAbility.Rest;
 				if (work && Construct.IsPrefab(data))
@@ -435,14 +436,14 @@ namespace Kratyr.Companions
 					if (!golem || golem.ActiveSlot(ModuleKind.Logging) < 0 && golem.ActiveSlot(ModuleKind.Excavation) < 0)
 						return "Requires an active Logging or Excavation module.";
 				}
-				else
+				else if (id != CreatureAttribute.Focus)
 				{
 					if (!CompanionNetwork.CanUseAbilities || !CompanionNetwork.AbilityApplies(ability, Specializations.Classify(data)))
 						return work ? "No supported harvesting action." : "No supported Rest ability.";
 					var player = Specializations.PlayerRecord(data.GetLong(CompanionState.OwnerKey));
 					if (CompanionAbilities.Rank(player, ability) <= 0) return $"Requires {CompanionAbilities.Name(ability)}.";
 				}
-				if (level >= 100f || CreatureTrainingRecord.Effective(ranks, settings.Overflow, settings.OverflowFactor, draft+1) <= level) { capped = true; return "Effect capped by effective ranks or host overflow settings."; }
+				if ((!timedFocus && level >= 100f) || CreatureTrainingRecord.Effective(ranks, settings.Overflow, settings.OverflowFactor, draft+1) <= level) { capped = true; return "Effect capped by effective ranks or host overflow settings."; }
 			}
 			if (id == CreatureAttribute.Precision)
 			{
@@ -491,9 +492,10 @@ namespace Kratyr.Companions
 				|| receipt != 0 && receipt <= record.LastCombatAward) return;
 			var settings = Settings;
 			bool attributeOnly = activity is TrainingActivity.Discipline or TrainingActivity.Rest or TrainingActivity.Harvest
-				or TrainingActivity.MountedJump or TrainingActivity.MountedSwim;
+				or TrainingActivity.MountedJump or TrainingActivity.MountedSwim or TrainingActivity.FocusPractice;
 			if (attributeOnly && (!settings.Natural || !HasRoom(activity switch
 			{
+				TrainingActivity.FocusPractice => CreatureAttribute.Focus,
 				TrainingActivity.Rest => CreatureAttribute.Potency,
 				TrainingActivity.Harvest => CreatureAttribute.Ingenuity,
 				TrainingActivity.MountedJump => CreatureAttribute.Agility,
@@ -723,7 +725,17 @@ namespace Kratyr.Companions
 			return effects == null ? default : (effects.Physical, effects.Elemental, effects.Resilience);
 		}
 		internal static float Precision(ZDO data) => Effects(data)?.Precision ?? 0f;
+		internal static float SummonDuration(ZDO data) => Effects(data)?.SummonDuration ?? 0f;
 		internal static float Focus(ZDO data) => Effects(data)?.Focus ?? 0f;
+		// Only call on a committed creature cooldown, never while building a preview.
+		internal static void PracticeCooldown(ZDO data) => Award(data, .1f, TrainingActivity.FocusPractice);
+		internal static int StartCooldown(ZDO data, int seconds, int floor = 1)
+		{
+			if (seconds <= 0) return 0;
+			int result = CreatureTrainingRecord.RestInterval(seconds, floor, Focus(data));
+			PracticeCooldown(data);
+			return result;
+		}
 		internal static float Potency(ZDO data) => Effects(data)?.Potency ?? 0f;
 		internal static float Ingenuity(ZDO data) => Effects(data)?.Ingenuity ?? 0f;
 		internal static float MountJump(ZDO data) => Effects(data)?.Jump ?? 0f;
@@ -783,7 +795,10 @@ namespace Kratyr.Companions
 			cache.Physical = Math.Min(.95f, cache.Resilience + Effect(CreatureAttribute.Fortitude, TrainingEffect.Resilience));
 			cache.Elemental = Math.Min(.95f, cache.Resilience + Effect(CreatureAttribute.Resilience, TrainingEffect.Resilience));
 			cache.Precision = Effect(CreatureAttribute.Precision, TrainingEffect.Damage);
-			cache.Focus = Specialist(CreatureAttribute.Focus);
+			float focusLevel = attributes ? CreatureTrainingRecord.Effective(record.Attributes[(int)CreatureAttribute.Focus],
+				settings.Overflow, settings.OverflowFactor) : 0f;
+			cache.Focus = CreatureTrainingRecord.SpecialistBonus(CreatureAttribute.Focus, focusLevel);
+			cache.SummonDuration = CreatureTrainingRecord.SummonDurationBonus(focusLevel);
 			cache.Potency = Specialist(CreatureAttribute.Potency);
 			cache.Ingenuity = Specialist(CreatureAttribute.Ingenuity);
 			float Specialist(CreatureAttribute id) => attributes ? CreatureTrainingRecord.SpecialistBonus(id,

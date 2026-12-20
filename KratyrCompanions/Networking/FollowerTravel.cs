@@ -225,6 +225,7 @@ namespace Kratyr.Companions
 				for (int i = 0; i < nearby.Count; i++)
 				{
 					var data = nearby[i].Data;
+					if (i < RecallRules.MaxBatch) TravelHealth(data,"departure");
 					(i < RecallRules.MaxBatch ? recall.Arrivals : travel.LeftBehind).Add(new Arrival
 						{ Id = data.m_uid, Revision = data.GetLong(CompanionState.RevisionKey, 0L) });
 				}
@@ -357,11 +358,34 @@ namespace Kratyr.Companions
 				foreach(var arrival in recall.Arrivals) if(arrival.Moved)
 					Chronicle.Credit(recall.Actor,ZDOMan.instance.GetZDO(arrival.Id),ChronicleFact.PortalForms);
 			}
+			foreach (var arrival in recall.Arrivals)
+			{
+				if (!arrival.Moved) continue;
+				TravelHealth(ZDOMan.instance.GetZDO(arrival.Id),"arrival");
+				healthChecks.Add((arrival.Id,Time.unscaledTime+5f));
+			}
 			int missed = travel.Eligible - moved;
 			Plugin.Log.LogInfo($"{route} follower transfer {travel.Token}: moved {moved}, too far {travel.TooFar}, could not move {missed}, "
 				+ $"landing spots {travel.Points.Count}.");
 			if (moved > 0) Plugin.Log.LogDebug($"{route} follower transfer {travel.Token} for {GameAccess.PlayerName(recall.Actor, "player")}: "
 				+ string.Join(", ", recall.Arrivals.Where(arrival => arrival.Moved).Select(arrival => arrival.Id)));
+		}
+
+		private static readonly List<(ZDOID Id,float Due)> healthChecks=new();
+		private static void TravelHealth(ZDO data,string stage)
+		{
+			if (data==null) return;
+			Plugin.Log.LogInfo($"Follower health {stage} {data.m_uid} HP {data.GetFloat(ZDOVars.s_health,-1):0.##}/{data.GetFloat(ZDOVars.s_maxHealth,-1):0.##} at {data.GetPosition()}");
+		}
+		private static void CheckTravelHealth()
+		{
+			for(int i=healthChecks.Count-1;i>=0;i--)
+			{
+				var check=healthChecks[i];
+				if(Time.unscaledTime<check.Due) continue;
+				healthChecks.RemoveAt(i);
+				TravelHealth(ZDOMan.instance.GetZDO(check.Id),"after load");
+			}
 		}
 
 		private static void SendTravelResult(Recall recall, int moved)

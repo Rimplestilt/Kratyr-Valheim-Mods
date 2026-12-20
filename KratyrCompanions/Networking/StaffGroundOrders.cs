@@ -106,6 +106,7 @@ namespace Kratyr.Companions
 			CompanionActivity.Interrupt(data);
 			// Resuming clears old travel. Do this after validation and before storing the new destination.
 			LeadershipAbilities.OnStaffMoveAccepted(data, actor);
+			FollowerNavigation.ForgetStaffRoute(ai);
 			data.Set(GroundDestination, surface.point);
 			data.Set(GroundActor, actor);
 			data.Set(GroundUntil, Loyalty.Now + 90L);
@@ -149,16 +150,22 @@ namespace Kratyr.Companions
 		internal static bool UpdateStaffGroundOrder(MonsterAI ai, ZDO data, float dt)
 		{
 			if (data.GetLong(GroundUntil, 0L) == 0L) return false;
-			if (!StaffGroundActive(data)) { ClearStaffGroundOrder(data); return false; }
+			if (!StaffGroundActive(data)) { ClearStaffGroundOrder(data); FollowerNavigation.ForgetStaffRoute(ai); return false; }
 			var destination = data.GetVec3(GroundDestination, ai.transform.position);
 			var delta = destination - ai.transform.position;
 			float horizontal = delta.x * delta.x + delta.z * delta.z;
+			if (FollowerNavigation.StaffBlocked(ai, destination))
+			{
+				CancelStaffTravel(data);
+				return false;
+			}
 			// The normal arrival tolerance can straddle a gate. Finish the crossing first.
-			if (!ai.IsSleeping() && FollowerNavigation.StaffGate(ai, destination)) return true;
+			if (!ai.IsSleeping() && (FollowerNavigation.StaffGate(ai, destination)
+				|| FollowerNavigation.TryRise(ai, data, destination))) return true;
 			if (horizontal > ArrivalRadius * ArrivalRadius || Mathf.Abs(delta.y) > 2f && !ai.GetComponent<Character>().IsFlying()
 				|| FollowerNavigation.StaffGateBetween(ai.transform.position, destination))
 			{
-				if (!ai.IsSleeping())
+				if (!ai.IsSleeping() && !BehaviorPatches.MoveToStaffMark(ai, destination, data, dt))
 					BehaviorPatches.MoveForMood(ai, dt, destination, 0.6f, run: horizontal > 64f);
 				return true;
 			}
@@ -170,6 +177,7 @@ namespace Kratyr.Companions
 				data.Set(GroundStationActor, actor);
 			}
 			ClearStaffGroundOrder(data);
+			FollowerNavigation.ForgetStaffRoute(ai);
 			ai.StopMoving();
 			return true;
 		}

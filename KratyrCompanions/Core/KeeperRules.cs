@@ -8,6 +8,13 @@ namespace Kratyr.Companions
             "Happiness","Anger","Fear","Stress","Excitement","Fatigue","Boredom","Loneliness","Confidence"};
         internal static bool Authorized(bool admin,string account,string allowed)=>!string.IsNullOrWhiteSpace(account) &&
             (admin || (allowed??"").Split(',').Any(s=>s.Trim()==account));
+        internal static bool Resplit(string[] args,out string loss,out long from,out long to,out int amount)
+        {
+            loss=null; from=to=0; amount=0;
+            return (args.Length==5 || args.Length==6 && args[5]=="confirm")
+                && Repayment(new[]{"kc_repay",args[2],args[1],args[4]},out from,out loss,out amount)
+                && long.TryParse(args[3],out to) && to!=0 && to!=from;
+        }
         internal static bool Repayment(string[] args,out long actor,out string loss,out int amount)
         {
             actor=0; loss=null; amount=0;

@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.34.47
+
+**Multiplayer** — Update the host and all players together. Use Kratyr Taming 0.9.31 for the full set of Ranger mount bonuses.
+
+### Summons and loans
+
+- You can permanently give a loaned summon to the borrower once they reach **100 Bond** with it. Choose **Transfer ownership** in the Creature Book and confirm. The borrower must be online, have a free claim and have room for that summon type. Their best matching staff in inventory sets the quality limit. Without one, quality 1 applies.
+- The summon frees up your staff slot and uses one of theirs. It keeps its training and the percentage of time remaining. The new owner's Summoner skill, Soulweaver bonuses and bond determine its new maximum lifetime.
+- Earn **A Spirit Entrusted**, a one-time Gold medal, for giving a fully bonded summon a new home.
+- During a loan, lifetime and revival use the higher of the two players’ bonds. The original summoner’s skill and Soulweaver bonuses still apply, including their last recorded bonuses while offline.
+
+### Focus and Ranger
+
+- Focus shortens individual creature ability cooldowns by up to 15%. Using an ability with a cooldown trains Focus. Shared player cooldowns are unchanged.
+- Timed summons gain 0.2% maximum lifetime per effective Focus rank. Both natural and allocated ranks count, including overflow past 100. Summons gain Focus slowly as they use and restore time. Staff, Bind Circle and golem refills respect the same maximum.
+- Ranger movement, stamina savings, fall protection and riding practice follow the rider on any mount, including golems and borrowed summons.
+
+### Golems
+
+- Choose between a **Mini Troll** and a **full-size Troll**. The Mini costs one trophy and 150 frame materials, with 20 optional plates. The full-size form costs two trophies and 300 materials, with 40 optional plates. Each has a 50% chance to carry a log.
+- Mini Trolls have 450 base HP, four module slots and a base command cost of 3. Existing Trolls become Minis and keep previously purchased fifth slots. Full-size Trolls have 600 base HP, five slots and a base command cost of 4.
+- Build a flying **Drake golem** with one Drake trophy and 50 Wood, plus five optional plates. It has three module slots and lower health and frost damage than a living Drake.
+- Mounted Drake and Seeker golems fly at 80% of their living counterparts’ speed under matching conditions. Seeker Soldiers remain grounded.
+
+### Travel and survival
+
+- Ground companions can hop onto low floors and steps while following, traveling to staff markers or chasing enemies. They look for shorter crossings at diagonal edges and check for a clear landing. Hosts can toggle this with `EnableFollowerHops`.
+- Staff travel now uses the same detours as Follow. Blocked orders clear after 20 seconds without meaningful progress.
+- Fading clears Hold. Fading Drakes descend toward land or water, including after a world reload.
+- Rest can heal nearby idle beasts you personally claim without adding them to the party.
+- Shrunken tamed Lox no longer damage buildings by walking. Bite and stomp attacks are unchanged.
+- Falling trees can hurt mounted and unmounted companions even after striking a rider or another surface. New diagnostic logs help trace injuries during portal travel.
+
+### Soul Essence and Anima Dust
+
+- Click either currency on the Party or Player page to review up to 64 recent entries in this world. See your share of known payouts, alongside conversions, medals, refunds, repayments, broken bonds, Spirit Recall and Subsume. Some older records can be recovered.
+- Loaned companions split death rewards in proportion to owner and borrower bond. A borrower with all the bond gets the entire reward. With no bond on either side, the owner gets it.
+- Local hosts can use `kc_resplit` to preview and correct a shared Soul Essence payout when both players have receipts for the same loss.
+
 ## 0.34.34
 
 - **Community claims.** Share an unclaimed or personally owned permanent tame or golem. Anyone can lead it while idle. Only the handler pays command points and can make it personal with a free claim slot. Community companions use no personal claim slots.

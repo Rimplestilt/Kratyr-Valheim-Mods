@@ -61,7 +61,7 @@ namespace Kratyr.Companions
 			if (!Plugin.Active || !saddle || cost <= 0f) return cost;
 			int rank = Plugin.Active && saddle ? CompanionNetwork.TrailRank(GameAccess.Data(saddle.GetCharacter())) : 0;
 			var beast = GameAccess.Data(saddle.GetCharacter());
-			float riderCost = (1f - .1f * Beastmaster.Strength(CompanionNetwork.HandlingActor(beast, true), Subclass.Ranger));
+			float riderCost = (1f - .1f * Beastmaster.Ranger(beast, mountedOnly: true));
 			return cost * riderCost * (1f - MountEffect(saddle, HandlingEffect.MountCostReduction)) * (rank == 0 ? 1f : 1f - AbilityProgression.TrailStaminaSavings(rank) * Beastmaster.ExplorePower(beast));
 		}
 		internal static float ScaleMountRecovery(float rate, Sadle saddle) => rate * (1f + MountEffect(saddle, HandlingEffect.MountRecovery));

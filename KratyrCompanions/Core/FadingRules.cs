@@ -37,6 +37,13 @@ namespace Kratyr.Companions
 			return Math.Max(-2f, Math.Min(water ? 1.5f : 0f, -clearance * 3f));
 		}
 
+		internal static float DrakeStep(float clearance, bool water, float dt)
+		{
+			float speed = DrakeVerticalSpeed(clearance, water);
+			if (speed == 0f || !(dt > 0f)) return 0f;
+			return Math.Sign(speed) * Math.Min(Math.Abs(clearance), Math.Abs(speed) * dt);
+		}
+
 		internal static bool CanRevive(long actor, long owner, long borrower, bool allowUnclaimed = false)
 			=> actor != 0 && (actor == owner || actor == borrower || allowUnclaimed && owner == 0 && borrower == 0);
 		internal static bool CanPay(float health, float maximum, float fraction) => maximum > 0f && health > maximum * fraction;

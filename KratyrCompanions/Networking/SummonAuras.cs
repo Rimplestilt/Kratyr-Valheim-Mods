@@ -133,7 +133,7 @@ namespace Kratyr.Companions
 				source.Set(PartnerKey, partner); source.Set("KC.Soulbond.Power", power); source.Set("KC.Soulbond.Defense", defense); source.Set(BondEnd, end);
 			}
 			else { source.Set("KC.Conduit.Power", power); source.Set("KC.Conduit.Range", radius); source.Set(ConduitEnd, end); }
-			source.Set(ReadyKey(spell), end + cooldown); source.Set(Receipt(spell), token);
+			source.Set(ReadyKey(spell), end + CreatureTraining.StartCooldown(source, cooldown)); source.Set(Receipt(spell), token);
 			ZDOMan.instance.ForceSendZDO(source.m_uid);
 		}
 		private static readonly Dictionary<ZDOID, Vector2> bonuses = new();

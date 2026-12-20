@@ -60,6 +60,7 @@
 		<Compile Include="..\Core\CreatureTrainingRules.cs" Link="CreatureTrainingRules.cs" />
 		<Compile Include="..\Core\SpeciesPerkRules.cs" Link="SpeciesPerkRules.cs" />
 		<Compile Include="..\Core\KeeperRules.cs" Link="KeeperRules.cs" />
+		<Compile Include="..\Core\DeathPayout.cs" Link="DeathPayout.cs" />
 		<Compile Include="..\Core\CreatureTraits.cs" Link="CreatureTraits.cs" />
 		<Compile Include="..\Core\MountProfiles.cs" Link="MountProfiles.cs" />
 		<Compile Include="..\Core\StatPreviewText.cs" Link="StatPreviewText.cs" />

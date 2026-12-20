@@ -84,6 +84,7 @@ namespace Kratyr.Companions
 		public static float MountRecoveryV1(Sadle saddle,float rate) => SpecializationPatches.ScaleMountRecovery(rate,saddle);
 		internal static readonly Dictionary<string,string> AttackSources=new(StringComparer.OrdinalIgnoreCase);
 		public static string MountAttackSourceV1(string weapon) => AttackSources.TryGetValue(weapon,out var source)?source:weapon;
+		public static float MountRangerSpeedV1(ZDO data) => 1f + .05f * Beastmaster.Ranger(data, mountedOnly: true);
 		public static float MountModeSpeedV1(ZDO data) => Construct.Valid(data) ? Construct.MovementFor(data) : 1f;
 		public static int RidingRevisionV1(ZDO data) => unchecked((CreatureTraining.Read(data)?.Revision ?? -1)*397 ^
 			CreatureTraining.RidingVersion ^ (MountModeSpeedV1(data)-1f).GetHashCode());
@@ -147,7 +148,7 @@ namespace Kratyr.Companions
 		internal static void ImpactEffects(ZDO data,float[] a)
 		{
 			a[4]=a[5]=1;
-			a[6]=.05f*Beastmaster.Benefits(data,Subclass.Ranger);
+			a[6]=.05f*Beastmaster.Ranger(data);
 			if (Read(data) is not CreatureTrainingRecord record) return;
 			if (Allowed(data))
 			{

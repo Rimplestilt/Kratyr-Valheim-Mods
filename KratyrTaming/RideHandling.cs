@@ -166,7 +166,7 @@ namespace Kratyr.Taming
                 var id=active.Species;
                 var air=RideTraining.Result.Air;
                 float pace=RideFlight.Cruise(id,__state.Slow,0)*Landings.Motion(c,active.LoadFactor).Speed;
-                c.m_flyFastSpeed=c.m_flySlowSpeed=pace*(sprint?air.Boost:air.Speed)*Pace(Overweight);
+                c.m_flyFastSpeed=c.m_flySlowSpeed=pace*(sprint?air.Boost:air.Speed)*Pace(Overweight)*RideMobility.RangerSpeed(active.Data);
                 c.m_flyTurnSpeed*=RideFlight.Handling(id)*air.Turn;
                 bool brake=c.GetMoveDir().sqrMagnitude<.001f;
                 float gain=brake?air.Brake:air.Acceleration;

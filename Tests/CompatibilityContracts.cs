@@ -133,6 +133,18 @@ internal static class CompatibilityContracts
 		}
 		foreach (var name in new[] {"WearNTear", "TreeBase", "TreeLog", "MineRock", "MineRock5", "Destructible"})
 			Check(Method(game, name, "Damage").GetParameters().Single().ParameterType.Name=="HitData", name+" object damage hook");
+		var contact = Method(game, "Aoe", "OnHit");
+		Check(contact.ReturnType == typeof(bool) && contact.GetParameters().Select(p=>p.ParameterType.Name).SequenceEqual(new[]{"Collider","Vector3"}),
+			"Lox movement contact hook matches native Aoe.OnHit");
+		var treeContact = Method(companions, "Kratyr.Companions.BehaviorPatches", "TreeContact");
+		Calls(treeContact, "Character", "Damage", 1);
+		Calls(treeContact, "ZNetView", "IsOwner", 1);
+		Check(game.GetType("ImpactEffect", true).GetField("m_hitEffectEnabled", Members)?.FieldType == typeof(bool)
+			&& Method(game, "ImpactEffect", "OnCollisionEnter").GetParameters().Single().ParameterType.Name == "Collision",
+			"Tree impact timer and callback match Valheim");
+		var lox = Method(companions, "Kratyr.Companions.BehaviorPatches", "LoxContact");
+		Calls(lox, "Kratyr.Companions.LeadershipAbilities", "Size", 1);
+		Calls(lox, "Projectile", "FindHitObject", 1);
 		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "PieceDamagePrefix"), hooks, "Matches", 1);
 		Calls(Method(companions, "Kratyr.Companions.ConstructPatches", "ProtectStructures"), hooks, "Matches", 1);
 	}
@@ -1326,6 +1338,18 @@ internal static class CompatibilityContracts
 			&& (int)Method(companions, ns + "CompanionAbilities", "UpgradeCost").Invoke(null, new[] { repair, (object)22 }) == 3
 			&& (int)Method(companions, ns + "CompanionAbilities", "UpgradeCost").Invoke(null, new[] { repair, (object)23 }) == 0,
 			"Artificer Repair upgrades from its free starting rank through rank 23");
+		var trollSets = ReadInstructions(Method(companions, ns + "ConstructContent", "RegisterChassis"), out _);
+		int sets = trollSets.FindIndex(i => i.opcode == OpCodes.Newarr && i.operand is Type t && t.Name == "ItemSet");
+		Check(sets > 0 && trollSets[sets-1].opcode == OpCodes.Ldc_I4_2
+			&& trollSets.Count(i => i.opcode == OpCodes.Ldstr && (string)i.operand == "Log") == 1
+			&& trollSets.Count(i => i.opcode == OpCodes.Ldstr && (string)i.operand == "Unarmed") == 1,
+			"Troll loadouts have exactly one log and one unarmed choice");
+		var equip = ReadInstructions(Method(game, "Humanoid", "GiveDefaultItems"), out _);
+		int lastSet = equip.FindLastIndex(i => i.operand is FieldInfo field && field.Name == "m_randomSets");
+		Check(lastSet >= 0 && equip.Skip(lastSet).Take(5).Any(i => i.operand is MethodInfo roll
+			&& roll.DeclaringType.FullName == "UnityEngine.Random" && roll.Name == "Range" && roll.ReturnType == typeof(int))
+			&& equip.Any(i => i.operand is MethodInfo seed && seed.Name == "InitState"),
+			"Valheim rolls a seeded random equipment set");
 		var definitions = companions.GetType(ns + "WoodGreydwarf", true);
 		foreach (var (field, id) in new[] { ("SkillIdentifier", "KC_Artificer"), ("Prefab", "KC_Construct_Greydwarf_Wood"),
 			("Kit", "KC_Kit_Greydwarf_Wood"), ("Workbench", "KC_ConstructWorkbench"), ("Core", "KC_AnimationCore") })
@@ -3079,7 +3103,12 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, network, "UpdateStaffGroundOrder"), gateNav, "StaffGate", 1);
 		Calls(Method(companions, network, "UpdateStaffGroundOrder"), gateNav, "StaffGateBetween", 1);
 		Calls(Method(companions,gateNav,"StaffGate"),gateNav,"SteerGate",1);
-		Calls(Method(companions,gateNav,"Follow"),gateNav,"SteerGate",1);
+		Calls(Method(companions,gateNav,"Follow"),gateNav,"Navigate",1);
+		Calls(Method(companions,gateNav,"StaffMove"),gateNav,"Navigate",1);
+		Calls(Method(companions,gateNav,"Navigate"),gateNav,"SteerGate",1);
+		Calls(Method(companions,gateNav,"Navigate"),gateNav,"Recover",1);
+		Calls(Method(companions,network,"UpdateStaffGroundOrder"),gateNav,"StaffBlocked",1);
+		Calls(Method(companions,network,"UpdateStaffGroundOrder"),network,"CancelStaffTravel",1);
 		Calls(Method(companions,gateNav,"SteerGate"),gateNav,"TryGate",1);
 		Calls(Method(companions,gateNav,"WalkGate"),gateNav,"IsOpen",2);
 		Calls(Method(companions,gateNav,"ClearGateLeg"),"UnityEngine.Physics","CapsuleCast",1);
@@ -3088,7 +3117,15 @@ internal static class CompatibilityContracts
 		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "FollowCompanion"), gateNav, "BelowDrake", 1);
 		Calls(Method(companions, gateNav, "BelowDrake"), "ZoneSystem", "GetGroundHeight", 1);
 		Calls(Method(companions, gateNav, "BelowDrake"), gateNav, "DrakeFlight", 1);
-		Calls(Method(companions, "Kratyr.Companions.FollowerNavigation", "HopDungeonLedge"), "Character", "OnAutoJump", 1);
+		Calls(Method(companions, gateNav, "HopLedge"), "Character", "OnAutoJump", 1);
+		Calls(Method(companions, gateNav, "WalkDungeonStep"), gateNav, "HopLedge", 1);
+		Calls(Method(companions, gateNav, "TryRise"), gateNav, "HopLedge", 1);
+		Calls(Method(companions, gateNav, "TryRise"), gateNav, "ApproachEdge", 1);
+		Calls(Method(companions, "Kratyr.Companions.FadingPatches", "FixedUpdate"), leadershipOrders, "ReleaseFadingHold", 1);
+		Calls(Method(companions, "Kratyr.Companions.FadingPatches", "DriftDown"), "UnityEngine.Rigidbody", "MovePosition", 1);
+		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "FollowCompanion"), gateNav, "TryRise", 1);
+		Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", "UpdatePostfix"), gateNav, "TryRise", 1);
+		Calls(Method(companions, network, "UpdateStaffGroundOrder"), gateNav, "TryRise", 1);
 		Calls(Method(companions, "Kratyr.Companions.FollowerNavigation", "LocalDungeonPath"), "Pathfinding", "GetPath", 1);
 		foreach (string check in new[] { "Senses", "TargetPostfix", "RejectNativePursuit" })
 			Calls(Method(companions, "Kratyr.Companions.BehaviorPatches", check), "Kratyr.Companions.FollowerNavigation", "DungeonPursuit", 1);

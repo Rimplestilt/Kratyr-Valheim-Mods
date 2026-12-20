@@ -302,10 +302,10 @@ namespace Kratyr.Companions
 					return;
 				}
 				if (UpdateMountPicker()) return;
-				if(bankOpen)
+				if(bankOpen || payoutOpen)
 				{
 					if(!menuEnabled) { Close(); return; }
-					if(UnityInput.Current.GetKeyDown(KeyCode.Escape)) { bankOpen=false; queuedAction=null; }
+					if(UnityInput.Current.GetKeyDown(KeyCode.Escape)) { payoutOpen=bankOpen=false; queuedAction=null; }
 					else { var pending=queuedAction; queuedAction=null; pending?.Invoke(); }
 					UnlockCursor(); return;
 				}
@@ -599,7 +599,7 @@ namespace Kratyr.Companions
 			ResetMount();
 			historySheet=mountGroup=0;
 			bookNavigation.ResetService();
-			bankOpen=false;
+			payoutOpen=bankOpen=false;
 			HallBack();
 			historyReturn=ZDOID.None;
 			CloseGuide();
@@ -986,8 +986,10 @@ namespace Kratyr.Companions
 			if (attribute is CreatureAttribute.Potency or CreatureAttribute.Focus or CreatureAttribute.Ingenuity)
 			{
 				float level = CreatureTrainingRecord.Effective(ranks, settings.Overflow, settings.OverflowFactor, draft);
-				string label = attribute == CreatureAttribute.Potency ? "Rest healing" : attribute == CreatureAttribute.Focus ? "Rest cooldown" : "Work speed";
+				string label = attribute == CreatureAttribute.Potency ? "Rest healing" : attribute == CreatureAttribute.Focus ? "Ability cooldowns" : "Work speed";
 				float bonus = CreatureTrainingRecord.SpecialistBonus(attribute,level);
+				if (attribute == CreatureAttribute.Focus && data != null && SummonLifetime.View(data.m_uid).Managed)
+					return $"Time +{CreatureTrainingRecord.SummonDurationBonus(level):0.##%} · CD −{bonus:0.##%}";
 				string sign = bonus == 0f ? "" : attribute == CreatureAttribute.Focus ? "−" : "+";
 				return $"{label} {sign}{bonus:0.##%}";
 			}
@@ -1112,6 +1114,7 @@ namespace Kratyr.Companions
 				}
 				else window = GUILayout.Window(912637, window, DrawWindow, "", windowStyle, windowSize);
 				if(bankOpen) DrawBankOverlay();
+				else if(payoutOpen) DrawPayoutOverlay();
 				if (!Wide || !ShowsPlayer && !ShowsSettings && !compendiumOpen) WardenCargoUi.DrawDrag(window);
 				if (!Wide)
 				{
@@ -2467,7 +2470,7 @@ namespace Kratyr.Companions
 			}
 			GUILayout.Space(ButtonGap);
 			var loans = GUILayoutUtility.GetRect(0f, theme.Button.fixedHeight, SliderWidth);
-			var loan = overviewOptions ? GridCell(loans, 0, 2) : loans;
+			var loan = overviewOptions || options.CanTransfer ? GridCell(loans, 0, 2) : loans;
 			var other = GridCell(loans, 1, 2);
 			if (!overviewOptions && options.BorrowOnFollow) CommandCell(loan,"Borrow and follow",Command.Follow,options.CanFollow,theme.Button,tooltip);
 			else if (options.Borrower) CommandCell(loan, "Return loan", Command.ReturnLoan, options.Available, theme.Button, tooltip);
@@ -2475,8 +2478,8 @@ namespace Kratyr.Companions
 				CommandCell(loan, "Recall loan", Command.RecallLoan, options.Available, theme.Button, tooltip);
 			else CommandCell(loan, options.Owner && state.Loanable ? "Stop Lending" : "Loan",
 				state.Loanable ? Command.RecallLoan : Command.OfferLoan, options.Owner && (state.Loanable ? options.Available : options.Control), theme.Button, tooltip);
-			if (!overviewOptions) return;
-			if (!Wide && CompanionAbilities.LocalRank(CompanionAbility.Hold) > 0)
+			if (!overviewOptions && !options.CanTransfer) return;
+			if (overviewOptions && !Wide && CompanionAbilities.LocalRank(CompanionAbility.Hold) > 0)
 			{
 				var data = GameAccess.Data(selected);
 				bool resume = LeadershipAbilities.Holding(data, actor);
@@ -2557,6 +2560,17 @@ namespace Kratyr.Companions
 		private static void DrawTransfer(Rect slot, CompanionState state, bool available, CreaturePageStyle theme)
 		{
 			string borrower = GameAccess.PlayerName(state.Borrower, state.BorrowerName);
+			if (state.IsSummon)
+			{
+				var data = GameAccess.Data(selected);
+				float bond = data == null ? 0f : CompanionBond.Value(data, state.Borrower);
+				if (!(bond >= 100f))
+				{
+					transferConfirmation = default;
+					FixedButton(slot, $"Transfer · {Mathf.FloorToInt(bond)}/100 Bond", false, theme.Button, borrower + " needs full Bond for a permanent transfer.");
+					return;
+				}
+			}
 			if (transferConfirmation != (state.Borrower, state.Revision))
 			{
 				if (FixedButton(slot, "Transfer ownership", available, theme.Button, "Transfer ownership to " + borrower))
@@ -2566,7 +2580,9 @@ namespace Kratyr.Companions
 			float cancelWidth = Mathf.Min(68f, slot.width * 0.31f);
 			var confirm = new Rect(slot.x, slot.y, slot.width - cancelWidth - ButtonGap, slot.height);
 			var cancel = new Rect(slot.xMax - cancelWidth, slot.y, cancelWidth, slot.height);
-			if (FixedButton(confirm, "Confirm transfer", available, theme.Selected, "Transfer ownership to " + borrower))
+			if (FixedButton(confirm, "Confirm transfer", available, theme.Selected, state.IsSummon
+				? $"Permanently give this summon to {borrower}. Uses their claim and summon slot and keeps the same percentage of time."
+				: "Transfer ownership to " + borrower))
 			{
 				var creature = selected;
 				var confirmed = transferConfirmation;

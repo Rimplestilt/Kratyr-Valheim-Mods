@@ -67,6 +67,7 @@ namespace Kratyr.Companions
 			// Both fields are on the same host-owned wallet and enter the same world snapshot.
 			wallet.Set(balanceKey,balance+(int)due);
 			wallet.Set(receipt,target);
+			RecordGain(wallet,"Medal points",(int)due,dust);
 			return null;
 		}
 		private static void RecoverMedalWallet()
