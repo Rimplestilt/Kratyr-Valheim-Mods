@@ -143,7 +143,7 @@ namespace Kratyr.Companions
 		internal static float RallyResistance(int rank, bool construct = false) => (.15f + .01f * Steps(rank)) * (construct ? 1.5f : 1f);
 		internal static float RallyRecovery(int rank) => .25f + .02f * Steps(rank);
 		internal static float RallyDiscipline(int rank) => .20f + .01f * Steps(rank);
-		internal static float ConditioningBonus(int rank) => .10f + .01f * Steps(rank);
+		internal static float ConditioningBonus(int rank) => (5 + Math.Min(5, Math.Max(1, rank) / 2)) / 100f;
 		internal static long ConditioningDuration(int rank) => 600L + 30L * Steps(rank);
 		internal static float CrippleMovementSlow(int rank, float hunt) => Math.Min(1f, (.40f + .01f * Steps(rank)) * hunt);
 		internal static long CrippleDuration(int rank) => 6L + 2L * Steps(rank);

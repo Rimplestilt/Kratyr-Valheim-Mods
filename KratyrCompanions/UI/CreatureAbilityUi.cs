@@ -93,9 +93,9 @@ namespace Kratyr.Companions
 			bool personal = (state.IsSummon ? GameAccess.SummonerId(data) : state.Owner) == actor;
 			bool authorised = personal || state.Borrower == actor;
 			var tame = creature.GetComponent<Tameable>();
-			bool mounted = tame && tame.HaveRider();
+			bool otherRider = !CompanionNetwork.RiderCanCommand(data,actor);
 			if (CompanionAbilities.LocalRank(CompanionAbility.Conditioning) > 0 && Beastmaster.Beast(data))
-				Order(CompanionAbility.Conditioning, "Feed two accepted foods for increased XP",
+				Order(CompanionAbility.Conditioning, "Feed two foods for extra attribute XP",
 					!abilities ? abilityBlock : BeastConditioning.Block(player, GameAccess.Instance(id)?.GetComponent<Character>()),
 					() => CompanionNetwork.RequestAbility(CompanionAbility.Conditioning, id));
 			bool unclaimedOrder=LeadershipAbilities.UnclaimedCommand(data,actor);
@@ -109,7 +109,7 @@ namespace Kratyr.Companions
 				{
 					var size=AbilitySwitch.Sizing(mode,LeadershipAbilities.Size(data)==mode ? 1 : 0,1);
 					Add(key,size.Title,size.Action,
-						!abilities ? abilityBlock : mounted ? "Dismount first" : !LeadershipAbilities.InRange(playerData,data) ? "Move within 8 m"
+						!abilities ? abilityBlock : otherRider ? "Another player is riding" : !LeadershipAbilities.ResizeInRange(playerData,data) ? "Move within 8 m"
 						: LeadershipAbilities.CanResize(data,actor) ? null : "Companion unavailable",CompanionPalette.Leadership,
 						() => LeadershipAbilities.RequestResize(id,size.Target),toggle:size.State);
 				}
@@ -351,7 +351,7 @@ namespace Kratyr.Companions
 						CompanionAbility.TreasureHunter => "Search near you for buried treasure",
 						CompanionAbility.IronClimb => "Improve uphill speed and grip",
 						CompanionAbility.Rally => "Inspire nearby allied companions", CompanionAbility.Cripple => "Slow the marked enemy on hit", CompanionAbility.BloodScent => "Pursue a single enemy",
-						CompanionAbility.Conditioning => "Feed two foods for increased XP",
+						CompanionAbility.Conditioning => "Feed two foods for extra attribute XP",
 						CompanionAbility.Haul => "Collect nearby drops", CompanionAbility.Stockpile => "Deliver cargo to the aimed chest",
 						CompanionAbility.WorkDetail => "Harvest the aimed resource",
 						CompanionAbility.PackHunt => "Strike the aimed enemy with another beast",

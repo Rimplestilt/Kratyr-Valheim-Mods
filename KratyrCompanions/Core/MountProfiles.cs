@@ -56,9 +56,11 @@ namespace Kratyr.Companions
 		private static readonly Dictionary<string, MountProfile> defaults = new Dictionary<string, MountProfile>(StringComparer.OrdinalIgnoreCase)
 		{
 			["Lox"] = new MountProfile(0.45f, 1.0f, 3.0f, 1.7f),
+			["GrizzlyBear_TW"] = new MountProfile(0.65f, 1.55f, 4.4f, 2.5f),
 			["Bjorn"] = new MountProfile(0.65f, 1.55f, 4.4f, 2.5f),
 			["Boar"] = new MountProfile(0.60f, 1.15f, 4.1f, 2.6f),
 			["Moose"] = new MountProfile(0.85f, 1.65f, 5.0f, 3.65f),
+			["Prowler_TW"] = new MountProfile(1.45f, 1.65f, 5.5f, 5.6f),
 			["Wolf"] = new MountProfile(1.45f, 1.65f, 5.5f, 5.6f),
 			["Fox_TW"] = new MountProfile(1.35f, 1.5f, 5.4f, 5.4f),
 			["Deer"] = new MountProfile(2.05f, 1.65f, 5.4f, 6.2f),

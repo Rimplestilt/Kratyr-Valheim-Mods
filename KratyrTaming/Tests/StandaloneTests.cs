@@ -109,7 +109,7 @@ internal static class StandaloneTests
 		bookmark.Index=1;
 		check(!bookmark.ReturnToList,"regular queue advances");
 		var packaged=typeof(Standalone).Assembly.GetManifestResourceNames().Where(n=>n.StartsWith("KratyrTaming.Fits.")).Select(n=>n.Split('.')[2]).ToArray();
-		check(packaged.Length==37 && packaged.All(id=>Standalone.SavedFit(id).Posture==Standalone.Posture(id)),"all bundled placements decode");
+		check(packaged.Length==38 && packaged.All(id=>Standalone.SavedFit(id).Posture==Standalone.Posture(id)),"all bundled placements decode");
 		var contact=new float[3];
 		var surface=new MountPlacement{Saddle=new float[3],Scale=new[]{1f,2f,3f}};
 		LabRider.SeatContact(surface,contact);

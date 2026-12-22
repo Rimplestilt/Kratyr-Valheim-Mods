@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.37
+
+- Adult Monstrum Prowlers and Grizzly Bears can wear Kratyr saddles and use wolf and Bjorn riding stats respectively. Remove any existing native saddle first.
+- Keep riding when using Companions size abilities. The saddle, rider and camera adjust with the mount and very small mounts travel at reduced speed.
+
 ## 0.9.36
 
 - Press X to cycle attacks in Manual with a Command Staff equipped. Hold Q to attack. The previous Alt + Q default moves to X once, and custom shortcuts are preserved.

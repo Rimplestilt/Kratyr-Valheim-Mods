@@ -507,7 +507,7 @@ namespace Kratyr.Companions
 			float rate = prefabRates.TryGetValue(data.GetPrefab(), out float preset) ? preset
 				: data.GetLong(CompanionState.SummonKey, 0L) == 1L ? settings.SummonRate
 					: TamedProgression.Origin(data) == DomesticOrigin.Offspring ? settings.OffspringRate : settings.TameRate;
-			float earned = experience * rate * BeastConditioning.XpFactor(data) * (1f + Specializations.BenefitsFor(data)[HandlingEffect.TrainingXp]);
+			float earned = experience * rate * (1f + Specializations.BenefitsFor(data)[HandlingEffect.TrainingXp]);
 			if (!(earned > 0f) || !TamedStatRules.Finite(earned))
 			{
 				if (receipt != 0) { record.LastCombatAward = receipt; Save(data, record); }
@@ -517,7 +517,8 @@ namespace Kratyr.Companions
 			float training = attributeOnly ? 0f : earned * Specializations.FollowerClassMultiplier(data);
 			if (training > 0) training *= 1f + CompanionCare.Bonus(data,ExceptionalState.Inspired);
 			int priorLevel=record.Level, priorNatural=HighestNatural(record), priorPerfect=Perfect(record), priorBalanced=Balanced(record);
-			record.Award(new TrainingAward(training, earned * learning, activity, kill, boss, secondary),
+			record.Award(new TrainingAward(training, earned * learning, activity, kill, boss, secondary)
+				.WithConditioning(BeastConditioning.AttributeXpFactor(data)),
 				settings.LevelCurve, settings.AttributeCurve, settings.Points, settings.Natural ? settings.NaturalCap : 0, settings.Levels);
 			if (receipt != 0) record.LastCombatAward = receipt;
 			if(verifiedVictory && boss && receipt!=0 && activity==TrainingActivity.Combat) CreatureHistory.BossVictory(data,kill,victim);

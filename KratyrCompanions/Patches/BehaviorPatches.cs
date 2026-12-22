@@ -629,10 +629,14 @@ namespace Kratyr.Companions
 			&& (target.transform.position - LeadershipAbilities.HeldPosition(data)).sqrMagnitude
 				<= LeadershipAbilities.HoldCombatRadius * LeadershipAbilities.HoldCombatRadius;
 
-		private static bool CanEngage(MonsterAI ai, ZDO data, Character target)
+		private static bool CanEngage(MonsterAI ai, ZDO data, Character target, bool manualStrike = false)
 		{
 			if (!target || target.IsDead() || IgnoresTarget(data, target) || CompanionFading.Blocking(data) || CompanionFading.Blocking(target)
-				|| data.GetLong(CompanionState.AwaitingSlotKey, 0L) != 0 || !WithinHold(data, target)) return false;
+				|| data.GetLong(CompanionState.AwaitingSlotKey, 0L) != 0) return false;
+			// A mounted Q strike chooses its own wild target, independently of the handler's AI orders.
+			if (manualStrike)
+				return data.GetLong(CompanionState.LostKey) == 0 && !target.IsTamed() && IsWildCombatTarget(target, GameAccess.Data(target));
+			if (!WithinHold(data, target)) return false;
 			if (ConstructPatches.RiddenHit(data, target)) return true;
 			if (LeadershipAbilities.TacticalTarget(ai, data, out var priority)) return target == priority;
 			if (target is Player && KratyrTamingIntegration.Outburst(ai,data)==target) return true;
@@ -657,7 +661,7 @@ namespace Kratyr.Companions
 				__result = !__1.IsDead() && !CompanionFading.Blocking(__1);
 				return;
 			}
-			if (CombatCompanion(__0, out var ai, out var data)) __result = CanEngage(ai, data, __1);
+			if (CombatCompanion(__0, out var ai, out var data)) __result = CanEngage(ai, data, __1, MountedObjects.ManualHit(__0));
 			else if (GameAccess.IsCompanion(data))
 				__result = !IgnoresTarget(data, __1) && IsWildCombatTarget(__1, GameAccess.Data(__1));
 			else if (__1.IsPlayer() && Loyalty.BondBroken(data)
@@ -762,6 +766,8 @@ namespace Kratyr.Companions
 			var attacker = __0.GetAttacker();
 			var state = GameAccess.Data(attacker);
 			if (IgnoresTarget(state, __instance) && CombatCompanion(attacker, out _, out _)) return false;
+			if (MountedObjects.ManualHit(attacker))
+				return CombatCompanion(attacker, out var riderAi, out var ridden) && CanEngage(riderAi, ridden, __instance, true);
 			if (FollowPlayerCombat.Assigned(state) && !FollowPlayerCombat.Marked(state, __instance)
 				&& !ConstructPatches.RiddenHit(state, __instance)) return false;
 			if (attacker && LeadershipAbilities.EnrageRank(state) > 0)

@@ -64,7 +64,7 @@ namespace Kratyr.Taming
 			if (!prefab) return null;
 			string species=grow ? prefab.name : MountIdentity.Species(prefab.name,d);
 			if (species.Length==0) return null;
-			if (m==null && !grow && species=="Lox" && MountSettings.CustomLox && c.IsTamed()) m=MountRuntime.Bind(c);
+			if (m==null && !grow && MountSettings.CustomSaddle(species) && c.IsTamed()) m=MountRuntime.Bind(c);
 			var tame=c.GetComponent<Tameable>();
 			var saddle=m?.Controller ?? tame?.m_saddle;
 			bool native=m?.Native==true || m==null && saddle;

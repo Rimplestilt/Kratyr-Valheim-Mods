@@ -336,7 +336,7 @@ namespace Kratyr.Companions
 					case "CooldownPerLevel": rules.CooldownPerLevel = Number(field.Value, 86400f); break;
 					case "MinCooldown": rules.MinCooldown = Number(field.Value, 86400f); break;
 					case "FadeWhileOffline": rules.FadeWhileOffline = bool.Parse(Scalar(field.Value)); break;
-					case "CooldownWhileOffline": rules.CooldownWhileOffline = bool.Parse(Scalar(field.Value)); break;
+					case "CooldownWhileOffline": break; // Legacy setting. Revival cooldown always runs.
 					case "RestoreFullSummonLifetime": break; // Legacy key. Expiration revival scales with skill and Bond.
 					default: throw new FormatException("Unknown Fading field " + Scalar(field.Key) + ".");
 				}
@@ -427,7 +427,6 @@ Fading:
   CooldownPerLevel: 6
   MinCooldown: 300
   FadeWhileOffline: true
-  CooldownWhileOffline: false
 SummonSustain:
   Defaults: { BaseSeconds: 600, SecondsPerLevel: 15, RefreshSeconds: 60, RefreshPerLevel: 1, MaximumSeconds: 0 }
   RefreshRange: 100

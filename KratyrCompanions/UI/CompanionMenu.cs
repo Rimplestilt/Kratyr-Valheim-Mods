@@ -68,7 +68,8 @@ namespace Kratyr.Companions
 			internal CompanionKind Kind;
 			internal Construct Construct;
 			internal long Actor;
-			internal string Name, Species, Stats, Distance, Feeding, Ownership, Loan, Movement, Activity, MoodText;
+			internal string Name, Species, Stats, Distance, Feeding, Ownership, Loan, Movement, MoodText;
+			internal CompanionContext Activity;
 			internal float? Trust, Bond, Reliability;
 			internal float HealthFraction, TrainingFraction = -1;
 			internal CreatureBookStats Book;
@@ -900,7 +901,7 @@ namespace Kratyr.Companions
 				detail.HealthFraction = Mathf.Clamp01(creature.GetHealth() / Mathf.Max(1f, creature.GetMaxHealth()));
 				var effects = CompanionNetwork.FollowerEffects.For(data);
 				detail.Activity = CompanionContext.Read(data.m_uid, creature, data, effects, detail.Mood,
-					detail.State.Lost, detail.Kind).Text.Replace("\n", "  ·  ");
+					detail.State.Lost, detail.Kind, describe:true);
 			}
 			var origin = TamedProgression.Origin(data);
 			detail.Origin = detail.Construct ? "Constructed" : detail.State.IsSummon ? "Summon" : origin == DomesticOrigin.Tamed ? "Natural tame"
@@ -2309,6 +2310,34 @@ namespace Kratyr.Companions
 			DrawOverviewTrust(detail, theme);
 		}
 
+		private static void DrawActivityHints(CompanionContext activity, GUIStyle style)
+		{
+			// Keep the timer with its label and wrap between statuses, never inside one.
+			float available=(Wide ? MenuMetrics.BookWidth : window.width*(targeted ? 1f : .61f))-64f;
+			float used=0;
+			Rect row=default;
+			bookMeasure.text="·";
+			float gap=Mathf.Ceil(style.CalcSize(bookMeasure).x);
+			for (int i=0;i<activity.Count;i++)
+			{
+				bookMeasure.text=activity[i];
+				float width=Mathf.Ceil(style.CalcSize(bookMeasure).x)+1;
+				if (i==0 || used+gap+width>available)
+				{
+					row=BookLine(Mathf.Max(BookRow,style.lineHeight+style.padding.vertical));
+					used=0;
+				}
+				else
+				{
+					BookText(new Rect(row.x+used,row.y,gap,row.height),"·",style);
+					used+=gap;
+				}
+				BookText(new Rect(row.x+used,row.y,Mathf.Min(row.width-used,width),row.height),
+					activity[i],style,activity.Hint(i));
+				used+=width;
+			}
+		}
+
 		private static void DrawOverview(Inspection detail, CreaturePageStyle theme)
 		{
 			var controls = new OverviewControls(detail.State, detail.Actor, detail.Mood, detail.Allowed, detail.InRange,
@@ -2347,7 +2376,7 @@ namespace Kratyr.Companions
 				if(detail.Operational!=null) GUILayout.Label(detail.Operational,theme.Note);
 				if(selected && KratyrTamingIntegration.BreedingStatus?.Invoke(selected) is string breeding && breeding!="Nonbreeding species")
 					GUILayout.Label("Breeding  "+breeding,theme.Note);
-				if (!string.IsNullOrEmpty(detail.Activity) && detail.Movement?.Contains(detail.Activity)!=true) GUILayout.Label(detail.Activity, theme.Note, SliderWidth);
+				DrawActivityHints(detail.Activity,theme.Note);
 				DrawOverviewActions(detail, theme, controls);
 				GUILayout.Space(BookGap);
 				if (detail.Feeding != null || detail.MoodText != null)

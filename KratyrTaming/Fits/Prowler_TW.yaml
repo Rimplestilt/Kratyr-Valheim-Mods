@@ -1,0 +1,43 @@
+posture: Horizontal
+bone: Visual/root/LION_/LION_ Pelvis/LION_ Spine/LION_ Spine1/LION_ Spine2
+pose: native
+saddle:
+- 0.003744221
+- 0.224
+- -0.2030175
+rotation:
+- -4
+- 0
+- 0
+scale:
+- 1
+- 1
+- 1
+seat:
+- 0.003744221
+- 0.3869225
+- 0.2515788
+seatRotation:
+- -4
+- 0
+- 0
+interaction:
+- 0.45
+- 0.8
+- 0
+bounds:
+- 0.65
+- 0.5
+- 0.75
+exit:
+- 1.4
+- 0
+- 0
+cargo:
+- 0
+- 0.1
+- -0.4
+cargoRows: 2
+clearance: 0.36
+minHeight: 0.55
+maxHeight: 4.5

@@ -45,7 +45,7 @@ namespace Kratyr.Companions
 			CompanionAbility.Recharge => "Spend one coal or three resin from Pockets in a five-second charge to extend nearby allied summon lifetimes.",
 			CompanionAbility.Soulbond => "Link a summon to a nearby tame. The tame deals extra spirit damage and gains protection. Its summon assists in combat.",
 			CompanionAbility.Conduit => "Turn a summon into a source of Eitr regeneration for nearby players. The strongest Conduit counts fully. Each other summon contributes half its bonus.",
-			CompanionAbility.Conditioning => "Feed a nearby tamed beast two foods it accepts. Conditioning immediately improves its Training and Attribute XP gains.",
+			CompanionAbility.Conditioning => "Feed a nearby tamed beast two foods it accepts. Conditioning increases natural attribute XP only. Training XP stays the same.",
 			CompanionAbility.Cripple => "Order a beast to strike a weak point. Its hit slows the enemy’s movement and attacks.",
 			CompanionAbility.BloodScent => "Track the beast’s current or next enemy. The beast pursues faster and deals more damage to that one target.",
 			CompanionAbility.Rally => "Inspire nearby allied companions, including other players’ followers. Golems gain stagger resistance.",
@@ -1115,7 +1115,7 @@ namespace Kratyr.Companions
 					+ $"{AbilityProgression.StaffWorkTargets(rank)} jobs{Delta(AbilityProgression.StaffWorkTargets(rank) - AbilityProgression.StaffWorkTargets(previous), "")}  ·  "
 					+ $"{Seconds(AbilityProgression.WorkDuration(rank) * industry, AbilityProgression.WorkDuration(previous) * industry)} working time",
 				CompanionAbility.Rally => Warden.RallyDescription(rank, payer, previous),
-				CompanionAbility.Conditioning => $"+{Percent(AbilityProgression.ConditioningBonus(rank), AbilityProgression.ConditioningBonus(previous))} Training and Attribute XP for {Seconds(AbilityProgression.ConditioningDuration(rank), AbilityProgression.ConditioningDuration(previous))} · 2 accepted foods · {Seconds(CompanionNetwork.CastCooldown(ability, rank, payer), CompanionNetwork.CastCooldown(ability, previous, payer))} cooldown",
+				CompanionAbility.Conditioning => $"+{Percent(AbilityProgression.ConditioningBonus(rank), AbilityProgression.ConditioningBonus(previous))} natural attribute XP for {Seconds(AbilityProgression.ConditioningDuration(rank), AbilityProgression.ConditioningDuration(previous))} · 2 accepted foods · {Seconds(CompanionNetwork.CastCooldown(ability, rank, payer), CompanionNetwork.CastCooldown(ability, previous, payer))} cooldown",
 				CompanionAbility.Cripple => $"{Percent(AbilityProgression.CrippleMovementSlow(rank, hunt), AbilityProgression.CrippleMovementSlow(previous, hunt))} movement slow and −{20f * hunt:0.#}% attack speed for {Seconds(AbilityProgression.CrippleDuration(rank), AbilityProgression.CrippleDuration(previous))} · {Seconds(CompanionNetwork.CastCooldown(ability, rank, payer), CompanionNetwork.CastCooldown(ability, previous, payer))} cooldown",
 				CompanionAbility.BloodScent => $"+{15f * hunt:0.#}% pursuit speed and +{Percent(AbilityProgression.BloodScentBonus(rank) * hunt, AbilityProgression.BloodScentBonus(previous) * hunt)} damage to one target for {Seconds(AbilityProgression.BloodScentDuration(rank), AbilityProgression.BloodScentDuration(previous))} · {Seconds(CompanionNetwork.CastCooldown(ability, rank, payer), CompanionNetwork.CastCooldown(ability, previous, payer))} cooldown",
 				CompanionAbility.Trailblaze =>

@@ -12,7 +12,7 @@ namespace Kratyr.Companions
 		internal float HoldSeconds = 3f, Range = 3f;
 		internal float SummonerCost = 0.20f, BeastmasterCost = 0.10f, WardenCost = 0.10f;
 		internal float BaseCooldown = 1800f, CooldownPerLevel = 6f, MinCooldown = 300f;
-		internal bool FadeWhileOffline = true, CooldownWhileOffline = false;
+		internal bool FadeWhileOffline = true;
 
 		internal FadingParameters Resolve(float rawLevel, float bond, CompanionKind kind)
 		{
@@ -26,7 +26,7 @@ namespace Kratyr.Companions
 				HealthStart = Math.Max(MinHealth, Math.Min(MaxHealth, InitialHealth + skill * HealthPerLevel)),
 				HealthEnd = MinHealth, Cost = kind == CompanionKind.Summon ? SummonerCost : kind == CompanionKind.Beast ? BeastmasterCost : WardenCost,
 				Cooldown = Math.Max(MinCooldown, BaseCooldown - CooldownPerLevel * skill), Hold = HoldSeconds, Range = Range,
-				FadeOffline = FadeWhileOffline, CooldownOffline = CooldownWhileOffline
+				FadeOffline = FadeWhileOffline
 			};
 		}
 
@@ -59,7 +59,9 @@ namespace Kratyr.Companions
 	internal struct FadingParameters
 	{
 		internal float Base, Skill, Bond, HealthStart, HealthEnd, Cost, Cooldown, Hold, Range;
-		internal bool FadeOffline, CooldownOffline;
+		internal bool FadeOffline;
+		internal bool RunsWithoutHandler(FadingStage stage) =>
+			stage == FadingStage.Cooldown || (stage == FadingStage.Fading && FadeOffline);
 		internal float Duration => Math.Max(1f, Base + Skill + Bond);
 		internal float HealthAt(double remaining)
 			=> HealthEnd + (HealthStart - HealthEnd) * (float)Math.Max(0d, Math.Min(1d, remaining / Duration));

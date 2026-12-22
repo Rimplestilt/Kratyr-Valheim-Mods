@@ -17,7 +17,7 @@ namespace Kratyr.Companions
 			router.Register<ZDOID, ZDOID>(Share, Receive);
 		}
 		internal static long ConditionedUntil(ZDO data) => data?.GetLong(Until) ?? 0L;
-		internal static float XpFactor(ZDO data) => data != null && data.GetLong(Until) > Loyalty.Now ? 1f + data.GetFloat(Bonus) : 1f;
+		internal static float AttributeXpFactor(ZDO data) => data != null && data.GetLong(Until) > Loyalty.Now ? 1f + Mathf.Clamp(data.GetFloat(Bonus),0f,.10f) : 1f;
 		internal static Character Target(Player player, ZDOID aim)
 		{
 			var selected = aim != ZDOID.None ? GameAccess.Instance(aim)?.GetComponent<Character>() : null;

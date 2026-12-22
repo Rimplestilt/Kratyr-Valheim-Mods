@@ -12,6 +12,7 @@ namespace Kratyr.Companions
 		internal const int StaffSelectionLimit = 24;
 
 		private static bool UtilityOrder(StaffOrder order,int value) => order is StaffOrder.Resize or StaffOrder.Hold ||
+			order == StaffOrder.Command && value == (int)Command.Wander ||
 			order==StaffOrder.Leadership && value==(int)CompanionAbility.Hold;
 
 
@@ -80,7 +81,7 @@ namespace Kratyr.Companions
 			var leadershipAbility = order == StaffOrder.Hold ? CompanionAbility.Hold : (CompanionAbility)value;
 			if (leadershipOrder && (!CompanionAbilities.IsLeadership(leadershipAbility) || leadershipAbility == CompanionAbility.CallFollower)) return;
 			if (!leadershipOrder && order is not (StaffOrder.Resize or StaffOrder.Dismiss) && (order != StaffOrder.Command || !(Rules.IsCombatOrder(command)
-				|| command is Command.SetDistance or Command.PrioritizeClosest or Command.PrioritizeWeak or Command.PrioritizeStrong or Command.ConstructService))) return;
+				|| command is Command.Follow or Command.Wander or Command.SetDistance or Command.PrioritizeClosest or Command.PrioritizeWeak or Command.PrioritizeStrong or Command.ConstructService))) return;
 			if (workers.Length == 0 || !BeginCommand(sender)) return;
 			var available = AvailableStaffTargets(sender, player, name, actor, workers);
 			if (available.Count == 0) { Reply(sender, "No selected companions are available in command range."); return; }
@@ -92,6 +93,13 @@ namespace Kratyr.Companions
 			}
 			foreach (var id in available)
 			{
+				if (order == StaffOrder.Command && command is Command.Follow or Command.Wander)
+				{
+					// Recheck the requested direction on the host. Never toggle a stale selection.
+					if (argument == 0 && StaffFollowTarget(ZDOMan.instance.GetZDO(id), actor, name, command))
+						Handle(sender, player, name, id, command, 0, 0L, 0L, rateLimit: false);
+					continue;
+				}
 				if (order == StaffOrder.Command && command == Command.ConstructService && !Construct.Valid(ZDOMan.instance.GetZDO(id))) continue;
 				if (order == StaffOrder.Resize) LeadershipAbilities.StaffResize(player, id, argument);
 				else Handle(sender, player, name, id, command, argument, 0L, 0L, rateLimit: false);
@@ -107,6 +115,18 @@ namespace Kratyr.Companions
 			foreach (var id in workers)
 				if (!available.Contains(id) && StaffTarget(ZDOMan.instance.GetZDO(id), actor, name, position, leadership)) available.Add(id);
 			return available;
+		}
+
+		// Caller has already checked StaffTarget (including permission and range).
+		internal static bool StaffFollowTarget(ZDO data, long actor, string name, Command command)
+		{
+			if (data == null || data.GetLong(ZDOVars.s_user) != 0 || HasPendingCommand(data.m_uid) ||
+				RecallNetwork.TargetBusy(data.m_uid)) return false;
+			bool construct = Construct.Valid(data);
+			var state = construct ? Construct.State(data) :
+				GameAccess.ControlState(CompanionState.Read(data, readNames: false), GameAccess.IsSummon(data), GameAccess.SavedFollow(data), actor, name);
+			return Rules.NeedsStaffFollow(command, actor, state, Plugin.Settings.UnclaimedFollow.Value)
+				&& (command != Command.Follow || construct || !Loyalty.RefusesFollow(data));
 		}
 
 		internal static bool RiderCanCommand(ZDO data,long actor)

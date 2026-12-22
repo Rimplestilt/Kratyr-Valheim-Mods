@@ -193,7 +193,7 @@ namespace Kratyr.Taming
 			{
 				if (!RideFlight.Supported(id) && (obj.GetComponent<Character>().m_flying || obj.GetComponent<BaseAI>().m_randomFly))
 					throw new FormatException("Flying creature.");
-				if (id!="Lox" && (obj.GetComponent<Tameable>()?.m_saddle || obj.GetComponentInChildren<Sadle>(true)))
+				if (id!="Lox" && !MountSettings.MonstrumMount(id) && (obj.GetComponent<Tameable>()?.m_saddle || obj.GetComponentInChildren<Sadle>(true)))
 					throw new FormatException("Existing saddle provider.");
 				if (library && Standalone.FitBase(id) && authored.Bone.Contains("/"))
 				{

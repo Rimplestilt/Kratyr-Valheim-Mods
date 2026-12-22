@@ -16,6 +16,8 @@ namespace Kratyr.Companions
 		private static bool staffUsesMarks;
 		private static ZDOID staffAimedResource;
 		private static Rect staffWindow;
+		private static GUIStyle staffPanel, staffPanelSource;
+		private static readonly List<ZDOID> staffFollow = new(), staffUnfollow = new();
 		private static GUILayoutOption[] staffWindowSize;
 		private static Vector2 staffScroll;
 		private static int? staffDistance;
@@ -95,7 +97,12 @@ namespace Kratyr.Companions
 				return;
 			}
 			EnsureStyles();
-			staffWindow = GUILayout.Window(912640, staffWindow, DrawStaffWindow, "", windowStyle, staffWindowSize);
+			if (!ReferenceEquals(staffPanelSource, windowStyle))
+			{
+				staffPanelSource = windowStyle;
+				staffPanel = new GUIStyle(windowStyle) { padding = new RectOffset(MenuPadding, MenuPadding, 8, 8) };
+			}
+			staffWindow = GUILayout.Window(912640, staffWindow, DrawStaffWindow, "", staffPanel, staffWindowSize);
 			var action = staffAction;
 			staffAction = null;
 			if (action != null) { nextStaffRefresh = 0f; action(); }
@@ -112,6 +119,8 @@ namespace Kratyr.Companions
 				int leadership = Leadership.Level(player);
 				nextStaffRefresh = Time.unscaledTime + 0.25f;
 				staffAvailable.Clear();
+				staffFollow.Clear();
+				staffUnfollow.Clear();
 				staffFallen.Clear();
 				staffCategories = (1 << (int)StaffAbilityFilter.Custom) | (1 << (int)StaffAbilityFilter.All) | (1 << (int)staffFilter);
 				int availableMask = 0;
@@ -133,6 +142,8 @@ namespace Kratyr.Companions
 					}
 					if (!CompanionNetwork.StaffTarget(data, actor, playerName, origin, leadership)) continue;
 					staffAvailable.Add(data);
+					if (CompanionNetwork.StaffFollowTarget(data, actor, playerName, Command.Wander)) staffUnfollow.Add(target);
+					else if (CompanionNetwork.StaffFollowTarget(data, actor, playerName, Command.Follow)) staffFollow.Add(target);
 					var filter = FilterFor(Specializations.Classify(data));
 					staffCategories |= 1 << (int)filter;
 					staffCategories |= 1 << (int)StaffAbilityFilter.Leadership;
@@ -151,7 +162,14 @@ namespace Kratyr.Companions
 				if (groupTiles.Count == 0) CreatureAbilityUi.Reset();
 				staffStatus = Status;
 			}
-			GUILayout.Label("Command Staff", sectionStyle);
+			var header = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
+			float width = Mathf.Min(128f, header.width * .30f);
+			GUI.Label(new Rect(header.x, header.y, header.width - 2 * width - 8, header.height), "Command Staff", sectionStyle);
+			var right = new Rect(header.xMax - 2 * width, header.y, 2 * width, header.height);
+			if (FixedButton(GridCell(right, 0, 2), $"Follow ({staffFollow.Count})", staffFollow.Count > 0 && !CompanionNetwork.LocalOrdersBlocked, buttonStyle))
+				QueueStaffFollow(Command.Follow, staffFollow);
+			if (FixedButton(GridCell(right, 1, 2), $"Unfollow ({staffUnfollow.Count})", staffUnfollow.Count > 0, buttonStyle))
+				QueueStaffFollow(Command.Wander, staffUnfollow);
 			DrawDivider(major: true);
 			staffScroll = GUILayout.BeginScrollView(staffScroll, Grow);
 			GUILayout.Label(staffNames, labelStyle);
@@ -234,8 +252,10 @@ namespace Kratyr.Companions
 			int distance = bounds.Effective(first.DistanceCm);
 			bool mixed = staffAvailable.Exists(data => bounds.Effective(data.GetLong(CompanionState.DistanceKey, 0L)) != distance);
 			int shown = staffDistance ?? (mixed ? bounds.Default : distance);
-			GUILayout.Label(mixed && !staffDistance.HasValue ? "Follow distance · Mixed" : $"Follow distance · {shown / 100f:0.##} m", labelStyle);
-			float slider = GUILayout.HorizontalSlider(shown, bounds.Min, bounds.Max, SliderWidth);
+			var row = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
+			float caption = Mathf.Min(202f, row.width * .48f);
+			GUI.Label(new Rect(row.x, row.y + 2, caption, row.height), mixed && !staffDistance.HasValue ? "Follow distance · Mixed" : $"Follow distance · {shown / 100f:0.##} m", labelStyle);
+			float slider = GUI.HorizontalSlider(new Rect(row.x + caption, row.y + 7, Mathf.Max(1, row.width - caption - 100), 16), shown, bounds.Min, bounds.Max);
 			if (Mathf.Abs(slider - shown) > 0.5f) staffDistance = bounds.Clamp(Mathf.RoundToInt(slider));
 			var raw = Event.current.rawType;
 			if (staffDistance.HasValue && (raw == EventType.MouseUp && Event.current.button == 0 ||
@@ -245,13 +265,18 @@ namespace Kratyr.Companions
 				staffDistance = null;
 				if (mixed || requested != distance) QueueStaffCommand(Command.SetDistance, requested);
 			}
-			var row = GUILayoutUtility.GetRect(0f, buttonStyle.fixedHeight, SliderWidth);
-			if (FixedButton(row, "Default", true, buttonStyle)) QueueStaffCommand(Command.SetDistance, 0);
+			if (FixedButton(new Rect(row.xMax - 88, row.y, 88, row.height), "Default", true, buttonStyle)) QueueStaffCommand(Command.SetDistance, 0);
 
 			void Choice(Rect cell, string label, Command command, bool active)
 			{
 				if (FixedButton(cell, label, combat, active ? activeButtonStyle : buttonStyle) && !active) QueueStaffCommand(command);
 			}
+		}
+
+		private static void QueueStaffFollow(Command command, List<ZDOID> targets)
+		{
+			var selected = targets.ToArray();
+			staffAction = () => CompanionNetwork.RequestStaffOrder(StaffOrder.Command, (int)command, 0, selected, null);
 		}
 
 		private static void QueueStaffCommand(Command command, int argument = 0)
@@ -457,7 +482,7 @@ namespace Kratyr.Companions
 					{
 						var chosen = staffAvailable.Find(d => Available(d) && BeastConditioning.Block(player, GameAccess.Instance(d.m_uid)?.GetComponent<Character>()) == null);
 						if (chosen == null) blocked ??= "Needs a nearby marked beast and two accepted foods";
-						if (staffShowAll || blocked == null) Add((int)ability, "Conditioning", "Feed two foods for increased XP", CompanionPalette.For(ability),
+						if (staffShowAll || blocked == null) Add((int)ability, "Conditioning", "Feed two foods for extra attribute XP", CompanionPalette.For(ability),
 							() => CompanionNetwork.RequestAbility(ability, chosen.m_uid), blocked: blocked);
 						continue;
 					}
@@ -570,7 +595,7 @@ namespace Kratyr.Companions
 						CompanionAbility.TreasureHunter => "Search nearby for buried treasure",
 						CompanionAbility.IronClimb => "Improve uphill speed and grip",
 						CompanionAbility.Rally => "Inspire nearby allied companions", CompanionAbility.Cripple => "Slow the marked enemy on hit", CompanionAbility.BloodScent => "Pursue a single enemy",
-						CompanionAbility.Conditioning => "Feed two foods for increased XP",
+						CompanionAbility.Conditioning => "Feed two foods for extra attribute XP",
 						CompanionAbility.WorkDetail => $"Work up to {Math.Min(workMarks.Length, AbilityProgression.StaffWorkTargets(rank))} targets",
 						CompanionAbility.PackHunt => "Coordinate strikes on the marked enemy",
 						CompanionAbility.Haul => "Collect nearby drops", CompanionAbility.Stockpile => "Deliver cargo to the chest",
@@ -615,9 +640,8 @@ namespace Kratyr.Companions
 				bool ridden=false;
 				foreach (var data in staffAvailable)
 				{
-					if (!LeadershipAbilities.CanResize(data,actor) || !LeadershipAbilities.InRange(playerData,data)) continue;
-					if (data.GetLong(ZDOVars.s_user)!=0 || GameAccess.Instance(data.m_uid)?.GetComponent<Tameable>()?.HaveRider()==true)
-					{ ridden=true; continue; }
+					if (!CompanionNetwork.RiderCanCommand(data,actor)) { ridden=true; continue; }
+					if (!LeadershipAbilities.CanResize(data,actor) || !LeadershipAbilities.ResizeInRange(playerData,data)) continue;
 					count++;
 					if (LeadershipAbilities.Size(data)==mode) enabled++;
 				}
@@ -626,7 +650,7 @@ namespace Kratyr.Companions
 					? AbilitySwitch.Sizing(mode,LeadershipAbilities.Size(staffAvailable[0])==mode ? 1 : 0,1)
 					: AbilitySwitch.Sizing(mode,enabled,count);
 				string blocked=!abilities ? CompanionNetwork.AbilityBlockReason : !unlocked ? $"Unlock {size.Title} on the Player tab"
-					: count>0 ? null : ridden ? "Dismount first" : "No eligible companion within 8 m";
+					: count>0 ? null : ridden ? "Another player is riding" : "No eligible companion within 8 m";
 				string detail=selection.Length==1 ? size.Action : $"{size.Action}\n{CountText(count)}";
 				Add(key,size.Title,detail,CompanionPalette.Leadership,
 					() => CompanionNetwork.RequestStaffOrder(StaffOrder.Resize,0,(int)size.Target,selection,null),

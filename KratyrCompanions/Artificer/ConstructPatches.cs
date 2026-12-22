@@ -245,7 +245,9 @@ namespace Kratyr.Companions
 		[ThreadStatic] private static Construct striking;
 		private static void RecordSwing(Humanoid __instance, Character __0, Attack ___m_currentAttack, bool __result)
 		{
-			if (!__result || Construct.Loaded == 0 || Identify(__instance) is not Construct g) return;
+			if (!__result) return;
+			MountedObjects.RecordManual(__instance, __0, ___m_currentAttack);
+			if (Construct.Loaded == 0 || Identify(__instance) is not Construct g) return;
 			var data = g.Data;
 			g.RiddenSwing = null;
 			g.RiddenTarget = null;

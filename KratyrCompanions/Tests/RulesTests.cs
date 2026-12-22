@@ -99,6 +99,13 @@ internal static class Program
 				&& mountRecord.Kills==(kill?1:0) && mountRecord.Assists==(kill?0:1),"combat share trains melee, ranged and mixed attributes");
 		}
 		var care = new CreatureTrainingRecord();
+		var conditioned = new TrainingAward(24f, 30f, TrainingActivity.Combat, true, false, .5f)
+			.WithConditioning(1f+AbilityProgression.ConditioningBonus(1));
+		var conditionedRecord = new CreatureTrainingRecord();
+		conditionedRecord.Award(conditioned, curve, curve, 1, 100);
+		Check(Nearly(conditioned.AttributeExperience,31.5f) && Nearly(conditionedRecord.LifetimeXP,24f)
+			&& conditioned.Kill && conditioned.Secondary==.5f && conditioned.Activity==TrainingActivity.Combat,
+			"Conditioning increases attribute XP only and preserves death reward basis");
 		care.Award(new TrainingAward(24f, 24f, TrainingActivity.Revival), curve, curve, 1, 100);
 		Check(care.Attributes[(int)CreatureAttribute.Recovery].Natural == 1
 			&& Nearly(care.Attributes[(int)CreatureAttribute.Recovery].XP, 5.6f)
@@ -506,7 +513,10 @@ internal static class Program
 			&& MountProfiles.For("Ulv", tuned).ForwardLimit(5f, 0.02f) == 0f
 			&& !MountProfiles.TryParse("Tick=1,0,3", out _), "forward speed is limited separately from reach");
 		Check(AbilityProgression.ConditioningCooldown(1) == 1800 && AbilityProgression.ConditioningCooldown(2) == 1785
-			&& AbilityProgression.ConditioningDuration(2) == 630L && Nearly(AbilityProgression.ConditioningBonus(2), .11f),
+			&& AbilityProgression.ConditioningDuration(2) == 630L && Nearly(AbilityProgression.ConditioningBonus(2), .06f)
+			&& Nearly(AbilityProgression.ConditioningBonus(3), .06f) && Nearly(AbilityProgression.ConditioningBonus(9), .09f)
+			&& Nearly(AbilityProgression.ConditioningBonus(10), .10f) && Nearly(AbilityProgression.ConditioningBonus(20), .10f)
+			&& AbilityProgression.ConditioningDuration(10)==870L,
 			"Conditioning rank one and first upgrade");
 		Check(Nearly(AbilityProgression.CrippleMovementSlow(1, 1f), .4f) && Nearly(AbilityProgression.CrippleMovementSlow(2, 1.1f), .451f)
 			&& Nearly(AbilityProgression.CrippleMovementSlow(int.MaxValue, 1.2f), 1f) && AbilityProgression.CrippleCooldown(2) == 225 && AbilityProgression.CrippleDuration(2) == 8L
@@ -2235,6 +2245,14 @@ internal static class Program
 			&& Rules.NeedsFollowerOrder(Command.Wander, 1, followingTame)
 			&& Rules.NeedsFollowerOrder(Command.Wander, 1, summon)
 			&& !Rules.NeedsFollowerOrder(Command.Wander, 1, parkedSummon), "stay all covers tames and summons actively following");
+		Check(Rules.NeedsStaffFollow(Command.Follow, 1, owned, false)
+			&& Rules.NeedsStaffFollow(Command.Follow, 1, parkedSummon, false)
+			&& !Rules.NeedsStaffFollow(Command.Wander, 1, parkedSummon, false)
+			&& Rules.NeedsStaffFollow(Command.Wander, 1, followingTame, false)
+			&& !Rules.NeedsStaffFollow(Command.Follow, 1, followingTame, false)
+			&& !Rules.NeedsStaffFollow(Command.Wander, 2, followingTame, true)
+			&& !Rules.NeedsStaffFollow(Command.Follow, 2, parkedSummon, true),
+			"staff group buttons filter mixed selections by direction and handler");
 		Check(Rules.NeedsFollowerOrder(Command.Guard, 1, summon)
 			&& !Rules.NeedsFollowerOrder(Command.Guard, 1, parkedSummon)
 			&& !Rules.NeedsFollowerOrder(Command.Passive, 1, passiveSummon), "group combat selects active followers and skips matching modes");
@@ -2421,6 +2439,16 @@ internal static class Program
 			&& !Rules.NeedsFollowerOrder(Command.FollowPlayerCombat, 1, assisting)
 			&& Decide(Command.FollowPlayerCombat, 2, following, out _) != null,
 			"Follow player respects control permissions and works as a group combat mode");
+		Check(PlayerAttackMarks.PendingMountHit(72,72,72,true,true,true)
+			&& !PlayerAttackMarks.PendingMountHit(41,72,72,true,true,true)
+			&& !PlayerAttackMarks.PendingMountHit(72,72,41,true,true,true)
+			&& !PlayerAttackMarks.PendingMountHit(72,72,72,false,true,true)
+			&& !PlayerAttackMarks.PendingMountHit(72,72,72,true,false,true)
+			&& !PlayerAttackMarks.PendingMountHit(72,72,72,true,true,false),
+			"only resolve a delayed mounted hit for the original rider, simulation owner and wild victim");
+		Check(PlayerAttackMarks.SameRider(72,72,false) && !PlayerAttackMarks.SameRider(72,41,false)
+			&& !PlayerAttackMarks.SameRider(0,0,false) && !PlayerAttackMarks.SameRider(72,72,true),
+			"manual strike belongs to the same active rider with orders enabled");
 		byte[] firstEnemy = PlayerAttackMarks.Add(null, 41L);
 		byte[] secondEnemy = PlayerAttackMarks.Add(null, 41L);
 		firstEnemy = PlayerAttackMarks.Add(firstEnemy, 72L);
@@ -2807,6 +2835,11 @@ internal static class Program
 	private static void CheckFading()
 	{
 		var rules = new FadingRules();
+		var offline = new FadingRules { FadeWhileOffline = false }.Resolve(0, 0, CompanionKind.Beast);
+		var revived = SummonClock.FromSnapshot(1800000);
+		revived.Change(10, offline.RunsWithoutHandler(FadingStage.Cooldown));
+		Check(!offline.RunsWithoutHandler(FadingStage.Fading) && revived.At(11) == 1799 && revived.At(1810) == 0,
+			"saved revival cooldown runs without a handler even when offline Fading is disabled");
 		foreach (var (skill, bond, expected) in new[] { (0, 0, 120), (0, 100, 420), (50, 50, 420), (100, 0, 420),
 			(100, 100, 720), (200, 100, 1020), (300, 100, 1200), (500, 99, 1197) })
 			Check(rules.Resolve(skill, bond, CompanionKind.Summon).Duration == expected, "separately capped Fading window " + skill + "/" + bond);

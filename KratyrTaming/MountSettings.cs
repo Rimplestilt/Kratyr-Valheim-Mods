@@ -55,15 +55,48 @@ namespace Kratyr.Taming
 				baseMatches[id]=match=MountDocument.Encode(next)==MountDocument.Encode(old);
 			return match;
 		}
-		private static void AddBearFit(MountDocument doc)
+		internal static bool MonstrumMount(string id) => id is "Prowler_TW" or "GrizzlyBear_TW";
+		internal static bool CustomSaddle(string id) => id=="Lox" ? CustomLox :
+			MonstrumMount(id) && Current?.Enabled==true && Current.Species.ContainsKey(id);
+		internal static bool CustomSaddle(int? hash) =>
+			hash=="Lox".GetStableHashCode() ? CustomLox :
+			hash=="Prowler_TW".GetStableHashCode() ? CustomSaddle("Prowler_TW") :
+			hash=="GrizzlyBear_TW".GetStableHashCode() && CustomSaddle("GrizzlyBear_TW");
+
+		private static void AddNativeFits(MountDocument doc)
 		{
+			if (!doc.Enabled || !ZNetScene.instance) return;
+			foreach (var id in new[]{"Prowler_TW","GrizzlyBear_TW"})
+			{
+				if (doc.Species.ContainsKey(id)) continue;
+				var prefab=ZNetScene.instance.GetPrefab(id);
+				if (!prefab || prefab.GetComponent<Growup>()) continue;
+				try
+				{
+					// Keep native seat coordinates in adult metres, independent of animated bone names.
+					var root=prefab.transform;
+					var saddle=prefab.GetComponent<Tameable>()?.m_saddle;
+					var point=saddle ? saddle.m_attachPoint : null;
+					var capsule=prefab.GetComponent<CapsuleCollider>();
+					if (!capsule) continue;
+					var top=capsule.center+Vector3.up*(capsule.direction==1 ? Mathf.Max(capsule.height*.5f,capsule.radius) : capsule.radius);
+					var seat=point && point.IsChildOf(root) ? root.InverseTransformPoint(point.position) : Vector3.zero;
+					var offset=Vector3.Scale(seat.y>0 ? seat : top,root.lossyScale);
+					var fit=new MountPlacement { Bone="$body", Pose="native",
+						Saddle=new[]{offset.x,offset.y-.17f,offset.z}, Seat=new[]{offset.x,offset.y,offset.z} };
+					fit.Validate();
+					MountFit.ValidateReference(prefab,fit);
+					doc.Species.Add(id,fit);
+				}
+				catch (FormatException ex) { Plugin.Log.LogWarning(id+" saddle unavailable: "+ex.Message); }
+			}
 			if (!doc.Enabled || !ZNetScene.instance || !doc.Species.ContainsKey("Bjorn") ||
 				doc.Species.ContainsKey(MountIdentity.BearSummon) ||
 				MountIdentity.Counterpart(MountIdentity.BearSummon,MountIdentity.BearSummon,doc)!="Bjorn") return;
 			var bear=ZNetScene.instance.GetPrefab(MountIdentity.BearSummon);
 			if (!bear) return;
-			var fit=MountIdentity.BearPlacement();
-			if (MountFit.Resolve(bear.transform,fit.Bone)) doc.Species.Add(MountIdentity.BearSummon,fit);
+			var bearFit=MountIdentity.BearPlacement();
+			if (MountFit.Resolve(bear.transform,bearFit.Bone)) doc.Species.Add(MountIdentity.BearSummon,bearFit);
 		}
 
 		internal static void Accept(string text)
@@ -71,7 +104,7 @@ namespace Kratyr.Taming
 			if (Raw == text && Current != null)
 				return;
 			var next = MountDocument.Parse(text);
-			AddBearFit(next);
+			AddNativeFits(next);
 			bool customLox=next.Enabled && next.Species.ContainsKey("Lox");
 			if (ZNetScene.instance) next.ExpandFits(CompatibleVariant);
 			// Lox and Asksvin have native saddles, so the ordinary profile generator
@@ -173,7 +206,7 @@ namespace Kratyr.Taming
 					PackReview.Fit, warning => Plugin.Log.LogWarning("Ground profile skipped: " + warning)) : source;
 				if (Standalone.Riding) raw=ExpandChassis(raw);
 				var next = MountDocument.Parse(raw);
-				AddBearFit(next);
+				AddNativeFits(next);
 				baseMatches.Clear();
 				if (Current!=null) next.ExpandFits(CompatibleVariant);
 				if (Current != null)

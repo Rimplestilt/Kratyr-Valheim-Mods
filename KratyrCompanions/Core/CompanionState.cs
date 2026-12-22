@@ -260,6 +260,13 @@ namespace Kratyr.Companions
 		internal static bool IsFollowerOrder(Command command) => command == Command.Follow || command == Command.Wander || IsCombatOrder(command);
 		internal static bool CanAutoFill(long actor, CompanionState state) =>
 			actor != 0 && state.Owner == actor && state.Controller == 0 && state.Borrower == 0 && !state.Loanable && !state.AwaitingSlot && !state.Lost;
+		internal static bool NeedsStaffFollow(Command command, long actor, CompanionState state, bool unclaimed)
+		{
+			if (state.AwaitingSlot || state.IsSummon && state.Owner == 0 || !state.CanControl(actor)) return false;
+			if (command == Command.Wander) return state.Controller == actor;
+			return command == Command.Follow && state.Controller == 0 && state.CanFollow(actor, unclaimed);
+		}
+
 		internal static bool NeedsFollowerOrder(Command command, long actor, CompanionState state)
 		{
 			if (state.Controller != actor || !state.CanControl(actor) || state.IsSummon && (state.AwaitingSlot || state.Owner == 0)) return false;

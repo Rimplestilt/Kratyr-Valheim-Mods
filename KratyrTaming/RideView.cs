@@ -11,7 +11,7 @@ namespace Kratyr.Taming
 {
     internal static class RideView
     {
-        private static float seatHeight,anchorY;
+        private static float seatHeight,anchorY,initialSeatHeight,referenceSize,lastSize;
         private static int useFrame=-1;
         private static Sprite icon;
         private static RenderTexture portrait;
@@ -23,7 +23,7 @@ namespace Kratyr.Taming
 
         internal static void Install(Harmony h)
         {
-            foreach(var patch in new[]{typeof(RemoteSeat),typeof(Use),typeof(Hover),typeof(HoverRay),typeof(Pickup),typeof(SprintInput),typeof(Buttons),typeof(Bow),typeof(Cost),typeof(Aim),typeof(Water),typeof(Anchor),typeof(Horizon),typeof(Panel),typeof(Overhead)})
+            foreach(var patch in new[]{typeof(RemoteSeat),typeof(Use),typeof(Hover),typeof(HoverRay),typeof(Pickup),typeof(SprintInput),typeof(Buttons),typeof(Bow),typeof(Cost),typeof(Aim),typeof(Water),typeof(ResizeZoom),typeof(Anchor),typeof(Horizon),typeof(Panel),typeof(Overhead)})
                 h.PatchAll(patch);
         }
 
@@ -136,6 +136,7 @@ namespace Kratyr.Taming
                             playerData.GetConnectionZDOID(ZDOExtraData.ConnectionType.SyncTransform)==data.m_uid))
                     { initialized=false; return false; }
                 }
+                mount.Fit?.SyncSeatScale();
                 var seat=mount.Controller.m_attachPoint;
                 if (!seat) return false;
                 float size=mount.Fit?.VisualSize??1;
@@ -184,7 +185,9 @@ namespace Kratyr.Taming
             localVisual=StabilizeRider ? RiderVisual.Start(Player.m_localPlayer,m) : null;
             anchorY=m.Body.transform.position.y;
             var seat=m.Controller.m_attachPoint;
-            seatHeight=(seat ? seat.position.y : Player.m_localPlayer.transform.position.y)-anchorY;
+            m.Fit?.SyncSeatScale();
+            initialSeatHeight=seatHeight=(seat ? seat.position.y : Player.m_localPlayer.transform.position.y)-anchorY;
+            referenceSize=lastSize=m.Fit?.VisualSize??1f;
             var drops=m.Body.GetComponent<CharacterDrop>();
             if (drops && drops.m_drops!=null)
                 foreach(var drop in drops.m_drops)
@@ -527,6 +530,44 @@ namespace Kratyr.Taming
                 if (!m.Body.IsSwimming() || m.Body.IsDead() || !m.Controller.isActiveAndEnabled ||
                     !m.Controller.m_attachPoint || !RideHandling.OwnsRide()) return true;
                 return Vector3.Distance(m.Controller.m_attachPoint.position,__instance.transform.position)>m.Controller.m_maxUseRange;
+            }
+        }
+
+        // Sample only a change of scale. Following the animated seat every frame would restore bone bob.
+        private static void UpdateSeat()
+        {
+            var mount=RideHandling.Current;
+            var fit=mount?.Fit;
+            if (fit==null || !fit.Seat) return;
+            fit.SyncSeatScale();
+            float size=fit.VisualSize;
+            if (!(size>0f && referenceSize>0f) || Mathf.Abs(size-lastSize)<.01f*lastSize) return;
+            lastSize=size;
+            seatHeight=fit.Seat.position.y-mount.Body.transform.position.y;
+        }
+
+        internal static float ResizeDistance(float distance,float minimum,float maximum,float initial,float current)
+        {
+            if (!(initial>0 && current>0) || Mathf.Abs(current-initial)<.01f*initial) return distance;
+            return Mathf.Clamp(distance+1.4f*(current-initial),Mathf.Min(minimum,distance),Mathf.Max(maximum,distance));
+        }
+
+        // Only change the distance used by the native collision trace. Preserve wheel zoom on dismount.
+        [HarmonyPatch(typeof(GameCamera),"GetCameraPosition",new[]{typeof(float),typeof(Vector3),typeof(Quaternion)},
+            new[]{ArgumentType.Normal,ArgumentType.Out,ArgumentType.Out})]
+        private static class ResizeZoom
+        {
+            private static void Prefix(ref float ___m_distance,float ___m_minDistance,float ___m_maxDistance,out float? __state)
+            {
+                __state=null;
+                if (!RideHandling.Mounted || RideHandling.Current.Fit==null) return;
+                UpdateSeat();
+                __state=___m_distance;
+                ___m_distance=ResizeDistance(___m_distance,___m_minDistance,___m_maxDistance,initialSeatHeight,seatHeight);
+            }
+            private static void Finalizer(ref float ___m_distance,float? __state)
+            {
+                if (__state.HasValue) ___m_distance=__state.Value;
             }
         }
 

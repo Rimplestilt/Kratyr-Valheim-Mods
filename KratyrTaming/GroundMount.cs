@@ -143,7 +143,17 @@ namespace Kratyr.Taming
 		private bool Authorized(Player p) => Data != null && MountAccess.Allows(Data,p) && EligibleBody(Data);
 
 		// Riding is a separate permission. Never use this for equipment, cargo or portal transport.
-		internal bool RideNear(Player p) => Near(p) || MountedPortal.ExitReach(this,p);
+		private float resizeUntil=-1;
+		internal void RefreshSeat()
+		{
+			Fit?.SyncSeatScale();
+			// A large shrink can move the seat beyond Near before Player.UpdateAttach runs.
+			if (Occupied && Controller && Player.m_localPlayer && Player.m_localPlayer.GetDoodadController() as Sadle==Controller)
+				resizeUntil=Time.fixedTime+2*Time.fixedDeltaTime;
+		}
+		internal bool RideNear(Player p) => Near(p) || MountedPortal.ExitReach(this,p) ||
+			(Time.fixedTime<=resizeUntil && p && p==Player.m_localPlayer && p.IsAttached() && Controller &&
+				p.GetDoodadController() as Sadle==Controller && Data?.GetLong(ZDOVars.s_user)==p.GetZDOID().UserID);
 		internal bool RideAllowed(Player p)
 		{
 			if (!RideNear(p) || p.IsDead() || p.IsTeleporting() || Data is not ZDO d) return false;
@@ -366,6 +376,25 @@ namespace Kratyr.Taming
 			if (Controller)
 				MountRuntime.ResetControls(Controller);
 		}
+		// Monstrum's StartDoodadControl postfix claims these prefabs even with a Kratyr seat.
+		// Release its input flag before its UpdateDoodadControls reads the boarding press as an exit.
+		private void PreferKratyrControls(Player player)
+		{
+			if (!MountSettings.MonstrumMount(Species) || player!=Player.m_localPlayer ||
+				player.GetDoodadController() as Sadle!=Controller || !MountRuntime.Controllers.ContainsKey(Controller)) return;
+			var type=HarmonyLib.AccessTools.TypeByName("Monstrum.StartRidingMountPatch_Monstrum");
+			if (type==null) return;
+			var rider=HarmonyLib.AccessTools.DeclaredField(type,"RidingHumanoid");
+			var active=HarmonyLib.AccessTools.DeclaredField(type,"RidingMountMonstrum");
+			if (active?.IsStatic==true && active.FieldType==typeof(bool) && rider?.IsStatic==true &&
+				rider.GetValue(null) as Character==Body && active.GetValue(null) is true)
+			{
+				active.SetValue(null,false);
+				rider.SetValue(null,null);
+				Plugin.Log.LogInfo("Kratyr saddle controls active on "+Species+".");
+			}
+		}
+
 		internal bool Attach(Player p, string token)
 		{
 			if (!Data.IsOwner() || Data.GetLong(ZDOVars.s_user) != p.GetZDOID().UserID || Data.GetString(Session) != token)
@@ -384,6 +413,7 @@ namespace Kratyr.Taming
 			Recovered();
 			LocalRide = token;
 			p.StartDoodadControl(Controller);
+			PreferKratyrControls(p);
 			p.AttachStart(Fit.Seat, Body.gameObject, false, false, false, Controller.m_attachAnimation, Fit.Seat.InverseTransformPoint(exit), null);
 			LoadFactor=Fit.Capacity(Body);
 			MountedControls.StartRide(this);
@@ -469,6 +499,9 @@ namespace Kratyr.Taming
 			if (peer==0 || !local || local.GetZDOID().UserID==peer || Fit==null) return;
 			observer=RideView.RiderVisual.Start(MountAccess.Sender(peer),this,peer);
 		}
+		// Boarding still requires minimum height. Never drop a seated rider during a size ability.
+		internal static float SeatedLoad(float capacity,bool resized) => capacity==0 && resized ? .35f : capacity;
+
 		internal void CheckSession()
 		{
 			var d = Data;
@@ -490,7 +523,8 @@ namespace Kratyr.Taming
 				{
 					// Clearance is a boarding and exit constraint. A moving saddle passing a
 					// wall, branch or terrain must not eject the attached rider.
-					LoadFactor=Fit.Capacity(Body);
+					Fit.SyncSeatScale();
+					LoadFactor=SeatedLoad(Fit.Capacity(Body),d.GetBool("KratyrCompanions.NormalSize"));
 					if (LoadFactor<=0) MountRuntime.ForceEnd(this,"below minimum ride height");
 				}
 				missingSince = 0;

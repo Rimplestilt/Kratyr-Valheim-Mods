@@ -474,6 +474,20 @@ internal static class Program
 			System.Console.Write(placement);
 			return;
 		}
+		if (args.Length==3 && args[2]=="--mount-fit-check")
+		{
+			string text=File.ReadAllText(Path.Combine(be,"config","KratyrTaming","Mounts.yaml"));
+			string brute="Greydwarf_Elite";
+			var ids=new[]{brute,"Prowler_TW","GrizzlyBear_TW"};
+			var expanded=Standalone.ExpandMounts(text,ids,(id,posture)=>Standalone.SavedFit(id)
+				?? throw new Exception("Requested a nonexistent preset: "+id),msg=>throw new Exception(msg));
+			var result=MountDocument.Parse(expanded);
+			var live=result.Species[brute];
+			Check(result.Species["Prowler_TW"].Saddle[1]==.224f && result.Species["Prowler_TW"].Seat[2]==.2515788f,"authored Prowler placement selected");
+			Check(MountDocument.Encode(live)==MountDocument.Encode(Standalone.SavedFit(brute)),"authored Brute fit selected");
+			System.Console.WriteLine($"Brute {live.Bone}: saddle {string.Join(",",live.Saddle)}, seat {string.Join(",",live.Seat)}");
+			return;
+		}
 		if (args.Length==3 && args[2]=="--lab-check")
 		{
 			string text=File.ReadAllText(Path.Combine(be,"config","KratyrTaming","Mounts.yaml"));
@@ -942,6 +956,13 @@ internal static class Program
 		Check(next.Riding.BalanceVersion==3 && !new RidingPolicy { BalanceVersion=4 }.Valid(),"host v3 round trip");
 		float carry=0;
 		Check(RideMobility.Accumulate(.1f,ref carry)==0 && CloseTo(RideMobility.Accumulate(.1f,ref carry),.2f) && carry==0,"tiny ticks survive damage threshold");
+		Check(Standalone.SavedFit("Prowler_TW")?.Seat[2]==.2515788f && Standalone.SavedFit("GrizzlyBear_TW")!=null &&
+			Standalone.SavedFit("Greydwarf_Elite").Bone=="@spine2","Prowler and Brute saddle presets load together");
+		Check(RideView.ResizeDistance(5,1,8,2,1)<5 && RideView.ResizeDistance(5,1,8,2,2)==5 &&
+			RideView.ResizeDistance(5,1,8,2,6)==8 && RideView.ResizeDistance(1,1,8,4,1)==1,"resize zoom bounds and restoration");
+		Check(RidingV3.Find("Prowler_TW")==RidingV3.Find("Wolf") && RidingV3.Find("GrizzlyBear_TW")==RidingV3.Find("Bjorn")
+			&& !MountSettings.MonstrumMount("GrizzlyBearCub_TW") && !MountSettings.MonstrumMount("ProwlerCub_TW"),"adult Monstrum mount profiles");
+		Check(GroundMount.SeatedLoad(0,true)==.35f && GroundMount.SeatedLoad(0,false)==0 && GroundMount.SeatedLoad(.8f,true)==.8f,"resized seat minimum");
 		Check(RidingV3.Find("Kratyr_NeckYoung")==null && RidingV3.Find("KC_Construct_Neck")!=RidingV3.Find("Neck"),"Neck family boundaries");
 		Check(MountIdentity.Counterpart("KC_Construct_Neck","Neck",new MountDocument { Species=new() { ["Neck"]=new(),["KC_Construct_Neck"]=new() } })=="KC_Construct_Neck","explicit chassis wins");
 		Check(RidingGear.All.Count(g=>!g.Legacy)==15 && RidingGear.All.Count(g=>g.Guard>0)==6 &&

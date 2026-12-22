@@ -173,6 +173,8 @@ namespace Kratyr.Taming
 		// A shared rig need not imply shared balance. Keep separately tuned adults distinct.
         internal static string StatFamily(string id) => id switch
         {
+            "Prowler_TW" => "Wolf",
+            "GrizzlyBear_TW" => "Bjorn",
             "Greydwarf_Elite" or "Draugr_Elite" or "ObsidianGolem_TW" or "FenringMage_TW" => id,
             "Skeleton_Poison" => "Skeleton",
             _ => Family(id) switch
@@ -213,14 +215,17 @@ namespace Kratyr.Taming
 
 	    internal static string LibraryPosture(string id)=>id switch
 		{
-			"Hatchling" or "Abomination" or "Bjorn" or "Blob" or "BlobLava" or "Boar" or "Deer" or "GrizzlyBear_TW" or "Lox" or "Moose" or "SA_Crocodile" or "Seal" or "Seeker" or "SeekerBrute" or "Serpent" or "Shark_TW" or "Tick" or "Ulv" or "Unbjorn" or "Wolf"=> "Horizontal",
+			"Hatchling" or "Abomination" or "Bjorn" or "Blob" or "BlobLava" or "Boar" or "Deer" or "GrizzlyBear_TW" or "Prowler_TW" or "Lox" or "Moose" or "SA_Crocodile" or "Seal" or "Seeker" or "SeekerBrute" or "Serpent" or "Shark_TW" or "Tick" or "Ulv" or "Unbjorn" or "Wolf"=> "Horizontal",
 			"Barka" or "Draugr" or "Elaking" or "ElakingMole" or "Fenring" or "Goblin" or "GoblinBrute" or "GoblinShaman" or "Greydwarf" or "Greydwarf_Shaman" or "Greydwarf_Elite" or "Greyling" or "Neck" or "Skeleton" or "StoneGolem" or "Surtling" or "Troll"=> "Vertical",
 			_=>null
 		};
 		internal static MountPlacement SavedFit(string id,bool previous=false)
 		{
 			if (LibraryPosture(id)==null) return null;
-			using var input=new System.IO.StreamReader(typeof(Standalone).Assembly.GetManifestResourceStream((previous && id=="Barka"?"KratyrTaming.Legacy.":"KratyrTaming.Fits.")+id+".yaml"));
+			var resource=(previous && id=="Barka"?"KratyrTaming.Legacy.":"KratyrTaming.Fits.")+id+".yaml";
+			// ExpandMounts handles a bad individual fit without discarding the host's other saddles.
+			using var input=new System.IO.StreamReader(typeof(Standalone).Assembly.GetManifestResourceStream(resource)
+				?? throw new FormatException("Missing saddle preset "+resource));
 			return MountDocument.Decode(input.ReadToEnd());
 		}
 		internal static MountPlacement AbominationFit()=>new MountPlacement {

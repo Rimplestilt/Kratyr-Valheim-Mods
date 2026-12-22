@@ -135,7 +135,7 @@ namespace Kratyr.Taming
 				var tame=obj.GetComponent<Tameable>();
 				roster[id]=obj.GetComponent<Growup>()?"juvenile":why??(!RideFlight.Supported(id) && (c.m_flying || obj.GetComponent<BaseAI>().m_randomFly)?"flight":
 					policy?.Rules.Policy=="deny"?"denied":(!tame && policy?.Rules.Policy!="enable")?"wild only":
-					tame && tame.m_saddle && !(id=="Lox" && MountSettings.CustomLox)?"native saddle":!MountSettings.Current.Enabled?"mounts disabled":
+					tame && tame.m_saddle && !MountSettings.CustomSaddle(id)?"native saddle":!MountSettings.Current.Enabled?"mounts disabled":
 					MountSettings.Current.Species.TryGetValue(id,out var fit)?CheckFit(obj,fit):"missing profile");
 			}
 			catch(Exception e){ roster[id]="error "+e.GetBaseException().Message; }

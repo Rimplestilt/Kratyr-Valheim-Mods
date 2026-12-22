@@ -102,9 +102,13 @@ namespace Kratyr.Companions
 			actor != 0 && data.GetLong(CompanionState.BorrowerKey) == actor &&
 			CompanionState.Read(data, readNames: false).CanOrderLoan(actor);
 
+		internal static bool ResizeInRange(ZDO player,ZDO data) => InRange(player,data) ||
+			(player!=null && data!=null && data.GetLong(ZDOVars.s_user)!=0 && CompanionNetwork.RiderCanCommand(data,GameAccess.PlayerId(player)));
+
 		internal static bool CanResize(ZDO data, long actor)
 		{
-			if(actor==0 || !(Construct.Valid(data) || GameAccess.Eligible(data)) || CompanionFading.Blocking(data) || data.GetBool(ZDOVars.s_dead)) return false;
+			if(actor==0 || !(Construct.Valid(data) || GameAccess.Eligible(data)) || CompanionFading.Blocking(data) || data.GetBool(ZDOVars.s_dead)
+				|| !CompanionNetwork.RiderCanCommand(data,actor)) return false;
 			long owner=GameAccess.IsSummon(data) ? GameAccess.SummonerId(data) : data.GetLong(CompanionState.OwnerKey);
 			return ((owner == actor && data.GetLong(CompanionState.BorrowerKey) == 0 || LoanHandler(data, actor))
 				&& !OtherFollower(data, actor)) || UnclaimedCommand(data,actor);
@@ -428,7 +432,7 @@ namespace Kratyr.Companions
 			if (mode == (int)SizeMode.True ? !resize && !shrink : mode == (int)SizeMode.Half ? !shrink : !resize) return;
 			var data = ZDOMan.instance.GetZDO(id);
 			long actor = GameAccess.PlayerId(player);
-			if (!CanResize(data, actor) || !InRange(player, data) || (int)Size(data) == mode || data.GetOwner() == 0L) return;
+			if (!CanResize(data, actor) || !ResizeInRange(player, data) || (int)Size(data) == mode || data.GetOwner() == 0L) return;
 			ZRoutedRpc.instance.InvokeRoutedRPC(data.GetOwner(), ApplyRpc, id, actor, mode);
 		}
 		private static void ReceiveApply(long sender, ZDOID id, long actor, int mode)
@@ -439,10 +443,13 @@ namespace Kratyr.Companions
 			var player = GameAccess.FindPlayer(actor);
 			var obj = GameAccess.Instance(id);
 			if (data?.IsOwner() != true || !player || player.IsDead() || player.IsTeleporting() || !obj
-				|| !CanResize(data, actor) || !InRange(GameAccess.Data(player), data) || (int)Size(data) == mode) return;
+				|| !CanResize(data, actor) || !ResizeInRange(GameAccess.Data(player), data) || (int)Size(data) == mode) return;
 			var creature = obj.GetComponent<Character>();
 			var tame = obj.GetComponent<Tameable>();
-			if (!creature || (tame ? tame.HaveRider() : !Construct.Valid(data))) return;
+			if (!creature || (!tame && !Construct.Valid(data))) return;
+			// Recheck the actual seat at commit in case ownership changed in transit.
+			if ((data.GetLong(ZDOVars.s_user)!=0 || tame && tame.HaveRider()) &&
+				(player.GetDoodadController() is not Sadle seat || seat.GetCharacter()!=creature)) return;
 			if (!Construct.Valid(data) && Size(data) == SizeMode.True)
 			{
 				SaveTrueScale(data, creature.transform.localScale);

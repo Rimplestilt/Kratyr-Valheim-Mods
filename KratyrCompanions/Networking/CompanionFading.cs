@@ -396,7 +396,7 @@ namespace Kratyr.Companions
 					AcceptCooldownDeath(data, entry.Token);
 					return;
 				}
-				bool running = (entry.Stage == FadingStage.Fading ? entry.Parameters.FadeOffline : entry.Parameters.CooldownOffline) || HandlerOnline(data, owner, borrower);
+				bool running = entry.Parameters.RunsWithoutHandler(entry.Stage) || HandlerOnline(data, owner, borrower);
 				float rate = running && entry.Stage == FadingStage.Fading ? SummonLifetime.FadingRateAt(data) : 1f;
 				if (running != entry.Clock.Running || entry.Clock.Rate != rate)
 				{
@@ -417,7 +417,7 @@ namespace Kratyr.Companions
 				Chronicle.HallUpdate(data,entry.Owner,entry.Borrower!=0?HallStatus.Loaned:HallStatus.LastKnown);
 				Chronicle.HostActivity(ZDOMan.instance.GetZDO(entry.Ledger)?.GetLong("KC.Chronicle.Reviver") ?? 0, "lifecycle.revivals");
 				entry.Clock = new SummonClock { Remaining = entry.Parameters.Cooldown, Anchor = Now,
-					Running = entry.Parameters.CooldownOffline || HandlerOnline(data, owner, borrower) };
+					Running = true };
 				Save(entry);
 				Publish(entry.Id, Describe(entry));
 				NotifyKeepers(data, CompanionNetwork.SummonRosterName(data) + " was revived.");
@@ -586,7 +586,7 @@ namespace Kratyr.Companions
 					Id = id, Ledger = ledger.m_uid, Token = token, Stage = stage, MarkerStarted = ledger.GetLong("KC.Loss.MarkerStarted", DateTime.UtcNow.Ticks),
 					Parameters = new FadingParameters { Base = windows.x, Skill = windows.y, Bond = windows.z, HealthStart = health.x,
 						HealthEnd = health.y, Cost = health.z, Hold = settings.x, Range = settings.y, Cooldown = settings.z,
-						FadeOffline = (flags & 1) != 0, CooldownOffline = (flags & 2) != 0 },
+						FadeOffline = (flags & 1) != 0 },
 					Clock = new SummonClock { Remaining = Math.Max(0L, ledger.GetLong(TimeKey, 0L)) / 1000d },
 					RestoredLife = ledger.GetFloat(LifeKey, -1f), RestoredHealth = ledger.GetFloat(RestoreKey, 0f),
 					OwnerLevel = snapshot.x, OwnerBond = snapshot.y, Unsummon = (flags & 4) != 0, RewardPending = ledger.GetBool(RewardPendingKey, false)
@@ -629,7 +629,7 @@ namespace Kratyr.Companions
 			data.Set(WindowsKey, new Vector3(p.Base, p.Skill, p.Bond));
 			data.Set(HealthKey, new Vector3(p.HealthStart, p.HealthEnd, p.Cost));
 			data.Set(SettingsKey, new Vector3(p.Hold, p.Range, p.Cooldown));
-			data.Set(FlagsKey, (p.FadeOffline ? 1 : 0) | (p.CooldownOffline ? 2 : 0) | (entry.Unsummon ? 4 : 0));
+			data.Set(FlagsKey, (p.FadeOffline ? 1 : 0) | 2 /* legacy cooldown-offline flag */ | (entry.Unsummon ? 4 : 0));
 			data.Set(RestoreKey, entry.RestoredHealth); data.Set(LifeKey, entry.RestoredLife);
 			data.Set(SnapshotKey, new Vector3(entry.OwnerLevel, entry.OwnerBond, 0f));
 		}

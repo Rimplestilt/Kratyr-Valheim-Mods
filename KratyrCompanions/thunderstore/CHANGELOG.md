@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.34.63
+
+- Hover over each status on a creature’s Overview to see its effect. Conditioned shows the active attribute XP bonus.
+- Conditioning boosts natural attribute XP only. It starts at +5% for 10 minutes, gains one percentage point at each even rank up to +10% at rank 10, and lasts 30 seconds longer per rank. Training XP and death payouts are unaffected.
+- Riders with size permissions can use Resize and Shrink without dismounting. Other players cannot resize an occupied mount. Use Taming 0.9.37 or newer for seated resizing and Monstrum Prowler and Grizzly Bear support.
+- Use Follow and Unfollow in the compact Command Staff header to manage selected companions. Each button shows how many can take that order.
+- Revival cooldowns now count down while the world runs, even for unclaimed, idle and held companions and those with offline handlers. Previously stuck timers resume automatically.
+- Mounted attacks now prioritize syncing the mount. Enemies briefly wait for a missing mounted attacker to load before discarding its hit.
+- Manual mount attacks can hit wild enemies even when the owner's AI stance or Hold order would prevent targeting them.
+- Added damage diagnostics for companions holding position.
+
 ## 0.34.62
 
 - Fixed a blank Player Abilities page when displaying Feed in Leadership.

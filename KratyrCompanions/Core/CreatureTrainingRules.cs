@@ -19,6 +19,10 @@ namespace Kratyr.Companions
 		internal readonly float Experience, AttributeExperience, Secondary;
 		internal readonly TrainingActivity Activity;
 		internal readonly bool Kill, Boss;
+		// Conditioning must never increase lifetime training XP or its death reward.
+		internal TrainingAward WithConditioning(float factor) =>
+			new TrainingAward(Experience, AttributeExperience * factor, Activity, Kill, Boss, Secondary);
+
 		internal TrainingAward(float experience, float attributeExperience, TrainingActivity activity, bool kill = false, bool boss = false, float secondary = 0f)
 		{
 			Secondary = secondary; Experience = experience; AttributeExperience = attributeExperience; Activity = activity; Kill = kill; Boss = boss;

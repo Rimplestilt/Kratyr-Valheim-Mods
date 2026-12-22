@@ -81,21 +81,29 @@ namespace Kratyr.Companions
 				if (localCast != 0L && character == caster) StopLocalSustain();
 				return;
 			}
-			if (!ManagesNativeTimer(data)) return;
-			data.Set(RestDamageKey, data.GetLong(RestDamageKey, 0L) + 1L);
+			if (data == null) return;
 			if (LeadershipAbilities.Holding(data))
 			{
 				var check = fireChecks.GetOrCreateValue(data);
 				double now = Time.timeAsDouble;
-				if (now >= check.NextDamageLog)
+				if (now >= check.NextDamageLog || lost >= character.GetMaxHealth() * .1f)
 				{
 					check.NextDamageLog = now + 5d;
+					var attacker = hit.GetAttacker();
+					string source = !attacker ? "unresolved" : attacker.IsPlayer() ? "player" :
+						(attacker.IsTamed() ? "tame " : "wild ") + attacker.name;
+					float distance = attacker ? Vector3.Distance(character.transform.position, attacker.transform.position) : -1f;
 					var offset = character.transform.position - LeadershipAbilities.HeldPosition(data);
-					Plugin.Log.LogInfo($"Held summon {character.name} ({data.m_uid}) lost {lost:0.##} HP, " +
-						$"type={hit.m_hitType}, fire={hit.m_damage.m_fire:0.##}, attacker={hit.m_attacker}, " +
-						$"flying={character.IsFlying()}, offset from Hold={offset}, rest fire={data.GetZDOID(RestFireKey)}.");
+					var damage = hit.m_damage;
+					Plugin.Log.LogInfo($"Held companion {character.name} ({data.m_uid}) lost {lost:0.##} HP, " +
+						$"remaining={character.GetHealth():0.##}/{character.GetMaxHealth():0.##}, type={hit.m_hitType}, " +
+						$"source={source} ({hit.m_attacker}), distance={distance:0.#}m, fire={damage.m_fire:0.##}, poison={damage.m_poison:0.##}, " +
+						$"sleepSkip={EnvMan.instance && EnvMan.instance.IsTimeSkipping()}, flying={character.IsFlying()}, " +
+						$"offset from Hold={offset}, rest fire={data.GetZDOID(RestFireKey)}.");
 				}
 			}
+			if (!ManagesNativeTimer(data)) return;
+			data.Set(RestDamageKey, data.GetLong(RestDamageKey, 0L) + 1L);
 			if (View(data.m_uid).Sustained) ZDOMan.instance.ForceSendZDO(data.m_uid);
 		}
 

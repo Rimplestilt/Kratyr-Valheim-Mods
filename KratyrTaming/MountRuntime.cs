@@ -135,10 +135,11 @@ namespace Kratyr.Taming
 				d.GetBool(ZDOVars.s_haveSaddleHash) && d.GetString(GroundMount.Gear).Length == 0)
 				return null;
 			var tame = c.GetComponent<Tameable>();
-			bool lox=prefab.name=="Lox" && tame && tame.m_saddle && (MountSettings.CustomLox || d.GetString(GroundMount.Gear).Length>0);
-			if ((!lox && ((!tame ? !MountIdentity.Managed(d) : tame.m_saddle) || c.GetComponentInChildren<Sadle>(true))) || LegacyGuard.Gear(d) || !c.GetComponent<MonsterAI>() || c.GetComponent<Growup>() || !MountIdentity.Safe(c, d))
+			bool reuse=tame && tame.m_saddle && (MountSettings.CustomSaddle(prefab.name) ||
+				((prefab.name=="Lox" || MountSettings.MonstrumMount(prefab.name)) && d.GetString(GroundMount.Gear).Length>0));
+			if ((!reuse && ((!tame ? !MountIdentity.Managed(d) : tame.m_saddle) || c.GetComponentInChildren<Sadle>(true))) || LegacyGuard.Gear(d) || !c.GetComponent<MonsterAI>() || c.GetComponent<Growup>() || !MountIdentity.Safe(c, d))
 				return null;
-			m = new GroundMount(c, tame, v, species,lox,prefab.name);
+			m = new GroundMount(c, tame, v, species,reuse,prefab.name);
 			if (!tame || !tame.enabled) independent.Add(m);
 			mounts.Add(c, m);
 			RideBridge.Ensure(c,false);
@@ -319,7 +320,10 @@ namespace Kratyr.Taming
 		internal static void SizeChanged(Character __0)
 		{
 			if (__0 && mounts.TryGetValue(__0, out var m) && m.Fit != null)
+			{
+				m.RefreshSeat();
 				changed.Add(m);
+			}
 		}
 		[HarmonyPatch(typeof(Character), nameof(Character.SetLevel), typeof(int))]
 		private static class LevelChanged
@@ -399,9 +403,9 @@ namespace Kratyr.Taming
 			private static void Postfix(Tameable __instance)
 			{
 				if (!Plugin.Ready) return;
-				// Keep an existing vanilla Lox saddle until its owner removes it.
-				if (MountSettings.CustomLox && __instance.m_saddle && !Controllers.ContainsKey(__instance.m_saddle) &&
-					!__instance.m_saddle.gameObject.activeSelf && __instance.GetComponent<ZNetView>()?.GetZDO()?.GetPrefab()=="Lox".GetStableHashCode())
+				// Keep an existing native saddle until its owner removes it.
+				if (__instance.m_saddle && !Controllers.ContainsKey(__instance.m_saddle) &&
+					!__instance.m_saddle.gameObject.activeSelf && MountSettings.CustomSaddle(__instance.GetComponent<ZNetView>()?.GetZDO()?.GetPrefab()))
 					Bind(__instance.GetComponent<Character>());
 				if (mounts.Count==0) return;
 				var c = __instance.GetComponent<Character>();
@@ -436,8 +440,8 @@ namespace Kratyr.Taming
 				if (mount != null) return Use(mount, __0, __1, ref __result);
 				if (__0 != Player.m_localPlayer || !body) return true;
 				Message(body.GetComponent<Growup>() ? "Wait for this animal to grow up." :
-					__instance.m_saddle && MountSettings.CustomLox && body.GetComponent<ZNetView>()?.GetZDO()?.GetPrefab()=="Lox".GetStableHashCode() ?
-						"Remove the vanilla saddle from the Mount page first." :
+					__instance.m_saddle && MountSettings.CustomSaddle(body.GetComponent<ZNetView>()?.GetZDO()?.GetPrefab()) ?
+						"Remove the existing saddle first." :
 					__instance.m_saddle ? "Use this creature's own saddle." :
 					Policy?.Enabled != true ? "Ground riding is disabled in the host Mounts.yaml." :
 					!body.IsTamed() ? "Tame this creature before fitting gear." :

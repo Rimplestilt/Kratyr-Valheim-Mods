@@ -21,7 +21,7 @@ namespace Kratyr.Taming
             var obj=ZNetScene.instance.GetPrefab(id);
             if(!obj || obj.GetComponent<Growup>() || !obj.TryGetComponent<Character>(out var c) || !obj.TryGetComponent<MonsterAI>(out var ai) || (c.m_flying || ai.m_randomFly) && !RideFlight.Supported(id)) return result;
             var tame=obj.GetComponent<Tameable>();
-            bool native=tame && tame.m_saddle && !(id=="Lox" && MountSettings.CustomLox);
+            bool native=tame && tame.m_saddle && !MountSettings.CustomSaddle(id);
             if(!doc.Species.TryGetValue(id,out var fit) && !native) return result;
             var s=RideStats.Resolve(doc,id,fit?.Posture??"Horizontal");
             var v=doc.Riding.Reviewed(id);
