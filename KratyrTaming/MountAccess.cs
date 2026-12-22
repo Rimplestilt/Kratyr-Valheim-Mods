@@ -18,7 +18,10 @@ namespace Kratyr.Taming
 		internal static bool Admitted(ZDO data, long actor) => admission?.Invoke(data,actor) ?? true;
 
 		internal static Func<ZDO,long> SharingOwner;
-		private static Func<bool> bookInput;
+		private static Func<bool> bookInput, nativeUi;
+		private static BepInEx.Configuration.ConfigEntry<bool> directHud;
+		internal static bool DirectHud => directHud?.Value==true;
+		internal static bool MenuCoversHud => bookInput?.Invoke()==true || nativeUi?.Invoke()==true;
 		private static Func<ZDO,int> mood;
 		private static Type moodType;
 		internal static string Mood(ZDO d)
@@ -33,6 +36,7 @@ namespace Kratyr.Taming
 		{
 			if (!Chainloader.PluginInfos.TryGetValue("com.kratyr.companions", out var kc))
 				return;
+			kc.Instance.Config.TryGetEntry<bool>("Interface.HUD","CompatibilityMode",out directHud);
 			var assembly = kc.Instance.GetType().Assembly;
 			var state = assembly.GetType("Kratyr.Companions.CompanionState");
 			if (state == null)
@@ -90,6 +94,8 @@ namespace Kratyr.Taming
 				mood=Expression.Lambda<Func<ZDO,int>>(Expression.Convert(Expression.Call(current,arg),typeof(int)),arg).Compile();
 			}
 			var menu=assembly.GetType("Kratyr.Companions.CompanionMenu");
+			var native=menu==null ? null : AccessTools.DeclaredMethod(menu,"NativeUiOpen",Type.EmptyTypes);
+			if(native?.IsStatic==true && native.ReturnType==typeof(bool)) nativeUi=(Func<bool>)native.CreateDelegate(typeof(Func<bool>));
 			var blocked=menu==null ? null : AccessTools.DeclaredPropertyGetter(menu,"BlockInput");
 			if (blocked?.IsStatic==true && blocked.ReturnType==typeof(bool)) bookInput=(Func<bool>)blocked.CreateDelegate(typeof(Func<bool>));
 			canControl = BindControl(state);

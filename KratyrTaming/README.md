@@ -173,7 +173,7 @@ The model and markers in preview have no colliders or network identity. Reset on
 
 ## Mounted combat and saddlebags
 
-Equip a command staff in Manual mode. Hold Q to attack and use Alt + Q to cycle. Each mount remembers its ground and air selections separately. Regular and summoned Bjorns spend two attacks worth of stamina for a double attack. The shield in the shortcut area shows current rider protection.
+Equip a command staff in Manual mode. Hold Q to attack and press X to cycle. Each mount remembers its ground and air selections separately. Regular and summoned Bjorns spend two attacks worth of stamina for a double attack. The shield in the shortcut area shows current rider protection.
 
 Auto prefers dry paths, tolerates some shallows during pursuit and seeks shore while swimming. Steer to override it. Portal and dungeon travel checks for a clear landing and tries to put you back on your mount.
 

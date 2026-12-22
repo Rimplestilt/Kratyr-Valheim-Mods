@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.62
+
+- Fixed a blank Player Abilities page when displaying Feed in Leadership.
+
+Sorry we missed the broken Player page in the last release. Thanks for reporting it so quickly!
+
 ## 0.34.61
 
 ### Chronicle and rewards

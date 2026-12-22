@@ -21,8 +21,26 @@ namespace Kratyr.Taming
         private readonly string[] numbers=new string[2];
         private int bar;
 
-        internal RideHud()
+        // Keep the same layout and measured player-bar offsets for both renderers.
+        // Cache the completed frame so OnGUI never samples mount state or runs portrait rendering.
+        internal readonly bool Direct;
+        private readonly List<(Rect Bounds,Color Tint,Texture Texture)> pictures;
+        private readonly List<(Rect Bounds,string Text,int Size,Color Tint,TextAnchor Align,bool Fit)> captions;
+        private GUIStyle style;
+        private GUIContent content;
+        private float zoom;
+        private Vector2 corner;
+        private int readyFrame=-1;
+
+        internal RideHud(bool direct)
         {
+            Direct=direct;
+            if (direct)
+            {
+                pictures=new(24);
+                captions=new(16);
+                return;
+            }
             var go=new GameObject("Kratyr mount HUD",typeof(RectTransform),typeof(Canvas));
             Canvas=go.GetComponent<Canvas>();
             Canvas.renderMode=RenderMode.ScreenSpaceOverlay;
@@ -39,7 +57,7 @@ namespace Kratyr.Taming
             font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         }
 
-        internal void Hide() { stamina.Restore(); eitr.Restore(); if (Canvas && Canvas.enabled) Canvas.enabled=false; }
+        internal void Hide() { readyFrame=-1; stamina.Restore(); eitr.Restore(); if (Canvas && Canvas.enabled) Canvas.enabled=false; }
         internal void Dispose()
         {
             Hide();
@@ -109,7 +127,8 @@ namespace Kratyr.Taming
 
         internal void Begin(float scale,float height)
         {
-            if (!Canvas.enabled) Canvas.enabled=true;
+            readyFrame=-1;
+            if (!Direct && !Canvas.enabled) Canvas.enabled=true;
             var hud=Hud.instance;
             if (barRoot!=hud.m_staminaBar2Root || !barCanvas)
             {
@@ -128,10 +147,19 @@ namespace Kratyr.Taming
             stamina.Apply(barRoot,lift,camera,canvasScale);
             if (!nested) eitr.Apply(magic,lift,camera,canvasScale);
             float top=(height+24)*scale;
+            bar=0;
+            if (Direct)
+            {
+                zoom=scale;
+                corner=new Vector2(Screen.width*.5f-250*scale,Screen.height-Mathf.Round(top));
+                pictures.Clear();
+                captions.Clear();
+                return;
+            }
             var origin=new Vector2(-250*scale,Mathf.Round(top));
             if (root.anchoredPosition!=origin) root.anchoredPosition=origin;
             if (root.localScale.x!=scale) root.localScale=Vector3.one*scale;
-            imageCount=labelCount=bar=0;
+            imageCount=labelCount=0;
         }
 
         private T Next<T>(List<T> pool,ref int index,Rect bounds,Color tint) where T:MaskableGraphic
@@ -164,11 +192,15 @@ namespace Kratyr.Taming
             return g;
         }
 
-        internal void Image(Rect r,Color tint,Texture texture=null) =>
-            Next(images,ref imageCount,r,tint).texture=texture ?? Texture2D.whiteTexture;
+        internal void Image(Rect r,Color tint,Texture texture=null)
+        {
+            if (Direct) pictures.Add((r,tint,texture ?? Texture2D.whiteTexture));
+            else Next(images,ref imageCount,r,tint).texture=texture ?? Texture2D.whiteTexture;
+        }
 
         internal void Label(Rect r,string value,int size,Color tint,TextAnchor align=TextAnchor.MiddleLeft,bool fit=false)
         {
+            if (Direct) { captions.Add((r,value,size,tint,align,fit)); return; }
             var label=Next(labels,ref labelCount,r,tint);
             label.alignment=align;
             label.fontSize=size;
@@ -248,8 +280,49 @@ namespace Kratyr.Taming
             Label(new Rect(434,y,64,20),protection,13,tint);
         }
 
+        internal static Rect ScreenRect(Rect r,Vector2 origin,float scale) =>
+            new Rect(origin.x+r.x*scale,origin.y+r.y*scale,r.width*scale,r.height*scale);
+
+        internal void PaintDirect()
+        {
+            if (!Direct || readyFrame!=Time.frameCount) return;
+            var oldMatrix=GUI.matrix;
+            var oldColor=GUI.color;
+            var oldContent=GUI.contentColor;
+            try
+            {
+                GUI.matrix=Matrix4x4.identity;
+                GUI.contentColor=Color.white;
+                foreach (var p in pictures)
+                {
+                    GUI.color=p.Tint;
+                    GUI.DrawTexture(ScreenRect(p.Bounds,corner,zoom),p.Texture);
+                }
+                GUI.color=Color.white;
+                style??=new GUIStyle { fontStyle=FontStyle.Bold, clipping=TextClipping.Clip, richText=false };
+                content??=new GUIContent();
+                foreach (var c in captions)
+                {
+                    var rect=ScreenRect(c.Bounds,corner,zoom);
+                    content.text=c.Text;
+                    style.alignment=c.Align;
+                    style.normal.textColor=c.Tint;
+                    style.fontSize=Mathf.Max(1,Mathf.RoundToInt(c.Size*zoom));
+                    if (c.Fit)
+                    {
+                        float width=style.CalcSize(content).x;
+                        if (width>rect.width)
+                            style.fontSize=Mathf.Max(Mathf.RoundToInt(9*zoom),Mathf.FloorToInt(style.fontSize*rect.width/width));
+                    }
+                    style.Draw(rect,content,false,false,false,false);
+                }
+            }
+            finally { GUI.matrix=oldMatrix; GUI.color=oldColor; GUI.contentColor=oldContent; }
+        }
+
         internal void End()
         {
+            if (Direct) { readyFrame=Time.frameCount; return; }
             for(int i=imageCount;i<images.Count;i++) images[i].enabled=false;
             for(int i=labelCount;i<labels.Count;i++) labels[i].enabled=false;
         }

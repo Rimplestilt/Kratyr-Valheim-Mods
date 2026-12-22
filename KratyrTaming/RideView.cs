@@ -618,11 +618,16 @@ namespace Kratyr.Taming
         }
 
         internal static void HideHud() => panel?.Hide();
+        internal static void PaintDirect() => panel?.PaintDirect();
 
-        internal static void Draw(GroundMount m,string actions,float scale,int hit,float quote,float power)
+        internal static void Draw(GroundMount m,string actions,float scale,int hit,float quote,float power,bool direct)
         {
             if (!m.Body || !m.Controller || Screen.width<40 || Screen.height<40) { HideHud(); return; }
-            if (panel==null || !panel.Canvas) panel=new RideHud();
+            if (panel==null || panel.Direct!=direct || (!direct && !panel.Canvas))
+            {
+                panel?.Dispose();
+                panel=new RideHud(direct);
+            }
             float s=Mathf.Min(scale,(Screen.width-20f)/500f,Screen.height/360f);
             string flight=RideFlight.Hint(m);
             float pricing=power>=0 ? 19 : 0;

@@ -31,7 +31,14 @@ namespace Kratyr.Taming
 		{
 			var cfg = plugin.Config;
 			primary = cfg.Bind("Riding", "Mount attack", new KeyboardShortcut(KeyCode.Q), "Hold to attack in Manual with a command staff equipped.");
-			secondary = cfg.Bind("Riding", "Cycle mount attack", new KeyboardShortcut(KeyCode.Q, KeyCode.LeftAlt), "Select the next native attack in Manual with a command staff equipped.");
+			secondary = cfg.Bind("Riding", "Cycle mount attack", new KeyboardShortcut(KeyCode.X), "Select the next native attack in Manual with a command staff equipped.");
+			var migrated=cfg.Bind("Riding", "Attack cycle migration complete", false, "Tracks the one-time move from Alt + Q to X.");
+			if (!migrated.Value)
+			{
+				if (secondary.Value.Equals(new KeyboardShortcut(KeyCode.Q,KeyCode.LeftAlt)) && primary.Value.MainKey!=KeyCode.X)
+					secondary.Value=new KeyboardShortcut(KeyCode.X);
+				migrated.Value=true;
+			}
 			cargo = cfg.Bind("Riding", "Open saddlebags", new KeyboardShortcut(KeyCode.E, KeyCode.LeftAlt), "Open fitted bags while riding. On foot use Ctrl + E or Alt + E.");
 			if (cargo.Value.Equals(new KeyboardShortcut(KeyCode.I,KeyCode.LeftAlt)))
 				cargo.Value=new KeyboardShortcut(KeyCode.E,KeyCode.LeftAlt);
@@ -46,6 +53,7 @@ namespace Kratyr.Taming
 			});
 			instance.enabled = false;
 			harmony.PatchAll(typeof(AttackInput));
+			harmony.PatchAll(typeof(CycleSitGuard));
 			harmony.PatchAll(typeof(DrakeAim));
 			harmony.PatchAll(typeof(AttackRecovery));
 		}
@@ -110,6 +118,7 @@ namespace Kratyr.Taming
 		{
 			if (!instance || instance.mount != m) return;
 			RideHandling.Stop();
+			RideView.HideHud();
 			instance.enabled = false;
 			instance.mount = null;
 			instance.prices.Clear();
@@ -345,6 +354,17 @@ namespace Kratyr.Taming
 			foreach (var key in shortcut.Modifiers) if (!UnityInput.Current.GetKey(key)) return false;
 			return true;
 		}
+		// Only consume the sit emote on the frame this rider cycles an attack.
+		[HarmonyPatch(typeof(Player), nameof(Player.StartEmote), typeof(string), typeof(bool))]
+		private static class CycleSitGuard
+		{
+			private static bool Prefix(Player __instance,string __0)
+			{
+				return __0!="sit" || __instance!=Player.m_localPlayer || !instance || !instance.enabled ||
+					!Pressed(secondary.Value) || !instance.Manual || !instance.beast || !instance.mount.Data.IsOwner() ||
+					MountAccess.InputBlocked || !takeInput(__instance);
+			}
+		}
 		private static bool AttackHeld(KeyboardShortcut shortcut)
 		{
 			// The default attack must also work while sprinting with Shift held.
@@ -414,7 +434,7 @@ namespace Kratyr.Taming
 			if (!UnityInput.Current.GetKey(primary.Value.MainKey)) suppressUntilRelease=false;
 			if (Pressed(secondary.Value))
 			{
-				suppressUntilRelease=true;
+				suppressUntilRelease=secondary.Value.MainKey==primary.Value.MainKey;
 				selectedAttack=(selectedAttack+1)%attacks.Count;
                 if (attacks.Count>1) mount.Data.Set(SelectionKey(flying),AttackId(attacks[selectedAttack]));
 				RefreshCaption(true);
@@ -541,13 +561,20 @@ namespace Kratyr.Taming
 					___m_staminaRegenTimer=Mathf.Max(___m_staminaRegenTimer,__0+.01f);
 			}
 		}
+		private void OnGUI()
+		{
+			if (Event.current.type==EventType.Repaint && MountAccess.DirectHud)
+				RideView.PaintDirect();
+		}
 		private void LateUpdate()
 		{
-			if (CustomHud && Hud.instance && !Hud.IsUserHidden() && !Player.m_localPlayer.IsDead())
+			bool direct=MountAccess.DirectHud;
+			if (CustomHud && Hud.instance && !Hud.IsUserHidden() && Player.m_localPlayer && !Player.m_localPlayer.IsDead()
+				&& (!direct || !MountAccess.MenuCoversHud))
 			{
 				float power=showAttack && predicted!=null && mount?.Controller ? predicted.Power(mount.Controller.GetStamina(),predictedCost) : -1;
 				int hit=power>=0 && !predicted.Utility ? HitEstimate(predictedHit,power) : -1;
-				RideView.Draw(mount,caption,scale.Value,hit,predictedCost,power);
+				RideView.Draw(mount,caption,scale.Value,hit,predictedCost,power,direct);
 			}
 			else RideView.HideHud();
 		}

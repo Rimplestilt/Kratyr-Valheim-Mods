@@ -646,6 +646,10 @@ internal static class Program
 		Check(FeedingTrough.Columns==4 && FeedingTrough.Rows==2 && FeedingTrough.Wood==12,"trough capacity and cost");
         Check(Calls("Container","OnDestroyed").Contains("Container.DropAllItems") &&
             Calls("Tameable","OnConsumedItem").Contains("Tameable.ResetFeedingTimer"),"trough destruction and feeding callbacks");
+        var directPanel=new RideHud(true);
+        Check(directPanel.Direct && ReferenceEquals(directPanel.Canvas,null),"direct mount HUD does not create a Unity canvas");
+        var bounds=RideHud.ScreenRect(new UnityEngine.Rect(165,26,319,20),new UnityEngine.Vector2(400,750),1.5f);
+        Check(bounds.x==647.5f && bounds.y==789 && bounds.width==478.5f && bounds.height==30,"direct mount HUD scales and offsets labels and bars together");
         Check(RideHud.BarLift(1,118,184,220,1440)==0 && RideHud.BarLift(1,160,120,164,1080)==80 &&
             RideHud.BarLift(1.5f,160,145,210,1080)==155,"fixed mount HUD lifts overlapping player bars");
         Check(RideMobility.Wade(.6f,.55f,.8f) && !RideMobility.Wade(2,.55f,.8f) &&

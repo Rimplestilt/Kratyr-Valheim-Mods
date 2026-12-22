@@ -41,7 +41,7 @@ Craft a **Makeshift Saddle** at a level 2 workbench with four Deer Hide, six Lea
 | Space | Jump if the mount has enough stamina |
 | R | Toggle auto-sprint |
 | Alt + E while mounted | Open fitted saddlebags |
-| Hold Q / Alt + Q | Attack / cycle attacks in Manual with the Command Staff equipped |
+| Hold Q / X | Attack / cycle attacks in Manual with the Command Staff equipped |
 | Double-tap Space | Start flight, toggle Drake glide, or stop Seeker flight |
 | Space / Ctrl / Shift in flight | Climb / descend / boost |
 | E while mounted | Interact with the targeted object. With no usable target, the Command Staff marks or unmarks your mount. |

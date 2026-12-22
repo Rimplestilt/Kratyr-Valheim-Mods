@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.36
+
+- Press X to cycle attacks in Manual with a Command Staff equipped. Hold Q to attack. The previous Alt + Q default moves to X once, and custom shortcuts are preserved.
+- The mount HUD now follows Kratyr Companions' HUD compatibility mode. If your riding controls or mount bars are invisible, enable it under Settings > Follower HUD. The panel hides while menus are open.
+
 ## 0.9.35
 
 - Mounted portals check a wider area for safe landings and rider headroom, then retry remounting as the exit loads. You no longer need a clear dismount spot at the entrance. Refused trips keep you mounted and explain why.
