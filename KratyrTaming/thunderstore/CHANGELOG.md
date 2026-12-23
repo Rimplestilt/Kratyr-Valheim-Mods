@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+
+- Wraiths and Wraith golems can attack on the ground. Flying uses half as much stamina and hovering uses a quarter as much.
+- Slime mounts, including Blob golems, hop on their own in Auto. In Manual or while steering, press Space to jump. Rider control lasts through landing, including on shared mounts.
+
 ## 0.9.37
 
 - Adult Monstrum Prowlers and Grizzly Bears can wear Kratyr saddles and use wolf and Bjorn riding stats respectively. Remove any existing native saddle first.

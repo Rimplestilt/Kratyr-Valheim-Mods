@@ -66,6 +66,18 @@ namespace Kratyr.Taming
 		private static void AddNativeFits(MountDocument doc)
 		{
 			if (!doc.Enabled || !ZNetScene.instance) return;
+			if (!doc.Species.ContainsKey("Wraith") && doc.Species.Count<256)
+			{
+				var wraith=ZNetScene.instance.GetPrefab("Wraith");
+				if (wraith)
+				try
+				{
+					var fit=PackReview.FitBody(wraith,"Vertical",false);
+					fit.CargoRows=2;
+					doc.Species.Add("Wraith",fit);
+				}
+				catch (FormatException e) { Plugin.Log.LogWarning("Wraith fit unavailable: "+e.Message); }
+			}
 			foreach (var id in new[]{"Prowler_TW","GrizzlyBear_TW"})
 			{
 				if (doc.Species.ContainsKey(id)) continue;

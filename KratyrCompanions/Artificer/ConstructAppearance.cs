@@ -93,53 +93,107 @@ namespace Kratyr.Companions
 			}
 		}
 
-		internal static void PrepareConstruct(GameObject prefab)
+		internal static void PrepareConstruct(GameObject prefab, bool blob)
 		{
 			foreach (var effects in prefab.GetComponentsInChildren<LevelEffects>(true)) UnityEngine.Object.DestroyImmediate(effects);
 			var fur = AccessTools.TypeByName(FurRandomizer);
 			if (fur != null)
 				foreach (var behavior in prefab.GetComponentsInChildren(fur, true)) UnityEngine.Object.DestroyImmediate(behavior);
-			MakeGrayscale(prefab, golem: true);
+			MakeGrayscale(prefab, golem: true, blob: blob);
 		}
 
 		private static readonly int Metallic = Shader.PropertyToID("_Metallic"), Gloss = Shader.PropertyToID("_Glossiness"),
 			Smoothness = Shader.PropertyToID("_Smoothness"), GlossScale = Shader.PropertyToID("_GlossMapScale");
-		internal static (Color color,float metal,float shine) Finish(ConstructMaterials materials, int paint)
+		internal static (Color color,float metal,float shine,float crystal) Finish(ConstructMaterials materials, int paint)
 		{
 			string mix = materials.Legacy ? materials.Code : materials.Part(ConstructPart.Chassis);
 			int coating = BenchRecipe.FinishIndex(paint);
 			if (coating >= 0) mix = ConstructMaterial.Code(coating).ToString();
 			if (string.IsNullOrEmpty(mix)) mix = "0";
 			Color color = Color.clear;
-			float metal = 0f, shine = 0f;
+			float metal = 0f, shine = 0f, crystal = 0f;
 			foreach (char value in mix)
 			{
 				var material = ConstructMaterial.All[ConstructMaterial.Index(value)];
 				metal += material.Metallic / mix.Length;
 				shine += material.Smoothness / mix.Length;
+				if (material.Prefab == "Crystal") crystal += 1f / mix.Length;
 				uint rgb = material.Tint;
 				color += (Color)new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255) / mix.Length;
 			}
-			if (paint == 0 || coating >= 0) return (color,metal,shine);
+			if (paint == 0 || coating >= 0) return (color,metal,shine,crystal);
 			Color dye = paint switch {
 				1 => new Color32(235, 46, 51, 255),
 				2 => new Color32(40, 110, 250, 255),
 				3 => new Color32(255, 217, 30, 255),
 				_ => color
 			};
-			return (Color.Lerp(color, dye, .72f),metal,shine);
+			return (Color.Lerp(color, dye, .72f),metal,shine,crystal);
 		}
 
-		internal static void Tint(Renderer[] renderers, (Color color,float metal,float shine) finish, MaterialPropertyBlock block)
+		private static readonly int Emission = Shader.PropertyToID("_EmissionColor");
+		// Custom/Blob shades transmitted light, flow and self-light separately.
+		// Custom/FlowOpaque (Lava Blob) uses a second texture and foam tint.
+		private static readonly int Scatter = Shader.PropertyToID("_SSS"), Flow = Shader.PropertyToID("_FlowColor"),
+			Inner = Shader.PropertyToID("_EmissiveColor"), Foam = Shader.PropertyToID("_FoamColor");
+		private static readonly string[] SlimeTextures = { "_MainTex", "_EmissionMap", "_FlowTexture", "_FoamTex" };
+
+		// Only the original body effects, never later attachments or spawned attack clouds.
+		internal static void TintMist(Renderer[] renderers, Color color)
 		{
-			var (color,metal,shine) = finish;
+			foreach (var renderer in renderers)
+			{
+				if (!renderer || renderer is not ParticleSystemRenderer || !renderer.TryGetComponent<ParticleSystem>(out var particles)) continue;
+				var main = particles.main;
+				var start = main.startColor;
+				if (start.mode is ParticleSystemGradientMode.Gradient or ParticleSystemGradientMode.TwoGradients or ParticleSystemGradientMode.RandomColor)
+				{
+					var gradient = start.gradientMax;
+					color.a = gradient == null ? 1f : gradient.Evaluate(.5f).a;
+					main.startColor = color;
+				}
+				else
+				{
+					var low = color;
+					low.a = start.colorMin.a;
+					color.a = start.colorMax.a;
+					main.startColor = start.mode == ParticleSystemGradientMode.TwoColors
+						? new ParticleSystem.MinMaxGradient(low, color) : new ParticleSystem.MinMaxGradient(color);
+				}
+				var life = particles.colorOverLifetime;
+				if (!life.enabled || life.color.mode != ParticleSystemGradientMode.Gradient) continue;
+				var fade = new Gradient();
+				fade.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
+					life.color.gradient.alphaKeys);
+				life.color = new ParticleSystem.MinMaxGradient(fade);
+			}
+		}
+
+		internal static void Tint(Renderer[] renderers, (Color color,float metal,float shine,float crystal) finish, MaterialPropertyBlock block, string source)
+		{
+			var (color,metal,shine,crystal) = finish;
+			bool slime = source == "Blob", lava = source == "BlobLava";
+			var gleam = Color.Lerp(color, Color.white, .32f * crystal);
+			var glow = color * ((lava ? .42f : 0f) + .19f * crystal);
+			var scatter = color * (.53f + .24f * crystal);
+			var inner = color * (.16f + .22f * crystal);
 			foreach (var renderer in renderers)
 			{
 				if (!renderer || renderer is not (MeshRenderer or SkinnedMeshRenderer)) continue;
 				renderer.GetPropertyBlock(block);
-				if (block.GetColor(ColorId) == color && block.GetColor(BaseColorId) == color
+				bool detailMatches = (!slime || block.GetColor(Scatter) == scatter && block.GetColor(Flow) == gleam && block.GetColor(Inner) == inner)
+					&& (!lava || block.GetColor(Foam) == gleam);
+				if (detailMatches && block.GetColor(Emission) == glow && block.GetColor(ColorId) == color && block.GetColor(BaseColorId) == color
 					&& block.GetFloat(Metallic) == metal && block.GetFloat(Gloss) == shine
 					&& block.GetFloat(Smoothness) == shine && block.GetFloat(GlossScale) == shine) continue;
+				if (slime)
+				{
+					block.SetColor(Scatter, scatter);
+					block.SetColor(Flow, gleam);
+					block.SetColor(Inner, inner);
+				}
+				if (lava) block.SetColor(Foam, gleam);
+				if (lava || crystal > 0f || block.HasColor(Emission)) block.SetColor(Emission, glow);
 				block.SetFloat(Metallic,metal);
 				block.SetFloat(Gloss,shine);
 				block.SetFloat(Smoothness,shine);
@@ -150,7 +204,7 @@ namespace Kratyr.Companions
 			}
 		}
 
-		internal static void MakeGrayscale(GameObject prefab, bool bright = false, Color? tint = null, bool golem = false)
+		internal static void MakeGrayscale(GameObject prefab, bool bright = false, Color? tint = null, bool golem = false, bool blob = false)
 		{
 			if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
 			var materials = new Dictionary<Material, Material>();
@@ -158,7 +212,8 @@ namespace Kratyr.Companions
 			{
 				foreach (var renderer in prefab.GetComponentsInChildren<Renderer>(true))
 				{
-					if (renderer is not (MeshRenderer or SkinnedMeshRenderer)) continue;
+					bool mist = blob && renderer is ParticleSystemRenderer;
+					if (!mist && renderer is not (MeshRenderer or SkinnedMeshRenderer)) continue;
 					var slots = renderer.sharedMaterials;
 					for (int i = 0; i < slots.Length; i++)
 					{
@@ -168,6 +223,22 @@ namespace Kratyr.Companions
 						{
 							neutral = new Material(original);
 							materials.Add(original, neutral);
+
+							if (blob && !mist)
+							{
+								if (neutral.HasProperty(Scatter)) neutral.SetColor(Scatter, Color.gray);
+								if (neutral.HasProperty(Flow)) neutral.SetColor(Flow, Color.white);
+								if (neutral.HasProperty(Inner)) neutral.SetColor(Inner, Color.black);
+								if (neutral.HasProperty(Foam)) neutral.SetColor(Foam, Color.white);
+							}
+							if (mist && neutral.HasProperty("_TintColor"))
+								neutral.SetColor("_TintColor", new Color(.5f, .5f, .5f, neutral.GetColor("_TintColor").a));
+							if (golem && !mist && neutral.HasProperty("_EmissionColor"))
+							{
+								if (!neutral.IsKeywordEnabled("_EMISSION") || blob)
+									neutral.SetColor("_EmissionColor", Color.black);
+								neutral.EnableKeyword("_EMISSION");
+							}
 							if (golem)
 							{
 								// Native hide maps can override the per-Form metallic and smoothness values.
@@ -176,7 +247,7 @@ namespace Kratyr.Companions
 								if (neutral.HasProperty("_MetallicGlossMap")) neutral.SetTexture("_MetallicGlossMap",null);
 								if (neutral.HasProperty("_UseGlossmap")) neutral.SetFloat("_UseGlossmap",0f);
 							}
-							foreach (string slot in TextureSlots)
+							foreach (string slot in blob && !mist ? SlimeTextures : TextureSlots)
 								if (neutral.HasProperty(slot) && neutral.GetTexture(slot) is Texture2D texture && texture)
 									neutral.SetTexture(slot, Grayscale(texture, bright && slot != "_EmissionMap"));
 							foreach (string slot in new[] { "_Color", "_BaseColor", "_EmissionColor" })

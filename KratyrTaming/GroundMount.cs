@@ -433,7 +433,12 @@ namespace Kratyr.Taming
 		{
 			float now=Time.unscaledTime;
 			if (!Recoverable(ownershipDeadline,now,AwaitingControl(p)) || !RideAllowed(p) || !Profile(out _)) return false;
-			if (ownershipDeadline==0) ownershipDeadline=now+3f;
+			if (ownershipDeadline==0)
+			{
+				ownershipDeadline=now+3f;
+				if (RideMobility.RiderSlimeJump(this))
+					Plugin.Log.LogInfo($"Recovering shared slime ride during jump {Data.m_uid}");
+			}
 			if (now>=nextRequest)
 			{
 				nextRequest=now+.6f;

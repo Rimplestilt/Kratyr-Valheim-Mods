@@ -171,17 +171,21 @@ namespace Kratyr.Companions
 			if (state.Special) return false;
 			state.Factor = product / levelled;
 			state.Flat = flat;
+			// A returning tame can already have a saved scaled pool while providers are
+			// still starting up. Do not replace it with a temporary elite maximum.
+			bool savedTame = StarHealthActive && GameAccess.Tamed(data) && data.GetFloat(StarPoolKey, 0f) > 0f
+				&& data.GetFloat(ZDOVars.s_maxHealth, 0f) > 0f;
 			if (!CanScaleStars(c, data))
 			{
 				state.Level = 0;
-				return false;
+				return savedTame;
 			}
 			if (state.Level != c.GetLevel())
 			{
 				// ECR can resolve first on load. Ask SLS for the configured pool
 				// before vanilla elite HP can clamp an injured creature.
 				RecheckStarHealth(c, data, TamedProgression.NativeMaximum(c));
-				return state.Level == c.GetLevel();
+				return savedTame || state.Level == c.GetLevel();
 			}
 			ApplyStarPool(c, data, state);
 			return true;

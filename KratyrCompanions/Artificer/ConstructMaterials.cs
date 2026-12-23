@@ -65,7 +65,7 @@ namespace Kratyr.Companions
 			new ConstructMaterial("Bloodgold", "Gold", 2.48f, 1.95f, 0.79f, 2.60f, 0xcbad67, group: ConstructMaterialGroup.Metal, armor: 0.26f),
 			new ConstructMaterial("Moose Hide", "MooseHide", 1.12f, 1f, 1.07f, 1f, 0, 1.10f, ConstructMaterialGroup.Hide, 0.05f),
 			new ConstructMaterial("Seal Pelt", "SealHide", 1.05f, 1f, 1.10f, 1f, 0, 1.12f, ConstructMaterialGroup.Hide, 0.02f),
-			new ConstructMaterial("Crystal", "Crystal", 1.48f, 1.56f, 0.93f, 1.41f, 0xc0d6de, formWearResistance: .30f),
+			new ConstructMaterial("Crystal", "Crystal", 1.48f, 1.56f, 0.93f, 1.41f, 0x75dcff, formWearResistance: .30f),
 			new ConstructMaterial("Fox Pelt", "FoxPelt_TW", 1f, 1f, 1.05f, 1f, 0, 1.05f, ConstructMaterialGroup.Hide),
 			new ConstructMaterial("Elaking Hair Bundle", "ElakingHairBundle", 1f, 1f, 1f, 1f, 0, group: ConstructMaterialGroup.Hide),
 			new ConstructMaterial("Chitin", "Chitin", 1.40f, 1.20f, .95f, 1.05f, 0xd4b590, armor: .10f, formWearResistance: .15f)

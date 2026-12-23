@@ -53,6 +53,7 @@ namespace Kratyr.Taming
 			});
 			instance.enabled = false;
 			harmony.PatchAll(typeof(AttackInput));
+			harmony.PatchAll(typeof(WraithGroundAttack));
 			harmony.PatchAll(typeof(CycleSitGuard));
 			harmony.PatchAll(typeof(DrakeAim));
 			harmony.PatchAll(typeof(AttackRecovery));
@@ -151,6 +152,7 @@ namespace Kratyr.Taming
 		internal static bool Bear(string species) => species=="Bjorn" || species==MountIdentity.BearSummon;
         internal static bool Available(string species,string trigger,bool inFlight)
 		{
+			if (RideFlight.Wraith(species)) return true;
 			if (RideFlight.Hoverer(species)) return inFlight;
 			if (species!="Seeker") return !inFlight;
 			if (trigger.Equals("attack_takeoff",StringComparison.OrdinalIgnoreCase) ||
@@ -160,9 +162,33 @@ namespace Kratyr.Taming
 
 		private bool Flying => RideFlight.Supported(mount.Species) && mount.Body.IsFlying();
 
+		// A landed Wraith still uses its aerial melee weapon. Keep the exception local
+		// to this rider, without editing shared weapon flags for wild creatures.
+		[HarmonyPatch(typeof(BaseAI),"CanUseAttack",typeof(ItemDrop.ItemData))]
+		private static class WraithGroundAttack
+		{
+			private static void Postfix(BaseAI __instance, ItemDrop.ItemData __0, ref bool __result)
+			{
+				if (__result || __0?.m_shared?.m_aiWhenFlying!=true) return;
+				var ride=RideHandling.Current;
+				if (ride==null || ride.Brain!=__instance || !RideFlight.Wraith(ride.Species) ||
+					ride.Body.IsFlying() || ride.Body.IsSwimming() || !RideHandling.OwnsRide() || !Landings.Supported(ride.Body)) return;
+				__result=EnvironmentAllows(ride.Body,__0);
+			}
+		}
+
 		private bool CanUse(ItemDrop.ItemData weapon)
 		{
-			if (!flying) return usable(mount.Brain,weapon);
+			if (!flying)
+			{
+				if (!RideFlight.Wraith(mount.Species)) return usable(mount.Brain,weapon);
+				if (beast.IsSwimming() || !Landings.Supported(beast)) return false;
+			}
+			return EnvironmentAllows(beast,weapon);
+		}
+
+		private static bool EnvironmentAllows(Character beast, ItemDrop.ItemData weapon)
+		{
 			// Manual flight attacks need no AI altitude window. Keep health and environment restrictions.
 			var data=weapon.m_shared;
 			float health=beast.GetHealthPercentage();

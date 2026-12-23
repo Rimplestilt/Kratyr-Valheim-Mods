@@ -133,7 +133,8 @@ namespace Kratyr.Taming
         {
             if (active==null || ai!=active.Brain || !OwnsRide()) return 0;
             if (moving && (!MountedControls.Movement())) moving=false;
-            return Mode(Automatic,moving);
+            // A Space jump remains rider-directed even after the steering keys are released.
+            return Mode(Automatic,moving || RideMobility.RiderSlimeJump(active));
         }
         private static Player outburst;
         internal static Player OutburstTarget(MonsterAI ai)
@@ -714,7 +715,8 @@ namespace Kratyr.Taming
 				}
 				if (active.Species=="Bjorn" && !Automatic && ___m_rootMotion.sqrMagnitude!=0f)
                     GuardBearSwing(c,ref ___m_rootMotion);
-				if (RideBridge.Rules.PreserveMomentum && !RideMobility.External && !Landings.Supported(c))
+				if (!RideMobility.External && !Landings.Supported(c) &&
+					(RideBridge.Rules.PreserveMomentum || RideMobility.RiderSlimeJump(active)))
 				{
 					// Walking otherwise uses the ground grace period and voluntary air control on walk-offs.
 					__state=new Saved{Air=true,Control=c.m_airControl,Before=PhysicsRecord.On?c.GetVelocity():default};

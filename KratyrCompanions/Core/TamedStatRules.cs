@@ -142,6 +142,15 @@ namespace Kratyr.Companions
 			=> float.IsPositiveInfinity(health) ? 1f : HealthFraction(health, Finite(oldMaximum) && oldMaximum > 0f ? oldMaximum : next);
 		internal static float BlendedBaseline(float zeroStar, float scaled, float blend)
 			=> Finite(scaled) && scaled >= 0f ? zeroStar + (scaled - zeroStar) * Factor(blend, 1f) : zeroStar;
+		internal static float HealthAfterSetup(float before, float previous, float current, float maximum)
+		{
+			// SetupMaxHealth either leaves the raw value alone or clamps it to the new cap.
+			// Never replay a snapshot across a separate health change.
+			if (previous == maximum || previous <= 0f || maximum <= 0f || before <= 0f ||
+				!Finite(previous) || !Finite(maximum) || !Finite(before) || current != Math.Min(before, maximum))
+				return current;
+			return HealthFraction(before, previous) * maximum;
+		}
 		internal static float HealthFraction(float health, float maximum)
 			=> health > 0f && Finite(health) ? Finite(maximum) && maximum > 0f ? Math.Min(1f, health / maximum) : 1f : 0f;
 	}

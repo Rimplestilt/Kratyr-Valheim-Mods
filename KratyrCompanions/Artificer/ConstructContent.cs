@@ -372,7 +372,7 @@ namespace Kratyr.Companions
 				if (!construct.ShamanHeal || !construct.ShamanHeal.m_itemData.m_shared.m_attackStatusEffect)
 					throw new InvalidOperationException("Unresolved support effect " + support);
 			}
-			ConstructAppearance.PrepareConstruct(prefab);
+			ConstructAppearance.PrepareConstruct(prefab, chassis.Source is "Blob" or "BlobLava");
 		}
 	}
 }

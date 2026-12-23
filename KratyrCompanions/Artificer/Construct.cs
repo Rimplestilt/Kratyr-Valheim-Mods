@@ -27,9 +27,10 @@ namespace Kratyr.Companions
 		private MonsterAI ai;
 		private Rigidbody bodyPhysics;
 		private Renderer[] modelRenderers;
+		private Light[] bodyLights;
 		private MaterialPropertyBlock finishBlock;
 		private string finishSnapshot, finishRecipe;
-		private (Color color,float metal,float shine) finishColor;
+		private (Color color,float metal,float shine,float crystal) finishColor;
 		private static readonly string formSnapshotKey = GolemComponentSnapshot.Key(ConstructPart.Chassis);
 
 		// Visuals are local. An observing peer may never run the owner's AI or receive a recipe change.
@@ -42,10 +43,15 @@ namespace Kratyr.Companions
 			if (snapshot != finishSnapshot || recipe != finishRecipe)
 			{
 				finishColor = ConstructAppearance.Finish(Materials, FormPaint.Read(GolemComponentSnapshot.Read(snapshot)));
+				if (Shape.Source is "Blob" or "BlobLava")
+				{
+					ConstructAppearance.TintMist(modelRenderers, finishColor.color);
+					foreach (var light in bodyLights) if (light) light.color = finishColor.color;
+				}
 				finishRecipe = recipe;
 				finishSnapshot = snapshot;
 			}
-			ConstructAppearance.Tint(modelRenderers, finishColor, finishBlock ??= new MaterialPropertyBlock());
+			ConstructAppearance.Tint(modelRenderers, finishColor, finishBlock ??= new MaterialPropertyBlock(), Shape.Source);
 		}
 		private float woodSpeed, woodRunSpeed, woodWalkSpeed, woodSwimSpeed, woodSwimAcceleration;
 		private float woodMass;
@@ -145,6 +151,7 @@ namespace Kratyr.Companions
 			Body = GetComponent<Character>();
 			bodyPhysics = GetComponent<Rigidbody>();
 			modelRenderers = GetComponentsInChildren<Renderer>(true);
+			bodyLights = GetComponentsInChildren<Light>(true);
 			woodMass = bodyPhysics ? bodyPhysics.mass : 1f;
 			woodSpeed = Body.m_speed;
 			woodRunSpeed = Body.m_runSpeed;

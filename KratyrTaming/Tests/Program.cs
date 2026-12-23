@@ -1461,6 +1461,15 @@ internal static class Program
 				MountedControls.Available("Seeker","attack_bite",air)!=air,"Seeker flight attack selection");
 			Check(MountedControls.Available("Hatchling","attack_spit",air)==air,"Drake attacks only in flight");
 		}
+		foreach (var id in new[]{"Wraith","KC_Construct_Wraith"})
+			Check(RideFlight.Hoverer(id) && MountedControls.Available(id,"attack",false) && MountedControls.Available(id,"attack",true),"Wraith can strike grounded and flying");
+		foreach (var id in new[]{"Blob","BlobLava","BlobTar","BlobFrost","BlobMork","BlobMorkMini","BlobAspect","BlobElite","Oozer",
+			"KC_Construct_Blob","KC_Construct_BlobLava","BMP_FierySlime_Friendly","BMP_IcycleSlime_Friendly","BMP_ToxicSlime_Friendly","BMP_LightningSlime_Friendly"})
+			Check(RideMobility.Blob(id),"slime mounted movement "+id);
+		Check(!RideMobility.Blob("Wolf") && !RideMobility.Blob(null),"non-slime movement unaffected");
+		for (int mask=0;mask<16;mask++)
+			Check(RideMobility.AllowSlimeHop((mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0)==(mask==9),
+				"only grounded Auto without steering or a rider jump can hop");
 		Check(MountedControls.Available("Wolf","bite",false),"ground mounts retain attacks");
 		Check(MountedControls.HasAnimation("bite",1,1,triggers),"single native attack trigger");
 		Check(MountedControls.HasAnimation("claw",2,1,triggers) && MountedControls.HasAnimation("claw",1,2,triggers),"all native random and chain animations");
@@ -1734,7 +1743,9 @@ internal static class Program
             foreach(var movement in new[]{AirMode.Hover,AirMode.Cruise,AirMode.Boost,AirMode.Climb,AirMode.Descend})
             {
                 float cost=ghost.Rate(movement,b,b,1);
-                Check(cost>drake.Rate(movement,b,b,1) && cost<bug.Rate(movement,b,b,1),"Wraith flight drain between Drake and Seeker");
+                float oldCost=.5f*(drake.Rate(movement,b,b,1)+bug.Rate(movement,b,b,1));
+                Check(Math.Abs(cost*(movement==AirMode.Hover?4:2)-oldCost)<.0001f &&
+                    Stats("Wraith").Rate(movement,b,b,1)==cost,"Wraith and golem double flight and quadruple hover duration");
                 Check(hauler.Rate(movement,b,b,1)==0 && hauler.Speed==hauler.Boost,"Gjall has sustained slow flight");
             }
             float max=b*(1+row[2]/200);

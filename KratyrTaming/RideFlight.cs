@@ -10,7 +10,8 @@ namespace Kratyr.Taming
     internal static class RideFlight
     {
         internal static bool Gjall(string id) => id == "KC_Construct_Gjall";
-        internal static bool Hoverer(string id) => id is "Hatchling" or "KC_Construct_Wraith" or "KC_Construct_Gjall";
+        internal static bool Wraith(string id) => id is "Wraith" or "KC_Construct_Wraith";
+        internal static bool Hoverer(string id) => id=="Hatchling" || Wraith(id) || Gjall(id);
         internal static bool Supported(string id) => id == "Seeker" || Hoverer(id);
         internal enum Stage { Ground, Powered, Glide, Fall }
         internal const float Average=5f, GlideSeconds=2f;

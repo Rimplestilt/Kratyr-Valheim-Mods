@@ -769,6 +769,19 @@ internal static class Program
 			TamedStatRules.RecoveredHealthFraction(float.PositiveInfinity, float.PositiveInfinity, 80f) == 1f &&
 			TamedStatRules.RecoveredHealthFraction(0f, float.PositiveInfinity, 80f) == 0f,
 			"recovery preserves injuries and does not resurrect creatures");
+		float fullWolf = TamedStatRules.HealthAfterSetup(570.82f, 570.82f, 570.82f, 800f);
+		float injuredWolf = TamedStatRules.HealthAfterSetup(649.41f, 656f, 649.41f, 880f);
+		Check(Nearly(fullWolf, 800f) && Nearly(TamedStatRules.HealthFraction(injuredWolf, 880f) * 656f, 649.41f),
+			"portal setup preserves full and injured wolves through intermediate vanilla caps");
+		float idleHp = 3500f;
+		for (int i = 0; i < 20; i++)
+			idleHp = TamedStatRules.HealthAfterSetup(idleHp, 4300f, idleHp, 6000f) / 6000f * 4300f;
+		Check(Nearly(idleHp, 3500f), "repeated idle bear reloads preserve missing HP");
+		Check(Nearly(TamedStatRules.HealthAfterSetup(90, 100, 50, 50), 45)
+			&& TamedStatRules.HealthAfterSetup(90, 100, 70, 150) == 70
+			&& TamedStatRules.HealthAfterSetup(90, 100, 95, 150) == 95
+			&& TamedStatRules.HealthAfterSetup(90, 100, 0, 150) == 0,
+			"handle cap clamp without undoing damage, healing or death");
 		Check(Nearly(TamedStatRules.HealthFraction(260f, 650f), 0.4f) && TamedStatRules.HealthFraction(0f, 650f) == 0f,
 			"health percentage is preserved and dead health remains zero");
 		profile.Enabled = false;

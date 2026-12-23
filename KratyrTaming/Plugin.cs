@@ -37,7 +37,7 @@ namespace Kratyr.Taming
 	[TamingNetwork]
 	public sealed class Plugin : BaseUnityPlugin
 	{
-		public const string Id = "com.kratyr.taming", Version = "0.9.37";
+		public const string Id = "com.kratyr.taming", Version = "0.10.0";
 		internal static bool HasLegacy => Chainloader.PluginInfos.ContainsKey("Zephyrfit.Taming")
 			|| Chainloader.PluginInfos.ContainsKey("meldurson.LetMeTameYou");
 		internal static bool HasCompanions => Chainloader.PluginInfos.ContainsKey("com.kratyr.companions");

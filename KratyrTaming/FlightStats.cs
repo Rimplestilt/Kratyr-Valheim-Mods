@@ -32,7 +32,7 @@ namespace Kratyr.Taming
             AttackFactor=Factor(7);
             Raw=raw;
             Seeker=id=="Seeker";
-            wraith=id=="KC_Construct_Wraith";
+            wraith=RideFlight.Wraith(id);
             gjall=RideFlight.Gjall(id);
             Applied=new float[Keys.Length];
             for(int i=0;i<Keys.Length;i++)
@@ -70,11 +70,11 @@ namespace Kratyr.Taming
             // Seeker gliding retains its timed, lower-cost phase.
             if (!Seeker && mode==AirMode.Glide) { mode=AirMode.Cruise; forced=false; }
             float unit=.01f*basis*Price;
-            // Wraith spends the midpoint of a Drake and a Seeker at equal training and load.
+            // Wraiths spend half their former blended drain in motion and a quarter at rest.
             float rate=Seeker ? unit*(mode switch {AirMode.Boost=>12,AirMode.Climb=>8,AirMode.Cruise=>7,AirMode.Glide=>4,_=>5}) :
                 mode switch {AirMode.Hover=>max/(1000*(float)Math.Sqrt(max/basis/Price)),AirMode.Boost=>2*unit,
                     AirMode.Climb=>1.35f*unit,AirMode.Descend=>.75f*unit,_=>unit};
-            if (wraith) rate=.5f*(rate+unit*(mode switch {AirMode.Boost=>12,AirMode.Climb=>8,AirMode.Cruise=>7,_=>5}));
+            if (wraith) rate=(mode==AirMode.Hover ? .125f : .25f)*(rate+unit*(mode switch {AirMode.Boost=>12,AirMode.Climb=>8,AirMode.Cruise=>7,_=>5}));
             if (!forced && mode is not (AirMode.Hover or AirMode.Glide))
             {
                 rate*=moving;

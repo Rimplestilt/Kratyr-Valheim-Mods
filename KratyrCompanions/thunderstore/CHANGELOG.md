@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.0
+
+- Fixed a health recalculation that could leave companions injured after portal travel or when loading an area, including tames left at home.
+- Blob golems now show their materials and paint in their animated bodies, mist and lighting. Lava Blob foam also matches the finish. Crystal gives golems an icy blue sheen and a soft glow.
+
 ## 0.34.63
 
 - Hover over each status on a creature’s Overview to see its effect. Conditioned shows the active attribute XP bonus.

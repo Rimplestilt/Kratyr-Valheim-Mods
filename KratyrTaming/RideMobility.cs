@@ -71,6 +71,7 @@ namespace Kratyr.Taming
 			if (external || Plugin.HasCompanions && !paired) return;
 			h.PatchAll(typeof(Drowning));
 			h.PatchAll(typeof(JumpInput));
+			h.PatchAll(typeof(BlobHops));
 			h.PatchAll(typeof(Motion));
 			h.PatchAll(typeof(Water));
 			h.PatchAll(typeof(Swimming));
@@ -265,6 +266,46 @@ namespace Kratyr.Taming
 
 		internal static float Brake(MountProfile profile,float forward,float distance,float dt,bool preserve)=>
 			preserve?0:Math.Max(0,forward-profile.ForwardLimit(distance,dt));
+		internal static bool Blob(string id) => !string.IsNullOrEmpty(id) &&
+			(id.StartsWith("Blob",StringComparison.OrdinalIgnoreCase) ||
+			 id.StartsWith("KC_Construct_Blob",StringComparison.OrdinalIgnoreCase) ||
+			 id.IndexOf("Slime",StringComparison.OrdinalIgnoreCase)>=0 ||
+			 id.IndexOf("Oozer",StringComparison.OrdinalIgnoreCase)>=0);
+
+		internal static bool AllowSlimeHop(bool automatic,bool steering,bool jumping,bool grounded)
+			=> automatic && !steering && !jumping && grounded;
+
+		internal static bool RiderSlimeJump(GroundMount mount) =>
+			mount!=null && mount==ride && leap.Slime && leap.Body && Time.unscaledTime<leap.Expires;
+
+		// BaseAI.MoveTowards fires its own timed Jump in both movement branches.
+		// Suspend that timer only inside the ridden Blob's move, leaving Space alone.
+		[HarmonyPatch(typeof(BaseAI),"MoveTowards",typeof(Vector3),typeof(bool))]
+		private static class BlobHops
+		{
+			private static void Prefix(BaseAI __instance, ref float ___m_jumpInterval, out float __state)
+			{
+				__state=0f;
+				if (___m_jumpInterval<=0) return;
+				if (ride==null || ride.Brain!=__instance)
+				{
+					// Ownership may briefly migrate to a peer other than the saddle user.
+					// That peer must not launch another hop while the rider resumes control.
+					var other=MountRuntime.Known(__instance.GetComponent<Character>());
+					if (other==null || !other.Occupied || !Blob(other.Species)) return;
+				}
+				else if (!Blob(ride.Species)) return;
+				else if (AllowSlimeHop(RideHandling.Automatic,RideHandling.Steering,RiderSlimeJump(ride),
+					ride.Body.IsOnGround() && Landings.Supported(ride.Body) && RideHandling.OwnsRide())) return;
+				__state=___m_jumpInterval;
+				___m_jumpInterval=0f;
+			}
+			private static void Finalizer(ref float ___m_jumpInterval,float __state)
+			{
+				if (__state>0) ___m_jumpInterval=__state;
+			}
+		}
+
 		internal static bool CanJump(float remaining,float required) => remaining>0 && required>0 && remaining>=required;
 		private static void Jump(Player rider)
 		{
@@ -329,7 +370,7 @@ namespace Kratyr.Taming
 			if (PhysicsRecord.On) PhysicsRecord.Writer("jump",c,velocity);
 			Landings.Launch(c,height);
 			RideFlight.Jumped(ride);
-			leap=new Leap { Body=body,Origin=body.position,Direction=direction,Profile=p,Expires=Time.unscaledTime+6f };
+			leap=new Leap { Slime=Blob(ride.Species),Body=body,Origin=body.position,Direction=direction,Profile=p,Expires=Time.unscaledTime+6f };
 		}
 
 		private struct Leap
@@ -338,6 +379,7 @@ namespace Kratyr.Taming
 			internal Vector3 Origin,Direction;
 			internal MountProfile Profile;
 			internal float Expires;
+			internal bool Slime,LostControl;
 		}
 		[HarmonyPatch(typeof(Character),"UpdateMotion",typeof(float))]
 		private static class Motion
@@ -345,10 +387,19 @@ namespace Kratyr.Taming
 			private static void Postfix(Character __instance,float __0)
 			{
 				if (ride==null || __instance!=ride.Body || !leap.Body) return;
+				// A shared mount can briefly await the rider's network ownership.
+				// Retain the input lock without writing remote physics or relaunching it.
+				if (RiderSlimeJump(ride) && ride.AwaitingControl(Player.m_localPlayer))
+				{
+					if (!leap.LostControl) Plugin.Log.LogInfo($"Slime jump awaiting ride ownership {ride.Data.m_uid}");
+					leap.LostControl=true;
+					return;
+				}
 				if (!Owns(__instance) || Time.unscaledTime>=leap.Expires ||
 					__instance.IsSwimming() || __instance.IsTeleporting() || __instance.IsDead())
 				{ leap=default; return; }
-				if (__instance.IsOnGround()) { leap=default; return; }
+				if (__instance.IsOnGround() && (!leap.Slime || Landings.Supported(__instance)))
+				{ leap=default; return; }
 				if (RideBridge.Rules.PreserveMomentum && !PhysicsRecord.On) return;
 				var delta=leap.Body.position-leap.Origin;
 				var velocity=leap.Body.linearVelocity;

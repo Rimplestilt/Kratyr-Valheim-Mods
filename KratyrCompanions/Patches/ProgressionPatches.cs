@@ -37,6 +37,9 @@ namespace Kratyr.Companions
 			var level = AccessTools.DeclaredMethod(typeof(Character), nameof(Character.SetLevel), new[] { typeof(int) });
 			var damage = AccessTools.DeclaredMethod(typeof(Attack), "ModifyDamage", new[] { typeof(HitData), typeof(float) });
 			if (awake != null) harmony.Patch(awake, postfix: Patch(nameof(CharacterAwake)));
+			var setup = AccessTools.DeclaredMethod(typeof(Character), "SetupMaxHealth", Type.EmptyTypes);
+			if (setup != null) harmony.Patch(setup, prefix: Patch(nameof(BeforeHealthSetup)), postfix: Patch(nameof(AfterHealthSetup)));
+			else Plugin.Log.LogWarning("Companion load health guard unavailable. SetupMaxHealth missing.");
 			if (level != null)
 			{
 				var before = Patch(nameof(HealthPrefix));
@@ -370,6 +373,29 @@ namespace Kratyr.Companions
 				starColor = null;
 				Plugin.Log.LogWarning("StarLevelSystem color refresh disabled: " + (ex.InnerException ?? ex).Message);
 			}
+		}
+
+		// Awake and StarLevelSystem can call SetupMaxHealth directly, bypassing SetLevel.
+		// Only span this synchronous call, including for idle tames before Track runs.
+		private static void BeforeHealthSetup(Character __instance, out (ZDO Data, float Hp, float Max) __state)
+		{
+			__state = default;
+			if (!Plugin.Active || !__instance || __instance.IsPlayer()) return;
+			var data = GameAccess.Data(__instance);
+			if (data?.IsOwner() != true || !GameAccess.Tamed(data) || CompanionFading.Blocking(data)) return;
+			float max = data.GetFloat(ZDOVars.s_maxHealth, 0f);
+			if (max > 0f) __state = (data, data.GetFloat(ZDOVars.s_health, max), max);
+		}
+
+		private static void AfterHealthSetup(Character __instance, (ZDO Data, float Hp, float Max) __state)
+		{
+			var data = __state.Data;
+			if (data == null || !__instance || !data.IsOwner() || GameAccess.Data(__instance) != data) return;
+			float current = __instance.GetHealth(), maximum = __instance.GetMaxHealth();
+			float adjusted = TamedStatRules.HealthAfterSetup(__state.Hp, __state.Max, current, maximum);
+			if (!(adjusted > 0f) || adjusted == current) return;
+			__instance.SetHealth(adjusted);
+			Plugin.Log.LogDebug($"Companion health setup {data.m_uid} {__instance.name} HP {__state.Hp:0.##}/{__state.Max:0.##} -> {__instance.GetHealth():0.##}/{maximum:0.##}");
 		}
 
 		private static void HealthPrefix(Character __instance, out (Character Creature, int Level, float Maximum, float Fraction) __state)
